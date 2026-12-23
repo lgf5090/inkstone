@@ -1,3 +1,4 @@
+import type { CalculatorBackup } from '@shared/tools/calculator/schemas'
 import type {
   CalculatorAsset,
   CalculatorSettings,
@@ -35,39 +36,42 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const calculatorApi = {
   getSettings: () => request<CalculatorSettings>('/settings'),
-  updateSettings: (partial: Partial<CalculatorSettings>) =>
-    request<CalculatorSettings>('/settings', { method: 'PUT', body: JSON.stringify(partial) }),
+  updateSettings: (partial: Partial<CalculatorSettings>, keepalive = false) =>
+    request<CalculatorSettings>('/settings', { method: 'PUT', body: JSON.stringify(partial), keepalive }),
 
   listHistory: (mode?: 'standard' | 'scientific') =>
     request<HistoryEntry[]>(`/history${mode ? `?mode=${mode}` : ''}`),
-  appendHistory: (entry: HistoryEntry) =>
-    request<HistoryEntry[]>('/history', { method: 'POST', body: JSON.stringify(entry) }),
+  appendHistory: (entry: HistoryEntry, keepalive = false) =>
+    request<HistoryEntry[]>('/history', { method: 'POST', body: JSON.stringify(entry), keepalive }),
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clearHistory: (mode?: 'standard' | 'scientific') =>
     request<{ ok: boolean }>(`/history${mode ? `?mode=${mode}` : ''}`, { method: 'DELETE' }),
 
   listMemory: () => request<MemoryEntry[]>('/memory'),
-  replaceMemory: (entries: MemoryEntry[]) =>
-    request<MemoryEntry[]>('/memory', { method: 'PUT', body: JSON.stringify(entries) }),
-  clearMemory: () => request<{ ok: boolean }>('/memory', { method: 'DELETE' }),
+  replaceMemory: (entries: MemoryEntry[], keepalive = false) =>
+    request<MemoryEntry[]>('/memory', { method: 'PUT', body: JSON.stringify(entries), keepalive }),
 
   getGraph: () => request<GraphSession>('/graph'),
-  updateGraph: (session: GraphSession) =>
-    request<GraphSession>('/graph', { method: 'PUT', body: JSON.stringify(session) }),
+  updateGraph: (session: GraphSession, keepalive = false) =>
+    request<GraphSession>('/graph', { method: 'PUT', body: JSON.stringify(session), keepalive }),
+
+  importBackup: (backup: CalculatorBackup) =>
+    request<{ ok: boolean }>('/backup', { method: 'POST', body: JSON.stringify(backup) }),
 
   getCurrencyRates: (force = false) => request<CurrencyRates>(`/rates${force ? '?force=1' : ''}`),
   listUnitPreferences: () => request<UnitPreference[]>('/unit-preferences'),
-  replaceUnitPreferences: (entries: UnitPreference[]) =>
-    request<UnitPreference[]>('/unit-preferences', { method: 'PUT', body: JSON.stringify(entries) }),
+  replaceUnitPreferences: (entries: UnitPreference[], keepalive = false) =>
+    request<UnitPreference[]>('/unit-preferences', { method: 'PUT', body: JSON.stringify(entries), keepalive }),
 
-  listAssets: (kind?: CalculatorAsset['kind']) =>
-    request<CalculatorAsset[]>(`/assets${kind ? `?kind=${kind}` : ''}`),
   uploadAsset: (input: {
     kind: CalculatorAsset['kind']
     fileFormat: CalculatorAsset['fileFormat']
     dataBase64: string
     metadata?: Record<string, unknown>
   }) => request<CalculatorAsset>('/assets', { method: 'POST', body: JSON.stringify(input) }),
-  deleteAsset: (id: string) => request<{ ok: boolean }>(`/assets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listAssets: (kind?: CalculatorAsset['kind']) =>
+    request<CalculatorAsset[]>(`/assets${kind ? `?kind=${kind}` : ''}`),
+  deleteAsset: (id: string) =>
+    request<{ ok: boolean }>(`/assets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   assetUrl: (id: string) => `${BASE_URL}/assets/${encodeURIComponent(id)}/file`,
 }

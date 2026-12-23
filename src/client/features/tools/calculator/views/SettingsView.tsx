@@ -1,17 +1,21 @@
 import { useRef } from 'react'
 import { Download, Upload } from 'lucide-react'
-import { Segmented, Input } from '../../../../components/form'
+import { Segmented } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { SelectMenu } from '../../../../components/select-menu'
 import { confirm } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
+import { APP_VERSION } from '@shared/constants'
+import { BACKUP_MAX_BYTES, GRAPH_DEFAULT_VIEWPORT, GRAPH_VIEWPORT_LIMIT } from '@shared/tools/calculator/contract'
 import { BackupSchema } from '@shared/tools/calculator/schemas'
+import { NumericField } from '../components/NumericField'
 import { calcT } from '../lib/calc-i18n'
 import { useCalculatorStore, getCalculatorEngine } from '../store'
 import { calculatorApi } from '../api'
-import { GRAPH_DEFAULT_VIEWPORT } from '@shared/tools/calculator/contract'
 
 const VIEW_OPTIONS = ['standard', 'scientific', 'programmer', 'date', 'unit', 'currency', 'graph', 'kinship', 'textcalc'] as const
+
+type BoundKey = 'graphXMin' | 'graphXMax' | 'graphYMin' | 'graphYMax'
 
 export function SettingsView() {
   const settings = useCalculatorStore((state) => state.settings)
@@ -35,29 +39,35 @@ export function SettingsView() {
       graph,
       unitPreferences,
     }
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+    const text = JSON.stringify(backup, null, 2)
+    if (new Blob([text]).size > BACKUP_MAX_BYTES) {
+      useUi.getState().toast({ title: calcT('tools.calculator.settings.backup_too_large'), tone: 'danger' })
+      return
+    }
+    const blob = new Blob([text], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = 'inkstone-calculator-backup.json'
     anchor.click()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
     useUi.getState().toast({ title: calcT('tools.calculator.settings.backup_exported'), tone: 'success' })
   }
 
   const importBackup = async (file: File) => {
     try {
+      if (file.size > BACKUP_MAX_BYTES) {
+        useUi.getState().toast({ title: calcT('tools.calculator.settings.backup_too_large'), tone: 'danger' })
+        return
+      }
       const text = await file.text()
-      if (text.length > 2 * 1024 * 1024) throw new Error('too large')
+      if (new Blob([text]).size > BACKUP_MAX_BYTES) {
+        useUi.getState().toast({ title: calcT('tools.calculator.settings.backup_too_large'), tone: 'danger' })
+        return
+      }
       const parsed = BackupSchema.safeParse(JSON.parse(text))
       if (!parsed.success) throw new Error('invalid')
-      const backup = parsed.data
-      await calculatorApi.updateSettings(backup.settings)
-      await calculatorApi.replaceMemory(backup.memory)
-      await calculatorApi.updateGraph(backup.graph)
-      await calculatorApi.replaceUnitPreferences(backup.unitPreferences)
-      await calculatorApi.clearHistory()
-      for (const entry of backup.history.slice(0, 40)) await calculatorApi.appendHistory(entry)
+      await calculatorApi.importBackup(parsed.data)
       await useCalculatorStore.getState().boot()
       useUi.getState().toast({ title: calcT('tools.calculator.settings.backup_imported'), tone: 'success' })
     } catch (error) {
@@ -66,23 +76,31 @@ export function SettingsView() {
     }
   }
 
-  const boundField = (key: 'graphXMin' | 'graphXMax' | 'graphYMin' | 'graphYMax') => (
-    <label className="space-y-1">
-      <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{calcT(`tools.calculator.graph.${key === 'graphXMin' ? 'x_min' : key === 'graphXMax' ? 'x_max' : key === 'graphYMin' ? 'y_min' : 'y_max'}`)}</span>
-      <Input
-        type="number"
-        value={String(settings[key])}
-        aria-label={calcT(`tools.calculator.graph.${key === 'graphXMin' ? 'x_min' : key === 'graphXMax' ? 'x_max' : key === 'graphYMin' ? 'y_min' : 'y_max'}`)}
-        onChange={(event) => {
-          const value = Number(event.target.value)
-          if (!Number.isFinite(value)) return
-          void updateSettings({ [key]: value })
-          updateGraph({ viewport: { ...graph.viewport, [key === 'graphXMin' ? 'xMin' : key === 'graphXMax' ? 'xMax' : key === 'graphYMin' ? 'yMin' : 'yMax']: value } })
-        }}
-        className="h-8 font-mono text-[length:var(--text-12)] md:h-8"
-      />
-    </label>
-  )
+  const boundField = (key: BoundKey, labelKey: 'x_min' | 'x_max' | 'y_min' | 'y_max', viewportKey: 'xMin' | 'xMax' | 'yMin' | 'yMax') => {
+    const label = calcT(`tools.calculator.graph.${labelKey}`)
+    const validate = (value: number): boolean => {
+      if (!Number.isFinite(value) || Math.abs(value) > GRAPH_VIEWPORT_LIMIT) return false
+      if (key === 'graphXMin') return value < Math.min(settings.graphXMax, graph.viewport.xMax)
+      if (key === 'graphXMax') return value > Math.max(settings.graphXMin, graph.viewport.xMin)
+      if (key === 'graphYMin') return value < Math.min(settings.graphYMax, graph.viewport.yMax)
+      return value > Math.max(settings.graphYMin, graph.viewport.yMin)
+    }
+    return (
+      <label className="space-y-1">
+        <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{label}</span>
+        <NumericField
+          value={settings[key]}
+          label={label}
+          validate={validate}
+          onCommit={(value) => {
+            void updateSettings({ [key]: value })
+            updateGraph({ viewport: { ...graph.viewport, [viewportKey]: value } })
+          }}
+          className="h-8 font-mono text-[length:var(--text-12)] md:h-8"
+        />
+      </label>
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 w-full justify-center overflow-y-auto p-3 sm:p-6">
@@ -146,10 +164,10 @@ export function SettingsView() {
           <div>
             <div className="mb-1 text-[length:var(--text-12)] text-[var(--text-secondary)]">{calcT('tools.calculator.settings.bounds')}</div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {boundField('graphXMin')}
-              {boundField('graphXMax')}
-              {boundField('graphYMin')}
-              {boundField('graphYMax')}
+              {boundField('graphXMin', 'x_min', 'xMin')}
+              {boundField('graphXMax', 'x_max', 'xMax')}
+              {boundField('graphYMin', 'y_min', 'yMin')}
+              {boundField('graphYMax', 'y_max', 'yMax')}
             </div>
             <Button size="sm" variant="ghost" className="mt-2" onClick={() => {
               void updateSettings({ graphXMin: GRAPH_DEFAULT_VIEWPORT.xMin, graphXMax: GRAPH_DEFAULT_VIEWPORT.xMax, graphYMin: GRAPH_DEFAULT_VIEWPORT.yMin, graphYMax: GRAPH_DEFAULT_VIEWPORT.yMax })
@@ -165,7 +183,7 @@ export function SettingsView() {
               if (await confirm({ title: calcT('tools.calculator.settings.clear_history'), confirmLabel: calcT('tools.calculator.common.clear'), cancelLabel: calcT('tools.calculator.common.cancel'), tone: 'danger' })) await clearHistory()
             }}>{calcT('tools.calculator.settings.clear_history')}</Button>
             <Button size="sm" variant="secondary" onClick={async () => {
-              if (await confirm({ title: calcT('tools.calculator.settings.clear_memory'), confirmLabel: calcT('tools.calculator.common.clear'), cancelLabel: calcT('tools.calculator.common.cancel'), tone: 'danger' })) clearMemory()
+              if (await confirm({ title: calcT('tools.calculator.settings.clear_memory'), confirmLabel: calcT('tools.calculator.common.clear'), cancelLabel: calcT('tools.calculator.common.cancel'), tone: 'danger' })) await clearMemory()
             }}>{calcT('tools.calculator.settings.clear_memory')}</Button>
             <Button size="sm" variant="secondary" icon={<Download size={13} />} onClick={exportBackup}>{calcT('tools.calculator.settings.export_backup')}</Button>
             <Button size="sm" variant="secondary" icon={<Upload size={13} />} onClick={() => importFileRef.current?.click()}>{calcT('tools.calculator.settings.import_backup')}</Button>
@@ -187,7 +205,7 @@ export function SettingsView() {
         <section className="space-y-2 rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-3 sm:p-4">
           <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{calcT('tools.calculator.settings.about')}</h2>
           <p className="text-[length:var(--text-12)] leading-relaxed text-[var(--text-secondary)]">{calcT('tools.calculator.settings.attribution')}</p>
-          <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{`${calcT('tools.calculator.settings.version')}: 0.1.0`}</p>
+          <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{`${calcT('tools.calculator.settings.version')}: ${APP_VERSION}`}</p>
         </section>
       </div>
     </div>

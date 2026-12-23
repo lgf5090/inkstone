@@ -611,4 +611,9 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       `ALTER TABLE tools_address_t_settings ADD COLUMN include_sensitive INTEGER NOT NULL DEFAULT 0`,
     ],
   },
+  {
+    version: 601,
+    skipIfColumnExists: { table: 'calculator_settings', column: 'graph_trig_mode' },
+    statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
+  },
 ]

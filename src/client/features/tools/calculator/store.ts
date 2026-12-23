@@ -17,25 +17,91 @@ import { defaultUnitPreferences } from '@shared/tools/calculator/converters/unit
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { calculatorApi } from './api'
-
-const SNAPSHOT_KEY = 'inkstone.calculator.snapshot'
+import { calculatorSnapshotStorageKey, removeLegacyCalculatorSnapshot } from './lib/local-cache'
 
 let engine: CalculatorEngine | null = null
 let lastSyncedHistoryId: string | null = null
+let pendingHistoryQueue: HistoryEntry[] = []
+let historySyncInFlight = false
 const timers = new Map<string, number>()
+const pendingJobs = new Map<string, (keepalive: boolean) => Promise<void>>()
 let settingsUpdateQueue: Promise<void> = Promise.resolve()
 
-function schedule(key: string, delay: number, work: () => void): void {
+type SyncJob = (keepalive: boolean) => Promise<void>
+
+const SETTINGS_KEYS = [
+  'defaultView',
+  'angleMode',
+  'graphTheme',
+  'graphTrigMode',
+  'graphLineWidth',
+  'graphXMin',
+  'graphXMax',
+  'graphYMin',
+  'graphYMax',
+  'updatedAt',
+] as const satisfies readonly (keyof CalculatorSettings)[]
+
+function acceptSavedSettings(
+  current: CalculatorSettings,
+  partial: Partial<CalculatorSettings>,
+  saved: CalculatorSettings,
+): CalculatorSettings {
+  let next = current
+  for (const key of SETTINGS_KEYS) {
+    if (Object.hasOwn(partial, key) && Object.is(current[key], partial[key])) {
+      next = { ...next, [key]: saved[key] }
+    }
+  }
+  return next
+}
+
+function rollbackSettings(
+  current: CalculatorSettings,
+  previous: CalculatorSettings,
+  partial: Partial<CalculatorSettings>,
+): CalculatorSettings {
+  let next = current
+  for (const key of SETTINGS_KEYS) {
+    if (Object.hasOwn(partial, key) && Object.is(current[key], partial[key])) {
+      next = { ...next, [key]: previous[key] }
+    }
+  }
+  return next
+}
+
+function schedule(key: string, delay: number, job: SyncJob): void {
+  pendingJobs.set(key, job)
   const existing = timers.get(key)
   if (existing) window.clearTimeout(existing)
   timers.set(key, window.setTimeout(() => {
     timers.delete(key)
-    work()
+    if (pendingJobs.get(key) === job) pendingJobs.delete(key)
+    void job(false)
   }, delay))
+}
+
+async function flushPendingJobs(keepalive: boolean): Promise<void> {
+  for (const timer of timers.values()) window.clearTimeout(timer)
+  timers.clear()
+  const jobs = [...pendingJobs.values()]
+  pendingJobs.clear()
+  await Promise.allSettled(jobs.map((job) => job(keepalive)))
 }
 
 function toastFailure(message: string): void {
   useUi.getState().toast({ title: message, tone: 'danger' })
+}
+
+function logSyncFailure(scope: string, error: unknown, notify: boolean): void {
+  const message = t('tools.calculator.sync_failed')
+  useCalculatorStore.setState({ syncError: message })
+  if (notify) toastFailure(message)
+  console.warn(`[inkstone] Calculator ${scope} failed:`, error instanceof Error ? error.message : error)
+}
+
+function clearSyncError(): void {
+  useCalculatorStore.setState({ syncError: null })
 }
 
 function initialDisplay(): CalculatorDisplayState {
@@ -60,9 +126,20 @@ function normalizeGraph(session: GraphSession | null): GraphSession {
   return { equations, variables: session.variables ?? [], viewport: session.viewport ?? { ...GRAPH_DEFAULT_VIEWPORT } }
 }
 
+function writeLocalSnapshot(): void {
+  if (!engine) return
+  try {
+    window.localStorage.setItem(calculatorSnapshotStorageKey(), JSON.stringify(engine.snapshot()))
+  } catch (error) {
+    console.warn('[inkstone] Calculator local snapshot failed:', error instanceof Error ? error.message : error)
+  }
+}
+
 export interface CalculatorClientState {
   ready: boolean
   syncing: boolean
+  syncError: string | null
+  graphSyncBlocked: boolean
   display: CalculatorDisplayState
   settings: CalculatorSettings
   graph: GraphSession
@@ -75,6 +152,7 @@ export interface CalculatorClientState {
   shift: boolean
   hyp: boolean
   boot: () => Promise<void>
+  retrySync: () => Promise<void>
   setView: (view: CalculatorView) => void
   setMode: (mode: CalculatorMode) => void
   send: (command: CalculatorCommand) => void
@@ -102,37 +180,65 @@ export interface CalculatorClientState {
 }
 
 export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
+  const drainHistoryQueue = async (keepalive: boolean): Promise<void> => {
+    if (historySyncInFlight) return
+    historySyncInFlight = true
+    try {
+      while (pendingHistoryQueue.length > 0) {
+        const entry = pendingHistoryQueue[0]
+        try {
+          await calculatorApi.appendHistory(entry, keepalive)
+          pendingHistoryQueue.shift()
+          lastSyncedHistoryId = entry.id
+          clearSyncError()
+        } catch (error) {
+          logSyncFailure('history sync', error, true)
+          break
+        }
+      }
+    } finally {
+      historySyncInFlight = false
+      if (pendingHistoryQueue.length === 0) pendingJobs.delete('history')
+    }
+  }
+
+  const enqueueHistory = (entry: HistoryEntry): void => {
+    if (pendingHistoryQueue.some((queued) => queued.id === entry.id)) return
+    pendingHistoryQueue.push(entry)
+    pendingJobs.set('history', drainHistoryQueue)
+    void drainHistoryQueue(false)
+  }
+
   const refresh = () => {
     if (!engine) return
     set({ display: engine.getState() })
     const newest = engine.getHistory()[0]
-    if (newest && newest.id !== lastSyncedHistoryId) {
+    if (newest && newest.id !== lastSyncedHistoryId && !pendingHistoryQueue.some((entry) => entry.id === newest.id)) {
       lastSyncedHistoryId = newest.id
-      void calculatorApi.appendHistory(newest).catch((error: unknown) => {
-        toastFailure(t('tools.calculator.sync_failed'))
-        console.warn('[inkstone] Calculator history sync failed:', error instanceof Error ? error.message : error)
-      })
+      enqueueHistory(newest)
     }
-    try {
-      window.localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(engine.snapshot()))
-    } catch {
-      // Best effort: the cloud copy and the in-memory engine remain authoritative.
-    }
+    schedule('snapshot', 250, async () => {
+      writeLocalSnapshot()
+    })
   }
 
   const persistMemory = () => {
     if (!engine) return
-    schedule('memory', 350, () => {
-      void calculatorApi.replaceMemory(engine!.snapshot().memory).catch((error: unknown) => {
-        toastFailure(t('tools.calculator.sync_failed'))
-        console.warn('[inkstone] Calculator memory sync failed:', error instanceof Error ? error.message : error)
-      })
+    schedule('memory', 350, async (keepalive) => {
+      if (!engine) return
+      try {
+        await calculatorApi.replaceMemory(engine.snapshot().memory, keepalive)
+      } catch (error) {
+        logSyncFailure('memory sync', error, !keepalive)
+      }
     })
   }
 
   return {
     ready: false,
     syncing: false,
+    syncError: null,
+    graphSyncBlocked: false,
     display: initialDisplay(),
     settings: { ...DEFAULT_CALCULATOR_SETTINGS },
     graph: normalizeGraph(null),
@@ -149,15 +255,21 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
       if (!engine) engine = new CalculatorEngine()
       let snapshot: EngineSnapshot | null = null
       try {
-        const raw = window.localStorage.getItem(SNAPSHOT_KEY)
+        const raw = window.localStorage.getItem(calculatorSnapshotStorageKey())
         if (raw) snapshot = JSON.parse(raw) as EngineSnapshot
-      } catch {
-        // A corrupt local snapshot is discarded; the cloud copy is read below.
+      } catch (error) {
+        console.warn('[inkstone] Calculator snapshot could not be restored:', error instanceof Error ? error.message : error)
       }
+      removeLegacyCalculatorSnapshot()
       if (snapshot) {
-        engine.restore(snapshot)
-        lastSyncedHistoryId = snapshot.history[0]?.id ?? null
-        set({ display: engine.getState() })
+        try {
+          engine.restore(snapshot)
+          lastSyncedHistoryId = snapshot.history[0]?.id ?? null
+          set({ display: engine.getState() })
+        } catch (error) {
+          console.warn('[inkstone] Calculator snapshot was invalid:', error instanceof Error ? error.message : error)
+          snapshot = null
+        }
       }
       set({ syncing: true })
       const results = await Promise.allSettled([
@@ -167,13 +279,20 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
         calculatorApi.getGraph(),
         calculatorApi.listUnitPreferences(),
       ])
-      const settings = results[0].status === 'fulfilled' ? results[0].value : { ...DEFAULT_CALCULATOR_SETTINGS }
-      const history = results[1].status === 'fulfilled' ? results[1].value : snapshot?.history ?? []
-      const memory = results[2].status === 'fulfilled' ? results[2].value : snapshot?.memory ?? []
-      const graph = results[3].status === 'fulfilled' ? normalizeGraph(results[3].value) : normalizeGraph(null)
-      const prefs = results[4].status === 'fulfilled' ? results[4].value : defaultUnitPreferences()
+      const failed = results.some((result) => result.status === 'rejected')
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          console.warn('[inkstone] Calculator boot sync partially failed:', result.reason instanceof Error ? result.reason.message : result.reason)
+        }
+      }
+      const [settingsResult, historyResult, memoryResult, graphResult, prefsResult] = results
+      const settings = settingsResult.status === 'fulfilled' ? settingsResult.value : get().settings
+      const history = historyResult.status === 'fulfilled' ? historyResult.value : engine.getHistory()
+      const memory = memoryResult.status === 'fulfilled' ? memoryResult.value : engine.snapshot().memory
+      const graphFetched = graphResult.status === 'fulfilled'
+      const graph = graphFetched ? normalizeGraph(graphResult.value) : get().graph
+      const prefs = prefsResult.status === 'fulfilled' ? prefsResult.value : get().unitPreferences
       const mode: CalculatorMode = settings.defaultView === 'scientific' || settings.defaultView === 'programmer' ? settings.defaultView : 'standard'
-      engine.setMode(mode)
       engine.setAngleMode(settings.angleMode)
       engine.restore({
         version: 1,
@@ -191,9 +310,15 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
         syncing: false,
         settings,
         graph,
+        graphSyncBlocked: !graphFetched,
         unitPreferences: prefs,
+        syncError: failed ? t('tools.calculator.sync_failed') : null,
         display: engine.getState(),
       })
+    },
+
+    retrySync: async () => {
+      await get().boot()
     },
 
     setView: (view) => {
@@ -215,9 +340,6 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
     },
 
     setAngleMode: (mode) => {
-      if (!engine) return
-      engine.setAngleMode(mode)
-      refresh()
       void get().updateSettings({ angleMode: mode })
     },
 
@@ -256,25 +378,36 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
     },
 
     clearHistory: async (mode) => {
-      engine?.clearHistory(mode)
+      if (!engine) return
+      const previous = engine.getHistory()
+      engine.clearHistory(mode)
       refresh()
       try {
         await calculatorApi.clearHistory(mode)
+        pendingHistoryQueue = pendingHistoryQueue.filter((entry) => entry.mode !== (mode ?? entry.mode))
+        clearSyncError()
       } catch (error) {
-        toastFailure(t('tools.calculator.sync_failed'))
-        console.warn('[inkstone] Calculator history clear failed:', error instanceof Error ? error.message : error)
+        engine.replaceHistory(previous)
+        refresh()
+        logSyncFailure('history clear', error, true)
       }
     },
 
     deleteHistory: async (id) => {
       if (!engine) return
+      const previous = engine.getHistory()
+      const existing = previous.find((entry) => entry.id === id)
+      if (!existing) return
       engine.removeHistoryEntry(id)
       refresh()
       try {
         await calculatorApi.deleteHistory(id)
+        pendingHistoryQueue = pendingHistoryQueue.filter((entry) => entry.id !== id)
+        clearSyncError()
       } catch (error) {
-        toastFailure(t('tools.calculator.sync_failed'))
-        console.warn('[inkstone] Calculator history delete failed:', error instanceof Error ? error.message : error)
+        engine.replaceHistory(previous)
+        refresh()
+        logSyncFailure('history delete', error, true)
       }
     },
 
@@ -284,21 +417,23 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
     },
 
     updateSettings: (partial) => {
+      const previousSettings = get().settings
+      if (partial.angleMode && engine) {
+        engine.setAngleMode(partial.angleMode)
+        set({ display: engine.getState() })
+      }
       set({ settings: { ...get().settings, ...partial } })
       settingsUpdateQueue = settingsUpdateQueue.then(async () => {
         try {
           const saved = await calculatorApi.updateSettings(partial)
-          set((state) => {
-            const accepted = Object.fromEntries(
-              Object.keys(partial)
-                .filter((key) => Object.is(state.settings[key as keyof CalculatorSettings], partial[key as keyof CalculatorSettings]))
-                .map((key) => [key, saved[key as keyof CalculatorSettings]]),
-            ) as Partial<CalculatorSettings>
-            return { settings: { ...state.settings, ...accepted } }
-          })
+          set((state) => ({ settings: acceptSavedSettings(state.settings, partial, saved) }))
+          clearSyncError()
         } catch (error) {
-          toastFailure(t('tools.calculator.sync_failed'))
-          console.warn('[inkstone] Calculator settings sync failed:', error instanceof Error ? error.message : error)
+          set((state) => ({ settings: rollbackSettings(state.settings, previousSettings, partial) }))
+          const restoredAngle = get().settings.angleMode
+          if (engine) engine.setAngleMode(restoredAngle)
+          if (partial.angleMode) set({ display: engine?.getState() ?? get().display })
+          logSyncFailure('settings sync', error, true)
         }
       })
       return settingsUpdateQueue
@@ -307,11 +442,17 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
     updateGraph: (patch) => {
       const graph = { ...get().graph, ...patch }
       set({ graph })
-      schedule('graph', 700, () => {
-        void calculatorApi.updateGraph(graph).catch((error: unknown) => {
-          toastFailure(t('tools.calculator.sync_failed'))
-          console.warn('[inkstone] Calculator graph sync failed:', error instanceof Error ? error.message : error)
-        })
+      if (get().graphSyncBlocked) {
+        set({ syncError: t('tools.calculator.sync_failed') })
+        return
+      }
+      schedule('graph', 700, async (keepalive) => {
+        try {
+          await calculatorApi.updateGraph(graph, keepalive)
+          clearSyncError()
+        } catch (error) {
+          logSyncFailure('graph sync', error, !keepalive)
+        }
       })
     },
 
@@ -334,7 +475,10 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
     },
 
     fetchCurrencyRates: async (force = false) => {
-      if (!force && (get().currencyRates || get().currencyRatesLoading)) return
+      if (get().currencyRatesLoading) return
+      const existing = get().currencyRates
+      const fresh = existing !== null && Date.now() - existing.cachedAt < 24 * 60 * 60 * 1000
+      if (!force && fresh) return
       set({ currencyRatesLoading: true, currencyRatesError: false })
       try {
         const rates = await calculatorApi.getCurrencyRates(force)
@@ -356,23 +500,19 @@ export const useCalculatorStore = create<CalculatorClientState>((set, get) => {
         ...prefs,
       ]
       set({ unitPreferences: merged })
-      schedule('unit-preferences', 350, () => {
-        void calculatorApi.replaceUnitPreferences(merged).catch((error: unknown) => {
-          toastFailure(t('tools.calculator.sync_failed'))
-          console.warn('[inkstone] Calculator unit preferences sync failed:', error instanceof Error ? error.message : error)
-        })
+      schedule('unit-preferences', 350, async (keepalive) => {
+        try {
+          await calculatorApi.replaceUnitPreferences(merged, keepalive)
+          clearSyncError()
+        } catch (error) {
+          logSyncFailure('unit preferences sync', error, !keepalive)
+        }
       })
     },
 
     flush: () => {
-      for (const timer of timers.values()) window.clearTimeout(timer)
-      timers.clear()
-      if (engine) {
-        void calculatorApi.replaceMemory(engine.snapshot().memory).catch((error: unknown) => {
-          // Unloading a page is not a place to show a toast; the next session re-reads the server copy.
-          console.warn('[inkstone] Calculator memory flush failed:', error instanceof Error ? error.message : error)
-        })
-      }
+      writeLocalSnapshot()
+      void flushPendingJobs(true)
     },
   }
 })

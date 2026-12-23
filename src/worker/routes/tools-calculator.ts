@@ -15,6 +15,8 @@ import {
   uploadCalculatorAsset,
 } from '../tools/calculator/r2'
 import {
+  BackupSchema,
+  CalculatorSettingsSchema,
   DeleteHistoryQuerySchema,
   GraphSessionSchema,
   HistoryEntrySchema,
@@ -24,6 +26,7 @@ import {
   UploadAssetSchema,
 } from '@shared/tools/calculator/schemas'
 import type { CalculatorSettings } from '@shared/tools/calculator/types'
+import { DEFAULT_CALCULATOR_SETTINGS } from '@shared/tools/calculator/contract'
 
 export const toolsCalculatorRoutes = new Hono<AppBindings>()
 
@@ -68,7 +71,19 @@ toolsCalculatorRoutes.get('/settings', async (c) => {
 toolsCalculatorRoutes.put('/settings', async (c) => {
   takeStateBudget(getUserId(c))
   const body = await parseBody(c, UpdateCalculatorSettingsSchema)
-  return c.json({ ok: true, data: await getStore(c).updateSettings(body as Partial<CalculatorSettings>) })
+  const store = getStore(c)
+  const current = await store.getSettings()
+  const merged: CalculatorSettings = {
+    ...DEFAULT_CALCULATOR_SETTINGS,
+    ...current,
+    ...body,
+  }
+  const validation = CalculatorSettingsSchema.safeParse(merged)
+  if (!validation.success) {
+    const issue = validation.error.issues[0]
+    throw ApiError.badRequest(issue ? `${issue.path.join('.')}: ${issue.message}` : 'Validation failed')
+  }
+  return c.json({ ok: true, data: await store.updateSettings(body) })
 })
 
 toolsCalculatorRoutes.get('/history', async (c) => {
@@ -116,6 +131,12 @@ toolsCalculatorRoutes.delete('/memory', async (c) => {
   await getStore(c).clearMemory()
   return c.json({ ok: true })
 })
+toolsCalculatorRoutes.post('/backup', async (c) => {
+  takeStateBudget(getUserId(c))
+  const body = await parseBody(c, BackupSchema)
+  await getStore(c).importBackup(body)
+  return c.json({ ok: true })
+})
 
 toolsCalculatorRoutes.get('/graph', async (c) => {
   return c.json({ ok: true, data: await getStore(c).getGraph() })
@@ -158,7 +179,33 @@ toolsCalculatorRoutes.put('/unit-preferences', async (c) => {
 toolsCalculatorRoutes.get('/assets', async (c) => {
   const kind = c.req.query('kind')
   if (kind && !['graph_png', 'history_txt', 'backup_json'].includes(kind)) throw ApiError.badRequest('Invalid kind')
-  return c.json({ ok: true, data: await getStore(c).listAssets(kind) })
+  const limitRaw = c.req.query('limit')
+  const limit = limitRaw === undefined ? 50 : Number(limitRaw)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw ApiError.badRequest('Invalid limit')
+  const cursorRaw = c.req.query('cursor')
+  let cursor: { createdAt: number; id: string } | undefined
+  if (cursorRaw) {
+    try {
+      const decoded = JSON.parse(atob(cursorRaw)) as { createdAt?: unknown; id?: unknown }
+      if (
+        typeof decoded.createdAt !== 'number'
+        || !Number.isFinite(decoded.createdAt)
+        || typeof decoded.id !== 'string'
+        || !/^[a-z0-9_-]{1,64}$/i.test(decoded.id)
+      ) {
+        throw new Error('Invalid cursor')
+      }
+      cursor = { createdAt: decoded.createdAt, id: decoded.id }
+    } catch {
+      throw ApiError.badRequest('Invalid cursor')
+    }
+  }
+  const assets = await getStore(c).listAssets(kind, cursor, limit)
+  const last = assets[assets.length - 1]
+  if (last && assets.length === limit) {
+    c.header('X-Next-Cursor', btoa(JSON.stringify({ createdAt: last.createdAt, id: last.id })))
+  }
+  return c.json({ ok: true, data: assets })
 })
 
 toolsCalculatorRoutes.post('/assets', async (c) => {

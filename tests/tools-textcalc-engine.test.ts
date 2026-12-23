@@ -122,4 +122,31 @@ describe('text calculator engine', () => {
     const result = evaluate('1 / 3', { precision: 6 })
     expect(result.lines[0]?.value).toBe('0.333333')
   })
+
+  it('detects direct and mutual function recursion', () => {
+    const direct = evaluate('f(x) = f(x)\nf(1)')
+    expect(direct.lines[0]?.error?.code).toBe('cycle')
+    const mutual = evaluate('f(x) = g(x)\ng(x) = f(x)\nf(1)')
+    expect(mutual.lines[0]?.error?.code).toBe('cycle')
+    expect(mutual.lines[1]?.error?.code).toBe('cycle')
+  })
+
+  it('rejects non-finite results and rolls back a failed assignment', () => {
+    const result = evaluate('a = 2\na = 1 / 0\na')
+    expect(result.lines[0]?.value).toBe('2')
+    expect(result.lines[1]?.error?.code).toBe('result_too_large')
+    expect(result.lines[2]?.value).toBe('2')
+    expect(evaluate('a = [1, 2]').lines[0]?.error).toBeDefined()
+  })
+
+  it('blocks reserved functions and oversized results', () => {
+    expect(evaluate('import(2)').lines[0]?.error).toBeDefined()
+    const huge = evaluate('100000!')
+    expect(huge.lines[0]?.error?.code).toBe('result_too_large')
+  })
+
+  it('supports inverse hyperbolic and degree inverse trig in the sandbox', () => {
+    expect(evaluate('asech(0.5)').lines[0]?.error).toBeUndefined()
+    expect(evaluate('asec(2)', { angleMode: 'deg' }).lines[0]?.value).toBe('60')
+  })
 })

@@ -1,3 +1,4 @@
+import type { MessageKey } from '../../locales/en-US'
 import type {
   AngleMode,
   CalculatorMode,
@@ -7,6 +8,8 @@ import type {
   TrigMode,
   WordSize,
 } from './contract'
+
+export type CalculatorMessageKey = Extract<MessageKey, `tools.calculator.${string}`>
 
 export interface RationalValue {
   n: string
@@ -43,8 +46,6 @@ export interface CalculatorDisplayState {
   binaryDigits: boolean[]
   isFToEEnabled: boolean
   angleMode: AngleMode
-  shift: boolean
-  hyp: boolean
 }
 
 export interface HistoryEntry {
@@ -80,6 +81,7 @@ export interface CalculatorSettings {
   defaultView: CalculatorView
   angleMode: AngleMode
   graphTheme: 'light' | 'match_app'
+  graphTrigMode: TrigMode
   graphLineWidth: number
   graphXMin: number
   graphXMax: number
@@ -120,7 +122,7 @@ export interface GraphSession {
 
 export interface UnitCategoryDef {
   id: string
-  nameKey: string
+  nameKey: CalculatorMessageKey
   supportsNegative: boolean
   order: number
 }
@@ -128,8 +130,8 @@ export interface UnitCategoryDef {
 export interface UnitDef {
   id: number
   categoryId: string
-  nameKey: string
-  abbrKey: string
+  nameKey: CalculatorMessageKey
+  abbrKey: CalculatorMessageKey
   order: number
   factor?: number
   isConversionSource?: boolean
@@ -185,9 +187,29 @@ export interface CalculatorAsset {
   createdAt: number
 }
 
+export type GraphFeatureTitleKey =
+  | 'domain'
+  | 'range'
+  | 'zeros'
+  | 'y_intercept'
+  | 'minima'
+  | 'maxima'
+  | 'inflection'
+  | 'vertical_asymptote'
+  | 'horizontal_asymptote'
+  | 'oblique_asymptote'
+  | 'parity'
+  | 'periodicity'
+  | 'monotone'
+
+export type GraphFeatureItem =
+  | string
+  | { kind: 'monotone'; range: string; direction: 'increasing' | 'decreasing' }
+  | { kind: 'parity'; value: 'even' | 'odd' | 'neither' }
+
 export interface GraphFeatureValue {
-  titleKey: string
-  values: string[]
+  titleKey: GraphFeatureTitleKey
+  values: GraphFeatureItem[]
   isText: boolean
 }
 

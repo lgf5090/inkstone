@@ -1,8 +1,8 @@
-import type { MessageKey } from '@shared/locales/en-US'
+import type { CalculatorMessageKey } from '../lib/calc-i18n'
 
 export interface TextCalcTemplate {
   id: string
-  labelKey: MessageKey
+  labelKey: CalculatorMessageKey
   body: string
 }
 
@@ -11,7 +11,6 @@ export const TEXTCALC_TEMPLATES: readonly TextCalcTemplate[] = [
     id: 'basics',
     labelKey: 'tools.calculator.textcalc.example.basics',
     body: [
-      '# Arithmetic follows the usual precedence',
       '1 + 2 * 3',
       '(4 + 6) / 2',
       '2^10',

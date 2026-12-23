@@ -9,6 +9,9 @@ const SCALE = 10n ** BigInt(SCALE_DIGITS)
 const HALF_SCALE = SCALE / 2n
 const TWO_SCALE = SCALE * 2n
 
+export const MAX_RESULT_DIGITS = 10000
+const MAX_FIXED_LN = SCALE * BigInt(MAX_RESULT_DIGITS - SCALE_DIGITS) * 2302585092994045684n / 1000000000000000000n
+
 function scaled(decimal: string): bigint {
   const negative = decimal.startsWith('-')
   const text = negative ? decimal.slice(1) : decimal
@@ -54,7 +57,7 @@ export function fixedToRational(value: bigint): Rational {
 
 export function expValue(value: Rational): Rational {
   const x = rationalToFixed(value)
-  if (x > 10000n * SCALE) throw new RangeError('Overflow')
+  if (x > MAX_FIXED_LN) throw new RangeError('Result too large')
   if (x < -10000n * SCALE) return Rational.zero()
   return fixedToRational(expFixed(x))
 }
@@ -62,6 +65,34 @@ export function expValue(value: Rational): Rational {
 export function lnValue(value: Rational): Rational {
   if (value.n <= 0n) throw new RangeError('Domain error')
   return fixedToRational(lnFixed(rationalToFixed(value)))
+}
+
+function digitCount(value: bigint): number {
+  return value === 0n ? 1 : value.toString().length
+}
+
+function log10Magnitude(value: Rational): number {
+  const numerator = value.n < 0n ? -value.n : value.n
+  const nDigits = digitCount(numerator)
+  const dDigits = digitCount(value.d)
+  const nTop = Number(numerator.toString().slice(0, 15)) / 10 ** Math.min(14, nDigits - 1)
+  const dTop = Number(value.d.toString().slice(0, 15)) / 10 ** Math.min(14, dDigits - 1)
+  return nDigits - 1 - (dDigits - 1) + Math.log10(nTop / dTop)
+}
+
+function ensurePowerBudget(base: Rational, exponent: number): void {
+  if (base.isZero()) return
+  if (base.abs().equals(Rational.one())) return
+  const magnitudeDigits = Math.max(
+    digitCount(base.n < 0n ? -base.n : base.n),
+    digitCount(base.d),
+  )
+  if (Math.abs(exponent) * magnitudeDigits > MAX_RESULT_DIGITS * 2) {
+    throw new RangeError('Result too large')
+  }
+  if (Math.abs(exponent) * Math.abs(log10Magnitude(base)) > MAX_RESULT_DIGITS) {
+    throw new RangeError('Result too large')
+  }
 }
 
 export function log10Value(value: Rational): Rational {
@@ -91,13 +122,17 @@ export function cbrtValue(value: Rational): Rational {
 export function powerValue(base: Rational, exponent: Rational): Rational {
   if (exponent.isInteger()) {
     const power = Number(exponent.n)
-    if (!Number.isSafeInteger(power) || Math.abs(power) > 100000) throw new RangeError('Exponent out of range')
+    if (!Number.isSafeInteger(power) || Math.abs(power) > 100000) throw new RangeError('Result too large')
+    if (base.isZero() && power < 0) throw new RangeError('Division by zero')
+    ensurePowerBudget(base, power)
     return base.powInt(power)
   }
   if (base.n <= 0n) throw new RangeError('Domain error')
   const exponentFixed = rationalToFixed(exponent)
   const logBase = lnFixed(rationalToFixed(base))
-  return fixedToRational(expFixed(mulFixed(exponentFixed, logBase)))
+  const logResult = mulFixed(exponentFixed, logBase)
+  if (logResult > MAX_FIXED_LN || logResult < -MAX_FIXED_LN) throw new RangeError('Result too large')
+  return fixedToRational(expFixed(logResult))
 }
 
 export function rootValue(value: Rational, degree: Rational): Rational {
@@ -176,7 +211,7 @@ export function atanValue(value: Rational, angle: 'rad' | 'deg' | 'grad'): Ratio
 
 export function sinhValue(value: Rational): Rational {
   const x = rationalToFixed(value)
-  if (x > 10000n * SCALE) throw new RangeError('Overflow')
+  if (x > MAX_FIXED_LN || x < -MAX_FIXED_LN) throw new RangeError('Result too large')
   const positive = expFixed(x)
   const negative = expFixed(-x)
   return fixedToRational(divRound(positive - negative, 2n))
@@ -184,7 +219,7 @@ export function sinhValue(value: Rational): Rational {
 
 export function coshValue(value: Rational): Rational {
   const x = rationalToFixed(value)
-  if (x > 10000n * SCALE) throw new RangeError('Overflow')
+  if (x > MAX_FIXED_LN || x < -MAX_FIXED_LN) throw new RangeError('Result too large')
   const positive = expFixed(x)
   const negative = expFixed(-x)
   return fixedToRational(divRound(positive + negative, 2n))
@@ -268,7 +303,8 @@ export function lnFixed(x: bigint): bigint {
 export function sqrtFixed(x: bigint): bigint {
   if (x < 0n) throw new RangeError('Domain error')
   if (x === 0n) return 0n
-  let guess = BigInt(Math.floor(Math.sqrt(Number(x) / Number(SCALE)) * 1e20)) * 10n ** 20n
+  const bits = (x * SCALE).toString(2).length
+  let guess = 1n << BigInt(Math.ceil(bits / 2) + 1)
   if (guess <= 0n) guess = SCALE
   for (let index = 0; index < 100; index++) {
     const next = divRound(guess + divFixed(x, guess), 2n)
@@ -345,7 +381,12 @@ function fromRadiansFixed(x: bigint, angle: 'rad' | 'deg' | 'grad'): bigint {
 export function factorialValue(value: Rational): Rational {
   if (!value.isInteger() || value.isNegative()) throw new RangeError('Domain error')
   const n = Number(value.n)
-  if (!Number.isSafeInteger(n) || n > 100000) throw new RangeError('Overflow')
+  if (!Number.isSafeInteger(n)) throw new RangeError('Result too large')
+  let digits = 0
+  for (let index = 2; index <= n; index++) {
+    digits += Math.log10(index)
+    if (digits > MAX_RESULT_DIGITS) throw new RangeError('Result too large')
+  }
   let result = 1n
   for (let index = 2n; index <= BigInt(n); index++) result *= index
   return new Rational(result)

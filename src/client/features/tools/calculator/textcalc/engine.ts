@@ -1,11 +1,10 @@
 import {
-  acos,
-  asin,
-  atan,
-  cos,
-  evaluate,
   format,
+  isBigNumber,
+  isComplex,
+  isMatrix,
   isUnit,
+  cos,
   parse,
   sin,
   tan,
@@ -40,6 +39,7 @@ export type TextCalcErrorCode =
   | 'undefined_function'
   | 'cycle'
   | 'unit_mismatch'
+  | 'result_too_large'
   | 'evaluate'
 
 export interface TextCalcError {
@@ -91,9 +91,68 @@ interface Definition {
   index: number
   name: string
   node: MathNode
+  bound?: string[]
 }
 
 const NUMBER_PREFIX = /^(-?)(\d+)(\.\d+)?(e[+-]?\d+)?(.*)$/i
+const MAX_AST_NODES = 400
+const MAX_RESULT_TEXT = 240
+const MAX_STRING_LITERAL = 256
+const RESERVED_NAMES = new Set(['import', 'createUnit', 'evaluate', 'parse', 'compile', 'simplify', 'derivative', 'resolve', 'help', 'format', 'print', 'range', 'ones', 'zeros', 'matrix', 'sparse', 'identity', 'diag', 'resize', 'reshape', 'concat', 'flatten', 'kron'])
+const ALLOWED_FUNCTIONS = new Set(['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'sec', 'csc', 'cot', 'asec', 'acsc', 'acot', 'sech', 'csch', 'coth', 'asech', 'acsch', 'acoth', 'sqrt', 'cbrt', 'nthRoot', 'abs', 'sign', 'exp', 'log', 'ln', 'log10', 'log2', 'pow', 'mod', 'floor', 'ceil', 'round', 'fix', 'gcd', 'lcm', 'min', 'max', 'sum', 'mean', 'median', 'factorial', 'gamma', 'combinations', 'permutations', 'number', 'boolean', 'complex', 're', 'im', 'arg', 'conj', 'unit', 'to', 'isNaN', 'isInteger', 'isPositive', 'isNegative', 'equal', 'larger', 'smaller'])
+const ALLOWED_NODE_TYPES = new Set(['ConstantNode', 'SymbolNode', 'OperatorNode', 'ParenthesisNode', 'FunctionNode', 'AssignmentNode', 'FunctionAssignmentNode', 'ConditionalNode', 'RelationalNode'])
+const IDENTIFIER_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/
+
+interface AstValidation {
+  symbol: Set<string>
+  functions: Set<string>
+}
+
+function validateNode(node: MathNode, definedFunctions: Set<string>, state: AstValidation, budget: { count: number }): string | null {
+  budget.count++
+  if (budget.count > MAX_AST_NODES) return 'Expression is too complex'
+  if (!ALLOWED_NODE_TYPES.has(node.type)) return `Unsupported syntax: ${node.type}`
+  if (node.type === 'ConstantNode') {
+    const constant = node as unknown as { value?: unknown }
+    if (typeof constant.value === 'number' && !Number.isFinite(constant.value)) return 'Numeric literal is out of range'
+    if (typeof constant.value === 'string' && constant.value.length > MAX_STRING_LITERAL) return 'String literal is too long'
+  }
+  if (node.type === 'SymbolNode') {
+    const symbol = (node as SymbolNode).name
+    if (!IDENTIFIER_PATTERN.test(symbol)) return `Invalid symbol: ${symbol}`
+    if (RESERVED_NAMES.has(symbol)) return `Function is not allowed: ${symbol}`
+    state.symbol.add(symbol)
+  }
+  if (node.type === 'FunctionNode') {
+    const fn = node as unknown as { fn?: unknown; name?: string; args?: MathNode[] }
+    const fnNode = typeof fn.fn === 'object' && fn.fn !== null ? fn.fn as MathNode : null
+    if (!fnNode || fnNode.type !== 'SymbolNode') return 'Unsupported function call'
+    const name = (fnNode as SymbolNode).name
+    if (!ALLOWED_FUNCTIONS.has(name) && !definedFunctions.has(name)) return `Function is not allowed: ${name}`
+    state.functions.add(name)
+    for (const arg of fn.args ?? []) {
+      const issue = validateNode(arg, definedFunctions, state, budget)
+      if (issue) return issue
+    }
+    return null
+  }
+  if (node.type === 'AssignmentNode') {
+    const assignment = node as unknown as AssignmentNode
+    const target = assignment.name
+    if (!IDENTIFIER_PATTERN.test(target) || RESERVED_NAMES.has(target) || ALLOWED_FUNCTIONS.has(target)) return `Invalid assignment target: ${target}`
+    return validateNode(assignment.value, definedFunctions, state, budget)
+  }
+  if (node.type === 'FunctionAssignmentNode') {
+    const definition = node as unknown as FunctionAssignmentNode
+    if (!IDENTIFIER_PATTERN.test(definition.name) || RESERVED_NAMES.has(definition.name) || ALLOWED_FUNCTIONS.has(definition.name)) return `Invalid function name: ${definition.name}`
+    return validateNode(definition.expr, definedFunctions, state, budget)
+  }
+  let issue: string | null = null
+  node.forEach((child) => {
+    if (!issue) issue = validateNode(child, definedFunctions, state, budget)
+  })
+  return issue
+}
 
 function splitLines(text: string): string[] {
   return text.split(/\r?\n/)
@@ -129,37 +188,47 @@ function classify(node: MathNode): { kind: TextCalcLineKind; name?: string; para
   return { kind: 'expression' }
 }
 
-/** Symbols a node reads, with function names and bound parameters left out. */
-function collectSymbols(node: MathNode, bound: Set<string>, symbols: Set<string>): void {
+function collectDependencies(node: MathNode, bound: Set<string>, names: Set<string>): void {
   if (node.type === 'FunctionNode') {
-    const call = node as { args?: MathNode[] }
-    for (const argument of call.args ?? []) collectSymbols(argument, bound, symbols)
+    const call = node as { fn?: MathNode; args?: MathNode[] }
+    if (call.fn?.type === 'SymbolNode') names.add((call.fn as SymbolNode).name)
+    for (const argument of call.args ?? []) collectDependencies(argument, bound, names)
     return
   }
   if (node.type === 'SymbolNode') {
     const symbol = node as SymbolNode
-    if (!bound.has(symbol.name)) symbols.add(symbol.name)
+    if (!bound.has(symbol.name)) names.add(symbol.name)
     return
   }
-  node.forEach((child) => collectSymbols(child, bound, symbols))
+  node.forEach((child) => collectDependencies(child, bound, names))
 }
 
-function readSymbols(node: MathNode, bound: string[] = []): Set<string> {
-  const symbols = new Set<string>()
-  collectSymbols(node, new Set(bound), symbols)
-  return symbols
+function readDependencies(node: MathNode, bound: string[] = []): Set<string> {
+  const names = new Set<string>()
+  collectDependencies(node, new Set(bound), names)
+  return names
 }
 
 /** A line-node graph, so a forward reference can still be told apart from a real cycle. */
 function detectCycles(parsed: ParsedLine[]): Set<number> {
   const definitions: Definition[] = []
   for (const line of parsed) {
-    if (!line.node || line.kind !== 'assignment') continue
-    definitions.push({
-      index: line.index,
-      name: (line.node as unknown as AssignmentNode).name,
-      node: (line.node as unknown as AssignmentNode).value,
-    })
+    if (!line.node) continue
+    if (line.kind === 'assignment') {
+      definitions.push({
+        index: line.index,
+        name: (line.node as unknown as AssignmentNode).name,
+        node: (line.node as unknown as AssignmentNode).value,
+      })
+    } else if (line.kind === 'function') {
+      const definition = line.node as unknown as FunctionAssignmentNode
+      definitions.push({
+        index: line.index,
+        name: definition.name,
+        node: definition.expr,
+        bound: definition.params,
+      })
+    }
   }
 
   const byName = new Map<string, number[]>()
@@ -171,7 +240,7 @@ function detectCycles(parsed: ParsedLine[]): Set<number> {
 
   const edges = new Map<number, number[]>()
   for (const definition of definitions) {
-    const reads = readSymbols(definition.node)
+    const reads = readDependencies(definition.node, definition.bound)
     for (const name of reads) {
       const candidates = byName.get(name)
       if (!candidates?.length) continue
@@ -214,22 +283,24 @@ function degreesScope(): Record<string, unknown> {
     typeof value === 'number' ? (value * Math.PI) / 180 : value
   )
   const fromRadians = (value: number) => (value * 180) / Math.PI
+  const inverse = (fn: (value: number) => number) => (value: number) => {
+    const result = fn(value)
+    return typeof result === 'number' ? fromRadians(result) : result
+  }
   return {
     sin: (value: unknown) => sin(toRadians(value) as number),
     cos: (value: unknown) => cos(toRadians(value) as number),
     tan: (value: unknown) => tan(toRadians(value) as number),
-    asin: (value: number) => {
-      const result = asin(value)
-      return typeof result === 'number' ? fromRadians(result) : result
-    },
-    acos: (value: number) => {
-      const result = acos(value)
-      return typeof result === 'number' ? fromRadians(result) : result
-    },
-    atan: (value: number) => {
-      const result = atan(value)
-      return typeof result === 'number' ? fromRadians(result) : result
-    },
+    sec: (value: unknown) => 1 / cos(toRadians(value) as number),
+    csc: (value: unknown) => 1 / sin(toRadians(value) as number),
+    cot: (value: unknown) => 1 / tan(toRadians(value) as number),
+    asin: inverse((value) => Math.asin(value)),
+    acos: inverse((value) => Math.acos(value)),
+    atan: inverse((value) => Math.atan(value)),
+    atan2: (y: number, x: number) => fromRadians(Math.atan2(y, x)),
+    asec: inverse((value) => Math.acos(1 / value)),
+    acsc: inverse((value) => Math.asin(1 / value)),
+    acot: inverse((value) => Math.atan2(1, value)),
   }
 }
 
@@ -320,6 +391,18 @@ export function evaluateDocument(
     }
   })
 
+  const definedFunctions = new Set<string>()
+  for (const line of parsed) {
+    if (line.node?.type === 'FunctionAssignmentNode') definedFunctions.add((line.node as FunctionAssignmentNode).name)
+  }
+  for (const line of parsed) {
+    if (!line.node || line.parseError) continue
+    const issue = validateNode(line.node, definedFunctions, { symbol: new Set(), functions: new Set() }, { count: 0 })
+    if (issue) {
+      line.parseError = { code: 'syntax', detail: issue }
+      line.node = null
+    }
+  }
   const cycles = detectCycles(parsed)
   const scope: Record<string, unknown> = settings.angleMode === 'deg' ? degreesScope() : {}
   const lines: TextCalcLineResult[] = []
@@ -346,8 +429,12 @@ export function evaluateDocument(
     }
 
     try {
-      const value = evaluate(line.code, scope)
-      const classification = line.node ? classify(line.node) : { kind: 'expression' as const }
+      if (!line.node) throw new Error('Missing expression')
+      const assignmentName = line.kind === 'assignment' ? (line.node as AssignmentNode).name : null
+      const hadPrevious = assignmentName !== null && Object.hasOwn(scope, assignmentName)
+      const previousValue = hadPrevious && assignmentName !== null ? scope[assignmentName] : undefined
+      const value = line.node.compile().evaluate(scope)
+      const classification = classify(line.node)
       if (classification.kind === 'function') {
         const definition = line.node as FunctionAssignmentNode
         const rendered = `${definition.name}(${definition.params.join(', ')})`
@@ -363,7 +450,39 @@ export function evaluateDocument(
         evaluatedCount += 1
         continue
       }
+      const complexFinite = isComplex(value) && Number.isFinite(value.re) && Number.isFinite(value.im)
+      const bigNumberFinite = isBigNumber(value) && value.isFinite()
+      const scalar = typeof value === 'number'
+        ? Number.isFinite(value)
+        : typeof value === 'string'
+          ? value.length <= MAX_STRING_LITERAL
+          : typeof value === 'boolean' || complexFinite || bigNumberFinite || isUnit(value)
+      const invalidResult = !scalar || isMatrix(value) || Array.isArray(value)
+      if (invalidResult) {
+        if (assignmentName !== null) {
+          if (hadPrevious) scope[assignmentName] = previousValue
+          else delete scope[assignmentName]
+        }
+        lines.push({
+          index: line.index,
+          source: line.source,
+          kind: classification.kind,
+          definedName: classification.name,
+          error: { code: 'result_too_large' },
+        })
+        continue
+      }
       const formatted = formatValue(value, settings)
+      if (formatted.text.length > MAX_RESULT_TEXT) {
+        lines.push({
+          index: line.index,
+          source: line.source,
+          kind: classification.kind,
+          definedName: classification.name,
+          error: { code: 'result_too_large' },
+        })
+        continue
+      }
       lines.push({
         index: line.index,
         source: line.source,

@@ -30,7 +30,7 @@ export function MemoryPanel({
           {values.length > 0 && (
             <button
               type="button"
-              className="rounded-[var(--r-sm)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="min-h-11 rounded-[var(--r-sm)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               onClick={async () => {
                 if (await confirm({
                   title: calcT('tools.calculator.settings.clear_memory'),
@@ -64,13 +64,13 @@ export function MemoryPanel({
                 <button
                   type="button"
                   onClick={() => onRecall(index)}
-                  className="min-w-0 flex-1 truncate px-2 py-1.5 text-left text-[length:var(--text-15)] font-semibold tabular-nums text-[var(--text-primary)]"
+                  className="min-h-11 min-w-0 flex-1 truncate px-2 py-1.5 text-left text-[length:var(--text-15)] font-semibold tabular-nums text-[var(--text-primary)]"
                 >
                   {value}
                 </button>
-                <button type="button" aria-label={calcT('tools.calculator.common.memory_add')} onClick={() => onAdd(index)} className="rounded-[var(--r-xs)] px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">{'M+'}</button>
-                <button type="button" aria-label={calcT('tools.calculator.common.memory_subtract')} onClick={() => onSubtract(index)} className="rounded-[var(--r-xs)] px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">{'M−'}</button>
-                <IconButton label={calcT('tools.calculator.common.delete')} size="xs" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => onClearItem(index)}>
+                <button type="button" aria-label={calcT('tools.calculator.common.memory_add')} onClick={() => onAdd(index)} className="min-h-11 min-w-11 rounded-[var(--r-xs)] px-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">{'M+'}</button>
+                <button type="button" aria-label={calcT('tools.calculator.common.memory_subtract')} onClick={() => onSubtract(index)} className="min-h-11 min-w-11 rounded-[var(--r-xs)] px-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]">{'M−'}</button>
+                <IconButton label={calcT('tools.calculator.common.delete')} size="sm" className="min-h-11 min-w-11" onClick={() => onClearItem(index)}>
                   <Trash2 size={12} />
                 </IconButton>
               </li>

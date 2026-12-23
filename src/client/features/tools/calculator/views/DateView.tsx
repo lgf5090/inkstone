@@ -18,6 +18,18 @@ import {
 import { calcT } from '../lib/calc-i18n'
 import { copyToClipboard } from '../lib/clipboard'
 
+function parseDurationField(value: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return 0
+  const numeric = Number(trimmed)
+  if (!Number.isInteger(numeric) || numeric < 0 || numeric > 100000) return null
+  return numeric
+}
+
+function isDurationFieldInvalid(value: string): boolean {
+  return value.trim() !== '' && parseDurationField(value) === null
+}
+
 export function DateView() {
   const locale = useLocale()
   const [mode, setMode] = useState<'difference' | 'offset'>('difference')
@@ -30,15 +42,16 @@ export function DateView() {
 
   const diff = useMemo(() => difference(from, to, calendar), [from, to, calendar])
   const resultDate = useMemo(() => {
-    const years = Number(duration.years) || 0
-    const months = Number(duration.months) || 0
-    const days = Number(duration.days) || 0
+    const years = parseDurationField(duration.years)
+    const months = parseDurationField(duration.months)
+    const days = parseDurationField(duration.days)
+    if (years === null || months === null || days === null) return null
     return direction === 'add' ? addDuration(start, years, months, days, calendar) : subtractDuration(start, years, months, days, calendar)
   }, [start, duration, direction, calendar])
 
   const copy = (text: string) => {
     void copyToClipboard(text).then((ok) => {
-      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' })
+      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' })
     })
   }
 
@@ -111,6 +124,10 @@ export function DateView() {
                   <Input
                     type="number"
                     inputMode="numeric"
+                    min={0}
+                    max={100000}
+                    step={1}
+                    invalid={isDurationFieldInvalid(duration[key])}
                     value={duration[key]}
                     onChange={(event) => setDuration((current) => ({ ...current, [key]: event.target.value }))}
                   />

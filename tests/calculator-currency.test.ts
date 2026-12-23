@@ -30,7 +30,7 @@ describe('real currency rates', () => {
     expect(convertCurrencyValue(1, 'USD', 'EUR', rates)).toBeCloseTo(1 / 1.1, 12)
     expect(convertCurrencyValue(1, 'EUR', 'USD', rates)).toBeCloseTo(1.1, 12)
     expect(convertCurrencyValue(8, 'CNY', 'USD', rates)).toBeCloseTo(1.1, 12)
-    expect(currencyRatioText('USD', 'EUR', rates)).toBe('1 USD = 0.9091 EUR')
+    expect(currencyRatioText('USD', 'EUR', rates)).toBe('1 USD = 0.909091 EUR')
   })
 
   it('uses Intl for names, symbols and fraction digits', () => {

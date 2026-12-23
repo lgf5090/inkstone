@@ -16,28 +16,40 @@ export function getUnitsForCategory(categoryId: string): UnitDef[] {
   return unitsForCategory(categoryId)
 }
 
+export class UnknownUnitError extends Error {
+  constructor() {
+    super('unknown_unit')
+    this.name = 'UnknownUnitError'
+  }
+}
+
 export function getConversionData(fromUnitId: number, toUnitId: number): ConversionData {
+  const from = UNIT_BY_ID.get(fromUnitId)
+  const to = UNIT_BY_ID.get(toUnitId)
+  if (!from || !to) throw new UnknownUnitError()
+  if (from.categoryId !== to.categoryId) throw new UnknownUnitError()
   if (fromUnitId === toUnitId) return { ratio: 1, offset: 0, offsetFirst: false }
   const explicit = EXPLICIT_CONVERSIONS[fromUnitId]?.[toUnitId]
   if (explicit) return explicit
-  const from = UNIT_BY_ID.get(fromUnitId)
-  const to = UNIT_BY_ID.get(toUnitId)
-  if (!from || !to) return { ratio: 1, offset: 0, offsetFirst: false }
   const fromFactor = from.factor ?? UNIT_FACTORS[from.categoryId]?.[fromUnitId]
   const toFactor = to.factor ?? UNIT_FACTORS[to.categoryId]?.[toUnitId]
-  if (fromFactor === undefined || toFactor === undefined || toFactor === 0) {
-    return { ratio: 1, offset: 0, offsetFirst: false }
+  if (fromFactor === undefined || toFactor === undefined || toFactor === 0 || !Number.isFinite(fromFactor) || !Number.isFinite(toFactor)) {
+    throw new UnknownUnitError()
   }
-  return { ratio: fromFactor / toFactor, offset: 0, offsetFirst: false }
+  const ratio = fromFactor / toFactor
+  if (!Number.isFinite(ratio) || ratio === 0) throw new UnknownUnitError()
+  return { ratio, offset: 0, offsetFirst: false }
 }
 
 export function convertUnitValue(value: number, fromUnitId: number, toUnitId: number): number {
+  if (!Number.isFinite(value)) return Number.NaN
   const data = getConversionData(fromUnitId, toUnitId)
-  return data.offsetFirst ? (value + data.offset) * data.ratio : value * data.ratio + data.offset
+  const converted = data.offsetFirst ? (value + data.offset) * data.ratio : value * data.ratio + data.offset
+  return Number.isFinite(converted) ? converted : Number.NaN
 }
 
 export function roundSignificantDigits(value: number, digits: number): string {
-  if (!Number.isFinite(value)) return '0'
+  if (!Number.isFinite(value)) return '—'
   if (value === 0) return '0'
   if (digits <= 0) {
     const rounded = Math.round(value)
@@ -56,7 +68,8 @@ export function trimTrailingZeros(text: string): string {
 }
 
 export function toScientificNumber(value: number): string {
-  if (!Number.isFinite(value) || value === 0) return '0'
+  if (!Number.isFinite(value)) return '—'
+  if (value === 0) return '0'
   return value.toExponential(Math.max(0, UNIT_MAX_DIGITS - 1)).replace(/\.?0+e/, 'e').replace(/e\+?/, 'e')
 }
 
@@ -72,7 +85,7 @@ export function getNumberDigitsWholeNumberPart(value: number): number {
 }
 
 export function formatConverterValue(value: number, inputText: string, isCurrency: boolean): string {
-  if (!Number.isFinite(value)) return '0'
+  if (!Number.isFinite(value)) return '—'
   if (isCurrency) return trimTrailingZeros(roundSignificantDigits(value, UNIT_MAX_DIGITS))
   const whole = getNumberDigitsWholeNumberPart(value)
   if (whole > UNIT_MAX_DIGITS || (value !== 0 && Math.abs(value) < UNIT_MIN_DECIMAL)) {

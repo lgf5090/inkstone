@@ -7,7 +7,19 @@ import { calcT } from '../lib/calc-i18n'
 import { CalcKey } from './CalcKey'
 
 function errorText(key: string): string {
-  return calcT(`tools.calculator.error.${key}`)
+  switch (key) {
+    case 'divide_by_zero':
+      return calcT('tools.calculator.error.divide_by_zero')
+    case 'overflow':
+      return calcT('tools.calculator.error.overflow')
+    case 'undefined':
+      return calcT('tools.calculator.error.undefined')
+    case 'max_digits':
+      return calcT('tools.calculator.error.max_digits')
+    case 'invalid_input':
+    default:
+      return calcT('tools.calculator.error.invalid_input')
+  }
 }
 
 export function CalcDisplay({
@@ -23,14 +35,13 @@ export function CalcDisplay({
   onMemoryAdd,
   onMemorySubtract,
   onMemoryStore,
-  onTokenClick,
   compact = false,
   allowHistory = true,
 }: {
   display: CalculatorDisplayState
   historyOpen: boolean
   memoryOpen: boolean
-  onToggleHistory: () => void
+  onToggleHistory?: () => void
   onToggleMemory: () => void
   onCopy: () => void
   onPaste: () => void
@@ -39,7 +50,6 @@ export function CalcDisplay({
   onMemoryAdd: () => void
   onMemorySubtract: () => void
   onMemoryStore: () => void
-  onTokenClick?: (index: number) => void
   compact?: boolean
   allowHistory?: boolean
 }) {
@@ -81,7 +91,7 @@ export function CalcDisplay({
               <ClipboardPaste size={14} />
             </IconButton>
           </Tooltip>
-          {allowHistory && (
+          {allowHistory && onToggleHistory && (
             <Tooltip label={calcT('tools.calculator.common.history')}>
               <IconButton label={calcT('tools.calculator.common.history')} size="sm" active={historyOpen} onClick={onToggleHistory}>
                 <History size={14} />
@@ -99,29 +109,20 @@ export function CalcDisplay({
       {display.expressionTokens.length > 0 && (
         <div className="flex min-h-5 items-center justify-end gap-1 overflow-x-auto text-[length:var(--text-12-5)] text-[var(--text-tertiary)]">
           {display.expressionTokens.map((token, index) => (
-            <button
+            <span
               key={`${token.commandIndex}-${index}`}
-              type="button"
-              disabled={!token.editable || !onTokenClick}
-              onClick={() => onTokenClick?.(index)}
-              className={cn(
-                'shrink-0 rounded-[var(--r-xs)] px-0.5 tabular-nums',
-                token.type === 'operand' && token.editable
-                  ? 'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                  : 'cursor-default',
-              )}
+              className="shrink-0 rounded-[var(--r-xs)] px-0.5 tabular-nums"
             >
               {token.text}
-            </button>
+            </span>
           ))}
           {display.parenthesisCount > 0 && <span aria-hidden="true">(</span>}
         </div>
       )}
 
       <div
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
+        role={display.isError ? 'alert' : undefined}
+        aria-live={display.isError ? 'assertive' : undefined}
         className={cn(
           'min-h-[2.4em] overflow-x-auto text-right font-semibold tabular-nums text-[var(--text-primary)]',
           'transition-colors duration-[var(--dur-fast)]',

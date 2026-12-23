@@ -25,15 +25,18 @@ export const CALCULATOR_VIEWS: readonly CalculatorView[] = [
   'settings',
 ]
 
-export const CALCULATOR_MODES: readonly CalculatorMode[] = ['standard', 'scientific', 'programmer']
-
 export const HISTORY_LIMIT = 20
 export const MEMORY_LIMIT = 100
 export const MAX_EQUATIONS = 14
 export const EQUATION_COLOR_COUNT = 14
-export const EQUATION_LINE_WIDTHS = [1, 2, 3, 4] as const
 export const EQUATION_DEFAULT_LINE_WIDTH = 2
 export const GRAPH_DEFAULT_VIEWPORT = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 } as const
+export type TrigMode = 'rad' | 'deg' | 'grad'
+
+export const GRAPH_VIEWPORT_LIMIT = 1e9
+export const GRAPH_VARIABLE_NAME_PATTERN = /^[a-df-wyz]$/
+export const GRAPH_EXPRESSION_VARIABLE_PATTERN = /^[a-zA-Z]$/
+export const GRAPH_VARIABLE_NAMES = 'abcdfghijklmnopqrstuvwyz'.split('')
 
 export const UNIT_MAX_DIGITS = 15
 export const UNIT_OPTIMAL_DIGITS = 7
@@ -45,12 +48,9 @@ export const DATE_MAX_YEAR = 9999
 
 export const EXPRESSION_MAX_LENGTH = 4096
 export const EXPRESSION_MAX_TOKENS = 512
-export const HISTORY_ITEM_MAX_BYTES = 32 * 1024
-export const GRAPH_SESSION_MAX_BYTES = 256 * 1024
 export const BACKUP_MAX_BYTES = 2 * 1024 * 1024
 export const ASSET_PNG_MAX_BYTES = 2 * 1024 * 1024
 export const ASSET_TEXT_MAX_BYTES = 256 * 1024
-export const ASSET_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{7,39}$/
 
 export const CALCULATOR_R2_PREFIX = 'calculator'
 
@@ -88,9 +88,6 @@ export type Radix = (typeof RADICES)[number]
 
 export const ANGLE_MODES = ['deg', 'rad', 'grad'] as const
 export type AngleMode = (typeof ANGLE_MODES)[number]
-
-export const TRIG_MODES = ['rad', 'deg', 'grad'] as const
-export type TrigMode = (typeof TRIG_MODES)[number]
 
 /**
  * Numeric command ids are the reference calculator's own `Command.h` values. Keeping them means a
@@ -247,16 +244,6 @@ export const PROGRAMMER_DIGIT_COMMANDS: readonly number[] = [
   CMD.f,
 ]
 
-export const MEMORY_COMMANDS: readonly number[] = [
-  CMD.memoryClear,
-  CMD.memoryRecall,
-  CMD.memoryStore,
-  CMD.memoryAdd,
-  CMD.memorySubtract,
-]
-
-export const MODE_COMMANDS: readonly number[] = [CMD.modeBasic, CMD.modeScientific, CMD.modeProgrammer]
-
 export const VALID_REPLAY_COMMANDS: ReadonlySet<number> = new Set<number>([
   ...DIGIT_COMMANDS,
   CMD.a,
@@ -362,6 +349,7 @@ export const DEFAULT_CALCULATOR_SETTINGS = {
   defaultView: 'standard' as CalculatorView,
   angleMode: 'deg' as AngleMode,
   graphTheme: 'match_app' as 'light' | 'match_app',
+  graphTrigMode: 'rad' as 'rad' | 'deg' | 'grad',
   graphLineWidth: EQUATION_DEFAULT_LINE_WIDTH,
   graphXMin: GRAPH_DEFAULT_VIEWPORT.xMin,
   graphXMax: GRAPH_DEFAULT_VIEWPORT.xMax,

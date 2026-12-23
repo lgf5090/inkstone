@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { CloudUpload, Copy, Crosshair, Download, RotateCcw, Settings, ZoomIn, ZoomOut } from 'lucide-react'
+import { CloudUpload, Copy, Crosshair, Download, Images, RotateCcw, Settings, ZoomIn, ZoomOut } from 'lucide-react'
 import { parseGraphExpression } from '@shared/tools/calculator/graphing/parser'
 import { analyzeFunction } from '@shared/tools/calculator/graphing/analyze'
-import type { GraphAnalysisResult, GraphEquation, GraphVariable, TrigMode } from '@shared/tools/calculator/types'
+import type { GraphAnalysisResult, GraphEquation, GraphVariable, GraphViewport } from '@shared/tools/calculator/types'
+import { ASSET_PNG_MAX_BYTES, GRAPH_DEFAULT_VIEWPORT, GRAPH_VIEWPORT_LIMIT } from '@shared/tools/calculator/contract'
 import { useBreakpoint, useMediaQuery } from '../../../../lib/hooks'
 import { IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
@@ -16,6 +17,7 @@ import { EquationList } from '../graph/EquationList'
 import { VariablePanel } from '../graph/VariablePanel'
 import { KeyFeaturesPanel } from '../graph/KeyFeaturesPanel'
 import { GraphSettings } from '../graph/GraphSettings'
+import { GraphAssetsPanel } from '../graph/GraphAssetsPanel'
 
 export function GraphView() {
   const graph = useCalculatorStore((state) => state.graph)
@@ -32,9 +34,10 @@ export function GraphView() {
   const [tracing, setTracing] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [featuresOpen, setFeaturesOpen] = useState(false)
+  const [assetsOpen, setAssetsOpen] = useState(false)
   const [analysis, setAnalysis] = useState<GraphAnalysisResult | null>(null)
   const [analysisExpression, setAnalysisExpression] = useState('')
-  const [trigMode, setTrigMode] = useState<TrigMode>('rad')
+  const trigMode = settings.graphTrigMode
 
   const parsed = useMemo(
     () => graph.equations.map((equation) => ({ equation, result: parseGraphExpression(equation.expression) })),
@@ -83,13 +86,26 @@ export function GraphView() {
     updateGraph({ variables: next })
   }
 
+  const persistViewport = (viewport: GraphViewport) => {
+    const clamp = (value: number, fallback: number) => (
+      Number.isFinite(value) ? Math.min(GRAPH_VIEWPORT_LIMIT, Math.max(-GRAPH_VIEWPORT_LIMIT, value)) : fallback
+    )
+    const xMin = clamp(viewport.xMin, GRAPH_DEFAULT_VIEWPORT.xMin)
+    const xMax = clamp(viewport.xMax, GRAPH_DEFAULT_VIEWPORT.xMax)
+    const yMin = clamp(viewport.yMin, GRAPH_DEFAULT_VIEWPORT.yMin)
+    const yMax = clamp(viewport.yMax, GRAPH_DEFAULT_VIEWPORT.yMax)
+    const safe = xMax > xMin && yMax > yMin ? { xMin, xMax, yMin, yMax } : { ...GRAPH_DEFAULT_VIEWPORT }
+    updateGraph({ viewport: safe })
+    void updateSettings({ graphXMin: safe.xMin, graphXMax: safe.xMax, graphYMin: safe.yMin, graphYMax: safe.yMax })
+  }
+
   const zoom = (factor: number) => {
     const viewport = graph.viewport
     const centerX = (viewport.xMin + viewport.xMax) / 2
     const centerY = (viewport.yMin + viewport.yMax) / 2
     const halfX = ((viewport.xMax - viewport.xMin) / 2) * factor
     const halfY = ((viewport.yMax - viewport.yMin) / 2) * factor
-    updateGraph({ viewport: { xMin: centerX - halfX, xMax: centerX + halfX, yMin: centerY - halfY, yMax: centerY + halfY } })
+    persistViewport({ xMin: centerX - halfX, xMax: centerX + halfX, yMin: centerY - halfY, yMax: centerY + halfY })
   }
 
   const analyze = (equation: GraphEquation) => {
@@ -100,9 +116,12 @@ export function GraphView() {
       setFeaturesOpen(true)
       return
     }
-    const target = result.relation && result.relation.left.kind === 'variable' && result.relation.left.name === 'y'
-      ? result.relation.right
-      : result.node
+    if (result.relation && !(result.relation.op === '=' && result.relation.left.kind === 'variable' && result.relation.left.name === 'y')) {
+      setAnalysis({ error: 'could_not_analyze', features: [] })
+      setFeaturesOpen(true)
+      return
+    }
+    const target = result.relation ? result.relation.right : result.node
     setAnalysis(analyzeFunction(target, graph.viewport, variableValues, trigMode))
     setFeaturesOpen(true)
   }
@@ -115,13 +134,16 @@ export function GraphView() {
     const canvas = canvasRef.current
     if (!canvas) return
     canvas.toBlob((blob) => {
-      if (!blob) return
+      if (!blob) {
+        useUi.getState().toast({ title: calcT('tools.calculator.graph.export_failed'), tone: 'danger' })
+        return
+      }
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
       anchor.download = 'calculator-graph.png'
       anchor.click()
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, 'image/png')
   }
 
@@ -129,13 +151,26 @@ export function GraphView() {
     const canvas = canvasRef.current
     if (!canvas) return
     canvas.toBlob((blob) => {
-      if (!blob) return
+      if (!blob) {
+        useUi.getState().toast({ title: calcT('tools.calculator.graph.upload_failed'), tone: 'danger' })
+        return
+      }
+      if (blob.size > ASSET_PNG_MAX_BYTES) {
+        useUi.getState().toast({ title: calcT('tools.calculator.graph.upload_too_large'), tone: 'danger' })
+        return
+      }
       const reader = new FileReader()
+      reader.onerror = () => {
+        useUi.getState().toast({ title: calcT('tools.calculator.graph.upload_failed'), tone: 'danger' })
+      }
       reader.onload = () => {
         const dataBase64 = String(reader.result ?? '')
         void calculatorApi.uploadAsset({ kind: 'graph_png', fileFormat: 'png', dataBase64, metadata: { viewport: graph.viewport } })
-          .then(() => useUi.getState().toast({ title: calcT('tools.calculator.common.save'), tone: 'success' }))
-          .catch((error: unknown) => useUi.getState().toast({ title: error instanceof Error ? error.message : calcT('tools.calculator.sync_failed'), tone: 'danger' }))
+          .then(() => useUi.getState().toast({ title: calcT('tools.calculator.graph.uploaded'), tone: 'success' }))
+          .catch((error: unknown) => useUi.getState().toast({
+            title: error instanceof Error ? error.message : calcT('tools.calculator.graph.upload_failed'),
+            tone: 'danger',
+          }))
       }
       reader.readAsDataURL(blob)
     }, 'image/png')
@@ -144,7 +179,7 @@ export function GraphView() {
   const copyEquations = () => {
     const text = graph.equations.map((equation) => equation.expression).filter(Boolean).join('\n')
     void copyToClipboard(text).then((ok) => {
-      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' })
+      if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' })
     })
   }
 
@@ -163,7 +198,7 @@ export function GraphView() {
           <IconButton label={calcT('tools.calculator.graph.zoom_out')} size="sm" onClick={() => zoom(1.25)}><ZoomOut size={14} /></IconButton>
         </Tooltip>
         <Tooltip label={calcT('tools.calculator.graph.reset_view')}>
-          <IconButton label={calcT('tools.calculator.graph.reset_view')} size="sm" onClick={() => updateGraph({ viewport: { xMin: settings.graphXMin, xMax: settings.graphXMax, yMin: settings.graphYMin, yMax: settings.graphYMax } })}><RotateCcw size={14} /></IconButton>
+          <IconButton label={calcT('tools.calculator.graph.reset_view')} size="sm" onClick={() => persistViewport({ ...GRAPH_DEFAULT_VIEWPORT })}><RotateCcw size={14} /></IconButton>
         </Tooltip>
         <Tooltip label={calcT('tools.calculator.graph.settings')}>
           <IconButton label={calcT('tools.calculator.graph.settings')} size="sm" onClick={() => setSettingsOpen(true)}><Settings size={14} /></IconButton>
@@ -177,6 +212,9 @@ export function GraphView() {
         <Tooltip label={calcT('tools.calculator.graph.copy_equations')}>
           <IconButton label={calcT('tools.calculator.graph.copy_equations')} size="sm" onClick={copyEquations}><Copy size={14} /></IconButton>
         </Tooltip>
+        <Tooltip label={calcT('tools.calculator.graph.assets')}>
+          <IconButton label={calcT('tools.calculator.graph.assets')} size="sm" onClick={() => setAssetsOpen(true)}><Images size={14} /></IconButton>
+        </Tooltip>
       </div>
       <div className={sideBySide ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col'}>
         <div className="min-h-0 min-w-0 flex-1 p-2">
@@ -188,7 +226,7 @@ export function GraphView() {
             lineWidth={settings.graphLineWidth}
             theme={settings.graphTheme}
             tracing={tracing}
-            onViewportChange={(viewport) => updateGraph({ viewport })}
+            onViewportChange={persistViewport}
             onToggleTracing={() => setTracing((value) => !value)}
             onReady={onReady}
           />
@@ -212,14 +250,15 @@ export function GraphView() {
         </aside>
       </div>
       <KeyFeaturesPanel open={featuresOpen} expression={analysisExpression} result={analysis} onClose={() => setFeaturesOpen(false)} />
+      <GraphAssetsPanel open={assetsOpen} onClose={() => setAssetsOpen(false)} />
       <GraphSettings
         open={settingsOpen}
         viewport={graph.viewport}
         trigMode={trigMode}
         lineWidth={settings.graphLineWidth}
         theme={settings.graphTheme}
-        onViewportChange={(viewport) => updateGraph({ viewport })}
-        onTrigModeChange={setTrigMode}
+        onViewportChange={persistViewport}
+        onTrigModeChange={(mode) => { void updateSettings({ graphTrigMode: mode }) }}
         onLineWidthChange={(width) => { void updateSettings({ graphLineWidth: width }) }}
         onThemeChange={(theme) => { void updateSettings({ graphTheme: theme }) }}
         onClose={() => setSettingsOpen(false)}

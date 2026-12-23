@@ -47,8 +47,6 @@ export abstract class CalculatorEngineFormat extends CalculatorEngineBase {
       binaryDigits: this.binaryDigits.slice(),
       isFToEEnabled: this.fToE,
       angleMode: this.angleMode,
-      shift: this.shift,
-      hyp: this.hyp,
     }
   }
 

@@ -1,68 +1,25 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Copy, Eraser, History, Play, Settings, Sparkles, Trash2 } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
 import { Button, IconButton } from '../../../../components/primitives'
-import { Textarea, Segmented, Switch } from '../../../../components/form'
+import { Segmented, Switch } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
-import { Drawer, Menu, Modal, Tooltip, confirm } from '../../../../components/overlay'
+import { Drawer, Modal, Tooltip, confirm } from '../../../../components/overlay'
+import { useLocale } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { calcT } from '../lib/calc-i18n'
 import { copyToClipboard } from '../lib/clipboard'
-import {
-  evaluateDocument,
-  type TextCalcError,
-  type TextCalcErrorCode,
-  type TextCalcEvaluation,
-  type TextCalcLineResult,
-  type TextCalcSettings,
-} from './engine'
-import {
-  TEXTCALC_HISTORY_LIMIT,
-  loadDocument,
-  loadHistory,
-  loadSettings,
-  newHistoryEntry,
-  saveDocument,
-  saveHistory,
-  saveSettings,
-} from './storage'
-import { TEXTCALC_TEMPLATES } from './templates'
-
-const ERROR_KEYS: Record<TextCalcErrorCode, MessageKey> = {
-  syntax: 'tools.calculator.textcalc.error.syntax',
-  undefined_symbol: 'tools.calculator.textcalc.error.undefined_symbol',
-  undefined_function: 'tools.calculator.textcalc.error.undefined_function',
-  cycle: 'tools.calculator.textcalc.error.cycle',
-  unit_mismatch: 'tools.calculator.textcalc.error.unit_mismatch',
-  evaluate: 'tools.calculator.textcalc.error.evaluate',
-}
+import type { TextCalcLineResult } from './engine'
+import { TextCalcEditor } from './TextCalcEditor'
+import { TextCalcMobileResults, TextCalcResults } from './TextCalcResults'
+import { TextCalcTemplateMenu } from './TextCalcTemplateMenu'
+import { lineText, resultsText } from './format'
+import { removeLegacyTextCalcKeys } from './storage'
+import { useTextCalcDocument } from './use-textcalc-document'
 
 const PRECISION_OPTIONS = [6, 8, 10, 12, 14] as const
 
-function errorText(error: TextCalcError): string {
-  const label = calcT(ERROR_KEYS[error.code])
-  return error.detail ? `${label}: ${error.detail}` : label
-}
-
-function lineText(line: TextCalcLineResult): string {
-  if (line.error) return errorText(line.error)
-  if (line.kind === 'comment') return calcT('tools.calculator.textcalc.comment')
-  return line.value ?? ''
-}
-
-function resultsText(evaluation: TextCalcEvaluation): string {
-  return evaluation.lines
-    .filter((line) => line.kind !== 'empty')
-    .map((line) => {
-      const text = lineText(line)
-      return text ? `${line.index + 1}: ${text}` : ''
-    })
-    .filter(Boolean)
-    .join('\n')
-}
-
-function timestamp(value: number): string {
-  return new Intl.DateTimeFormat(undefined, {
+function timestamp(value: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale === 'zh-CN' ? 'zh-CN' : 'en-US', {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -71,111 +28,39 @@ function timestamp(value: number): string {
 }
 
 export function TextCalcView() {
-  const [text, setText] = useState(loadDocument)
-  const [settings, setSettings] = useState(loadSettings)
-  const [history, setHistory] = useState(loadHistory)
-  const [evaluation, setEvaluation] = useState(() => evaluateDocument(loadDocument(), loadSettings()))
+  const locale = useLocale()
+  const {
+    text,
+    setText,
+    settings,
+    updateSettings,
+    history,
+    clearHistory: clearStoredHistory,
+    removeHistory,
+    evaluation,
+    pending,
+    runError,
+    commitEvaluation,
+    applyDocument,
+  } = useTextCalcDocument()
   const [cursorLine, setCursorLine] = useState(1)
   const [examplesOpen, setExamplesOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const gutterRef = useRef<HTMLDivElement>(null)
   const railRef = useRef<HTMLDivElement>(null)
   const examplesAnchor = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setEvaluation(evaluateDocument(text, settings))
-      saveDocument(text)
-    }, 140)
-    return () => window.clearTimeout(timer)
-  }, [text, settings])
-
-  useEffect(() => {
-    // A bulk insert settles its caret after the input event, so the line is read once the browser owns it.
-    const timer = window.setTimeout(() => {
-      const editor = editorRef.current
-      if (!editor) return
-      const before = editor.value.slice(0, editor.selectionStart ?? 0)
-      setCursorLine(before.split('\n').length)
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [text])
-
-  const updateSettings = (patch: Partial<TextCalcSettings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch }
-      saveSettings(next)
-      return next
-    })
-  }
-
-  const recordHistory = (nextText: string, result: TextCalcEvaluation) => {
-    if (!nextText.trim() || result.limit || !result.lastValue) return
-    setHistory((current) => {
-      if (current[0]?.text === nextText) return current
-      const next = [newHistoryEntry(nextText, result.lastValue!.text), ...current].slice(0, TEXTCALC_HISTORY_LIMIT)
-      saveHistory(next)
-      return next
-    })
-  }
-
-  const commitEvaluation = () => {
-    const current = editorRef.current?.value ?? text
-    const result = evaluateDocument(current, settings)
-    setEvaluation(result)
-    saveDocument(current)
-    recordHistory(current, result)
-  }
-
-  const applyDocument = (nextText: string) => {
-    setText(nextText)
-    const result = evaluateDocument(nextText, settings)
-    setEvaluation(result)
-    saveDocument(nextText)
-    setCursorLine(1)
-    requestAnimationFrame(() => editorRef.current?.focus())
-  }
+    removeLegacyTextCalcKeys()
+  }, [])
 
   const syncCursor = () => {
     const editor = editorRef.current
     if (!editor) return
     const before = editor.value.slice(0, editor.selectionStart ?? 0)
     setCursorLine(before.split('\n').length)
-  }
-
-  const syncScroll = () => {
-    const editor = editorRef.current
-    if (!editor) return
-    if (gutterRef.current) gutterRef.current.scrollTop = editor.scrollTop
-    if (railRef.current) railRef.current.scrollTop = editor.scrollTop
-  }
-
-  const insertTab = () => {
-    const editor = editorRef.current
-    if (!editor) return
-    const start = editor.selectionStart ?? 0
-    const end = editor.selectionEnd ?? start
-    const next = `${editor.value.slice(0, start)}  ${editor.value.slice(end)}`
-    setText(next)
-    requestAnimationFrame(() => {
-      editor.selectionStart = start + 2
-      editor.selectionEnd = start + 2
-      syncCursor()
-    })
-  }
-
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Tab') {
-      event.preventDefault()
-      insertTab()
-      return
-    }
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-      window.setTimeout(commitEvaluation, 0)
-    }
   }
 
   const copyResults = () => {
@@ -210,6 +95,7 @@ export function TextCalcView() {
       if (!accepted) return
     }
     applyDocument(body)
+    setCursorLine(1)
     useUi.getState().toast({ title: calcT('tools.calculator.textcalc.example.loaded'), tone: 'success' })
   }
 
@@ -222,21 +108,12 @@ export function TextCalcView() {
       tone: 'danger',
     })
     if (!accepted) return
-    setHistory([])
-    saveHistory([])
-  }
-
-  const removeHistory = (id: string) => {
-    setHistory((current) => {
-      const next = current.filter((entry) => entry.id !== id)
-      saveHistory(next)
-      return next
-    })
+    clearStoredHistory()
   }
 
   const sourceLines = text.split(/\r?\n/)
   const lineCount = Math.max(1, sourceLines.length)
-  const selected = evaluation.lines[cursorLine - 1]
+  const selected: TextCalcLineResult | undefined = evaluation.lines[cursorLine - 1]
   const selectedText = selected && selected.kind !== 'empty'
     ? lineText(selected)
     : calcT('tools.calculator.textcalc.none')
@@ -244,37 +121,15 @@ export function TextCalcView() {
   const lastDetail = evaluation.lastValue ? evaluation.lines[evaluation.lastValue.line]?.detail : undefined
   const canCopy = Boolean(evaluation.lastValue)
 
-  const railRow = (line: TextCalcLineResult) => {
-    if (line.kind === 'empty') return <div key={line.index} className="h-[22px]" />
-    const content = lineText(line)
-    const tone = line.error
-      ? 'text-[var(--danger)]'
-      : line.kind === 'comment'
-        ? 'text-[var(--text-quaternary)]'
-        : line.kind === 'function'
-          ? 'text-[var(--text-tertiary)] italic'
-          : 'text-[var(--text-primary)] font-medium'
-    return (
-      <div
-        key={line.index}
-        data-testid={`textcalc-line-${line.index}`}
-        title={line.error?.detail ?? line.detail ?? content}
-        className={`flex h-[22px] items-center justify-end gap-1 overflow-hidden border-b border-[var(--border-subtle)] px-2 text-right font-mono text-[length:var(--text-11)] tabular-nums ${tone}`}
-      >
-        <span className="truncate">{content}</span>
-      </div>
-    )
-  }
-
   return (
-    <div data-testid="textcalc-root" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--bg-base)]">
+    <div data-testid="textcalc-root" aria-busy={pending} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--bg-base)]">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="min-w-0">
           <h1 className="text-[length:var(--text-15)] font-semibold text-[var(--text-primary)]">
             {calcT('tools.calculator.textcalc.title')}
           </h1>
           <p className="mt-0.5 hidden text-[length:var(--text-11)] text-[var(--text-tertiary)] sm:block">
-            {calcT('tools.calculator.textcalc.note')}
+            {calcT('tools.calculator.textcalc.note')} · {calcT('tools.calculator.textcalc.local_only')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1">
@@ -347,73 +202,28 @@ export function TextCalcView() {
         </div>
       )}
 
+      {runError && (
+        <div role="alert" className="shrink-0 border-b border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+          {calcT(runError === 'timeout' ? 'tools.calculator.textcalc.evaluation_timeout' : 'tools.calculator.textcalc.evaluation_failed')}
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <div
-            ref={gutterRef}
-            aria-hidden="true"
-            className="hidden w-10 shrink-0 overflow-hidden border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] py-2 font-mono text-[length:var(--text-11)] leading-[22px] text-[var(--text-quaternary)] sm:block"
-          >
-            {Array.from({ length: lineCount }, (_unused, index) => (
-              <div key={index} className="h-[22px] pr-2 text-right tabular-nums">
-                {index + 1}
-              </div>
-            ))}
-          </div>
-          <Textarea
-            ref={editorRef}
-            data-testid="textcalc-editor"
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value)
+          <TextCalcEditor
+            editorRef={editorRef}
+            gutterRef={gutterRef}
+            text={text}
+            lineCount={lineCount}
+            onChange={setText}
+            onCursorChange={syncCursor}
+            onScrollTop={(top) => {
+              if (railRef.current) railRef.current.scrollTop = top
             }}
-            onScroll={syncScroll}
-            onKeyDown={handleKeyDown}
-            onClick={syncCursor}
-            onKeyUp={syncCursor}
-            onSelect={syncCursor}
-            wrap="off"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            aria-label={calcT('tools.calculator.textcalc.editor')}
-            placeholder={calcT('tools.calculator.textcalc.placeholder')}
-            className="h-full min-h-0 w-full resize-none rounded-none border-0 bg-transparent px-2 py-2 font-mono text-[length:var(--text-13)] leading-[22px] whitespace-pre focus:border-0 focus:shadow-none"
           />
-          <div
-            ref={railRef}
-            data-testid="textcalc-results-rail"
-            aria-label={calcT('tools.calculator.textcalc.results')}
-            className="hidden w-[34%] max-w-[280px] shrink-0 overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-sunken)] py-2 md:block"
-          >
-            {evaluation.lines.map(railRow)}
-          </div>
+          <TextCalcResults evaluation={evaluation} railRef={railRef} />
         </div>
-
-        <div data-testid="textcalc-mobile-results" className="max-h-[45%] shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] md:hidden">
-          {evaluation.lines.every((line) => line.kind === 'empty') ? (
-            <p className="px-3 py-4 text-center text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-              {calcT('tools.calculator.textcalc.none')}
-            </p>
-          ) : (
-            evaluation.lines.filter((line) => line.kind !== 'empty').map((line) => (
-              <div key={line.index} className="flex items-start gap-2 border-b border-[var(--border-subtle)] px-3 py-1.5">
-                <span className="w-6 shrink-0 text-right font-mono text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">
-                  {line.index + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-mono text-[length:var(--text-11)] text-[var(--text-tertiary)]">{line.source}</div>
-                  <div className={`truncate font-mono text-[length:var(--text-12)] ${line.error ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'}`}>
-                    {lineText(line)}
-                  </div>
-                  {line.detail && (
-                    <div className="truncate font-mono text-[length:var(--text-10)] text-[var(--text-quaternary)]">{line.detail}</div>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+        <TextCalcMobileResults evaluation={evaluation} />
       </div>
 
       <footer className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -435,18 +245,11 @@ export function TextCalcView() {
         <span className="hidden md:ml-auto md:inline">{calcT('tools.calculator.textcalc.hint')}</span>
       </footer>
 
-      <Menu
+      <TextCalcTemplateMenu
         anchor={examplesAnchor}
         open={examplesOpen}
         onClose={() => setExamplesOpen(false)}
-        align="end"
-        width={220}
-        label={calcT('tools.calculator.textcalc.examples')}
-        items={TEXTCALC_TEMPLATES.map((template) => ({
-          id: template.id,
-          label: calcT(template.labelKey),
-          onSelect: () => { void loadTemplate(template.body) },
-        }))}
+        onSelect={(body) => { void loadTemplate(body) }}
       />
 
       <Modal
@@ -506,6 +309,7 @@ export function TextCalcView() {
               label={calcT('tools.calculator.textcalc.settings.bases')}
             />
           </div>
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{calcT('tools.calculator.textcalc.local_only')}</p>
         </div>
       </Modal>
 
@@ -513,7 +317,7 @@ export function TextCalcView() {
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         side="right"
-        width={340}
+        width="min(340px, calc(100vw - 24px))"
         title={calcT('tools.calculator.textcalc.history.title')}
       >
         <div className="flex h-full min-h-0 flex-col">
@@ -537,14 +341,15 @@ export function TextCalcView() {
                 <li key={entry.id} className="group flex items-start gap-1 rounded-[var(--r-sm)] hover:bg-[var(--bg-hover)]">
                   <button
                     type="button"
-                    className="min-w-0 flex-1 px-2 py-1.5 text-left"
+                    className="min-h-11 min-w-0 flex-1 px-2 py-1.5 text-left"
                     onClick={() => {
                       applyDocument(entry.text)
+                      setCursorLine(1)
                       setHistoryOpen(false)
                     }}
                   >
                     <span className="block truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                      {timestamp(entry.at)} · {calcT('tools.calculator.textcalc.history.lines', { count: entry.lines })}
+                      {timestamp(entry.at, locale)} · {calcT('tools.calculator.textcalc.history.lines', { count: entry.lines })}
                     </span>
                     <span className="block truncate font-mono text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
                       {entry.summary}
@@ -552,11 +357,11 @@ export function TextCalcView() {
                   </button>
                   <IconButton
                     label={calcT('tools.calculator.textcalc.history.delete')}
-                    size="xs"
-                    className="mt-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    size="sm"
+                    className="mt-1 min-h-11 min-w-11"
                     onClick={() => removeHistory(entry.id)}
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={13} />
                   </IconButton>
                 </li>
               ))}

@@ -1,4 +1,5 @@
-import { Input, Slider } from '../../../../components/form'
+import { Slider } from '../../../../components/form'
+import { NumericField } from '../components/NumericField'
 import type { GraphVariable } from '@shared/tools/calculator/types'
 import { calcT } from '../lib/calc-i18n'
 
@@ -28,15 +29,12 @@ export function VariablePanel({
                 onChange={(value) => onChange(variable.name, { value })}
                 className="min-w-0 flex-1"
               />
-              <Input
-                type="number"
-                value={String(variable.value)}
-                aria-label={calcT('tools.calculator.graph.value')}
-                className="h-7 w-20 text-right text-[length:var(--text-12)] md:h-7"
-                onChange={(event) => {
-                  const value = Number(event.target.value)
-                  if (Number.isFinite(value)) onChange(variable.name, { value })
-                }}
+              <NumericField
+                value={variable.value}
+                label={calcT('tools.calculator.graph.value')}
+                validate={(value) => value >= variable.min && value <= variable.max}
+                className="h-11 w-20 text-right text-[length:var(--text-12)] md:h-11"
+                onCommit={(value) => onChange(variable.name, { value })}
               />
             </div>
             <details className="pl-7">
@@ -45,14 +43,30 @@ export function VariablePanel({
                 {(['min', 'max', 'step'] as const).map((key) => (
                   <label key={key} className="space-y-0.5">
                     <span className="block text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{calcT(`tools.calculator.graph.${key}`)}</span>
-                    <Input
-                      type="number"
-                      value={String(variable[key])}
-                      aria-label={calcT(`tools.calculator.graph.${key}`)}
-                      className="h-7 text-[length:var(--text-12)] md:h-7"
-                      onChange={(event) => {
-                        const value = Number(event.target.value)
-                        if (Number.isFinite(value)) onChange(variable.name, { [key]: value })
+                    <NumericField
+                      value={variable[key]}
+                      label={calcT(`tools.calculator.graph.${key}`)}
+                      validate={(value) => {
+                        if (!Number.isFinite(value)) return false
+                        if (key === 'step') return value > 0
+                        if (key === 'min') return value < variable.max
+                        return value > variable.min
+                      }}
+                      className="h-11 text-[length:var(--text-12)] md:h-11"
+                      onCommit={(value) => {
+                        if (key === 'min') {
+                          onChange(variable.name, {
+                            min: value,
+                            ...(variable.value < value ? { value } : {}),
+                          })
+                        } else if (key === 'max') {
+                          onChange(variable.name, {
+                            max: value,
+                            ...(variable.value > value ? { value } : {}),
+                          })
+                        } else {
+                          onChange(variable.name, { step: value })
+                        }
                       }}
                     />
                   </label>

@@ -48,7 +48,6 @@ function tokenize(text: string, mode: CalculatorMode, radix: Radix): PasteToken[
       continue
     }
     if ('+-*/%^'.includes(char)) {
-      if (char === '^' && mode === 'standard') return null
       if (char === '-' && expectOperand) {
         const start = index
         index += 1
@@ -58,7 +57,9 @@ function tokenize(text: string, mode: CalculatorMode, radix: Radix): PasteToken[
           index += 1
         }
         if (index === numberStart) return null
-        tokens.push({ kind: 'number', value: text.slice(start, index) })
+        const signedNumber = text.slice(start, index)
+        if (mode !== 'programmer' && !/^-(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(signedNumber)) return null
+        tokens.push({ kind: 'number', value: signedNumber })
         expectOperand = false
         continue
       }
@@ -109,6 +110,13 @@ export function parsePasteCommands(text: string, mode: CalculatorMode, radix: Ra
     if (!/^-?[0-9a-fA-F]+$/.test(normalized)) return { ok: false, commands: [], errorKey: 'invalid_input' }
     const negative = normalized.startsWith('-')
     const digits = negative ? normalized.slice(1) : normalized
+    if (!digits) return { ok: false, commands: [], errorKey: 'invalid_input' }
+    for (const char of digits) {
+      const digit = Number.parseInt(char, radix)
+      if (!Number.isInteger(digit) || digit < 0 || digit >= radix) {
+        return { ok: false, commands: [], errorKey: 'invalid_input' }
+      }
+    }
     const commands: number[] = []
     for (const char of digits) {
       const upper = char.toUpperCase()
@@ -152,7 +160,9 @@ export function parsePasteCommands(text: string, mode: CalculatorMode, radix: Ra
           commands.push(mode === 'programmer' ? CMD.mod : CMD.percent)
           break
         case '^':
-          commands.push(mode === 'scientific' ? CMD.power : CMD.xor)
+          if (mode === 'scientific') commands.push(CMD.power)
+          else if (mode === 'programmer') commands.push(CMD.xor)
+          else return { ok: false, commands: [], errorKey: 'invalid_input' }
           break
       }
       continue
@@ -172,9 +182,4 @@ export function parsePasteCommands(text: string, mode: CalculatorMode, radix: Ra
   }
   if (depth !== 0) return { ok: false, commands: [], errorKey: 'invalid_input' }
   return { ok: true, commands }
-}
-
-export function validatePasteExpression(text: string, mode: CalculatorMode, radix: Radix = 10): string | null {
-  const result = parsePasteCommands(text, mode, radix)
-  return result.ok ? null : result.errorKey ?? 'invalid_input'
 }

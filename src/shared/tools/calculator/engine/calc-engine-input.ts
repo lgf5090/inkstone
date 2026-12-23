@@ -348,8 +348,6 @@ export abstract class CalculatorEngineInput extends CalculatorEngineFormat {
     this.resetExpression()
     this.errorKey = null
     this.carryBit = 0
-    this.shift = false
-    this.hyp = false
     if (this.mode === 'programmer') {
       this.accumulator = Rational.zero()
       this.updateBinaryDigits()

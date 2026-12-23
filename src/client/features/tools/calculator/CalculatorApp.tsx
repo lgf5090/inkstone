@@ -5,6 +5,7 @@ import { useSearch } from '../../../lib/app-history'
 import { useToolsStore, calculatorViewFromSearch } from '../store'
 import { useCalculatorStore } from './store'
 import { useCalculatorKeyboard } from './lib/keyboard'
+import { calcT } from './lib/calc-i18n'
 import { StandardView } from './views/StandardView'
 import { ScientificView } from './views/ScientificView'
 import { ProgrammerView } from './views/ProgrammerView'
@@ -54,6 +55,9 @@ export function CalculatorApp() {
   const ready = useCalculatorStore((state) => state.ready)
   const boot = useCalculatorStore((state) => state.boot)
   const flush = useCalculatorStore((state) => state.flush)
+  const syncing = useCalculatorStore((state) => state.syncing)
+  const syncError = useCalculatorStore((state) => state.syncError)
+  const retrySync = useCalculatorStore((state) => state.retrySync)
   const booted = useRef(false)
   const initialView = useRef(useToolsStore.getState().activeCalculatorView)
   const view = useToolsStore((state) => state.activeCalculatorView)
@@ -92,6 +96,23 @@ export function CalculatorApp() {
       data-testid="calculator-app-root"
       className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)]"
     >
+      {syncError && (
+        <div role="alert" className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+          <span>{syncError}</span>
+          <button
+            type="button"
+            onClick={() => { void retrySync() }}
+            className="min-h-11 shrink-0 rounded-[var(--r-sm)] px-3 font-medium underline-offset-2 hover:underline"
+          >
+            {calcT('tools.calculator.common.retry')}
+          </button>
+        </div>
+      )}
+      {syncing && (
+        <div role="status" className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3 py-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+          {calcT('tools.calculator.common.loading')}
+        </div>
+      )}
       {ready ? (
         <Suspense fallback={<LoadingBlock />}>
           <ViewRouter />

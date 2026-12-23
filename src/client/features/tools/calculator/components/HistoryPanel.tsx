@@ -27,7 +27,7 @@ export function HistoryPanel({
           {entries.length > 0 && (
             <button
               type="button"
-              className="rounded-[var(--r-sm)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="min-h-11 rounded-[var(--r-sm)] px-2 py-1 text-[length:var(--text-12)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               onClick={async () => {
                 if (await confirm({
                   title: calcT('tools.calculator.settings.clear_history'),
@@ -61,15 +61,15 @@ export function HistoryPanel({
                 <button
                   type="button"
                   onClick={() => onRecall(index)}
-                  className="min-w-0 flex-1 px-2 py-1.5 text-left"
+                  className="min-h-11 min-w-0 flex-1 px-2 py-1.5 text-left"
                 >
                   <span className="block truncate text-[length:var(--text-12)] text-[var(--text-tertiary)]">{entry.expression}</span>
                   <span className="block truncate text-[length:var(--text-16)] font-semibold tabular-nums text-[var(--text-primary)]">{entry.result}</span>
                 </button>
                 <IconButton
                   label={calcT('tools.calculator.common.delete')}
-                  size="xs"
-                  className="mt-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  size="sm"
+                  className="min-h-11 min-w-11"
                   onClick={() => onDelete(entry.id)}
                 >
                   <Trash2 size={12} />

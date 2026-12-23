@@ -78,6 +78,12 @@ async function clearLocalAccountData(): Promise<void> {
   } catch (error) {
     console.warn('[inkstone] Calendar cache cleanup failed:', error instanceof Error ? error.message : error)
   }
+  try {
+    const { clearCalculatorLocalCaches } = await import('../features/tools/calculator/lib/local-cache')
+    clearCalculatorLocalCaches()
+  } catch (error) {
+    console.warn('[inkstone] Calculator cache cleanup failed:', error instanceof Error ? error.message : error)
+  }
   useSession.setState({ status: 'anonymous', user: null, site: null, settings: DEFAULT_SETTINGS, settingsSaveState: 'idle' })
 }
 

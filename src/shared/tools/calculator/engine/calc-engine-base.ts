@@ -45,10 +45,6 @@ export abstract class CalculatorEngineBase {
 
   protected fToE = false
 
-  protected shift = false
-
-  protected hyp = false
-
   protected parenCount = 0
 
   protected history: HistoryEntry[] = []

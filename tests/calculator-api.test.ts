@@ -232,4 +232,77 @@ describe('calculator API', () => {
     })
     expect(upload.status).toBe(400)
   })
+
+  it('merges partial settings updates and rejects inverted viewports', async () => {
+    const partial = await call('PUT', '/api/tools/calculator/settings', { body: { angleMode: 'deg' } })
+    expect(partial.status).toBe(200)
+    const settings = await read<{ data: { angleMode: string; graphTheme: string; graphXMin: number } }>(await call('GET', '/api/tools/calculator/settings'))
+    expect(settings.data.angleMode).toBe('deg')
+    expect(settings.data.graphTheme).toBe('match_app')
+    expect(settings.data.graphXMin).toBe(-10)
+
+    const invalid = await call('PUT', '/api/tools/calculator/settings', { body: { graphXMin: 10, graphXMax: 5 } })
+    expect(invalid.status).toBe(400)
+    const after = await read<{ data: { graphXMin: number; graphXMax: number } }>(await call('GET', '/api/tools/calculator/settings'))
+    expect(after.data.graphXMin).toBe(-10)
+    expect(after.data.graphXMax).toBe(10)
+  })
+
+  it('rejects non-replayable history commands', async () => {
+    const response = await call('POST', '/api/tools/calculator/history', {
+      body: {
+        id: 'hist_bad_cmd',
+        mode: 'standard',
+        expression: '1 + 1 =',
+        result: '2',
+        tokens: [],
+        commands: [999999],
+        radix: 10,
+        createdAt: Date.now(),
+      },
+    })
+    expect(response.status).toBe(400)
+  })
+
+  it('imports a backup atomically and validates asset pagination cursors', async () => {
+    const current = await read<{ data: Record<string, unknown> }>(await call('GET', '/api/tools/calculator/settings'))
+    const backup = {
+      version: 1,
+      exportedAt: Date.now(),
+      settings: current.data,
+      history: [{
+        id: 'hist_backup_1',
+        mode: 'standard',
+        expression: '2 + 2 =',
+        result: '4',
+        tokens: [],
+        commands: [],
+        radix: 10,
+        createdAt: Date.now(),
+      }],
+      memory: [],
+      graph: { equations: [], variables: [], viewport: { xMin: -10, xMax: 10, yMin: -10, yMax: 10 } },
+      unitPreferences: [],
+    }
+    const imported = await call('POST', '/api/tools/calculator/backup', { body: backup })
+    expect(imported.status).toBe(200)
+    const history = await read<{ data: Array<{ id: string }> }>(await call('GET', '/api/tools/calculator/history'))
+    expect(history.data.map((entry) => entry.id)).toEqual(['hist_backup_1'])
+
+    expect((await call('GET', '/api/tools/calculator/assets?limit=0')).status).toBe(400)
+    expect((await call('GET', '/api/tools/calculator/assets?kind=bad')).status).toBe(400)
+    expect((await call('GET', '/api/tools/calculator/assets?cursor=not-base64')).status).toBe(400)
+    expect((await call('GET', '/api/tools/calculator/assets?cursor=eyJpZCI6IjEifQ==')).status).toBe(400)
+  })
+
+  it('rate limits asset uploads per account', async () => {
+    const user = 'user-rate-limit'
+    const body = { kind: 'graph_png', fileFormat: 'png', dataBase64: PNG }
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await call('POST', '/api/tools/calculator/assets', { body, user })
+      expect(response.status).toBe(200)
+    }
+    const limited = await call('POST', '/api/tools/calculator/assets', { body, user })
+    expect(limited.status).toBe(429)
+  })
 })

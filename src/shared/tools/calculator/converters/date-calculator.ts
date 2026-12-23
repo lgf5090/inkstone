@@ -4,6 +4,18 @@ import type { DateDifferenceResult } from '../types'
 export type CalendarSystem = 'gregory' | 'japanese' | 'islamic-umalqura'
 
 const DAY_MS = 86_400_000
+const formatterCache = new Map<string, Intl.DateTimeFormat>()
+const numberFormatCache = new Map<string, Intl.NumberFormat>()
+const calendarMonthCache = new Map<string, number>()
+
+function partsFormatter(calendar: CalendarSystem): Intl.DateTimeFormat {
+  const key = 'parts|' + calendar
+  const cached = formatterCache.get(key)
+  if (cached) return cached
+  const created = new Intl.DateTimeFormat(calendarTag(calendar), { year: 'numeric', month: 'numeric', day: 'numeric', era: 'short', timeZone: 'UTC' })
+  formatterCache.set(key, created)
+  return created
+}
 
 export interface PlainDateParts {
   year: number
@@ -89,8 +101,7 @@ export function calendarParts(iso: string, calendar: CalendarSystem = 'gregory')
   const parts = parseIsoDate(iso)
   if (!parts) return null
   if (calendar === 'gregory') return { year: parts.year, month: parts.month, day: parts.day }
-  const formatter = new Intl.DateTimeFormat(calendarTag(calendar), { year: 'numeric', month: 'numeric', day: 'numeric', era: 'short', timeZone: 'UTC' })
-  const fields = formatter.formatToParts(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)))
+  const fields = partsFormatter(calendar).formatToParts(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)))
   const read = (type: string) => fields.find((field) => field.type === type)?.value ?? ''
   const year = Number(read('year'))
   const month = Number(read('month'))
@@ -100,7 +111,7 @@ export function calendarParts(iso: string, calendar: CalendarSystem = 'gregory')
 }
 
 function calendarPartsAtUtc(value: number, calendar: CalendarSystem): CalendarParts | null {
-  return calendarParts(utcToDate(value) ? toIsoDate(utcToDate(value)) : '', calendar)
+  return calendarParts(toIsoDate(utcToDate(value)), calendar)
 }
 
 function findGregorianForCalendarParts(year: number, month: number, day: number, calendar: CalendarSystem): PlainDateParts | null {
@@ -124,23 +135,31 @@ function findGregorianForCalendarParts(year: number, month: number, day: number,
 }
 
 function calendarMonthLength(year: number, month: number, calendar: CalendarSystem): number {
+  const key = `${calendar}:${year}:${month}` 
+  const cached = calendarMonthCache.get(key)
+  if (cached !== undefined) return cached
+  let length = 28
   for (let day = 30; day >= 28; day--) {
-    if (findGregorianForCalendarParts(year, month, day, calendar)) return day
+    if (findGregorianForCalendarParts(year, month, day, calendar)) {
+      length = day
+      break
+    }
   }
-  return 28
+  calendarMonthCache.set(key, length)
+  return length
 }
 
 function addCalendarMonths(parts: CalendarParts, months: number, calendar: CalendarSystem): CalendarParts {
   const total = parts.year * 12 + (parts.month - 1) + months
   const year = Math.floor(total / 12)
   const month = (total % 12 + 12) % 12 + 1
-  const day = Math.min(parts.day, calendarMonthLength(year, month, calendar))
+  const day = parts.day > 28 ? Math.min(parts.day, calendarMonthLength(year, month, calendar)) : parts.day
   return { year, month, day }
 }
 
 function addCalendarYears(parts: CalendarParts, years: number, calendar: CalendarSystem): CalendarParts {
   const year = parts.year + years
-  const day = Math.min(parts.day, calendarMonthLength(year, parts.month, calendar))
+  const day = parts.day > 28 ? Math.min(parts.day, calendarMonthLength(year, parts.month, calendar)) : parts.day
   return { year, month: parts.month, day }
 }
 
@@ -155,8 +174,10 @@ export function difference(from: string, to: string, calendar: CalendarSystem = 
   const fromParts = parseIsoDate(from)
   const toParts = parseIsoDate(to)
   if (!fromParts || !toParts) return null
-  const start = compareDates(fromParts, toParts) <= 0 ? fromParts : toParts
-  const end = compareDates(fromParts, toParts) <= 0 ? toParts : fromParts
+  const ordered = compareDates(fromParts, toParts) <= 0
+  const start = ordered ? fromParts : toParts
+  const end = ordered ? toParts : fromParts
+  const endUtc = dateToUtc(end)
   const totalDays = daysBetween(start, end)
   if (calendar === 'gregory' || calendar === 'japanese') {
     let years = end.year - start.year
@@ -180,23 +201,29 @@ export function difference(from: string, to: string, calendar: CalendarSystem = 
   if (!startCalendar || !endCalendar) return null
   let years = endCalendar.year - startCalendar.year
   let cursorParts = addCalendarYears(startCalendar, years, calendar)
-  let cursorIso = calendarToIso(cursorParts, calendar)
-  while (!cursorIso || (parseIsoDate(cursorIso) && dateToUtc(parseIsoDate(cursorIso)!) > dateToUtc(end))) {
+  const cursorWithinEnd = (iso: string | null): boolean => {
+    if (!iso) return false
+    const parsed = parseIsoDate(iso)
+    return parsed !== null && dateToUtc(parsed) <= endUtc
+  }
+  let guard = 0
+  while (!cursorWithinEnd(calendarToIso(cursorParts, calendar))) {
     years -= 1
+    guard += 1
+    if (guard > 120 || years < -2) return null
     cursorParts = addCalendarYears(startCalendar, years, calendar)
-    cursorIso = calendarToIso(cursorParts, calendar)
   }
   let months = 0
-  while (true) {
+  while (months < 15) {
     const nextParts = addCalendarMonths(cursorParts, months + 1, calendar)
-    const nextIso = calendarToIso(nextParts, calendar)
-    if (!nextIso || dateToUtc(parseIsoDate(nextIso)!) > dateToUtc(end)) break
+    if (!cursorWithinEnd(calendarToIso(nextParts, calendar))) break
     months += 1
   }
   cursorParts = addCalendarMonths(cursorParts, months, calendar)
-  cursorIso = calendarToIso(cursorParts, calendar)
-  if (!cursorIso) return null
-  const days = daysBetween(parseIsoDate(cursorIso)!, end)
+  const cursorIso = calendarToIso(cursorParts, calendar)
+  const cursorParsed = cursorIso ? parseIsoDate(cursorIso) : null
+  if (!cursorParsed) return null
+  const days = daysBetween(cursorParsed, end)
   return { years, months, days, totalDays, sameDate: totalDays === 0 }
 }
 
@@ -241,13 +268,19 @@ export function formatDate(iso: string, locale: string, calendar: CalendarSystem
   const parts = parseIsoDate(iso)
   if (!parts) return iso
   const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day))
-  const tag = `${locale === 'zh-CN' ? 'zh-CN' : 'en-US'}-u-ca-${calendar}`
-  return new Intl.DateTimeFormat(tag, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(date)
+  const key = `format|${locale}|${calendar}`
+  let formatter = formatterCache.get(key)
+  if (!formatter) {
+    const tag = `${locale === 'zh-CN' ? 'zh-CN' : 'en-US'}-u-ca-${calendar}`
+    formatter = new Intl.DateTimeFormat(tag, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      timeZone: 'UTC',
+    })
+    formatterCache.set(key, formatter)
+  }
+  return formatter.format(date)
 }
 
 export function todayIso(): string {
@@ -258,8 +291,15 @@ export function todayIso(): string {
 
 export function formatDuration(years: number, months: number, days: number, locale: string): string {
   const tag = locale === 'zh-CN' ? 'zh-CN' : 'en-US'
-  const unit = (value: number, name: 'year' | 'month' | 'day'): string =>
-    new Intl.NumberFormat(tag, { style: 'unit', unit: name, unitDisplay: 'long' }).format(value)
+  const unit = (value: number, name: 'year' | 'month' | 'day'): string => {
+    const key = `${tag}|${name}`
+    let formatter = numberFormatCache.get(key)
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(tag, { style: 'unit', unit: name, unitDisplay: 'long' })
+      numberFormatCache.set(key, formatter)
+    }
+    return formatter.format(value)
+  }
   const parts: string[] = []
   if (years) parts.push(unit(years, 'year'))
   if (months) parts.push(unit(months, 'month'))

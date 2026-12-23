@@ -5,8 +5,8 @@ import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { TextCalcView } from '../src/client/features/tools/calculator/textcalc/TextCalcView'
 
-const DOCUMENT_KEY = 'inkstone.tools.textcalc.document'
-const HISTORY_KEY = 'inkstone.tools.textcalc.history'
+const DOCUMENT_KEY = 'inkstone.tools.textcalc.guest.document'
+const HISTORY_KEY = 'inkstone.tools.textcalc.guest.history'
 
 function textareaOf(view: RenderedElement): HTMLTextAreaElement {
   const field = view.container.querySelector('textarea')

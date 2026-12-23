@@ -50,13 +50,26 @@ export function UnitView() {
     const abbr = calcT(unit.abbrKey)
     return name === abbr ? name : `${name} (${abbr})`
   }
-  const value = Number(input || '0') || 0
-  const converted = useMemo(() => convertUnitValue(value, fromId, toId), [value, fromId, toId])
-
+  const parsed = useMemo(() => {
+    if (input === '') return 0
+    if (input === '-' || input === '.' || input === '-.') return null
+    const numeric = Number(input)
+    return Number.isFinite(numeric) ? numeric : null
+  }, [input])
+  const conversion = useMemo(() => {
+    if (parsed === null) return { value: Number.NaN, error: false }
+    try {
+      const value = convertUnitValue(parsed, fromId, toId)
+      return { value, error: !Number.isFinite(value) }
+    } catch {
+      return { value: Number.NaN, error: true }
+    }
+  }, [parsed, fromId, toId])
+  const converted = conversion.value
   const resultText = formatConverterValue(converted, input || '0', false)
   const supplementary = useMemo(
-    () => supplementaryResults(value, categoryId, fromId, category?.supportsNegative ?? false),
-    [value, categoryId, fromId, category?.supportsNegative],
+    () => parsed === null ? [] : supplementaryResults(parsed, categoryId, fromId, category?.supportsNegative ?? false),
+    [parsed, categoryId, fromId, category?.supportsNegative],
   )
 
   const save = (nextFrom: number, nextTo: number) => {
@@ -147,7 +160,7 @@ export function UnitView() {
               <div className="flex items-center gap-1 rounded-[var(--r-md)] bg-[var(--bg-surface)] px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-right text-[length:var(--text-20)] font-semibold tabular-nums text-[var(--text-primary)]">{resultText}</span>
                 <Tooltip label={calcT('tools.calculator.common.copy_result')}>
-                  <IconButton label={calcT('tools.calculator.common.copy_result')} size="sm" onClick={() => { void copyToClipboard(resultText).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.invalid_input'), tone: 'danger' }) }) }}>
+                  <IconButton label={calcT('tools.calculator.common.copy_result')} size="sm" onClick={() => { void copyToClipboard(resultText).then((ok) => { if (!ok) useUi.getState().toast({ title: calcT('tools.calculator.error.copy_failed'), tone: 'danger' }) }) }}>
                     <Copy size={13} />
                   </IconButton>
                 </Tooltip>
@@ -169,10 +182,13 @@ export function UnitView() {
             disabled={!category?.supportsNegative}
             onPress={() => setInput((current) => current.startsWith('-') ? current.slice(1) : `-${current}`)}
           />
-          <CalcKey glyph="0" ariaLabel="0" className="col-span-2" onPress={() => pressDigit('0')} />
+          <CalcKey glyph="0" ariaLabel="0" className="col-span-3" onPress={() => pressDigit('0')} />
           <CalcKey glyph="." ariaLabel={calcT('tools.calculator.common.decimal')} onPress={() => setInput((current) => current.includes('.') ? current : current ? `${current}.` : '0.')} />
-          <CalcKey glyph="=" ariaLabel={calcT('tools.calculator.common.equals')} variant="equals" onPress={() => setInput(resultText)} />
         </div>
+
+        {conversion.error && (
+          <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{calcT('tools.calculator.error.unknown_unit')}</p>
+        )}
 
         {supplementary.length > 0 && (
           <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-3">
