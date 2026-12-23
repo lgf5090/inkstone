@@ -233,4 +233,44 @@ describe('API Tester QuickJS sandbox', () => {
     expect(result.variables.fromRow).toBe('Ada')
     expect(result.logs[0]?.message).toBe('true false {"id":"7","name":"Ada"}')
   })
+
+  it('fails an async pm.test callback instead of reporting it as passed', async () => {
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('async', async () => { pm.expect(1).to.equal(2); });
+        pm.test('sync', () => pm.expect(1).to.equal(1));
+        pm.test.skip('skipped', () => pm.expect(1).to.equal(2));
+      `,
+      context: context(),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.tests.map((test) => [test.name, test.passed, test.skipped === true])).toEqual([
+      ['async', false, false],
+      ['sync', true, false],
+      ['skipped', true, true],
+    ])
+    expect(result.tests[0]?.error).toContain('Async test callbacks are not supported')
+  })
+
+  it('answers a non-JSON response body with a readable error', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'text/html' },
+      body: '<html>not json</html>',
+      durationMs: 1,
+      sizeBytes: 21,
+    }
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('json parse', () => { pm.response.json(); });
+      `,
+      context: ctx,
+    })
+    expect(result.tests[0]?.passed).toBe(false)
+    expect(result.tests[0]?.error).toBe('Response body is not valid JSON')
+  })
 })

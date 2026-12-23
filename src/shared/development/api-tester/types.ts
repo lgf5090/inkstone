@@ -109,6 +109,8 @@ export interface CollectionNode {
 export interface TestResult {
   name: string
   passed: boolean
+  /** A test the script skipped with `pm.test.skip`; it counts as neither passed nor failed. */
+  skipped?: boolean
   error?: string
 }
 

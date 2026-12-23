@@ -106,7 +106,13 @@ const PRELUDE = `(function () {
     sizeBytes: ctx.response.sizeBytes,
     responseTime: ctx.response.durationMs,
     json: function () {
-      if (!parsedReady) { parsed = JSON.parse(ctx.response.body); parsedReady = true; }
+      if (!parsedReady) {
+        // Callers check a content type constantly; a raw SyntaxError from JSON.parse reads like a
+        // sandbox bug rather than "the response is not JSON".
+        try { parsed = JSON.parse(ctx.response.body); }
+        catch (error) { throw new Error('Response body is not valid JSON'); }
+        parsedReady = true;
+      }
       return parsed;
     },
     text: function () { return ctx.response.body; }
@@ -225,8 +231,18 @@ const PRELUDE = `(function () {
     response: response,
     dynamic: ctx.dynamic,
     test: function (name, fn) {
-      try { fn(); tests.push({ name: String(name), passed: true }); }
-      catch (error) { tests.push({ name: String(name), passed: false, error: String(error && error.message ? error.message : error) }); }
+      try {
+        const returned = fn();
+        // QuickJS runs synchronous scripts only: a promise returned here would never settle, so
+        // treating it as passed is the one answer that is certainly wrong.
+        if (returned && typeof returned.then === 'function') {
+          tests.push({ name: String(name), passed: false, skipped: false, error: 'Async test callbacks are not supported in the script sandbox; use synchronous assertions' });
+          return;
+        }
+        tests.push({ name: String(name), passed: true, skipped: false });
+      } catch (error) {
+        tests.push({ name: String(name), passed: false, skipped: false, error: String(error && error.message ? error.message : error) });
+      }
     },
     // QuickJS cannot await a network call the host has to perform, so a script that asks for one is
     // told plainly instead of silently doing nothing.
@@ -234,6 +250,9 @@ const PRELUDE = `(function () {
       throw new Error('pm.sendRequest is not supported inside the browser sandbox');
     },
     expect: expect
+  };
+  pm.test.skip = function (name) {
+    tests.push({ name: String(name), passed: true, skipped: true });
   };
   globalThis.pm = pm;
   globalThis.console = {
