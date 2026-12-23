@@ -16,6 +16,7 @@ import { paramsFromUrl, urlFromParams } from '../lib/url-params'
 import { collectVarNames, type Variable } from '../lib/variables'
 import { AuthEditor } from './AuthEditor'
 import { DescriptionPanel } from './DescriptionPanel'
+import { GraphqlSchemaPanel } from './GraphqlSchemaPanel'
 import { KvEditor } from './KvEditor'
 import { RequestBodyEditor } from './RequestBodyEditor'
 import { RequestMetaBar } from './RequestMetaBar'
@@ -245,6 +246,16 @@ export function RequestBuilder({
               density="sm"
               className="font-mono text-[length:var(--text-12)]"
               onChange={(event) => update({ graphqlOperationName: event.target.value })}
+            />
+            <GraphqlSchemaPanel
+              request={request}
+              variables={variables}
+              onInsert={(field) => {
+                const args = field.args.length > 0 ? `(${field.args.map((arg) => `${arg.name}: $${arg.name}`).join(', ')})` : ''
+                const insertion = `  ${field.name}${args}`
+                const query = request.graphqlQuery.trim()
+                update({ graphqlQuery: query ? `${query}\n${insertion}` : `{\n${insertion}\n}` })
+              }}
             />
           </div>
         )}
