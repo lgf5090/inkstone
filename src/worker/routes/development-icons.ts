@@ -103,6 +103,7 @@ import { importIconFromUrl, storeIconBytes } from '../development/icons/upload-i
 import { pickIconifyIcons, searchIconify } from '../development/icons/iconify'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
+import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -323,6 +324,51 @@ developmentIconsRoutes.post('/assets/:id/derive', async (c) => {
   const body = IconTransformSchema.parse(await readJson<unknown>(c, 16 * 1024))
   const result = await deriveStoredAsset(c, userId(c), c.req.param('id'), body)
   return c.json({ ok: true, data: result }, result.deduped ? 200 : 201)
+})
+
+developmentIconsRoutes.get('/assets/:id/duplicates', async (c) => {
+  readBudget(userId(c))
+  const uid = userId(c)
+  const [current] = await getAssetsByIds(c.env.DB, uid, [c.req.param('id')])
+  if (!current) throw ApiError.notFound('The icon was not found')
+  const { results: rows } = await c.env.DB.prepare(
+    `SELECT id, name, format, width, height, bytes, sha256, view_box, r2_key
+       FROM development_icons_assets
+      WHERE user_id=?1 AND id<>?2
+      ORDER BY created_at DESC LIMIT 200`,
+  ).bind(uid, current.id).all<{ id: string; name: string; format: string; width: number | null; height: number | null; bytes: number; sha256: string; view_box: string | null; r2_key: string }>()
+  const currentName = current.name.trim().toLowerCase()
+  const sameSha: { id: string; name: string; format: string }[] = []
+  const sameName: { id: string; name: string; format: string }[] = []
+  const similar: { id: string; name: string; format: string }[] = []
+  let fingerprint = ''
+  if (current.format === 'svg') {
+    const currentObject = await getIconObject(c.env, current.r2Key)
+    if (currentObject) fingerprint = svgFingerprint(await currentObject.text())
+  }
+  const candidateSvgs = rows.filter((row) => row.format === 'svg' && row.sha256 !== current.sha256).slice(0, 120)
+  const candidatePrints = await Promise.all(candidateSvgs.map(async (row) => {
+    try {
+      const object = await getIconObject(c.env, row.r2_key)
+      return { row, print: object ? svgFingerprint(await object.text()) : '' }
+    } catch (error) {
+      console.warn('[inkstone] duplicate fingerprint failed:', error)
+      return { row, print: '' }
+    }
+  }))
+  const similarIds = new Set<string>()
+  for (const item of candidatePrints) {
+    if (fingerprint && item.print && svgFingerprintsSimilar(fingerprint, item.print)) {
+      similarIds.add(item.row.id)
+      similar.push({ id: item.row.id, name: item.row.name, format: item.row.format })
+    }
+  }
+  for (const row of rows) {
+    const entry = { id: row.id, name: row.name, format: row.format }
+    if (row.sha256 === current.sha256) sameSha.push(entry)
+    if (row.name.trim().toLowerCase() === currentName) sameName.push(entry)
+  }
+  return c.json({ ok: true, data: { sameSha, sameName, similar: similar.slice(0, 40) } })
 })
 
 developmentIconsRoutes.delete('/assets/:id', async (c) => {

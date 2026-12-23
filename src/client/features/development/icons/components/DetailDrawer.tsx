@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Copy, Download, Loader2, Minimize2, Pin, Save, Star, Tag as TagIcon, Trash2 } from 'lucide-react'
 import type { IconAssetDetail, IconCodegenTab, IconCollection, IconOptimizeResult, IconTag } from '@shared/development/icons/types'
 import { buildCodegen } from '@shared/development/icons/codegen'
+import { iconQualityFlags } from '@shared/development/icons/quality'
 import { ICON_PNG_PRESETS } from '@shared/development/icons/limits'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
@@ -12,6 +13,7 @@ import { SelectMenu } from '../../../../components/select-menu'
 import { Drawer } from '../../../../components/overlay'
 import { buildPreviewSvg, downloadBlob, extractSvgParts, inferPreviewMode, pngBlobFromSvg, viewBoxAspect, type PreviewMode } from '../lib/preview'
 import { formatBytes } from '../icons-app-support'
+import { fetchDuplicates } from '../api'
 
 const CODEGEN_TABS: { id: IconCodegenTab; label: string }[] = [
   { id: 'svg', label: 'development.icons.codegen.svg' },
@@ -59,6 +61,19 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [optimizeResult, setOptimizeResult] = useState<{ before: number; after: number } | null>(null)
   const [licenseDraft, setLicenseDraft] = useState('')
   const [sourceDraft, setSourceDraft] = useState('')
+  const [duplicates, setDuplicates] = useState<{ sameSha: { id: string; name: string; format: string }[]; sameName: { id: string; name: string; format: string }[]; similar: { id: string; name: string; format: string }[] } | null>(null)
+  useEffect(() => {
+    setDuplicates(null)
+    if (!detail) return
+    let alive = true
+    const id = detail.id
+    void fetchDuplicates(id).then((result) => {
+      if (alive) setDuplicates(result)
+    }).catch(() => {
+      if (alive) setDuplicates(null)
+    })
+    return () => { alive = false }
+  }, [detail?.id])
 
   useEffect(() => {
     setSize(64)
@@ -90,6 +105,14 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const viewBox = parts?.viewBox ?? detail?.viewBox ?? '0 0 24 24'
   const previewSvg = source ? buildPreviewSvg(source.svg, { size, stroke, color: monoColor ? 'currentColor' : color, mode }) : ''
   const previewHeight = Math.max(8, Math.round(size * viewBoxAspect(viewBox)))
+  const qualityFlags = useMemo(() => detail ? iconQualityFlags({
+    format: detail.format,
+    width: detail.width,
+    height: detail.height,
+    viewBox: detail.viewBox ?? (source ? viewBox : null),
+    bytes: detail.bytes,
+    source: source?.svg,
+  }) : [], [detail, source, viewBox])
 
   useEffect(() => {
     if (!previewSvg) {
@@ -305,6 +328,25 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
                 <Button size="sm" variant="secondary" disabled={busy === 'meta'} onClick={() => void saveMeta()}>{t('development.icons.detail.save_meta')}</Button>
               </div>
             </div>
+
+            {qualityFlags.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {qualityFlags.map((flag) => (
+                  <span key={flag} className="rounded-[var(--r-full)] border border-[var(--warning)] px-2 py-0.5 text-[length:var(--text-10)] text-[var(--warning)]">
+                    {t(`development.icons.quality.${flag}`)}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {duplicates && (duplicates.sameSha.length + duplicates.sameName.length + duplicates.similar.length > 0) && (
+              <div className="space-y-1 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5 text-[length:var(--text-11)]">
+                <div className="font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.quality.duplicates')}</div>
+                {duplicates.sameSha.length > 0 && <p className="text-[var(--text-secondary)]">{t('development.icons.quality.same_sha')}: {duplicates.sameSha.map((entry) => `${entry.name} (${entry.format})`).join(', ')}</p>}
+                {duplicates.sameName.length > 0 && <p className="text-[var(--text-secondary)]">{t('development.icons.quality.same_name')}: {duplicates.sameName.map((entry) => `${entry.name} (${entry.format})`).join(', ')}</p>}
+                {duplicates.similar.length > 0 && <p className="text-[var(--text-secondary)]">{t('development.icons.quality.similar')}: {duplicates.similar.map((entry) => entry.name).join(', ')}</p>}
+              </div>
+            )}
 
             {source && parts && (
               <div className="space-y-1.5">

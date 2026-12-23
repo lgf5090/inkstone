@@ -75,6 +75,10 @@ export function deriveAsset(id: string, options: { mode: 'stroke' | 'fill' | 'mu
   return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/derive`, { method: 'POST', body: options }).then((response) => response.data)
 }
 
+export function fetchDuplicates(id: string): Promise<{ sameSha: { id: string; name: string; format: string }[]; sameName: { id: string; name: string; format: string }[]; similar: { id: string; name: string; format: string }[] }> {
+  return readData(`/assets/${id}/duplicates`)
+}
+
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
   return request<Envelope<{ results: { id: string; ok: boolean; error?: string }[] }>>(`${BASE}/assets/batch`, {
     method: 'POST',
