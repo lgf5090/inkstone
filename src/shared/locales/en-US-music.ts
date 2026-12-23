@@ -376,6 +376,7 @@ export const EN_US_MUSIC = {
   'music.quicksearch.online': 'Online search',
   'music.queue.title': 'Play queue',
   'music.queue.count': 'tracks',
+  'music.queue.continue_failed': 'Could not load more songs from this list, so playback stopped.',
   'music.queue.search': 'Search the queue',
   'music.queue.no_match': 'No matching tracks',
   'music.queue.empty': 'The queue is empty',

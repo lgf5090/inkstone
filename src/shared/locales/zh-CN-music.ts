@@ -376,6 +376,7 @@ export const ZH_CN_MUSIC = {
   'music.quicksearch.online': '在线搜索',
   'music.queue.title': '播放队列',
   'music.queue.count': '首',
+  'music.queue.continue_failed': '在线列表后续歌曲加载失败，已停止续播。',
   'music.queue.search': '搜索播放队列',
   'music.queue.no_match': '没有匹配的歌曲',
   'music.queue.empty': '队列是空的',
