@@ -45,7 +45,7 @@ describe('client SSE streaming', () => {
       { type: 'chunk', text: 'data: b\n\n', sizeBytes: 18 },
       { type: 'end', sizeBytes: 18, durationMs: 40, timing: { ttfbMs: 10, downloadMs: 30, totalMs: 40 } },
     ], [7, 13, 17, 11, 9])
-    const fetchMock = vi.fn(async () => new Response(body, {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(body, {
       headers: { 'content-type': 'application/x-ndjson' },
     }))
     vi.stubGlobal('fetch', fetchMock)

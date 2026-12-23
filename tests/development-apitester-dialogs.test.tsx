@@ -48,7 +48,7 @@ function renderDialog(element: ReactElement): RenderedElement {
   return view
 }
 
-function byButton(root: ParentNode, text: string): HTMLButtonElement {
+function byButton(root: HTMLElement, text: string): HTMLButtonElement {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find(
     (button) => (button.textContent ?? '').trim() === text,
   )
@@ -56,7 +56,7 @@ function byButton(root: ParentNode, text: string): HTMLButtonElement {
   return found
 }
 
-function byLabel(root: ParentNode, text: string): HTMLInputElement | HTMLTextAreaElement {
+function byLabel(root: HTMLElement, text: string): HTMLInputElement | HTMLTextAreaElement {
   const label = [...root.querySelectorAll<HTMLLabelElement>('label')].find(
     (element) => (element.textContent ?? '').trim() === text,
   )
@@ -152,7 +152,7 @@ describe('ApiDocsDialog', () => {
     })
     useApiTesterStore.setState({
       activeWorkspaceId: 'ws-docs',
-      workspaces: [{ id: 'ws-docs', name: 'Docs', color: 'blue', createdAt: 1, updatedAt: 1 }],
+      workspaces: [{ id: 'ws-docs', name: 'Docs', color: 'blue', createdAt: 1, sortOrder: 0 }],
       state,
     })
 

@@ -74,6 +74,7 @@ function mount(): HTMLElement {
       nodes: NODES,
       environments: [],
       globalVariables: [],
+      collectionVariables: [],
       tags: TAGS,
       cookies: [],
       settings: { followRedirects: true, autoPrettify: true, timeoutMs: 30_000, splitDirection: 'vertical', sidebarCollapsed: false },

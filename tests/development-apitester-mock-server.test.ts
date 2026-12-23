@@ -73,7 +73,7 @@ describe('mock store', () => {
     expect(created).toHaveLength(1)
     expect(created[0]).toMatchObject({ name: 'Get user', method: 'GET', path: '/users/:id', enabled: true })
 
-    const updated = await updateMockRoute(env.DB, workspaceId, created[0]!.id, { ...baseInput, workspaceId: undefined as never, name: 'Renamed', enabled: false })
+    const updated = await updateMockRoute(env.DB, workspaceId, created[0]!.id, { ...baseInput, name: 'Renamed', enabled: false })
     expect(updated[0]).toMatchObject({ name: 'Renamed', enabled: false })
     const removed = await deleteMockRoute(env.DB, workspaceId, created[0]!.id)
     expect(removed).toEqual([])
@@ -117,7 +117,7 @@ describe('public mock routes', () => {
     expect((await call(`/mock/${workspaceId}/${token}/orders`)).status).toBe(404)
 
     const routes = await listMockRoutesByToken(workspaceId)
-    await updateMockRoute(env.DB, workspaceId, routes[0]!.id, { ...baseInput, workspaceId: undefined as never, enabled: false })
+    await updateMockRoute(env.DB, workspaceId, routes[0]!.id, { ...baseInput, enabled: false })
     expect((await call(`/mock/${workspaceId}/${token}/users/42`)).status).toBe(404)
   })
 

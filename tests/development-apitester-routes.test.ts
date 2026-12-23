@@ -152,6 +152,7 @@ function stateWith(nodeCount: number): ApiTesterStateData {
     nodes,
     environments: [],
     globalVariables: [],
+    collectionVariables: [],
     tags: [],
     cookies: [],
     settings: {
@@ -322,10 +323,10 @@ describe('history routes', () => {
 
   it('deletes one history entry without touching its sibling', async () => {
     const [workspace] = await workspacesOf()
-    const first = { id: newApiTesterId(), ts: 1, data: { url: 'https://a.example.com' } }
-    first.data = { ...first.data, id: first.id }
-    const second = { id: newApiTesterId(), ts: 2, data: { url: 'https://b.example.com' } }
-    second.data = { ...second.data, id: second.id }
+    const firstId = newApiTesterId()
+    const secondId = newApiTesterId()
+    const first = { id: firstId, ts: 1, data: { id: firstId, url: 'https://a.example.com' } }
+    const second = { id: secondId, ts: 2, data: { id: secondId, url: 'https://b.example.com' } }
     await call('POST', '/history', { workspaceId: workspace!.id, entry: first })
     await call('POST', '/history', { workspaceId: workspace!.id, entry: second })
 

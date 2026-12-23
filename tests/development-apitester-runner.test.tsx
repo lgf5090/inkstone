@@ -67,6 +67,7 @@ function seed(node: CollectionNode): void {
       ],
       environments: [],
       globalVariables: [],
+      collectionVariables: [],
       tags: [],
       cookies: [],
       history: [],
