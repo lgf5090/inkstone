@@ -124,9 +124,22 @@ export interface GithubCommit {
   url: string
 }
 
-export type GithubWarningSource = 'branches' | 'tags' | 'languages' | 'releases' | 'readme' | 'commits'
+export type GithubWarningSource = 'branches' | 'tags' | 'languages' | 'releases' | 'readme' | 'commits' | 'issues' | 'pulls'
 export type GithubWarningCode = 'rate_limited' | 'not_found' | 'upstream'
 export type GithubRepoDetailPart = GithubWarningSource
+
+export interface GithubIssueItem {
+  number: number
+  title: string
+  state: string
+  authorLogin: string
+  authorAvatarUrl: string
+  labels: { name: string; color: string }[]
+  comments: number
+  createdAt: string
+  updatedAt: string
+  htmlUrl: string
+}
 
 export interface GithubWarning {
   source: GithubWarningSource
@@ -147,11 +160,49 @@ export interface GithubRepoDetail {
   branchNames: string[]
   tagNames: string[]
   commits: GithubCommit[]
+  issues: GithubIssueItem[]
+  pulls: GithubIssueItem[]
   readme: string | null
   readmeHtmlUrl: string | null
   warnings: GithubWarning[]
   rateLimited: boolean
   loaded?: GithubRepoDetailPart[]
+}
+
+export interface GithubTreeEntry {
+  path: string
+  type: 'blob' | 'tree' | 'commit'
+  size: number | null
+  sha: string
+}
+
+export interface GithubRepoTree {
+  ref: string
+  entries: GithubTreeEntry[]
+  truncated: boolean
+  total: number
+}
+
+export interface GithubRepoFile {
+  path: string
+  name: string
+  size: number
+  sha: string | null
+  encoding: 'utf8' | 'binary' | 'too_large'
+  content: string | null
+  htmlUrl: string | null
+  downloadUrl: string | null
+}
+
+export interface GithubGistRevision {
+  version: string
+  url: string
+  committedAt: string
+  authorLogin: string
+  authorAvatarUrl: string
+  additions: number
+  deletions: number
+  total: number
 }
 
 export type GithubTimeRange = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'all'
@@ -325,6 +376,21 @@ export interface GithubExportFile {
 
 export interface GithubCapabilities {
   exports: boolean
+  oauthDeviceFlow?: boolean
+}
+
+export interface GithubDeviceFlowStart {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export interface GithubDeviceFlowPoll {
+  pending: boolean
+  slowDown?: boolean
+  account?: GithubAccountView
 }
 
 export interface GithubBootstrapCounts {
@@ -346,6 +412,7 @@ export interface GithubBootstrap {
   mirrors: GithubMirrorSource[]
   accounts: GithubAccountView[]
   apps: GithubTrackedApp[]
+  preferences?: GithubPreferences
   capabilities: GithubCapabilities
   counts?: GithubBootstrapCounts
   truncated?: GithubBootstrapTruncation
@@ -415,6 +482,7 @@ export interface GithubDiscoverResult {
   items: GithubDiscoverItem[]
   verified: boolean
   checked: number
+  unqualifiedFilters?: string[]
 }
 
 export interface GithubTrackedApp {
@@ -436,6 +504,10 @@ export interface GithubTrackedApp {
   checkedAt: number
   createdAt: number
   updatedAt: number
+}
+
+export interface GithubPreferences {
+  autoCheckEnabled: boolean
 }
 
 export interface GithubAppsCheckFailure {

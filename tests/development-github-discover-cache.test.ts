@@ -98,6 +98,20 @@ describe('github discover cache isolation', () => {
     expect(searches).toBe(3)
   })
 
+  it('reports anonymous filters that need release verification instead of ignoring them', async () => {
+    let searches = 0
+    vi.stubGlobal('fetch', vi.fn(async () => searchResult([repo(++searches)])))
+    const actor = identity('user-unqualified')
+    const result = await discoverRepositories(query({ platform: 'windows' }), null, undefined, actor)
+    expect(searches).toBe(0)
+    expect(result.items).toEqual([])
+    expect(result.incomplete).toBe(true)
+    expect(result.unqualifiedFilters).toEqual(['platform'])
+    const store = await searchStoreRepositories(storeParams({ q: 'abc', platform: 'windows' }), null, undefined, actor)
+    expect(store.items).toEqual([])
+    expect(store.unqualifiedFilters).toEqual(['platform'])
+  })
+
   it('includes page size and unambiguous query dimensions in the cache key', async () => {
     let searches = 0
     vi.stubGlobal('fetch', vi.fn(async () => searchResult([repo(++searches)])))

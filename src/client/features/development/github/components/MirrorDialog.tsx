@@ -9,6 +9,7 @@ import { Modal } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
 import { normalizeMirrorUrl } from '../lib/mirror'
+import { loadMirrorProbeCache } from '../prefs'
 
 export function MirrorDialog({
   open,
@@ -18,26 +19,35 @@ export function MirrorDialog({
   onSave,
   onCurrentChange,
   onProbe,
+  autoSelect,
+  onAutoSelectChange,
 }: {
   open: boolean
   onClose: () => void
   mirrors: GithubMirrorSource[]
   currentMirrorId: string
-  onSave: (mirrors: GithubMirrorSource[]) => void
+  onSave: (mirrors: GithubMirrorSource[]) => void | boolean | Promise<void | boolean>
   onCurrentChange: (id: string) => void
   onProbe: (mirrors: readonly GithubMirrorSource[]) => Promise<GithubMirrorProbeResult[]>
+  autoSelect?: boolean
+  onAutoSelectChange?: (enabled: boolean) => void
 }) {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [probing, setProbing] = useState(false)
-  const [probes, setProbes] = useState<Map<string, GithubMirrorProbeResult>>(new Map())
+  const [saving, setSaving] = useState(false)
+  const [probes, setProbes] = useState<Map<string, GithubMirrorProbeResult>>(() => new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
   const errorId = useId()
   const toast = useUi((state) => state.toast)
 
   useEffect(() => {
-    setProbes(new Map())
+    setProbes(new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
   }, [mirrors])
+
+  useEffect(() => {
+    if (open) setProbes(new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
+  }, [open])
 
   const runProbe = async () => {
     if (probing || mirrors.length === 0) return
@@ -64,7 +74,17 @@ export function MirrorDialog({
     return t('development.github.mirrors.probe_network')
   }
 
-  const add = () => {
+  const persist = async (next: GithubMirrorSource[]): Promise<boolean> => {
+    if (saving) return false
+    setSaving(true)
+    try {
+      return (await onSave(next)) !== false
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const add = async () => {
     const trimmedName = name.trim()
     if (!trimmedName) return
     const normalizedUrl = normalizeMirrorUrl(url)
@@ -72,23 +92,25 @@ export function MirrorDialog({
       setError(t('development.github.mirrors.invalid_url'))
       return
     }
-    onSave([...mirrors, {
+    const saved = await persist([...mirrors, {
       id: `gh-mirror-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       name: trimmedName,
       url: normalizedUrl,
       enabled: true,
       createdAt: Date.now(),
     }])
+    if (!saved) return
     setName('')
     setUrl('')
     setError(null)
     toast({ title: t('development.github.mirrors.saved'), tone: 'success' })
   }
 
-  const remove = (id: string) => {
+  const remove = async (id: string) => {
     if (mirrors.length <= 1) return
     const next = mirrors.filter((mirror) => mirror.id !== id)
-    onSave(next)
+    const saved = await persist(next)
+    if (!saved) return
     if (currentMirrorId === id) {
       const fallback = next.find((mirror) => mirror.enabled) ?? next[0]
       if (fallback) onCurrentChange(fallback.id)
@@ -108,12 +130,22 @@ export function MirrorDialog({
         <div className="space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
           <p className="text-[length:var(--text-12)] font-medium">{t('development.github.mirrors.add_new')}</p>
           <Input aria-label={t('development.github.mirrors.name_placeholder')} value={name} onChange={(event) => { setName(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.name_placeholder')} className="h-8" />
-          <Input aria-label={t('development.github.mirrors.url_placeholder')} value={url} onChange={(event) => { setUrl(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.url_placeholder')} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event)) add() }} />
+          <Input aria-label={t('development.github.mirrors.url_placeholder')} value={url} onChange={(event) => { setUrl(event.target.value); setError(null) }} placeholder={t('development.github.mirrors.url_placeholder')} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} className="h-8" onKeyDown={(event) => { if (isImeComposing(event)) return; if (isEnterKey(event) && url.trim() && !saving) { event.preventDefault(); void add() } }} />
           {error && <p id={errorId} className="text-[length:var(--text-11)] text-[var(--danger)]" role="alert">{error}</p>}
-          <Button size="sm" onClick={add} disabled={!name.trim() || !url.trim()}>
+          <Button size="sm" onClick={() => void add()} disabled={saving || !name.trim() || !url.trim()}>
             <Plus size={13} /> {t('development.github.mirrors.add')}
           </Button>
         </div>
+
+        {onAutoSelectChange && (
+          <div className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+            <div className="min-w-0">
+              <p className="text-[length:var(--text-12)] font-medium">{t('development.github.mirrors.auto_select')}</p>
+              <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.mirrors.auto_select_desc')}</p>
+            </div>
+            <Switch checked={autoSelect !== false} onChange={onAutoSelectChange} label={t('development.github.mirrors.auto_select')} />
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -143,7 +175,7 @@ export function MirrorDialog({
                     ) : null}
                   </div>
                 </div>
-                <Switch checked={mirror.enabled} onChange={(enabled) => onSave(mirrors.map((entry) => entry.id === mirror.id ? { ...entry, enabled } : entry))} label={t('development.github.mirrors.toggle_enabled')} />
+                <Switch checked={mirror.enabled} onChange={(enabled) => void persist(mirrors.map((entry) => entry.id === mirror.id ? { ...entry, enabled } : entry))} label={t('development.github.mirrors.toggle_enabled')} />
                 <Button
                   variant={current ? 'primary' : 'secondary'}
                   size="sm"
@@ -156,7 +188,7 @@ export function MirrorDialog({
                   label={mirrors.length > 1 ? t('common.delete') : t('development.github.mirrors.keep_one')}
                   size="sm"
                   disabled={mirrors.length <= 1}
-                  onClick={() => remove(mirror.id)}
+                  onClick={() => void remove(mirror.id)}
                 >
                   <Trash2 size={13} />
                 </IconButton>

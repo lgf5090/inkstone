@@ -31,6 +31,7 @@ export {
 } from './github-store-tags'
 
 export {
+  batchUpsertRepos,
   countCollections,
   countRepos,
   deleteCollection,

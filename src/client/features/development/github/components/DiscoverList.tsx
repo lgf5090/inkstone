@@ -7,6 +7,8 @@ import { Empty, Skeleton } from '../../../../components/feedback'
 import { formatNumber } from '../lib/format'
 import { platformLabel } from './StoreSidebar'
 import { StoreSearchBar } from './StoreSearchBar'
+import { StoreSavedSearchBar } from './StoreSavedSearchBar'
+import type { SavedStoreSearch } from '../lib/saved-filters'
 import { DiscoverCard } from './DiscoverCard'
 
 function chartLabel(result: GithubDiscoverResult | null): string {
@@ -50,6 +52,10 @@ export function DiscoverList({
   onClearAllFilters,
   onCardContextMenu,
   onCardContextKeyDown,
+  savedSearches,
+  onApplySavedSearch,
+  onDeleteSavedSearch,
+  onSaveSavedSearch,
 }: {
   result: GithubDiscoverResult | null
   loading: boolean
@@ -81,6 +87,10 @@ export function DiscoverList({
   onClearAllFilters: () => void
   onCardContextMenu: (item: GithubDiscoverItem, event: React.MouseEvent) => void
   onCardContextKeyDown: (item: GithubDiscoverItem, event: React.KeyboardEvent) => void
+  savedSearches: SavedStoreSearch[]
+  onApplySavedSearch: (search: SavedStoreSearch) => void
+  onDeleteSavedSearch: (id: string) => void
+  onSaveSavedSearch: (name: string) => void
 }) {
   const showEmpty = Boolean(result && result.items.length === 0)
   const updatedLabel = t(GITHUB_UPDATED_OPTIONS.find((option) => option.value === filters.updated)?.labelKey ?? 'development.github.store.updated.any')
@@ -105,7 +115,7 @@ export function DiscoverList({
         <span className="min-w-0 max-w-full truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {query ? t('development.github.store.search_results', { query }) : chartLabel(result)}
         </span>
-        {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
+        {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]" aria-live="polite">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
         {result?.incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.store.search_incomplete')}</span>}
         {loading && result && <Spinner size={12} className="text-[var(--text-quaternary)]" />}
         {result && (
@@ -141,6 +151,7 @@ export function DiscoverList({
             <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[length:var(--text-10)]" onClick={onClearAllFilters}>{t('development.github.store.clear_filters')}</Button>
           </div>
         )}
+        <StoreSavedSearchBar searches={savedSearches} onApply={onApplySavedSearch} onDelete={onDeleteSavedSearch} onSave={onSaveSavedSearch} />
       </div>
 
       {error && result && (

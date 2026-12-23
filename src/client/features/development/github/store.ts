@@ -6,9 +6,11 @@ import type {
   GithubAccountView,
   GithubAppsCheckResult,
   GithubCapabilities,
+  GithubDeviceFlowPoll,
   GithubCollection,
   GithubMirrorProbeResult,
   GithubMirrorSource,
+  GithubPreferences,
   GithubTag,
   GithubTrackedApp,
   RepoBatchPatch,
@@ -39,6 +41,7 @@ export interface GithubStore {
   mirrors: GithubMirrorSource[]
   accounts: GithubAccountView[]
   apps: GithubTrackedApp[]
+  preferences: GithubPreferences
   activeAccountId: string | null
   capabilities: GithubCapabilities
   repoTotal: number
@@ -49,29 +52,32 @@ export interface GithubStore {
   refresh: () => Promise<void>
   loadAllRepos: () => Promise<void>
   loadAllGists: () => Promise<void>
-  upsertTag: (tag: GithubTag) => Promise<void>
-  deleteTag: (id: string) => Promise<void>
-  upsertGistTag: (tag: GithubTag) => Promise<void>
-  deleteGistTag: (id: string) => Promise<void>
+  upsertTag: (tag: GithubTag) => Promise<boolean>
+  deleteTag: (id: string) => Promise<boolean>
+  upsertGistTag: (tag: GithubTag) => Promise<boolean>
+  deleteGistTag: (id: string) => Promise<boolean>
   upsertRepo: (repo: SavedGithubRepo) => Promise<boolean>
-  deleteRepo: (id: string) => Promise<void>
-  batchDeleteRepos: (ids: string[]) => Promise<void>
-  batchUpdateRepos: (ids: string[], patch: RepoBatchPatch) => Promise<void>
-  upsertCollection: (collection: GithubCollection) => Promise<void>
-  deleteCollection: (id: string) => Promise<void>
-  upsertGist: (gist: SavedGist) => Promise<void>
-  patchGist: (id: string, patch: GistMetaPatch) => Promise<void>
-  deleteGist: (id: string) => Promise<void>
-  batchDeleteGists: (ids: string[]) => Promise<void>
-  batchUpdateGists: (ids: string[], patch: GistBatchPatch) => Promise<void>
-  saveMirrors: (mirrors: GithubMirrorSource[]) => Promise<void>
+  batchUpsertRepos: (repos: SavedGithubRepo[]) => Promise<{ saved: number; failed: number }>
+  deleteRepo: (id: string) => Promise<boolean>
+  batchDeleteRepos: (ids: string[]) => Promise<boolean>
+  batchUpdateRepos: (ids: string[], patch: RepoBatchPatch) => Promise<boolean>
+  upsertCollection: (collection: GithubCollection) => Promise<boolean>
+  deleteCollection: (id: string) => Promise<boolean>
+  upsertGist: (gist: SavedGist) => Promise<boolean>
+  patchGist: (id: string, patch: GistMetaPatch) => Promise<boolean>
+  deleteGist: (id: string) => Promise<boolean>
+  batchDeleteGists: (ids: string[]) => Promise<boolean>
+  batchUpdateGists: (ids: string[], patch: GistBatchPatch) => Promise<boolean>
+  saveMirrors: (mirrors: GithubMirrorSource[]) => Promise<boolean>
   probeMirrors: (mirrors: readonly GithubMirrorSource[]) => Promise<GithubMirrorProbeResult[]>
   addAccount: (token: string) => Promise<GithubAccountView>
+  pollDeviceAccount: (deviceCode: string) => Promise<GithubDeviceFlowPoll>
   deleteAccount: (id: string) => Promise<void>
   setActiveAccount: (id: string | null) => void
   upsertApp: (app: GithubTrackedApp) => Promise<void>
   deleteApp: (id: string) => Promise<void>
   checkApps: (ids: string[]) => Promise<GithubAppsCheckResult>
+  savePreferences: (patch: Partial<GithubPreferences>) => Promise<boolean>
 }
 
 export const useGithubStore = create<GithubStore>((set, get) => {
@@ -88,6 +94,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     mirrors: [],
     accounts: [],
     apps: [],
+    preferences: { autoCheckEnabled: true },
     activeAccountId: loadActiveAccountId(),
     capabilities: DEFAULT_CAPABILITIES,
     repoTotal: 0,
@@ -117,6 +124,7 @@ export function clearGithubSessionState(): void {
     mirrors: [],
     accounts: [],
     apps: [],
+    preferences: { autoCheckEnabled: true },
     activeAccountId: null,
     capabilities: DEFAULT_CAPABILITIES,
     repoTotal: 0,

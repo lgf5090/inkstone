@@ -1,307 +1,47 @@
-import {
-  DISCOVER_CACHE_TTL_MS,
-  DISCOVER_VERIFY_LIMIT,
-  GITHUB_DETAIL_TIMEOUT_MS,
-} from '@shared/development/github/limits'
-import { GITHUB_PLATFORM_TOPICS, summarizeRelease, updateState } from '@shared/development/github/platforms'
-import { GITHUB_DISCOVER_CATEGORIES } from '@shared/development/github/types'
+import { DISCOVER_CACHE_TTL_MS, DISCOVER_VERIFY_LIMIT } from '@shared/development/github/limits'
 import type {
   GithubDiscoverCategory,
   GithubDiscoverItem,
   GithubDiscoverQuery,
   GithubDiscoverResult,
   GithubSortKey,
-  GithubTrackedApp,
 } from '@shared/development/github/types'
-import { githubJson } from './github-http'
-import { normalizeLatestStableRelease, searchRepositoriesByQuery } from './github-repos'
 import { ApiError } from '../../lib/errors'
+import { searchRepositoriesByQuery } from './github-repos'
+import {
+  cachedPool,
+  cachedResult,
+  cacheKey,
+  createPool,
+  readPool,
+  writeCache,
+  writePool,
+  type QualifiedPool,
+} from './discover-cache'
+import {
+  buildDiscoverQuery,
+  keepsItem,
+  matchesCategory,
+  needsQualification,
+  needsTrackedFilter,
+  sortedCandidates,
+  unqualifiedFilters,
+  type GithubDiscoverIdentity,
+  type TrackedLookup,
+} from './discover-query'
+import { VERIFY_CONCURRENCY, mapWithConcurrency, verifyItem } from './discover-verify'
 
-const DAY_MS = 24 * 60 * 60 * 1000
-const VERIFY_CONCURRENCY = 8
+export {
+  buildDiscoverQuery,
+  createTrackedLookup,
+  unqualifiedFilters,
+  type GithubDiscoverIdentity,
+  type TrackedLookup,
+} from './discover-query'
+
 const SEARCH_PER_PAGE = 50
 const MAX_SCAN_PAGES = 4
-const MAX_VERIFY_PER_REQUEST = 45
 const MAX_POOL_ITEMS = 100
-const MAX_CACHE_ENTRIES = 24
-const UPDATED_DAYS: Record<Exclude<GithubDiscoverQuery['updated'], 'any'>, number> = { week: 7, month: 30, year: 365 }
-
-export interface TrackedLookup {
-  signature: string
-  byRepoId: Map<string, GithubTrackedApp>
-}
-
-export interface GithubDiscoverIdentity {
-  userId: string
-  accountId: string | null
-  accountUpdatedAt: number
-}
-
-export function createTrackedLookup(apps: readonly GithubTrackedApp[]): TrackedLookup {
-  return {
-    signature: JSON.stringify(apps.map((app) => [app.repoId, app.updatedAt, app.latestTag, app.installedTag, app.updateCheckEnabled, app.skippedTag])),
-    byRepoId: new Map(apps.map((app) => [app.repoId, app])),
-  }
-}
-
-interface CachedResult {
-  value: GithubDiscoverResult
-  expiresAt: number
-}
-
-interface QualifiedPool {
-  items: GithubDiscoverItem[]
-  nextPage: number
-  exhausted: boolean
-  verifyBudget: number
-  checked: number
-  failed: number
-  scanned: number
-  total: number
-  incomplete: boolean
-  expiresAt: number
-}
-
-const resultCache = new Map<string, CachedResult>()
-const poolCache = new Map<string, QualifiedPool>()
-const resultInflight = new Map<string, Promise<GithubDiscoverResult>>()
-const poolInflight = new Map<string, Promise<QualifiedPool>>()
-
-function cacheKey(
-  query: GithubDiscoverQuery,
-  token: string | null,
-  trackedSignature: string,
-  identity: GithubDiscoverIdentity,
-): string {
-  return JSON.stringify([
-    'discover',
-    query.chart,
-    query.platform,
-    query.topic,
-    query.category,
-    query.query,
-    query.language,
-    query.updated,
-    query.tracked,
-    query.installerOnly,
-    query.updateStatus,
-    query.sort,
-    query.order,
-    Boolean(token),
-    identity.userId,
-    identity.accountId,
-    identity.accountUpdatedAt,
-    trackedSignature,
-  ])
-}
-
-function readCache(key: string): GithubDiscoverResult | null {
-  const entry = resultCache.get(key)
-  if (!entry) return null
-  if (entry.expiresAt <= Date.now()) {
-    resultCache.delete(key)
-    return null
-  }
-  return entry.value
-}
-
-function writeCache(key: string, value: GithubDiscoverResult): void {
-  resultCache.delete(key)
-  resultCache.set(key, { value, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
-  while (resultCache.size > MAX_CACHE_ENTRIES) {
-    const oldest = resultCache.keys().next().value
-    if (oldest === undefined) break
-    resultCache.delete(oldest)
-  }
-}
-
-function cachedResult(key: string, load: () => Promise<GithubDiscoverResult>): Promise<GithubDiscoverResult> {
-  const cached = readCache(key)
-  if (cached) return Promise.resolve(cached)
-  const pending = resultInflight.get(key)
-  if (pending) return pending
-  const next = load().finally(() => {
-    if (resultInflight.get(key) === next) resultInflight.delete(key)
-  })
-  resultInflight.set(key, next)
-  return next
-}
-
-function dayString(now: Date): string {
-  return now.toISOString().slice(0, 10)
-}
-
-function daysAgo(now: Date, days: number): string {
-  return dayString(new Date(now.getTime() - days * DAY_MS))
-}
-
-function topicQualifiers(query: GithubDiscoverQuery): string[] {
-  const parts: string[] = []
-  const platformTopic = GITHUB_PLATFORM_TOPICS[query.platform]
-  if (platformTopic) parts.push(`topic:${platformTopic}`)
-  if (query.topic) parts.push(`topic:${query.topic}`)
-  const categoryTopic = GITHUB_DISCOVER_CATEGORIES.find((entry) => entry.value === query.category)?.queryTopic
-  if (categoryTopic && !parts.includes(`topic:${categoryTopic}`)) parts.push(`topic:${categoryTopic}`)
-  return parts
-}
-
-export function buildDiscoverQuery(
-  query: GithubDiscoverQuery,
-  now = new Date(),
-): { q: string; sort: 'stars' | 'updated' | 'forks' | null; order: 'asc' | 'desc' } {
-  const filters: string[] = []
-  if (query.language.trim()) filters.push(`language:${query.language.trim()}`)
-  if (query.updated !== 'any') filters.push(`pushed:>=${daysAgo(now, UPDATED_DAYS[query.updated])}`)
-  if (query.query.trim()) {
-    const parts = [`${query.query.trim()} in:name,description`, 'fork:false', 'archived:false', ...topicQualifiers(query), ...filters]
-    return {
-      q: parts.join(' '),
-      sort: query.sort === 'best-match' ? null : query.sort,
-      order: query.order,
-    }
-  }
-  const parts: string[] = ['fork:false', 'archived:false']
-  if (query.chart === 'trending') {
-    parts.push('stars:>50', `pushed:>=${daysAgo(now, 30)}`)
-  } else if (query.chart === 'releases') {
-    parts.push('stars:>10', `pushed:>=${daysAgo(now, 14)}`)
-  } else {
-    parts.push('stars:>1000', `created:<=${daysAgo(now, 180)}`, `pushed:>=${daysAgo(now, 365)}`)
-  }
-  parts.push(...topicQualifiers(query), ...filters)
-  return {
-    q: parts.join(' '),
-    sort: query.chart === 'releases' ? 'updated' : 'stars',
-    order: 'desc',
-  }
-}
-
-function categoryTopics(category: GithubDiscoverCategory): readonly string[] {
-  const entry = GITHUB_DISCOVER_CATEGORIES.find((candidate) => candidate.value === category)
-  return entry?.topics ?? []
-}
-
-function matchesCategory(item: GithubDiscoverItem, category: GithubDiscoverCategory): boolean {
-  if (category === 'all') return true
-  const wanted = categoryTopics(category)
-  if (wanted.length === 0) return true
-  return item.repo.topics.some((topic) => wanted.includes(topic.toLowerCase()))
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  mapper: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor
-      cursor += 1
-      results[index] = await mapper(items[index]!)
-    }
-  })
-  await Promise.all(workers)
-  return results
-}
-
-async function verifyItem(
-  item: GithubDiscoverItem,
-  platform: GithubDiscoverQuery['platform'],
-  token: string | null,
-): Promise<{ item: GithubDiscoverItem; ok: boolean }> {
-  const parsed = item.repo.fullName.split('/')
-  if (parsed.length !== 2) return { item, ok: false }
-  try {
-    const { data } = await githubJson<unknown[]>(
-      `/repos/${encodeURIComponent(parsed[0]!)}/${encodeURIComponent(parsed[1]!)}/releases?per_page=5`,
-      { token, timeoutMs: GITHUB_DETAIL_TIMEOUT_MS },
-    )
-    const release = normalizeLatestStableRelease(Array.isArray(data) ? data : [])
-    return { item: { ...item, release: release ? summarizeRelease(release, platform) : null }, ok: true }
-  } catch (error) {
-    console.warn('[inkstone] GitHub release verification failed for', item.repo.fullName, error)
-    return { item, ok: false }
-  }
-}
-
-function needsQualification(query: GithubDiscoverQuery, token: string | null): boolean {
-  if (!token) return false
-  return query.platform !== 'all'
-    || query.chart === 'releases'
-    || query.query.trim() !== ''
-    || query.category !== 'all'
-    || query.installerOnly
-    || query.tracked !== 'any'
-    || query.updateStatus !== 'any'
-}
-
-function keepsItem(item: GithubDiscoverItem, query: GithubDiscoverQuery, tracked?: TrackedLookup): boolean {
-  if (!matchesCategory(item, query.category)) return false
-  if (query.chart === 'releases' && !item.release) return false
-  if ((query.query.trim() !== '' || query.category !== 'all' || query.installerOnly) && (!item.release || item.release.platforms.length === 0)) {
-    return false
-  }
-  if (query.platform !== 'all' && !item.release?.recommendedAsset) return false
-  if (query.tracked !== 'any' || query.updateStatus !== 'any') {
-    const app = tracked?.byRepoId.get(String(item.repo.id))
-    if (query.tracked === 'tracked' && !app) return false
-    if (query.tracked === 'untracked' && app) return false
-    if (query.updateStatus !== 'any') {
-      if (!app) return false
-      const state = updateState(app.latestTag, app.installedTag)
-      const suppressed = !app.updateCheckEnabled || (app.skippedTag !== '' && app.skippedTag === app.latestTag)
-      if (query.updateStatus === 'available' && (suppressed || state !== 'update-available')) return false
-      if (query.updateStatus === 'latest' && state === 'update-available' && !suppressed) return false
-    }
-  }
-  return true
-}
-
-function sortedCandidates(items: readonly GithubDiscoverItem[], query: GithubDiscoverQuery): GithubDiscoverItem[] {
-  return items.toSorted((left, right) => {
-    const direction = query.order === 'asc' ? 1 : -1
-    if (query.sort === 'updated') {
-      return direction * left.repo.updatedAt.localeCompare(right.repo.updatedAt)
-    }
-    if (query.sort === 'forks') {
-      return direction * (left.repo.forksCount - right.repo.forksCount)
-    }
-    return direction * (left.repo.stargazersCount - right.repo.stargazersCount)
-  })
-}
-
-function initialPool(): QualifiedPool {
-  return {
-    items: [],
-    nextPage: 1,
-    exhausted: false,
-    verifyBudget: MAX_VERIFY_PER_REQUEST,
-    checked: 0,
-    failed: 0,
-    scanned: 0,
-    total: 0,
-    incomplete: false,
-    expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS,
-  }
-}
-
-function ensurePool(
-  key: string,
-  query: GithubDiscoverQuery,
-  token: string,
-  target: number,
-  tracked?: TrackedLookup,
-): Promise<QualifiedPool> {
-  const pending = poolInflight.get(key)
-  if (pending) return pending
-  const next = buildPool(key, query, token, target, tracked).finally(() => {
-    if (poolInflight.get(key) === next) poolInflight.delete(key)
-  })
-  poolInflight.set(key, next)
-  return next
-}
 
 async function buildPool(
   key: string,
@@ -310,10 +50,10 @@ async function buildPool(
   target: number,
   tracked?: TrackedLookup,
 ): Promise<QualifiedPool> {
-  let pool = poolCache.get(key)
-  if (!pool || pool.expiresAt <= Date.now()) {
-    pool = initialPool()
-    poolCache.set(key, pool)
+  let pool = readPool(key)
+  if (!pool) {
+    pool = createPool()
+    writePool(key, pool)
   }
   const built = buildDiscoverQuery(query)
   while (
@@ -359,12 +99,18 @@ async function buildPool(
     pool.items = sortedCandidates(pool.items, query)
   }
   pool.expiresAt = Date.now() + DISCOVER_CACHE_TTL_MS
-  while (poolCache.size > MAX_CACHE_ENTRIES) {
-    const oldest = poolCache.keys().next().value
-    if (oldest === undefined) break
-    poolCache.delete(oldest)
-  }
+  writePool(key, pool)
   return pool
+}
+
+function ensurePool(
+  key: string,
+  query: GithubDiscoverQuery,
+  token: string,
+  target: number,
+  tracked?: TrackedLookup,
+): Promise<QualifiedPool> {
+  return cachedPool(key, () => buildPool(key, query, token, target, tracked))
 }
 
 export function discoverRepositories(
@@ -378,6 +124,32 @@ export function discoverRepositories(
   return cachedResult(resultKey, () => runDiscover(query, token, tracked, poolKey, resultKey))
 }
 
+function emptyResult(
+  query: GithubDiscoverQuery,
+  total: number,
+  hasNext: boolean,
+  incomplete: boolean,
+  unqualified: string[],
+  verified: boolean,
+): GithubDiscoverResult {
+  return {
+    chart: query.chart,
+    platform: query.platform,
+    topic: query.topic,
+    category: query.category,
+    query: query.query,
+    page: query.page,
+    perPage: query.perPage,
+    total,
+    hasNext,
+    incomplete,
+    items: [],
+    verified,
+    checked: 0,
+    ...(unqualified.length > 0 ? { unqualifiedFilters: unqualified } : {}),
+  }
+}
+
 async function runDiscover(
   query: GithubDiscoverQuery,
   token: string | null,
@@ -385,7 +157,13 @@ async function runDiscover(
   poolKey: string,
   resultKey: string,
 ): Promise<GithubDiscoverResult> {
-  if (!needsQualification(query, token)) {
+  const unqualified = unqualifiedFilters(query, token)
+  if (unqualified.length > 0) {
+    const result = emptyResult(query, 0, false, true, unqualified, false)
+    writeCache(resultKey, result)
+    return result
+  }
+  if (!token || !needsQualification(query)) {
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
       built.q,
@@ -403,9 +181,10 @@ async function runDiscover(
       ? (await mapWithConcurrency(head, VERIFY_CONCURRENCY, (item) => verifyItem(item, query.platform, token))).map((result) => result.item)
       : []
     const combined = [...checkedItems, ...tail]
-    const filtered = tracked && (query.tracked !== 'any' || query.updateStatus !== 'any')
+    const filtered = tracked && needsTrackedFilter(query)
       ? combined.filter((item) => keepsItem(item, query, tracked))
       : combined
+    const total = filtered === combined ? search.total : filtered.length
     const result: GithubDiscoverResult = {
       chart: query.chart,
       platform: query.platform,
@@ -414,8 +193,8 @@ async function runDiscover(
       query: query.query,
       page: query.page,
       perPage: query.perPage,
-      total: filtered === combined ? search.total : filtered.length,
-      hasNext: query.page * query.perPage < (filtered === combined ? search.total : filtered.length),
+      total,
+      hasNext: query.page * query.perPage < total,
       incomplete: search.incomplete,
       items: filtered,
       verified,
@@ -426,7 +205,7 @@ async function runDiscover(
   }
 
   const target = Math.min(query.page * query.perPage + 1, MAX_POOL_ITEMS)
-  const pool = await ensurePool(poolKey, query, token!, target, tracked)
+  const pool = await ensurePool(poolKey, query, token, target, tracked)
   const start = (query.page - 1) * query.perPage
   const result: GithubDiscoverResult = {
     chart: query.chart,
@@ -499,6 +278,12 @@ async function runStoreSearch(
   resultKey: string,
 ): Promise<GithubDiscoverResult> {
   if (!token) {
+    const unqualified = unqualifiedFilters(query, token)
+    if (unqualified.length > 0) {
+      const result = emptyResult({ ...query, category: 'all' }, 0, false, true, unqualified, false)
+      writeCache(resultKey, result)
+      return result
+    }
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
       built.q,
@@ -508,6 +293,11 @@ async function runStoreSearch(
       params.perPage,
       null,
     )
+    const items: GithubDiscoverItem[] = search.items.map((repo) => ({ repo, release: null }))
+    const filtered = tracked && needsTrackedFilter(query)
+      ? items.filter((item) => keepsItem(item, query, tracked))
+      : items
+    const total = filtered === items ? search.total : filtered.length
     const result: GithubDiscoverResult = {
       chart: 'trending',
       platform: params.platform,
@@ -516,10 +306,10 @@ async function runStoreSearch(
       query: params.q,
       page: params.page,
       perPage: params.perPage,
-      total: search.total,
-      hasNext: params.page * params.perPage < search.total,
+      total,
+      hasNext: params.page * params.perPage < total,
       incomplete: search.incomplete,
-      items: search.items.map((repo) => ({ repo, release: null })),
+      items: filtered,
       verified: false,
       checked: 0,
     }

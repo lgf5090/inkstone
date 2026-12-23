@@ -22,6 +22,7 @@ export interface SidebarPaneControls {
 
 export interface GithubPanesProps {
   title: string
+  detailTitle?: string
   sidebar: ReactNode | ((controls: SidebarPaneControls) => ReactNode)
   sidebarHeader?: ReactNode
   sidebarFooter?: ReactNode
@@ -35,6 +36,7 @@ export interface GithubPanesProps {
 
 export function GithubPanes({
   title,
+  detailTitle,
   sidebar,
   sidebarHeader,
   sidebarFooter,
@@ -45,13 +47,14 @@ export function GithubPanes({
   autoHideDetail = false,
   active = true,
 }: GithubPanesProps) {
-  const [containerWidth, setContainerWidth] = useState(() => typeof window === 'undefined' ? 0 : window.innerWidth)
+  const [containerWidth, setContainerWidth] = useState(0)
   const containerRef = useRef<HTMLDivElement>(null)
   useResizeObserver(containerRef, (rect) => {
     if (rect.width > 0) setContainerWidth(rect.width)
   })
   useLayoutEffect(() => {
-    const width = containerRef.current?.getBoundingClientRect().width
+    const rect = containerRef.current?.getBoundingClientRect()
+    const width = rect?.width || window.innerWidth
     if (width) setContainerWidth(width)
   }, [])
   const wide = containerWidth >= WIDE_MIN_WIDTH
@@ -147,7 +150,7 @@ export function GithubPanes({
           onClose={() => setDetailDrawer(false)}
           side="right"
           width={520}
-          title={title}
+          title={detailTitle ?? title}
           bodyClassName="overflow-hidden"
         >
           <div className="h-full min-h-0 overflow-hidden">{detail}</div>

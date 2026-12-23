@@ -5,6 +5,7 @@ import {
   MAX_APP_CHECK,
   MAX_ASSET_PATTERN,
   MAX_BATCH_IDS,
+  MAX_BATCH_UPSERT_REPOS,
   MAX_COLLECTION_REPOS,
   MAX_GIST_DATA_BYTES,
   MAX_GIST_FILES,
@@ -137,6 +138,25 @@ export const GithubMirrorListSchema = z.object({
   }
 })
 
+export const GithubBatchUpsertReposSchema = z.object({
+  repos: z.array(z.object({
+    id: z.string().regex(/^[0-9]{1,20}$/),
+    repo: SavedGithubRepoInputSchema,
+  })).min(1).max(MAX_BATCH_UPSERT_REPOS),
+})
+
+export const GithubRepoTreeQuerySchema = z.object({
+  repo: z.string().trim().min(3).max(300),
+  ref: z.string().trim().min(1).max(200).optional(),
+  path: z.string().max(512).optional(),
+})
+
+export const GithubRepoFileQuerySchema = z.object({
+  repo: z.string().trim().min(3).max(300),
+  ref: z.string().trim().min(1).max(200).optional(),
+  path: z.string().min(1).max(512),
+})
+
 export const GithubCollectionInputSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().max(500).default(''),
@@ -153,6 +173,14 @@ export const GithubMirrorProbeSchema = z.object({
 
 export const GithubAccountTokenSchema = z.object({
   token: z.string().trim().min(1).max(GITHUB_TOKEN_MAX_LENGTH),
+})
+
+export const GithubPreferencesSchema = z.object({
+  autoCheckEnabled: z.boolean(),
+})
+
+export const GithubDevicePollSchema = z.object({
+  deviceCode: z.string().trim().min(1).max(500),
 })
 
 export const GithubBatchDeleteSchema = z.object({

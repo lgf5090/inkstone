@@ -7,6 +7,7 @@ import { CredentialVault } from '../src/worker/durable/credential-vault'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { developmentGithubRoutes } from '../src/worker/routes/development-github'
+import { runScheduledGithubAppChecks } from '../src/worker/development/github/app-updates'
 import type { GithubAccountView, GithubExportFile, GithubMirrorProbeResult } from '../src/shared/development/github/types'
 import { EXPORT_TTL_MS, MAX_EXPORTS_PER_USER } from '../src/shared/development/github/limits'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -70,11 +71,13 @@ interface CallOptions {
   user?: string | null
   body?: unknown
   env?: Env
+  headers?: Record<string, string>
 }
 
 async function call(method: string, path: string, options: CallOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {}
   if (options.user !== null) headers['x-test-user'] = options.user ?? USER_A
+  if (options.headers) Object.assign(headers, options.headers)
   let body: string | undefined
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json'
@@ -236,6 +239,26 @@ describe('development github routes authentication and bootstrap', () => {
     const response = await call('GET', '/bootstrap', { env: testBindings(db) })
     const envelope = await bodyOf<{ capabilities: { exports: boolean } }>(response)
     expect(envelope.data?.capabilities.exports).toBe(false)
+  })
+
+  it('batch upserts repositories and rejects duplicate ids or missing tags', async () => {
+    const response = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '1', repo: repoBody(1) }, { id: '2', repo: repoBody(2) }] },
+    })
+    expect(response.status).toBe(200)
+    const envelope = await bodyOf<{ repos: Array<{ id: string }> }>(response)
+    expect(envelope.data?.repos.map((repo) => repo.id)).toEqual(['1', '2'])
+    expect((await bodyOf<{ total: number }>(await call('GET', '/repos'))).data?.total).toBe(2)
+
+    const duplicate = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '3', repo: repoBody(3) }, { id: '3', repo: repoBody(3) }] },
+    })
+    expect(duplicate.status).toBe(400)
+
+    const missingTag = await call('POST', '/repos/batch-upsert', {
+      body: { repos: [{ id: '4', repo: repoBody(4, ['missing-tag']) }] },
+    })
+    expect(missingTag.status).toBe(400)
   })
 
   it('walks saved repositories and gists with a keyset cursor', async () => {
@@ -634,13 +657,16 @@ describe('development github proxies', () => {
     expect(last).toBe(429)
   })
 
-  it('shares the anonymous search budget across application users', async () => {
+  it('isolates anonymous search budgets per client address', async () => {
     stubGithub(() => jsonResponse({ total_count: 0, items: [] }))
-    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(200)
-    for (let index = 0; index < 9; index += 1) {
-      expect((await call('GET', '/search?q=x', { user: USER_B })).status).toBe(200)
+    const first = { 'cf-connecting-ip': '203.0.113.10' }
+    const second = { 'cf-connecting-ip': '203.0.113.11' }
+    expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(200)
+    for (let index = 0; index < 19; index += 1) {
+      expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(200)
     }
-    expect((await call('GET', '/search?q=x', { user: USER_A })).status).toBe(429)
+    expect((await call('GET', '/search?q=x', { user: USER_A, headers: first })).status).toBe(429)
+    expect((await call('GET', '/search?q=x', { user: USER_B, headers: second })).status).toBe(200)
   })
 
   it('proxies README images and rejects non-images', async () => {
@@ -843,6 +869,109 @@ describe('development github proxies', () => {
     const response = await call('GET', `/gist/github-gists/${GIST_ID}`)
     expect(response.status).toBe(200)
     expect(calls).toBe(1)
+  })
+
+  it('lists gist revisions and reads a revision snapshot', async () => {
+    const alice = await createAccount('alice', TOKEN_A)
+    const snapshot = {
+      id: GIST_ID,
+      description: 'Older snapshot',
+      html_url: 'https://gist.github.com/abcdef12',
+      public: false,
+      owner: { login: 'alice', avatar_url: '' },
+      files: {
+        'note.md': { filename: 'note.md', type: 'text/markdown', language: 'Markdown', size: 5, truncated: false, content: 'old' },
+      },
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-02T00:00:00Z',
+    }
+    stubGithub((url, init) => {
+      const authorized = new Headers(init?.headers).get('authorization')
+      if (authorized !== `Bearer ${TOKEN_A}`) return new Response(null, { status: 404 })
+      if (url.endsWith(`/gists/${GIST_ID}/commits`)) {
+        return jsonResponse([
+          {
+            url: `https://api.github.com/gists/${GIST_ID}/abc1234`,
+            version: 'abc1234',
+            user: { login: 'alice', avatar_url: 'https://avatars.example/alice.png' },
+            change_status: { additions: 10, deletions: 2, total: 12 },
+            committed_at: '2024-01-02T00:00:00Z',
+          },
+          { version: 'not-a-sha' },
+        ])
+      }
+      if (url.endsWith(`/gists/${GIST_ID}/abc1234`)) return jsonResponse(snapshot)
+      return jsonResponse({}, 404)
+    })
+
+    const revisions = await call('GET', `/gist/github-gists/${GIST_ID}/revisions?account=${alice.id}`)
+    expect(revisions.status).toBe(200)
+    expect((await bodyOf<{ revisions: Array<Record<string, unknown>> }>(revisions)).data?.revisions).toEqual([{
+      version: 'abc1234',
+      url: `https://api.github.com/gists/${GIST_ID}/abc1234`,
+      committedAt: '2024-01-02T00:00:00Z',
+      authorLogin: 'alice',
+      authorAvatarUrl: 'https://avatars.example/alice.png',
+      additions: 10,
+      deletions: 2,
+      total: 12,
+    }])
+
+    const snapshotResponse = await call('GET', `/gist/github-gists/${GIST_ID}/revisions/abc1234?account=${alice.id}`)
+    expect(snapshotResponse.status).toBe(200)
+    expect((await bodyOf<{ gist: { description: string } }>(snapshotResponse)).data?.gist.description).toBe('Older snapshot')
+    expect((await call('GET', `/gist/github-gists/${GIST_ID}/revisions/not-a-sha?account=${alice.id}`)).status).toBe(400)
+  })
+
+  it('persists auto-check preferences and runs scheduled app checks', async () => {
+    const initial = await call('GET', '/apps/preferences')
+    expect(initial.status).toBe(200)
+    expect((await bodyOf<{ preferences: { autoCheckEnabled: boolean } }>(initial)).data?.preferences.autoCheckEnabled).toBe(true)
+    const disabled = await call('PUT', '/apps/preferences', { body: { autoCheckEnabled: false } })
+    expect(disabled.status).toBe(200)
+    expect((await bodyOf<{ preferences: { autoCheckEnabled: boolean } }>(disabled)).data?.preferences.autoCheckEnabled).toBe(false)
+    const enabled = await call('PUT', '/apps/preferences', { body: { autoCheckEnabled: true } })
+    expect(enabled.status).toBe(200)
+
+    await createAccount('octocat')
+    const saved = await call('PUT', '/apps/123-linux', {
+      body: {
+        repoId: '123',
+        fullName: 'octocat/demo',
+        repoUrl: 'https://github.com/octocat/demo',
+        platform: 'linux',
+        installedTag: 'v1.0.0',
+      },
+    })
+    expect(saved.status).toBe(200)
+    stubGithub((url) => {
+      if (url.endsWith('/repos/octocat/demo/releases/latest')) {
+        return jsonResponse({
+          id: 10,
+          tag_name: 'v1.2.0',
+          name: 'v1.2.0',
+          html_url: 'https://github.com/octocat/demo/releases/tag/v1.2.0',
+          draft: false,
+          prerelease: false,
+          created_at: '2026-01-01T00:00:00Z',
+          published_at: '2026-01-01T00:00:00Z',
+          body: '',
+          assets: [{
+            id: 99,
+            name: 'demo-linux.AppImage',
+            size: 1024,
+            browser_download_url: 'https://github.com/octocat/demo/releases/download/v1.2.0/demo-linux.AppImage',
+            content_type: 'application/octet-stream',
+          }],
+        })
+      }
+      return jsonResponse({}, 404)
+    })
+    expect(await runScheduledGithubAppChecks(env, Date.now())).toBe(1)
+    const listed = await call('GET', '/apps')
+    const apps = (await bodyOf<{ apps: Array<{ latestTag: string; latestAssetName: string }> }>(listed)).data?.apps ?? []
+    expect(apps[0]?.latestTag).toBe('v1.2.0')
+    expect(apps[0]?.latestAssetName).toBe('demo-linux.AppImage')
   })
 
   it('uses the selected account for private gist reads and writes', async () => {

@@ -361,7 +361,7 @@ export async function fetchStarredRepos(
   }
 }
 
-export const REPO_DETAIL_PARTS: readonly GithubRepoDetailPart[] = [
+const DEFAULT_DETAIL_PARTS: readonly GithubRepoDetailPart[] = [
   'branches',
   'tags',
   'languages',
@@ -369,6 +369,34 @@ export const REPO_DETAIL_PARTS: readonly GithubRepoDetailPart[] = [
   'readme',
   'commits',
 ]
+
+export const REPO_DETAIL_PARTS: readonly GithubRepoDetailPart[] = [...DEFAULT_DETAIL_PARTS, 'issues', 'pulls']
+
+function normalizeIssue(value: unknown): GithubIssueItem {
+  const raw = isRecord(value) ? value : {}
+  const user = isRecord(raw.user) ? raw.user : {}
+  const labels = Array.isArray(raw.labels)
+    ? raw.labels.slice(0, 8).map((label) => {
+      const entry = isRecord(label) ? label : {}
+      return {
+        name: readString(entry.name, 50),
+        color: /^[0-9a-f]{6}$/i.test(readString(entry.color, 6)) ? readString(entry.color, 6) : '888888',
+      }
+    }).filter((label) => label.name)
+    : []
+  return {
+    number: readInteger(raw.number) ?? 0,
+    title: readString(raw.title, 300),
+    state: readString(raw.state, 20) || 'open',
+    authorLogin: readString(user.login, 100),
+    authorAvatarUrl: readHttpUrl(user.avatar_url, 2048),
+    labels,
+    comments: readInteger(raw.comments) ?? 0,
+    createdAt: readString(raw.created_at, 40),
+    updatedAt: readString(raw.updated_at, 40),
+    htmlUrl: readHttpUrl(raw.html_url, 2048),
+  }
+}
 
 export async function fetchRepoDetail(
   fullName: string,
@@ -378,7 +406,7 @@ export async function fetchRepoDetail(
 ): Promise<GithubRepoDetail> {
   const parsed = parseRepoFullName(fullName)
   if (!parsed) throw ApiError.badRequest('A repository must be named owner/name')
-  const requested = new Set(parts && parts.length > 0 ? parts : REPO_DETAIL_PARTS)
+  const requested = new Set(parts && parts.length > 0 ? parts : DEFAULT_DETAIL_PARTS)
   const partKey = REPO_DETAIL_PARTS.filter((part) => requested.has(part)).join(',')
   const cacheKey = `${parsed.owner.toLowerCase()}/${parsed.name.toLowerCase()}|${defaultBranch ?? ''}|${partKey}`
   if (!token) {
@@ -388,7 +416,7 @@ export async function fetchRepoDetail(
   const base = `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}`
   const request = { token, timeoutMs: GITHUB_DETAIL_TIMEOUT_MS }
   const skipped: SourceOutcome<unknown> = { data: null, error: null }
-  const [branches, tags, languages, releases, readme, commits] = await Promise.all([
+  const [branches, tags, languages, releases, readme, commits, issues, pulls] = await Promise.all([
     requested.has('branches')
       ? fetchSource(async () => (await githubJson<unknown[]>(`${base}/branches?per_page=100`, request)).data)
       : Promise.resolve(skipped),
@@ -416,6 +444,12 @@ export async function fetchRepoDetail(
     requested.has('commits')
       ? fetchSource(async () => (await githubJson<unknown[]>(`${base}/commits?per_page=10`, request)).data)
       : Promise.resolve(skipped),
+    requested.has('issues')
+      ? fetchSource(async () => (await githubJson<unknown[]>(`${base}/issues?state=open&per_page=20&sort=updated&direction=desc`, request)).data)
+      : Promise.resolve(skipped),
+    requested.has('pulls')
+      ? fetchSource(async () => (await githubJson<unknown[]>(`${base}/pulls?state=open&per_page=20&sort=updated&direction=desc`, request)).data)
+      : Promise.resolve(skipped),
   ])
   const outcomes: Array<[GithubWarningSource, SourceOutcome<unknown>]> = []
   if (requested.has('branches')) outcomes.push(['branches', branches])
@@ -424,6 +458,8 @@ export async function fetchRepoDetail(
   if (requested.has('releases')) outcomes.push(['releases', releases])
   if (requested.has('readme')) outcomes.push(['readme', readme])
   if (requested.has('commits')) outcomes.push(['commits', commits])
+  if (requested.has('issues')) outcomes.push(['issues', issues])
+  if (requested.has('pulls')) outcomes.push(['pulls', pulls])
   const tokenFailures = outcomes.filter(
     ([, outcome]) => outcome.error?.code === 'github_token_invalid',
   )
@@ -454,6 +490,10 @@ export async function fetchRepoDetail(
     branchNames: readEntityNames(branchList, 100),
     tagNames: readEntityNames(tagList, 100),
     commits: Array.isArray(commits.data) ? commits.data.map((commit) => normalizeCommit(commit)) : [],
+    issues: Array.isArray(issues.data)
+      ? issues.data.filter((item) => !isRecord(item) || !isRecord(item.pull_request)).slice(0, 20).map(normalizeIssue)
+      : [],
+    pulls: Array.isArray(pulls.data) ? pulls.data.slice(0, 20).map(normalizeIssue) : [],
     readme: typeof readme.data === 'string' ? readme.data : null,
     readmeHtmlUrl: `https://github.com/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.name)}#readme`,
     warnings,

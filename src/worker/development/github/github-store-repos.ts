@@ -2,7 +2,7 @@
 import { MAX_COLLECTIONS, MAX_REPOS } from '@shared/development/github/limits'
 import type { GithubCollection, SavedGist, SavedGithubRepo } from '@shared/development/github/types'
 import { ApiError } from '../../lib/errors'
-import { COLLECTION_COLUMNS, GIST_SUMMARY_COLUMNS, REPO_COLUMNS, toCollection, toGist, toRepo, unbindIdsStatement } from './github-store-support'
+import { COLLECTION_COLUMNS, GIST_SUMMARY_COLUMNS, REPO_COLUMNS, findExistingIds, toCollection, toGist, toRepo, unbindIdsStatement } from './github-store-support'
 import type { CollectionRow, CollectionUpsert, GistRow, RepoRow, RepoUpsert } from './github-store-support'
 export async function listRepos(
   db: D1Database,
@@ -132,6 +132,67 @@ export async function upsertRepo(
     createdAt,
     updatedAt: now,
   }
+}
+
+export async function batchUpsertRepos(
+  db: D1Database,
+  userId: string,
+  inputs: readonly (RepoUpsert & { id: string })[],
+): Promise<SavedGithubRepo[]> {
+  if (inputs.length === 0) return []
+  const existingCount = await countRepos(db, userId)
+  const existing = await findExistingIds(db, 'development_github_repos', userId, inputs.map((input) => input.id))
+  const added = inputs.filter((input) => !existing.has(input.id)).length
+  if (existingCount + added > MAX_REPOS) {
+    throw ApiError.badRequest(`Repositories are limited to ${MAX_REPOS} per account`)
+  }
+  const now = Date.now()
+  const saved: SavedGithubRepo[] = []
+  const statements = inputs.map((input) => {
+    const createdAt = input.createdAt ?? now
+    saved.push({
+      id: input.id,
+      fullName: input.fullName,
+      url: input.url,
+      data: input.data,
+      tagIds: input.tagIds,
+      pinned: input.pinned,
+      favorited: input.favorited,
+      notes: input.notes ?? '',
+      createdAt,
+      updatedAt: now,
+    })
+    return db
+      .prepare(
+        `INSERT INTO development_github_repos
+           (user_id, id, full_name, url, data_json, tag_ids, pinned, favorited, notes, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT (user_id, id) DO UPDATE SET
+           full_name = excluded.full_name,
+           url = excluded.url,
+           data_json = excluded.data_json,
+           tag_ids = excluded.tag_ids,
+           pinned = excluded.pinned,
+           favorited = excluded.favorited,
+           notes = excluded.notes,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(
+        userId,
+        input.id,
+        input.fullName,
+        input.url,
+        JSON.stringify(input.data),
+        JSON.stringify(input.tagIds),
+        input.pinned ? 1 : 0,
+        input.favorited ? 1 : 0,
+        input.notes ?? '',
+        createdAt,
+        now,
+      )
+  })
+  await db.batch(statements)
+  return saved
 }
 
 export async function deleteRepo(db: D1Database, userId: string, id: string): Promise<boolean> {

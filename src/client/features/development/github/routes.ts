@@ -1,9 +1,12 @@
-import type { GithubViewId } from '@shared/development/github/types'
+import type { GithubViewId, GistViewId } from '@shared/development/github/types'
+import { isGithubUsername } from '@shared/development/github/validation'
 import type { GithubTab } from './components/ModuleTabs'
 
 const GIST_ID = /^[a-f0-9]{8,64}$/i
 const REPO_SEGMENT = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/
 const VIEW_ID = /^[A-Za-z0-9_-]{1,100}$/
+const LOCAL_GIST_VIEWS = new Set(['all', 'pinned', 'favorited', 'explore', 'my-github'])
+const MAX_GIST_PAGE = 1000
 
 export type GithubStoreView = 'discover' | 'apps' | 'favorites'
 
@@ -13,6 +16,8 @@ export interface GithubRoute {
   gistId: string | null
   storeView: GithubStoreView
   viewId: GithubViewId | null
+  gistView?: GistViewId
+  gistPage?: number
 }
 
 function decodeSegment(value: string): string | null {
@@ -23,14 +28,38 @@ function decodeSegment(value: string): string | null {
   }
 }
 
-export function parseGithubRoute(pathname: string): GithubRoute {
+function parseGistView(value: string | null): GistViewId | null {
+  if (!value) return null
+  if (LOCAL_GIST_VIEWS.has(value)) return value
+  if (value.startsWith('user:') && isGithubUsername(value.slice(5))) return value
+  return null
+}
+
+function parseGistPage(value: string | null): number | null {
+  if (!value || !/^\d{1,4}$/.test(value)) return null
+  const page = Number(value)
+  return page >= 1 && page <= MAX_GIST_PAGE ? page : null
+}
+
+export function parseGithubRoute(pathname: string, search = ''): GithubRoute {
   const rest = pathname.startsWith('/development/github')
     ? pathname.slice('/development/github'.length)
     : ''
   const segments = rest.split('/').filter(Boolean)
   if (segments[0] === 'gists') {
-    const id = segments[1] && GIST_ID.test(segments[1]) ? segments[1].toLowerCase() : null
-    return { tab: 'gists', repoFullName: null, gistId: id, storeView: 'discover', viewId: null }
+    const id = segments[1] && segments[1] !== 'repos' && GIST_ID.test(segments[1]) ? segments[1].toLowerCase() : null
+    const params = new URLSearchParams(search)
+    const gistView = parseGistView(params.get('view'))
+    const gistPage = parseGistPage(params.get('page'))
+    return {
+      tab: 'gists',
+      repoFullName: null,
+      gistId: id,
+      storeView: 'discover',
+      viewId: null,
+      ...(gistView ? { gistView } : {}),
+      ...(gistPage ? { gistPage } : {}),
+    }
   }
   if (segments[0] === 'store') {
     const view = segments[1] === 'apps' ? 'apps' : segments[1] === 'favorites' ? 'favorites' : 'discover'
@@ -57,6 +86,13 @@ export function repoAddress(fullName: string): string {
 
 export function gistAddress(id: string): string {
   return `/development/github/gists/${encodeURIComponent(id)}`
+}
+
+export function gistListSearch(view: GistViewId, page: number): string {
+  const params = new URLSearchParams()
+  if (view !== 'all') params.set('view', view)
+  if (page > 1) params.set('page', String(Math.min(MAX_GIST_PAGE, Math.max(1, Math.trunc(page)))))
+  return params.toString()
 }
 
 export function tabAddress(tab: GithubTab): string {

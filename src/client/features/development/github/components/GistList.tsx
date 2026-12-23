@@ -75,8 +75,9 @@ function GistCard({ gist, tags, selected, checked, remote, savedRemote, onCheck,
     toast({ title: ok ? t('development.github.gists.url_copied') : t('development.github.common.copy_failed'), tone: ok ? 'success' : 'danger' })
   }
   return (
-    <div data-slot="github-gist-card" onClick={onSelect} className={cn('group flex cursor-pointer flex-col rounded-[var(--r-lg)] border p-3 transition-all', selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:shadow-[var(--shadow-pop)]')}>
-      <div className="flex items-center gap-2">
+    <div data-slot="github-gist-card" className={cn('group relative flex cursor-pointer flex-col rounded-[var(--r-lg)] border p-3 transition-all', selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border-subtle)] hover:shadow-[var(--shadow-pop)]')}>
+      <button type="button" onClick={onSelect} aria-label={gist.description || first?.filename || gist.id} aria-current={selected ? 'true' : undefined} className="absolute inset-0 rounded-[var(--r-lg)] bg-transparent focus-visible:shadow-[var(--shadow-ring-focus)] focus-visible:outline-none" />
+      <div className="pointer-events-none relative z-10 flex items-center gap-2 [&_button]:pointer-events-auto [&_input]:pointer-events-auto">
         {!remote && <span onClick={(event) => event.stopPropagation()}><Checkbox checked={checked} onChange={(next) => onCheck(gist.id, next)} ariaLabel={t('development.github.gists.select_item', { name: gist.description || first?.filename || gist.id })} className="shrink-0" /></span>}
         {gist.data.isPublic ? <Globe size={13} className="shrink-0 text-[var(--success)]" /> : <Lock size={13} className="shrink-0 text-[var(--warning)]" />}
         <button type="button" data-slot="gist-select" onClick={(event) => { event.stopPropagation(); onSelect() }} aria-current={selected ? 'true' : undefined} className="min-w-0 flex-1 truncate bg-transparent text-left text-[length:var(--text-13)] font-medium hover:text-[var(--accent)] hover:underline focus-visible:underline focus-visible:outline-none">{gist.description || first?.filename || gist.id}</button>
@@ -93,10 +94,10 @@ function GistCard({ gist, tags, selected, checked, remote, savedRemote, onCheck,
           </>
         )}
       </div>
-      {first && <pre className="mt-2 max-h-24 overflow-hidden rounded bg-[var(--bg-inset)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]"><code className="line-clamp-4 font-mono">{(first.preview ?? first.content).slice(0, CARD_PREVIEW_CHARS) || t('development.github.gists.empty_file')}</code></pre>}
-      <div className="mt-2 flex flex-wrap gap-1">{gist.data.files.slice(0, CARD_VISIBLE_FILES).map((file, index) => <span key={`${file.filename}-${index}`} className="inline-flex items-center gap-0.5 rounded bg-[var(--bg-raised)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]"><FileCode size={9} />{file.filename}</span>)}</div>
-      {!remote && <div className="mt-2 flex items-center gap-2"><div className="flex min-w-0 flex-1 flex-wrap items-center gap-1"><AssignedTagChips tags={assigned.slice(0, CARD_VISIBLE_TAGS)} /></div><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{gist.data.fileCount} · {formatDate(gist.data.updatedAt)}</span></div>}
-      {remote && <div className="mt-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{gist.data.fileCount} · {formatDate(gist.data.updatedAt)}</div>}
+      {first && <pre className="pointer-events-none relative z-10 mt-2 max-h-24 overflow-hidden rounded bg-[var(--bg-inset)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]"><code className="line-clamp-4 font-mono">{(first.preview ?? first.content).slice(0, CARD_PREVIEW_CHARS) || t('development.github.gists.empty_file')}</code></pre>}
+      <div className="pointer-events-none relative z-10 mt-2 flex flex-wrap gap-1">{gist.data.files.slice(0, CARD_VISIBLE_FILES).map((file, index) => <span key={`${file.filename}-${index}`} className="inline-flex items-center gap-0.5 rounded bg-[var(--bg-raised)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]"><FileCode size={9} />{file.filename}</span>)}</div>
+      {!remote && <div className="pointer-events-none relative z-10 mt-2 flex items-center gap-2"><div className="flex min-w-0 flex-1 flex-wrap items-center gap-1"><AssignedTagChips tags={assigned.slice(0, CARD_VISIBLE_TAGS)} /></div><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{gist.data.fileCount} · {formatDate(gist.data.updatedAt)}</span></div>}
+      {remote && <div className="pointer-events-none relative z-10 mt-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{gist.data.fileCount} · {formatDate(gist.data.updatedAt)}</div>}
     </div>
   )
 }
@@ -223,7 +224,7 @@ export function GistList({
         <div className="flex items-center gap-1.5 px-2 py-2">
           <IconButton label={t('development.github.common.toggle_sidebar')} size="sm" className="size-8 md:size-8" onClick={toggleSidebar}><PanelLeft size={15} /></IconButton>
           {!remote && <Checkbox checked={allSelected} indeterminate={someSelected && !allSelected} onChange={onSelectAll} ariaLabel={t('development.github.gists.select_all')} className="github-gist-select-all shrink-0" />}
-          <div className="min-w-0 flex-1"><Input ref={searchRef} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (query) onClear(); else event.currentTarget.blur() } }} placeholder={t('development.github.gists.search_placeholder')} aria-label={t('development.github.gists.search_placeholder')} title={remote ? t('development.github.gists.page_search_hint') : undefined} className="h-8 pr-11 text-[length:var(--text-12)] md:pr-9" trailing={query ? <IconButton label={t('common.clear')} size="sm" onClick={() => { onClear(); searchRef?.current?.focus() }}><X size={12} /></IconButton> : undefined} /></div>
+          <div className="min-w-0 flex-1"><Input ref={searchRef} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (query) onClear(); else event.currentTarget.blur() } }} placeholder={t(remote ? 'development.github.gists.remote_search_placeholder' : 'development.github.gists.search_placeholder')} aria-label={t(remote ? 'development.github.gists.remote_search_placeholder' : 'development.github.gists.search_placeholder')} title={remote ? t('development.github.gists.page_search_hint') : undefined} className="h-8 pr-11 text-[length:var(--text-12)] md:pr-9" trailing={query ? <IconButton label={t('common.clear')} size="sm" onClick={() => { onClear(); searchRef?.current?.focus() }}><X size={12} /></IconButton> : undefined} /></div>
           <div className="github-gist-view-toggle shrink-0 items-center rounded-[var(--r-sm)] border border-[var(--border-default)]">
             <IconButton label={t('development.github.gists.list_view')} size="sm" className="size-8 md:size-8" variant={viewMode === 'list' ? 'subtle' : 'ghost'} onClick={() => onViewModeChange('list')}><List size={13} /></IconButton>
             <IconButton label={t('development.github.gists.card_view')} size="sm" className="size-8 md:size-8" variant={viewMode === 'card' ? 'subtle' : 'ghost'} onClick={() => onViewModeChange('card')}><LayoutGrid size={13} /></IconButton>
@@ -233,7 +234,7 @@ export function GistList({
           <IconButton label={t('development.github.common.toggle_detail')} size="sm" className="size-8 md:size-8" onClick={toggleDetail} disabled={detailDisabled}><PanelRight size={15} /></IconButton>
         </div>
         <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          <span>{t('development.github.gists.count', { count: totalCount })}</span>
+          <span aria-live="polite">{t('development.github.gists.count', { count: totalCount })}</span>
           {savedTruncated && <>
             <span className="text-[var(--warning)]">{t('development.github.gists.partial_saved', { shown: totalCount, total: savedTotal })}</span>
             <Button variant="ghost" size="sm" onClick={onLoadAllSaved}><RefreshCw size={11} />{t('development.github.gists.load_all')}</Button>

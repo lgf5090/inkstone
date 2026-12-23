@@ -82,19 +82,25 @@ describe('gist file drafts', () => {
   })
 
   it('builds a patch that deletes omitted files and only sends changes', () => {
-    const original = [file('a.txt', 'keep'), file('b.txt', 'old'), file('c.txt', 'gone')]
+    const original = [file('a.txt', 'keep'), file('b.txt', 'old'), file('c.txt', 'gone'), file('e.txt', 'extra')]
     const edited = [file('a.txt', 'keep'), file('b.txt', 'new'), file('d.txt', 'added')]
     expect(buildGistFilesPatch(original, edited)).toEqual({
       'b.txt': { content: 'new' },
       'd.txt': { content: 'added' },
       'c.txt': null,
+      'e.txt': null,
     })
   })
 
-  it('builds a delete-and-add patch for renames', () => {
+  it('builds a rename patch that keeps file history', () => {
     expect(buildGistFilesPatch([file('old.ts', 'x')], [file('new.ts', 'x')])).toEqual({
-      'old.ts': null,
-      'new.ts': { content: 'x' },
+      'old.ts': { filename: 'new.ts', content: 'x' },
+    })
+  })
+
+  it('builds a rename patch when content changes too', () => {
+    expect(buildGistFilesPatch([file('old.ts', 'x')], [file('new.ts', 'y')])).toEqual({
+      'old.ts': { filename: 'new.ts', content: 'y' },
     })
   })
 })

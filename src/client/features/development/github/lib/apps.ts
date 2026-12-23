@@ -43,3 +43,10 @@ export function trackedAppStatus(app: GithubTrackedApp): TrackedAppStatus {
     suppressed: !app.updateCheckEnabled ? 'ignored' : app.skippedTag && app.skippedTag === app.latestTag ? 'skipped' : null,
   }
 }
+
+export function countAvailableUpdates(apps: readonly GithubTrackedApp[]): number {
+  return apps.filter((app) => {
+    const status = trackedAppStatus(app)
+    return status.state === 'update-available' && !status.suppressed
+  }).length
+}

@@ -9,8 +9,11 @@ import { githubApi } from '../api'
 import { collectionAddress, repoAddress, tabAddress, tagAddress } from '../routes'
 import { useGithubSearch } from '../cache'
 import { useGithubStore } from '../store'
-import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos } from '../prefs'
+import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos, loadSavedRepoFilters, saveSavedRepoFilters } from '../prefs'
 import { sortSavedRepos, filterRepos } from '../lib/filters'
+import { matchesRepoRules, type RepoFilterRule, type SavedRepoFilter } from '../lib/saved-filters'
+import { RepoSavedFilterBar } from './RepoSavedFilterBar'
+import { countAvailableUpdates } from '../lib/apps'
 import { syncStarredRepositories } from '../lib/star-sync'
 import { buildRepoCsv } from '../lib/csv'
 import { GithubPanes } from '../GithubPanes'
@@ -21,6 +24,7 @@ import { RepoDetail } from './RepoDetail'
 import { TagManager } from './TagManager'
 import { SidebarFooter } from './SidebarFooter'
 import { RepoImportDialog } from './RepoImportDialog'
+import { planLibraryImport, type LibraryBackup, type LibraryImportMode } from '../lib/library-backup'
 import { CollectionManager } from './CollectionManager'
 
 function tagId(): string {
@@ -50,6 +54,7 @@ export function ReposPane({
 }) {
   const tags = useGithubStore((state) => state.tags)
   const repos = useGithubStore((state) => state.repos)
+  const appUpdates = useGithubStore((state) => state.apps)
   const collections = useGithubStore((state) => state.collections)
   const mirrors = useGithubStore((state) => state.mirrors)
   const upsertRepo = useGithubStore((state) => state.upsertRepo)
@@ -57,6 +62,7 @@ export function ReposPane({
   const deleteTag = useGithubStore((state) => state.deleteTag)
   const deleteRepo = useGithubStore((state) => state.deleteRepo)
   const batchDeleteRepos = useGithubStore((state) => state.batchDeleteRepos)
+  const batchUpsertRepos = useGithubStore((state) => state.batchUpsertRepos)
   const batchUpdateRepos = useGithubStore((state) => state.batchUpdateRepos)
   const upsertCollection = useGithubStore((state) => state.upsertCollection)
   const deleteCollection = useGithubStore((state) => state.deleteCollection)
@@ -66,6 +72,8 @@ export function ReposPane({
   const repoTotal = useGithubStore((state) => state.repoTotal)
   const truncatedRepos = useGithubStore((state) => state.truncatedRepos)
   const [prefs, setPrefs] = useState(loadRepoPrefs)
+  const [savedFilters, setSavedFilters] = useState<SavedRepoFilter[]>(loadSavedRepoFilters)
+  const [activeFilterId, setActiveFilterId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [selectedView, setSelectedView] = useState<GithubViewId>(() => deepLinkView ?? GITHUB_EXPLORE_VIEW)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -125,11 +133,17 @@ export function ReposPane({
       : null
   ), [collections, selectedView])
 
+  const activeFilter = useMemo(() => savedFilters.find((filter) => filter.id === activeFilterId) ?? null, [activeFilterId, savedFilters])
   const listItems = useMemo<GithubRepo[]>(() => {
     if (isExplore) return search.data?.items ?? []
     const saved = selectedCollection ? repos : sortSavedRepos(repos)
-    return filterRepos(saved, selectedView, query, collections, tags).map((repo) => repo.data)
-  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags])
+    const matching = filterRepos(saved, selectedView, query, collections, tags)
+    const filtered = activeFilter && activeFilter.rules.length > 0
+      ? matching.filter((repo) => matchesRepoRules(repo, activeFilter.rules, tags))
+      : matching
+    const ordered = selectedCollection && query.trim() ? sortSavedRepos(filtered) : filtered
+    return ordered.map((repo) => repo.data)
+  }, [isExplore, search.data, repos, selectedView, query, collections, selectedCollection, tags, activeFilter])
 
   const totalCount = isExplore ? (search.data?.total ?? 0) : listItems.length
   const repoMap = useMemo(() => new Map(repos.map((repo) => [repo.id, repo])), [repos])
@@ -156,17 +170,60 @@ export function ReposPane({
     setPage(1)
   }, [query])
 
+  const viewAddress = useCallback((view: GithubViewId) => view.startsWith('tag:')
+    ? tagAddress(view.slice(4))
+    : view.startsWith(GITHUB_COLLECTION_VIEW_PREFIX)
+      ? collectionAddress(view.slice(GITHUB_COLLECTION_VIEW_PREFIX.length))
+      : tabAddress('repos'), [])
+
   const selectView = useCallback((view: GithubViewId) => {
     setSelectedView(view)
     setSelectedRepoId(null)
     setSelectedIds(new Set())
+    setActiveFilterId(null)
     setPage(1)
-    navigateToAddress(view.startsWith('tag:')
-      ? tagAddress(view.slice(4))
-      : view.startsWith(GITHUB_COLLECTION_VIEW_PREFIX)
-        ? collectionAddress(view.slice(GITHUB_COLLECTION_VIEW_PREFIX.length))
-        : tabAddress('repos'))
+    navigateToAddress(viewAddress(view))
+  }, [viewAddress])
+
+  const applySavedFilter = useCallback((filter: SavedRepoFilter) => {
+    setActiveFilterId(filter.id)
+    setQuery(filter.query)
+    setCommittedQuery(filter.query)
+    setPage(1)
+    if (filter.view) {
+      setSelectedView(filter.view)
+      setSelectedRepoId(null)
+      setSelectedIds(new Set())
+      navigateToAddress(viewAddress(filter.view))
+    }
+  }, [viewAddress])
+
+  const deleteSavedFilter = useCallback((id: string) => {
+    setSavedFilters((previous) => {
+      const next = previous.filter((filter) => filter.id !== id)
+      saveSavedRepoFilters(next)
+      return next
+    })
+    setActiveFilterId((current) => (current === id ? null : current))
   }, [])
+
+  const saveCurrentFilter = useCallback((name: string, rules: RepoFilterRule[]) => {
+    const next: SavedRepoFilter = {
+      id: `gfilter-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      query,
+      view: selectedView,
+      rules,
+      createdAt: Date.now(),
+    }
+    setSavedFilters((previous) => {
+      const updated = [...previous, next].slice(-30)
+      saveSavedRepoFilters(updated)
+      return updated
+    })
+    setActiveFilterId(next.id)
+    toast({ title: t('development.github.repos.saved_filter.saved', { name }), tone: 'success' })
+  }, [query, selectedView, toast])
 
   useEffect(() => {
     setSelectedIds((previous) => (previous.size === 0 ? previous : new Set()))
@@ -250,8 +307,7 @@ export function ReposPane({
       next.delete(saved.id)
       return next
     })
-    toast({ title: t('development.github.repos.removed'), tone: 'success' })
-  }, [deleteRepo, toast])
+  }, [deleteRepo])
 
   const checkRepo = useCallback((id: string, checked: boolean) => {
     setSelectedIds((previous) => {
@@ -374,13 +430,32 @@ export function ReposPane({
     setSyncingStars(true)
     try {
       const existing = new Set(useGithubStore.getState().repos.map((repo) => repo.id))
-      const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}))
+      let added = 0
+      const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}), undefined, async (repos) => {
+        const now = Date.now()
+        const saved: SavedGithubRepo[] = repos.map((repo) => ({
+          id: String(repo.id),
+          fullName: repo.fullName,
+          url: repo.url,
+          data: repo,
+          tagIds: [],
+          pinned: false,
+          favorited: false,
+          notes: '',
+          createdAt: now,
+          updatedAt: now,
+        }))
+        const outcome = await batchUpsertRepos(saved)
+        added += outcome.saved
+        return outcome
+      })
+      const totalAdded = result.added + added
       toast({
         title: result.failed > 0
-          ? t('development.github.repos.stars_synced_with_failures', { added: result.added, failed: result.failed })
+          ? t('development.github.repos.stars_synced_with_failures', { added: totalAdded, failed: result.failed })
           : result.truncated
-            ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
-            : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
+            ? t('development.github.repos.stars_synced_partial', { added: totalAdded, total: result.scanned, pages: result.pages })
+            : t('development.github.repos.stars_synced', { added: totalAdded, total: result.scanned }),
         tone: result.failed > 0 || result.truncated ? 'warning' : 'success',
       })
     } catch (error) {
@@ -388,7 +463,7 @@ export function ReposPane({
     } finally {
       setSyncingStars(false)
     }
-  }, [saveRepo, syncingStars, toast])
+  }, [batchUpsertRepos, saveRepo, syncingStars, toast])
 
   const addCollection = useCallback((name: string, description: string, parentId: string | null = null) => {
     const now = Date.now()
@@ -421,12 +496,48 @@ export function ReposPane({
     void upsertCollection({ ...selectedCollection, repoIds, updatedAt: Date.now() })
   }, [selectedCollection, upsertCollection])
 
+  const importBackup = useCallback(async (backup: LibraryBackup, mode: LibraryImportMode): Promise<boolean> => {
+    const state = useGithubStore.getState()
+    const plan = planLibraryImport(backup, { tags: state.tags, repos: state.repos, collections: state.collections }, mode)
+    if (mode === 'replace') {
+      for (const id of plan.removeCollectionIds) {
+        if (!(await state.deleteCollection(id))) return false
+      }
+      if (plan.removeRepoIds.length > 0 && !(await state.batchDeleteRepos(plan.removeRepoIds))) return false
+      const removing = new Set(plan.removeTagIds)
+      const roots = state.tags.filter((tag) => removing.has(tag.id) && (!tag.parentId || !removing.has(tag.parentId)))
+      for (const root of roots) {
+        if (!(await state.deleteTag(root.id))) return false
+      }
+    }
+    for (const tag of plan.tags) {
+      if (!(await state.upsertTag(tag))) return false
+    }
+    if (plan.repos.length > 0) {
+      const outcome = await state.batchUpsertRepos(plan.repos)
+      if (outcome.failed > 0) return false
+    }
+    for (const collection of plan.collections) {
+      if (!(await state.upsertCollection(collection))) return false
+    }
+    toast({
+      title: t('development.github.repos.backup_done', {
+        repos: plan.repos.length,
+        tags: plan.tags.length,
+        collections: plan.collections.length,
+      }),
+      tone: 'success',
+    })
+    return true
+  }, [toast])
+
   const exportLibrary = useCallback(() => {
     const payload = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       tags,
       repos,
+      collections,
     }
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
@@ -438,7 +549,7 @@ export function ReposPane({
     anchor.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     toast({ title: t('development.github.repos.export_done'), tone: 'success' })
-  }, [tags, repos, toast])
+  }, [tags, repos, collections, toast])
 
   const exportRepoCsv = useCallback(() => {
     if (repos.length === 0) {
@@ -462,6 +573,7 @@ export function ReposPane({
       tags={tags}
       collections={collections}
       savedRepos={repos}
+      repoTotal={repoTotal}
       selectedView={selectedView}
       onSelect={(view) => { selectView(view); closeSidebar() }}
       expanded={expanded}
@@ -471,7 +583,7 @@ export function ReposPane({
       onImportRepo={() => { setImportOpen(true); closeSidebar() }}
       onAddTag={addTag}
       onUpdateTag={updateTag}
-      onDeleteTags={(ids) => ids.forEach((id) => void deleteTag(id))}
+      onDeleteTags={(id) => void deleteTag(id)}
       onSaveCollection={(collection) => void upsertCollection(collection)}
       onDeleteCollection={removeCollection}
       recentRepos={recentRepos}
@@ -484,7 +596,8 @@ export function ReposPane({
     <>
       <GithubPanes
         title={t('development.github.repos.title')}
-        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
+        detailTitle={selectedRepo?.fullName ?? t('development.github.repos.title')}
+        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} updateCount={countAvailableUpdates(appUpdates)} />}
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!selectedRepo}
         detailKey={selectedRepoId}
@@ -492,6 +605,17 @@ export function ReposPane({
         sidebar={sidebar}
         list={({ toggleSidebar, toggleDetail, detailDisabled }) => (
           <RepoList
+            filterBar={(
+              <RepoSavedFilterBar
+                filters={savedFilters}
+                activeId={activeFilterId}
+                tags={tags}
+                onApply={applySavedFilter}
+                onDeactivate={() => setActiveFilterId(null)}
+                onDelete={deleteSavedFilter}
+                onSave={saveCurrentFilter}
+              />
+            )}
             isExplore={isExplore}
             query={query}
             onQueryChange={setQuery}
@@ -567,13 +691,16 @@ export function ReposPane({
       <RepoImportDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImport={(repo) => {
-          saveRepo(repo, {})
+        onImport={async (repo) => {
+          const saved = await saveRepo(repo, {})
+          if (!saved) return false
           setSelectedView(GITHUB_ALL_VIEW)
           setSelectedRepoId(String(repo.id))
           navigateToAddress(repoAddress(repo.fullName))
           toast({ title: t('development.github.repos.import_done', { name: repo.fullName }), tone: 'success' })
+          return true
         }}
+        onImportBackup={importBackup}
       />
     </>
   )

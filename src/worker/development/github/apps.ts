@@ -1,5 +1,5 @@
 import { MAX_TRACKED_APPS } from '@shared/development/github/limits'
-import type { GithubAssetPlatform, GithubTrackedApp } from '@shared/development/github/types'
+import type { GithubAssetPlatform, GithubPreferences, GithubTrackedApp } from '@shared/development/github/types'
 import { ApiError } from '../../lib/errors'
 
 interface AppRow {
@@ -72,6 +72,29 @@ function toApp(row: AppRow): GithubTrackedApp {
   }
 }
 
+export async function getGithubPreferences(db: D1Database, userId: string): Promise<GithubPreferences> {
+  const row = await db
+    .prepare('SELECT auto_check_enabled FROM development_github_preferences WHERE user_id = ?1')
+    .bind(userId)
+    .first<{ auto_check_enabled: number }>()
+  return { autoCheckEnabled: row ? row.auto_check_enabled !== 0 : true }
+}
+
+export async function saveGithubPreferences(
+  db: D1Database,
+  userId: string,
+  preferences: GithubPreferences,
+): Promise<GithubPreferences> {
+  const now = Date.now()
+  await db
+    .prepare(`INSERT INTO development_github_preferences (user_id, auto_check_enabled, updated_at)
+      VALUES (?1, ?2, ?3)
+      ON CONFLICT(user_id) DO UPDATE SET auto_check_enabled = excluded.auto_check_enabled, updated_at = excluded.updated_at`)
+    .bind(userId, preferences.autoCheckEnabled ? 1 : 0, now)
+    .run()
+  return preferences
+}
+
 export async function listApps(db: D1Database, userId: string): Promise<GithubTrackedApp[]> {
   const { results } = await db
     .prepare(
@@ -94,6 +117,23 @@ export async function findApp(
     .bind(userId, id)
     .first<AppRow>()
   return row ? toApp(row) : null
+}
+
+export async function listAppsForUser(
+  db: D1Database,
+  userId: string,
+  checkedBefore: number,
+  limit: number,
+): Promise<GithubTrackedApp[]> {
+  const { results } = await db
+    .prepare(`SELECT ${APP_COLUMNS}
+      FROM development_github_tracked_apps
+      WHERE user_id = ?1 AND update_check_enabled = 1 AND checked_at < ?2
+      ORDER BY checked_at ASC, updated_at DESC
+      LIMIT ?3`)
+    .bind(userId, checkedBefore, limit)
+    .all<AppRow>()
+  return (results ?? []).map(toApp)
 }
 
 export async function countApps(db: D1Database, userId: string): Promise<number> {

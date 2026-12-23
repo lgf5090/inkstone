@@ -7,14 +7,14 @@ import {
   MAX_GIST_FILE_BYTES,
   MAX_GIST_TOTAL_CONTENT_BYTES,
 } from '@shared/development/github/limits'
-import type { GistFile, GistFilesPatch, GistItem, GistListResult } from '@shared/development/github/types'
+import type { GistFile, GistFilesPatch, GistItem, GistListResult, GithubGistRevision } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../../lib/errors'
 import { githubJson } from './github-http'
 import { readHttpUrl } from '@shared/development/github/url'
+import { isGithubUsername as sharedIsGithubUsername, isValidGistFilename } from '@shared/development/github/validation'
 
 const GIST_ID_PATTERN = /^[a-f0-9]{8,64}$/
-const GITHUB_USERNAME_PATTERN = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
 
 export type GistListType = 'public' | 'mine' | 'user'
 
@@ -36,7 +36,19 @@ export function isGistId(value: string): boolean {
 }
 
 export function isGithubUsername(value: string): boolean {
-  return GITHUB_USERNAME_PATTERN.test(value)
+  return sharedIsGithubUsername(value)
+}
+
+export function truncateUtf8Bytes(value: string, maxBytes: number): { content: string; truncated: boolean } {
+  if (utf8ByteLength(value) <= maxBytes) return { content: value, truncated: false }
+  let low = 0
+  let high = value.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (utf8ByteLength(value.slice(0, mid)) <= maxBytes) low = mid
+    else high = mid - 1
+  }
+  return { content: value.slice(0, low), truncated: true }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,13 +71,13 @@ function readNumber(value: unknown): number {
 function normalizeFile(value: unknown): GistFile {
   const raw = isRecord(value) ? value : {}
   const original = typeof raw.content === 'string' ? raw.content : ''
-  const content = original.slice(0, MAX_GIST_FILE_BYTES)
+  const { content, truncated } = truncateUtf8Bytes(original, MAX_GIST_FILE_BYTES)
   return {
     filename: readString(raw.filename, MAX_GIST_FILENAME),
     language: readNullableString(raw.language, 100),
     content,
     size: readNumber(raw.size),
-    truncated: raw.truncated === true || new TextEncoder().encode(original).byteLength > MAX_GIST_FILE_BYTES,
+    truncated: raw.truncated === true || truncated,
   }
 }
 
@@ -181,12 +193,68 @@ export async function fetchGistDetail(
   return gist
 }
 
+const GIST_REVISION_PATTERN = /^[a-f0-9]{7,64}$/
+
+export function isGistRevision(value: string): boolean {
+  return GIST_REVISION_PATTERN.test(value)
+}
+
+export async function listGithubGistRevisions(
+  gistId: string,
+  token?: string | null,
+): Promise<GithubGistRevision[]> {
+  if (!isGistId(gistId)) throw ApiError.badRequest('A GitHub gist id must be hexadecimal')
+  const { data } = await githubJson<unknown>(`/gists/${encodeURIComponent(gistId)}/commits`, {
+    token,
+    timeoutMs: GITHUB_TIMEOUT_MS,
+    maxBytes: MAX_GIST_DETAIL_BYTES,
+  })
+  const rows = Array.isArray(data) ? data : []
+  return rows.slice(0, 50).flatMap((row) => {
+    if (!isRecord(row)) return []
+    const version = readString(row.version, 64).toLowerCase()
+    if (!GIST_REVISION_PATTERN.test(version)) return []
+    const user = isRecord(row.user) ? row.user : null
+    const changes = isRecord(row.change_status) ? row.change_status : null
+    return [{
+      version,
+      url: readHttpUrl(row.url, 2048),
+      committedAt: readString(row.committed_at, 64),
+      authorLogin: user ? readString(user.login, 100) : '',
+      authorAvatarUrl: user ? readHttpUrl(user.avatar_url, 2048) : '',
+      additions: changes ? readNumber(changes.additions) : 0,
+      deletions: changes ? readNumber(changes.deletions) : 0,
+      total: changes ? readNumber(changes.total) : 0,
+    }]
+  })
+}
+
+export async function fetchGithubGistRevision(
+  gistId: string,
+  revision: string,
+  token?: string | null,
+): Promise<GistItem> {
+  if (!isGistId(gistId)) throw ApiError.badRequest('A GitHub gist id must be hexadecimal')
+  const sha = revision.trim().toLowerCase()
+  if (!isGistRevision(sha)) throw ApiError.badRequest('A GitHub gist revision must be hexadecimal')
+  const { data } = await githubJson<unknown>(`/gists/${encodeURIComponent(gistId)}/${encodeURIComponent(sha)}`, {
+    token,
+    timeoutMs: GITHUB_TIMEOUT_MS,
+    maxBytes: MAX_GIST_DETAIL_BYTES,
+  })
+  const gist = normalizeGist(data)
+  if (gist.truncated) {
+    throw new ApiError(413, 'gist_truncated', 'The gist revision is truncated by GitHub and cannot be previewed completely')
+  }
+  return gist
+}
+
 function assertGistFilename(filename: string): void {
   if (!filename) throw ApiError.badRequest('A gist file name cannot be blank')
   if (filename.length > MAX_GIST_FILENAME) {
     throw ApiError.badRequest(`A gist file name is limited to ${MAX_GIST_FILENAME} characters`)
   }
-  if (filename === '.' || filename === '..' || /[/\\\u0000-\u001f\u007f]/.test(filename)) {
+  if (!isValidGistFilename(filename)) {
     throw ApiError.badRequest('A gist file name cannot contain slashes or control characters')
   }
 }

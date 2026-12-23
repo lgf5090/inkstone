@@ -18,14 +18,17 @@ import { RepoRow } from './RepoRow'
 function LanguageMenu({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const items: MenuItem[] = fuzzyMatchLanguages('').map((language) => ({
-    id: language.name,
-    label: language.name,
-    icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: language.color }} />,
-    checked: value === language.name,
-    onSelect: () => onChange(language.name),
-  }))
-  items.unshift({ id: '__clear__', label: t('development.github.repos.clear_language'), onSelect: () => onChange('') })
+  const items: MenuItem[] = useMemo(() => {
+    const list: MenuItem[] = fuzzyMatchLanguages('').map((language) => ({
+      id: language.name,
+      label: language.name,
+      icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: language.color }} />,
+      checked: value === language.name,
+      onSelect: () => onChange(language.name),
+    }))
+    list.unshift({ id: '__clear__', label: t('development.github.repos.clear_language'), onSelect: () => onChange('') })
+    return list
+  }, [onChange, value])
   return (
     <>
       <Button ref={anchor} variant="secondary" size="sm" className="h-7 max-w-32 gap-1.5" onClick={() => setOpen(true)}>
@@ -87,6 +90,7 @@ export function RepoList({
   toggleSidebar,
   toggleDetail,
   detailDisabled,
+  filterBar,
 }: {
   isExplore: boolean
   query: string
@@ -138,6 +142,7 @@ export function RepoList({
   toggleSidebar: () => void
   toggleDetail: () => void
   detailDisabled: boolean
+  filterBar?: React.ReactNode
 }) {
   const settingsAnchor = useRef<HTMLButtonElement>(null)
   const mirrorAnchor = useRef<HTMLButtonElement>(null)
@@ -243,6 +248,7 @@ export function RepoList({
           <IconButton ref={settingsAnchor} variant="secondary" size="sm" className="size-8 md:size-8" label={t('development.github.repos.more_settings')} onClick={() => setSettingsOpen(true)}><Settings2 size={14} /></IconButton>
           <IconButton label={t('development.github.common.toggle_detail')} size="sm" className="size-8 md:size-8" onClick={toggleDetail} disabled={detailDisabled}><PanelRight size={15} /></IconButton>
         </div>
+        {!isExplore && filterBar}
         {isExplore ? (
           <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2">
             <div className="github-filter-shortcuts min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -264,12 +270,12 @@ export function RepoList({
               />
               <LanguageMenu value={prefs.language} onChange={(language) => onUpdatePrefs({ language }, draft)} />
             </div>
-            <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
+            <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]" aria-live="polite">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
             {incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.search_incomplete')}</span>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-            <span>{t('development.github.repos.repo_count', { count: totalCount })}</span>
+            <span aria-live="polite">{t('development.github.repos.repo_count', { count: totalCount })}</span>
             {savedTruncated && <>
               <span className="text-[var(--warning)]">{t('development.github.repos.partial_saved', { shown: totalCount, total: savedTotal })}</span>
               <Button variant="ghost" size="sm" onClick={onLoadAllSaved}><RefreshCw size={11} />{t('development.github.repos.load_all')}</Button>

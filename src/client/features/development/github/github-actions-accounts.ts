@@ -6,7 +6,7 @@ import { GithubSessionChangedError, bump, enqueue, isCurrent, notifyFailure, ups
 import type { GithubStore } from './store'
 import type { GithubActionContext } from './github-actions-context'
 
-export function createGithubAccountActions(ctx: GithubActionContext): Pick<GithubStore, 'probeMirrors' | 'saveMirrors' | 'addAccount' | 'deleteAccount' | 'setActiveAccount' | 'upsertApp' | 'deleteApp' | 'checkApps'> {
+export function createGithubAccountActions(ctx: GithubActionContext): Pick<GithubStore, 'probeMirrors' | 'saveMirrors' | 'addAccount' | 'pollDeviceAccount' | 'deleteAccount' | 'setActiveAccount' | 'upsertApp' | 'deleteApp' | 'checkApps' | 'savePreferences'> {
   const { set, get, reconcile } = ctx
   return {
     probeMirrors: async (mirrors) => {
@@ -16,16 +16,18 @@ export function createGithubAccountActions(ctx: GithubActionContext): Pick<Githu
       const next = mirrors.map((mirror) => ({ ...mirror }))
       const revision = bump('mirrors')
       set({ mirrors: next })
-      await enqueue('mirrors', async () => {
+      return enqueue('mirrors', async () => {
         try {
           const saved = await githubApi.saveMirrors(next)
           if (isCurrent('mirrors', revision)) set({ mirrors: saved })
           clearGithubCache()
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('mirrors', revision)) await reconcile(['mirrors'])
+          return false
         }
-      })
+      }, () => false)
     },
     addAccount: async (token) => {
       const revision = bump('accounts')
@@ -48,6 +50,27 @@ export function createGithubAccountActions(ctx: GithubActionContext): Pick<Githu
           if (isCurrent('accounts', revision)) await reconcile(['accounts'])
           throw error
         }
+      }, () => {
+        throw new GithubSessionChangedError()
+      })
+    },
+    pollDeviceAccount: async (deviceCode) => {
+      const revision = bump('accounts')
+      return await enqueue('accounts', async () => {
+        const result = await githubApi.devicePoll(deviceCode)
+        if (result.account && isCurrent('accounts', revision)) {
+          const account = result.account
+          set((state) => {
+            const existing = state.accounts.find((entry) => entry.id === account.id || entry.username === account.username)
+            const accounts = existing
+              ? state.accounts.map((entry) => (entry.id === existing.id ? account : entry))
+              : [...state.accounts, account]
+            return { accounts }
+          })
+          if (!get().activeAccountId) get().setActiveAccount(account.id)
+          clearGithubCache()
+        }
+        return result
       }, () => {
         throw new GithubSessionChangedError()
       })
@@ -98,6 +121,21 @@ export function createGithubAccountActions(ctx: GithubActionContext): Pick<Githu
           throw error
         }
       })
+    },
+    savePreferences: async (patch) => {
+      const previous = get().preferences
+      const next = { ...previous, ...patch }
+      const revision = bump('apps')
+      set({ preferences: next })
+      try {
+        const saved = await githubApi.savePreferences(next)
+        if (isCurrent('apps', revision)) set({ preferences: saved })
+        return true
+      } catch (error) {
+        notifyFailure(error)
+        if (isCurrent('apps', revision)) set({ preferences: previous })
+        return false
+      }
     },
     checkApps: async (ids) => {
       const revision = bump('apps')

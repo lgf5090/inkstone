@@ -130,27 +130,27 @@ export const GIST_SUMMARY_COLUMNS = `id, description, url, tag_ids, pinned, favo
     'url', url,
     'isPublic', json(CASE WHEN json_extract(data_json, '$.isPublic') THEN 'true' ELSE 'false' END),
     'owner', json_extract(data_json, '$.owner'),
-    'files', COALESCE((
-      SELECT json_group_array(json_object(
-        'filename', json_extract(file.value, '$.filename'),
-        'language', json_extract(file.value, '$.language'),
+    'files', CASE
+      WHEN COALESCE(json_array_length(data_json, '$.files'), 0) > 0 THEN json_array(json_object(
+        'filename', json_extract(data_json, '$.files[0].filename'),
+        'language', json_extract(data_json, '$.files[0].language'),
         'content', CASE
-          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS} THEN ''
-          ELSE json_extract(file.value, '$.content')
+          WHEN length(COALESCE(json_extract(data_json, '$.files[0].content'), '')) > ${GIST_PREVIEW_CHARS} THEN ''
+          ELSE COALESCE(json_extract(data_json, '$.files[0].content'), '')
         END,
-        'size', COALESCE(json_extract(file.value, '$.size'), 0),
+        'size', COALESCE(json_extract(data_json, '$.files[0].size'), 0),
         'preview', CASE
-          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS}
-          THEN substr(json_extract(file.value, '$.content'), 1, ${GIST_PREVIEW_CHARS})
+          WHEN length(COALESCE(json_extract(data_json, '$.files[0].content'), '')) > ${GIST_PREVIEW_CHARS}
+          THEN substr(json_extract(data_json, '$.files[0].content'), 1, ${GIST_PREVIEW_CHARS})
           ELSE NULL
         END,
         'truncated', json(CASE
-          WHEN length(json_extract(file.value, '$.content')) > ${GIST_PREVIEW_CHARS} THEN 'true'
+          WHEN length(COALESCE(json_extract(data_json, '$.files[0].content'), '')) > ${GIST_PREVIEW_CHARS} THEN 'true'
           ELSE 'false'
         END)
       ))
-      FROM json_each(data_json, '$.files') AS file
-    ), '[]'),
+      ELSE '[]'
+    END,
     'fileCount', COALESCE(json_array_length(data_json, '$.files'), 0),
     'createdAt', json_extract(data_json, '$.createdAt'),
     'updatedAt', json_extract(data_json, '$.updatedAt')

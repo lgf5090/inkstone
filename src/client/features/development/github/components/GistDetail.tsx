@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, Check, Copy, Download, Edit3, ExternalLink, FileCode, FileText, Globe, History, Lock, Plus, Save, Trash2, Upload, X } from 'lucide-react'
+import { Calendar, Check, Code, Copy, Download, Edit3, ExternalLink, FileCode, FileText, Globe, History, Lock, Plus, Save, Trash2, Upload, X } from 'lucide-react'
 import type { GistFile, GistFilesPatch, GistItem } from '@shared/development/github/types'
 import { MAX_GIST_TOTAL_CONTENT_BYTES } from '@shared/development/github/limits'
 import { t } from '../../../../lib/i18n'
@@ -8,12 +8,51 @@ import { copyText } from '../../../../lib/clipboard'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Textarea } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
-import { Menu, type MenuItem } from '../../../../components/overlay'
+import { confirm, Menu, type MenuItem } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
+import { useSession } from '../../../../store/session'
 import { githubApi } from '../api'
 import { formatDate, formatNumber } from '../lib/format'
+import { renderGithubReadme } from '../lib/readme'
 import { addGistFile, buildGistFilesPatch, gistFileIssueKey, GistFileError, normalizeGistFiles, removeGistFile, updateGistFile } from '../lib/gist-files'
 import { GistCode } from './GistCode'
+import { ReadmeBody } from './ReadmeBody'
+
+const DRAFT_PREFIX = 'inkstone.development.github.gist-draft'
+const MARKDOWN_FILE = /\.(md|markdown)$/i
+
+interface GistDraft {
+  description: string
+  files: GistFile[]
+}
+
+function draftStorageKey(userId: string, gistId: string): string {
+  return `${DRAFT_PREFIX}.${userId}.${gistId}`
+}
+
+function readGistDraft(key: string): GistDraft | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const record = parsed as { description?: unknown; files?: unknown }
+    if (typeof record.description !== 'string' || !Array.isArray(record.files)) return null
+    const files = record.files.filter((file): file is GistFile => Boolean(file) && typeof file === 'object' && typeof (file as GistFile).filename === 'string' && typeof (file as GistFile).content === 'string')
+    return files.length > 0 ? { description: record.description, files } : null
+  } catch (error) {
+    console.warn('[inkstone] GitHub gist draft could not be read', error)
+    return null
+  }
+}
+
+function clearGistDraft(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch (error) {
+    console.warn('[inkstone] GitHub gist draft could not be cleared', error)
+  }
+}
 
 export function GistDetail({
   gist,
@@ -25,6 +64,7 @@ export function GistDetail({
   onUpdateGist,
   onDeleteGist,
   onOpenExportHistory,
+  onOpenHistory,
   onPushToGithub,
 }: {
   gist: GistItem | null
@@ -33,16 +73,19 @@ export function GistDetail({
   exportsEnabled: boolean
   exportable?: boolean
   onUpdateNotes?: (notes: string) => void
-  onUpdateGist?: (gist: GistItem, files: GistFilesPatch) => void | Promise<void>
+  onUpdateGist?: (gist: GistItem, files: GistFilesPatch) => void | boolean | Promise<void | boolean>
   onDeleteGist?: (id: string) => void
   onOpenExportHistory?: () => void
+  onOpenHistory?: () => void
   onPushToGithub?: () => Promise<void>
 }) {
   const toast = useUi((state) => state.toast)
+  const sessionUserId = useSession((state) => state.user?.id ?? 'anonymous')
   const [editing, setEditing] = useState(false)
   const [editFiles, setEditFiles] = useState<GistFile[]>([])
   const [editDescription, setEditDescription] = useState('')
   const [selectedFile, setSelectedFile] = useState(0)
+  const [markdownPreview, setMarkdownPreview] = useState(false)
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState(notes)
   const [copied, setCopied] = useState(false)
@@ -55,6 +98,7 @@ export function GistDetail({
   useEffect(() => {
     setEditing(false)
     setSelectedFile(0)
+    setMarkdownPreview(false)
     setEditingNotes(false)
   }, [gist?.id])
   useEffect(() => setNotesDraft(notes), [notes])
@@ -62,16 +106,57 @@ export function GistDetail({
     if (!gist) return
     if (selectedFile >= gist.files.length) setSelectedFile(Math.max(0, gist.files.length - 1))
   }, [gist, selectedFile])
+  useEffect(() => {
+    setMarkdownPreview(false)
+  }, [selectedFile])
+  useEffect(() => {
+    if (!editing || !gist) return
+    const key = draftStorageKey(sessionUserId, gist.id)
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(key, JSON.stringify({ description: editDescription, files: editFiles } satisfies GistDraft))
+      } catch (error) {
+        console.warn('[inkstone] GitHub gist draft could not be saved', error)
+      }
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [editing, gist, editDescription, editFiles, sessionUserId])
 
   if (!gist) return <Empty art="select" title={t('development.github.gists.select_hint')} />
 
   const files = editing ? editFiles : gist.files
   const current = files[selectedFile]
   const startEdit = () => {
-    setEditFiles(gist.files.map((file) => ({ ...file })))
-    setEditDescription(gist.description)
+    const draft = readGistDraft(draftStorageKey(sessionUserId, gist.id))
+    if (draft) {
+      setEditFiles(draft.files.map((file) => ({ ...file })))
+      setEditDescription(draft.description)
+      setSelectedFile(0)
+      toast({ title: t('development.github.gists.draft_restored'), tone: 'info' })
+    } else {
+      setEditFiles(gist.files.map((file) => ({ ...file })))
+      setEditDescription(gist.description)
+    }
     setEditing(true)
   }
+  const cancelEdit = async () => {
+    if (!gist) return
+    const key = draftStorageKey(sessionUserId, gist.id)
+    if (editDescription !== gist.description || JSON.stringify(editFiles) !== JSON.stringify(gist.files)) {
+      const ok = await confirm({
+        title: t('development.github.gists.discard_title'),
+        description: t('development.github.gists.discard_desc'),
+        confirmLabel: t('common.discard_changes'),
+        tone: 'danger',
+      })
+      if (!ok) return
+    }
+    clearGistDraft(key)
+    setEditing(false)
+  }
+  const markdownHtml = !editing && markdownPreview && current && MARKDOWN_FILE.test(current.filename) && current.content
+    ? renderGithubReadme(current.content, { fullName: gist.id, defaultBranch: '' }, '')
+    : ''
   const updateFile = (index: number, patch: Partial<Pick<GistFile, 'filename' | 'content'>>) => {
     setEditFiles((previous) => updateGistFile(previous, index, patch))
   }
@@ -109,7 +194,9 @@ export function GistDetail({
     setSaving(true)
     try {
       const filesPatch = buildGistFilesPatch(gist.files, normalized)
-      await onUpdateGist({ ...gist, description: editDescription.trim(), files: normalized, fileCount: normalized.length, updatedAt: new Date().toISOString() }, filesPatch)
+      const saved = await onUpdateGist({ ...gist, description: editDescription.trim(), files: normalized, fileCount: normalized.length, updatedAt: new Date().toISOString() }, filesPatch)
+      if (saved === false) return
+      clearGistDraft(draftStorageKey(sessionUserId, gist.id))
       setEditing(false)
       if (selectedFile >= normalized.length) setSelectedFile(0)
     } catch (cause) {
@@ -169,7 +256,16 @@ export function GistDetail({
   }
 
   return (
-    <div className="h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="gist-detail">
+    <div className="h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="gist-detail" onKeyDown={(event) => {
+      if (!editing) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void save()
+      } else if (event.key === 'Escape' && !saving) {
+        event.preventDefault()
+        void cancelEdit()
+      }
+    }}>
       <div className="border-b border-[var(--border-subtle)] p-4">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -183,9 +279,10 @@ export function GistDetail({
           </div>
           <div className="flex shrink-0 gap-1">
             {!readOnly && onUpdateGist && (editing ? <>
-              <Button variant="secondary" size="sm" onClick={() => setEditing(false)} disabled={saving}><X size={12} />{t('common.cancel')}</Button>
-              <Button size="sm" onClick={() => void save()} disabled={saving} loading={saving}><Save size={12} />{t('common.save')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => void cancelEdit()} disabled={saving}><X size={12} />{t('common.cancel')}</Button>
+              <Button size="sm" title={t('development.github.gists.save_shortcut')} onClick={() => void save()} disabled={saving} loading={saving}><Save size={12} />{t('common.save')}</Button>
             </> : <Button variant="secondary" size="sm" onClick={startEdit}><Edit3 size={12} />{t('common.edit')}</Button>)}
+            {!editing && onOpenHistory && <Button variant="secondary" size="sm" onClick={onOpenHistory}><History size={12} />{t('development.github.gists.history_title')}</Button>}
             {!readOnly && exportable && exportsEnabled && !editing && <><Button ref={exportAnchor} variant="secondary" size="sm" onClick={() => setExportOpen(true)} loading={exporting}><Download size={12} />{t('development.github.gists.export')}</Button><Menu anchor={exportAnchor} open={exportOpen} onClose={() => setExportOpen(false)} items={[{ id: 'json', label: t('development.github.gists.export_json'), onSelect: () => void exportGist('json') }, { id: 'md', label: t('development.github.gists.export_md'), onSelect: () => void exportGist('md') }, { id: 'txt', label: t('development.github.gists.export_txt'), onSelect: () => void exportGist('txt') }, ...(onOpenExportHistory ? [{ id: 'history', label: t('development.github.gists.exports_title'), icon: <History size={13} />, separatorBefore: true, onSelect: onOpenExportHistory }] : [])] satisfies MenuItem[]} align="end" width={200} label={t('development.github.gists.export')} /></>}
             {!readOnly && onDeleteGist && !editing && <IconButton label={t('common.delete')} size="sm" onClick={() => onDeleteGist(gist.id)}><Trash2 size={13} /></IconButton>}
           </div>
@@ -209,9 +306,9 @@ export function GistDetail({
       <div className="p-4">
         {current ? <div className="space-y-2">
           <div className="flex items-center gap-2">
-            {editing ? <><Input value={current.filename} onChange={(event) => updateFile(selectedFile, { filename: event.target.value })} placeholder={t('development.github.gists.filename_placeholder')} className="h-8 flex-1 text-[length:var(--text-11)]" /><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{current.language}</span></> : <><span className="min-w-0 truncate text-[length:var(--text-13)] font-medium">{current.filename}</span><span className="shrink-0 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{current.language ?? 'Text'}</span><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{formatNumber(current.size)} {t('development.github.gists.bytes')}</span><Button variant="ghost" size="sm" className="ml-auto" onClick={() => void copyContent()} disabled={!current.content}>{copied ? <><Check size={11} className="text-[var(--success)]" />{t('development.github.gists.copied')}</> : <><Copy size={11} />{t('development.github.gists.copy_content')}</>}</Button><IconButton label={t('development.github.gists.download_file')} size="sm" onClick={downloadCurrent}><Download size={11} /></IconButton></>}
+            {editing ? <><Input value={current.filename} onChange={(event) => updateFile(selectedFile, { filename: event.target.value })} placeholder={t('development.github.gists.filename_placeholder')} className="h-8 flex-1 text-[length:var(--text-11)]" /><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{current.language}</span></> : <><span className="min-w-0 truncate text-[length:var(--text-13)] font-medium">{current.filename}</span><span className="shrink-0 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{current.language ?? 'Text'}</span><span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{formatNumber(current.size)} {t('development.github.gists.bytes')}</span>{MARKDOWN_FILE.test(current.filename) && current.content && <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setMarkdownPreview((value) => !value)}>{markdownPreview ? <><Code size={11} />{t('development.github.gists.code_view')}</> : <><FileText size={11} />{t('common.preview')}</>}</Button>}<Button variant="ghost" size="sm" className={MARKDOWN_FILE.test(current.filename) && current.content ? '' : 'ml-auto'} onClick={() => void copyContent()} disabled={!current.content}>{copied ? <><Check size={11} className="text-[var(--success)]" />{t('development.github.gists.copied')}</> : <><Copy size={11} />{t('development.github.gists.copy_content')}</>}</Button><IconButton label={t('development.github.gists.download_file')} size="sm" onClick={downloadCurrent}><Download size={11} /></IconButton></>}
           </div>
-          {editing ? <Textarea value={current.content} onChange={(event) => updateFile(selectedFile, { content: event.target.value })} placeholder={t('development.github.gists.content_placeholder')} className="min-h-[280px] font-mono text-[length:var(--text-11)]" /> : <div className="ink-prose"><pre className="max-h-[55vh] overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 text-[length:var(--text-11)] leading-relaxed">{current.content ? <GistCode content={current.content} language={current.language} /> : <code className="font-mono">{t('development.github.gists.empty_file')}</code>}</pre></div>}
+          {editing ? <Textarea value={current.content} onChange={(event) => updateFile(selectedFile, { content: event.target.value })} placeholder={t('development.github.gists.content_placeholder')} className="min-h-[280px] font-mono text-[length:var(--text-11)]" /> : markdownHtml ? <div className="max-h-[55vh] overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3"><ReadmeBody html={markdownHtml} /></div> : <div className="ink-prose"><pre className="max-h-[55vh] overflow-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 text-[length:var(--text-11)] leading-relaxed">{current.content ? <GistCode content={current.content} language={current.language} /> : <code className="font-mono">{t('development.github.gists.empty_file')}</code>}</pre></div>}
         </div> : <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-4 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.gists.no_files')}</p>}
       </div>
 

@@ -9,7 +9,7 @@ import { Empty } from '../../../../components/feedback'
 import { confirm, Menu, useContextMenu, type MenuItem } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { buildMirrorDownloadUrl, formatDate } from '../lib/format'
-import { trackedAppStatus } from '../lib/apps'
+import { trackedAppStatus, countAvailableUpdates } from '../lib/apps'
 import type { GithubSectionView } from '../prefs'
 import { GithubAvatar } from './GithubAvatar'
 import { platformLabel } from './StoreSidebar'
@@ -65,6 +65,8 @@ export function AppsView({
   onPatch,
   onOpenSidebar,
   onDiscover,
+  autoCheckEnabled,
+  onToggleAutoCheck,
 }: {
   apps: GithubTrackedApp[]
   checking: boolean
@@ -76,10 +78,20 @@ export function AppsView({
   onPatch: (app: GithubTrackedApp, patch: Partial<GithubTrackedApp>) => void
   onOpenSidebar: () => void
   onDiscover: () => void
+  autoCheckEnabled: boolean
+  onToggleAutoCheck: () => void
 }) {
   const toast = useUi((state) => state.toast)
   const menu = useContextMenu()
   const [target, setTarget] = useState<GithubTrackedApp | null>(null)
+  const [onlyUpdates, setOnlyUpdates] = useState(false)
+  const updateCount = countAvailableUpdates(apps)
+  const visibleApps = onlyUpdates
+    ? apps.filter((app) => {
+      const status = trackedAppStatus(app)
+      return status.state === 'update-available' && !status.suppressed
+    })
+    : apps
   const remove = async (app: GithubTrackedApp) => {
     const ok = await confirm({
       title: t('development.github.apps.remove_title'),
@@ -185,7 +197,19 @@ export function AppsView({
         <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('development.github.apps.title')}</span>
         <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">{t('development.github.apps.count', { count: apps.length })}</span>
         {checking && <Spinner size={12} className="text-[var(--text-quaternary)]" />}
+        {updateCount > 0 && (
+          <button
+            type="button"
+            className="inline-flex h-7 items-center rounded-[var(--r-sm)] border border-[var(--warning)] bg-[color-mix(in_oklab,var(--warning)_12%,transparent)] px-2 text-[length:var(--text-11)] font-medium text-[var(--warning)] hover:bg-[color-mix(in_oklab,var(--warning)_20%,transparent)]"
+            onClick={() => setOnlyUpdates((value) => !value)}
+          >
+            {onlyUpdates ? t('development.github.apps.show_all') : t('development.github.apps.only_updates', { count: updateCount })}
+          </button>
+        )}
         <span className="ml-auto flex items-center gap-1.5">
+          <Button variant="secondary" size="sm" onClick={onToggleAutoCheck}>
+            {autoCheckEnabled ? t('development.github.apps.auto_check_on') : t('development.github.apps.auto_check_off')}
+          </Button>
           <ViewToggle value={view} onChange={onViewChange} />
           <Button variant="secondary" size="sm" disabled={checking || apps.length === 0} onClick={() => onCheck(apps.map((app) => app.id))}>
             <RefreshCw size={12} className={checking ? 'animate-spin' : ''} />
@@ -199,7 +223,7 @@ export function AppsView({
         </div>
       ) : view === 'grid' ? (
         <ul className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] content-start gap-2 overflow-y-auto overscroll-contain p-3" data-slot="github-app-grid">
-          {apps.map((app) => (
+          {visibleApps.map((app) => (
             <li
               key={app.id}
               data-slot="github-app-card"
@@ -241,7 +265,7 @@ export function AppsView({
         </ul>
       ) : (
         <ul className="min-h-0 flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto overscroll-contain" data-slot="github-app-list">
-          {apps.map((app) => {
+          {visibleApps.map((app) => {
             const status = trackedAppStatus(app)
             const mirrorUrl = downloadUrl(app)
             return (

@@ -68,6 +68,7 @@ export const RepoSidebar = memo(function RepoSidebar({
   tags,
   collections,
   savedRepos,
+  repoTotal: totalRepos,
   selectedView,
   onSelect,
   expanded,
@@ -87,6 +88,7 @@ export const RepoSidebar = memo(function RepoSidebar({
   tags: GithubTag[]
   collections: GithubCollection[]
   savedRepos: SavedGithubRepo[]
+  repoTotal?: number
   selectedView: GithubViewId
   onSelect: (view: GithubViewId) => void
   expanded: Set<string>
@@ -96,7 +98,7 @@ export const RepoSidebar = memo(function RepoSidebar({
   onImportRepo: () => void
   onAddTag: (name: string, color: string, parentId: string | null) => void
   onUpdateTag: (id: string, patch: { name: string; color: string; parentId: string | null }) => void
-  onDeleteTags: (ids: string[]) => void
+  onDeleteTags: (id: string) => void
   onSaveCollection: (collection: GithubCollection) => void
   onDeleteCollection: (id: string) => void
   recentRepos: RecentRepoRef[]
@@ -170,7 +172,7 @@ export const RepoSidebar = memo(function RepoSidebar({
           tone: 'danger',
         }).then((ok) => {
           if (!ok) return
-          if (context.kind === 'tag') onDeleteTags([context.id, ...childIds])
+          if (context.kind === 'tag') onDeleteTags(context.id)
           else onDeleteCollection(context.id)
         })
       },
@@ -280,7 +282,7 @@ export const RepoSidebar = memo(function RepoSidebar({
           )}
           <div className="my-2 border-t border-[var(--border-subtle)]" />
           <SectionLabel>{t('development.github.repos.my_repos')}</SectionLabel>
-          <SidebarItem icon={<FileText size={14} />} label={t('development.github.repos.all')} count={savedRepos.length} active={selectedView === GITHUB_ALL_VIEW} onClick={() => onSelect(GITHUB_ALL_VIEW)} />
+          <SidebarItem icon={<FileText size={14} />} label={t('development.github.repos.all')} count={Math.max(totalRepos ?? 0, savedRepos.length)} active={selectedView === GITHUB_ALL_VIEW} onClick={() => onSelect(GITHUB_ALL_VIEW)} />
           <SidebarItem icon={<Pin size={14} className="text-[var(--warning)]" />} label={t('development.github.repos.pinned')} count={pinned} active={selectedView === GITHUB_PINNED_VIEW} onClick={() => onSelect(GITHUB_PINNED_VIEW)} />
           <SidebarItem icon={<Star size={14} className="text-[var(--warning)]" />} label={t('development.github.repos.favorited')} count={favorite} active={selectedView === GITHUB_FAV_VIEW} onClick={() => onSelect(GITHUB_FAV_VIEW)} />
           <div className="my-2 border-t border-[var(--border-subtle)]" />

@@ -1,4 +1,5 @@
 import { useSession } from '../../../store/session'
+import { parseSavedRepoFilters, parseSavedStoreSearches, type SavedRepoFilter, type SavedStoreSearch } from './lib/saved-filters'
 import {
   DEFAULT_GIST_PREFS,
   DEFAULT_GITHUB_MIRRORS,
@@ -8,6 +9,7 @@ import {
   type GistPrefs,
   type GithubDiscoverCategory,
   type GithubOrder,
+  type GithubMirrorProbeResult,
   type GithubPlatformFilter,
   type GithubPrefs,
   type GithubSortKey,
@@ -28,6 +30,11 @@ const RECENT_REPOS_KEY = 'recent-repos'
 const RECENT_REPOS_LIMIT = 8
 const STORE_KEY = 'store'
 const STORE_VIEW_KEY = 'store-view'
+const MIRROR_AUTO_KEY = 'mirror-auto'
+const MIRROR_PROBE_KEY = 'mirror-probe-cache'
+const SAVED_REPO_FILTERS_KEY = 'saved-repo-filters'
+const SAVED_STORE_SEARCHES_KEY = 'saved-store-searches'
+const MIRROR_PROBE_TTL_MS = 10 * 60_000
 
 function preferenceKey(suffix: string): string {
   return `${PREFIX}.${useSession.getState().user?.id ?? 'anonymous'}.${suffix}`
@@ -161,6 +168,88 @@ export function saveCurrentMirrorId(id: string): void {
   }
 }
 
+export function loadMirrorAutoSelect(): boolean {
+  const store = storage()
+  if (!store) return true
+  try {
+    return store.getItem(preferenceKey(MIRROR_AUTO_KEY)) !== 'false'
+  } catch (error) {
+    console.warn('[inkstone] GitHub mirror auto-select preference could not be read', error)
+    return true
+  }
+}
+
+export function saveMirrorAutoSelect(enabled: boolean): void {
+  const store = storage()
+  if (!store) return
+  try {
+    store.setItem(preferenceKey(MIRROR_AUTO_KEY), enabled ? 'true' : 'false')
+  } catch (error) {
+    console.warn('[inkstone] GitHub mirror auto-select preference could not be saved', error)
+  }
+}
+
+export function loadMirrorProbeCache(): { savedAt: number; results: GithubMirrorProbeResult[] } | null {
+  if (!storage()) return null
+  const parsed = readJson(preferenceKey(MIRROR_PROBE_KEY))
+  if (!parsed) return null
+  const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : 0
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > MIRROR_PROBE_TTL_MS || Date.now() - savedAt < 0) return null
+  if (!Array.isArray(parsed.results)) return null
+  const results: GithubMirrorProbeResult[] = []
+  for (const entry of parsed.results) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    if (typeof record.id !== 'string' || typeof record.ok !== 'boolean') continue
+    results.push({
+      id: record.id,
+      ok: record.ok,
+      latencyMs: typeof record.latencyMs === 'number' ? record.latencyMs : null,
+      status: typeof record.status === 'number' ? record.status : null,
+      error: typeof record.error === 'string' ? record.error as GithubMirrorProbeResult['error'] : null,
+    })
+  }
+  return { savedAt, results }
+}
+
+export function saveMirrorProbeCache(results: GithubMirrorProbeResult[]): void {
+  writeJson(preferenceKey(MIRROR_PROBE_KEY), { savedAt: Date.now(), results })
+}
+
+export function loadSavedRepoFilters(): SavedRepoFilter[] {
+  const store = storage()
+  if (!store) return []
+  try {
+    const raw = store.getItem(preferenceKey(SAVED_REPO_FILTERS_KEY))
+    if (!raw) return []
+    return parseSavedRepoFilters(JSON.parse(raw))
+  } catch (error) {
+    console.warn('[inkstone] GitHub saved repo filters could not be read', error)
+    return []
+  }
+}
+
+export function saveSavedRepoFilters(filters: readonly SavedRepoFilter[]): void {
+  writeJson(preferenceKey(SAVED_REPO_FILTERS_KEY), filters.slice(0, 30))
+}
+
+export function loadSavedStoreSearches(): SavedStoreSearch[] {
+  const store = storage()
+  if (!store) return []
+  try {
+    const raw = store.getItem(preferenceKey(SAVED_STORE_SEARCHES_KEY))
+    if (!raw) return []
+    return parseSavedStoreSearches(JSON.parse(raw))
+  } catch (error) {
+    console.warn('[inkstone] GitHub saved store searches could not be read', error)
+    return []
+  }
+}
+
+export function saveSavedStoreSearches(searches: readonly SavedStoreSearch[]): void {
+  writeJson(preferenceKey(SAVED_STORE_SEARCHES_KEY), searches.slice(0, 30))
+}
+
 export function loadGistPrefs(): GistPrefs {
   const parsed = readJson(preferenceKey(GIST_PREFS_KEY))
   if (!parsed) return { ...DEFAULT_GIST_PREFS }
@@ -235,11 +324,15 @@ export function saveActiveAccountId(id: string | null): void {
   }
 }
 
-export function loadSearchHistory(): string[] {
+function searchHistoryKey(scope: string): string {
+  return scope ? `${SEARCH_HISTORY_KEY}-${scope}` : SEARCH_HISTORY_KEY
+}
+
+export function loadSearchHistory(scope = ''): string[] {
   const store = storage()
   if (!store) return []
   try {
-    const raw = store.getItem(preferenceKey(SEARCH_HISTORY_KEY))
+    const raw = store.getItem(preferenceKey(searchHistoryKey(scope)))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed)
@@ -251,8 +344,8 @@ export function loadSearchHistory(): string[] {
   }
 }
 
-export function saveSearchHistory(entries: readonly string[]): void {
-  writeJson(preferenceKey(SEARCH_HISTORY_KEY), entries.slice(0, SEARCH_HISTORY_LIMIT))
+export function saveSearchHistory(entries: readonly string[], scope = ''): void {
+  writeJson(preferenceKey(searchHistoryKey(scope)), entries.slice(0, SEARCH_HISTORY_LIMIT))
 }
 
 export function loadRecentRepos(): RecentRepoRef[] {

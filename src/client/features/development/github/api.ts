@@ -6,6 +6,8 @@ import {
   type GistItem,
   type GistListResult,
   type GistMetaPatch,
+  type GithubDeviceFlowPoll,
+  type GithubDeviceFlowStart,
   type GithubAccountView,
   type GithubAppsCheckResult,
   type GithubBootstrap,
@@ -24,9 +26,13 @@ import {
   type GithubExportFormat,
   type GithubMirrorProbeResult,
   type GithubMirrorSource,
+  type GithubPreferences,
+  type GithubGistRevision,
   type GithubRepo,
   type GithubRepoDetail,
+  type GithubRepoFile,
   type GithubRepoDetailPart,
+  type GithubRepoTree,
   type GithubSearchParams,
   type GithubSearchResult,
   type GithubTag,
@@ -149,6 +155,14 @@ export const githubApi = {
       body: repoBody(repo),
       signal,
     }).then((response) => response.repo)
+  },
+
+  batchUpsertRepos(repos: SavedGithubRepo[], signal?: AbortSignal): Promise<SavedGithubRepo[]> {
+    return readData<{ repos: SavedGithubRepo[] }>('/repos/batch-upsert', {
+      method: 'POST',
+      body: { repos: repos.map((repo) => ({ id: repo.id, repo: repoBody(repo) })) },
+      signal,
+    }).then((response) => response.repos)
   },
 
   deleteRepo(id: string, signal?: AbortSignal): Promise<void> {
@@ -287,6 +301,21 @@ export const githubApi = {
     }).then((response) => response.account)
   },
 
+  deviceStart(signal?: AbortSignal): Promise<GithubDeviceFlowStart> {
+    return readData<{ flow: GithubDeviceFlowStart }>('/accounts/device/start', {
+      method: 'POST',
+      signal,
+    }).then((response) => response.flow)
+  },
+
+  devicePoll(deviceCode: string, signal?: AbortSignal): Promise<GithubDeviceFlowPoll> {
+    return readData<GithubDeviceFlowPoll>('/accounts/device/poll', {
+      method: 'POST',
+      body: { deviceCode },
+      signal,
+    })
+  },
+
   deleteAccount(id: string, signal?: AbortSignal): Promise<void> {
     return request<{ ok: true }>(`${BASE}/accounts/${encodeURIComponent(id)}`, { method: 'DELETE', signal })
       .then(() => undefined)
@@ -354,6 +383,18 @@ export const githubApi = {
 
   listApps(signal?: AbortSignal): Promise<GithubTrackedApp[]> {
     return readData<{ apps: GithubTrackedApp[] }>('/apps', { signal }).then((response) => response.apps)
+  },
+
+  getPreferences(signal?: AbortSignal): Promise<GithubPreferences> {
+    return readData<{ preferences: GithubPreferences }>('/apps/preferences', { signal }).then((response) => response.preferences)
+  },
+
+  savePreferences(preferences: GithubPreferences, signal?: AbortSignal): Promise<GithubPreferences> {
+    return readData<{ preferences: GithubPreferences }>('/apps/preferences', {
+      method: 'PUT',
+      body: preferences,
+      signal,
+    }).then((response) => response.preferences)
   },
 
   upsertApp(app: GithubTrackedApp, signal?: AbortSignal): Promise<GithubTrackedApp> {
@@ -477,5 +518,28 @@ export const githubApi = {
 
   exportUrl(id: string): string {
     return `${BASE}/exports/${encodeURIComponent(id)}`
+  },
+
+  repoTree(repo: string, ref: string, path?: string, signal?: AbortSignal): Promise<GithubRepoTree> {
+    const query = new URLSearchParams({ repo, ref })
+    if (path) query.set('path', path)
+    return readData<GithubRepoTree>(`/file-tree?${query.toString()}`, { signal })
+  },
+
+  repoFile(repo: string, ref: string, path: string, signal?: AbortSignal): Promise<GithubRepoFile> {
+    const query = new URLSearchParams({ repo, ref, path })
+    return readData<GithubRepoFile>(`/file?${query.toString()}`, { signal })
+  },
+
+  gistRevisions(id: string, accountId?: string | null, signal?: AbortSignal): Promise<GithubGistRevision[]> {
+    const suffix = accountId ? `?account=${encodeURIComponent(accountId)}` : ''
+    return readData<{ revisions: GithubGistRevision[] }>(`/gist/github-gists/${encodeURIComponent(id)}/revisions${suffix}`, { signal })
+      .then((response) => response.revisions)
+  },
+
+  gistRevision(id: string, revision: string, accountId?: string | null, signal?: AbortSignal): Promise<GistItem> {
+    const suffix = accountId ? `?account=${encodeURIComponent(accountId)}` : ''
+    return readData<{ gist: GistItem }>(`/gist/github-gists/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revision)}${suffix}`, { signal })
+      .then((response) => response.gist)
   },
 }

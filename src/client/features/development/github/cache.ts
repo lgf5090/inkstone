@@ -99,6 +99,7 @@ export interface GithubQuery<T> {
 }
 
 interface QueryState<T> {
+  key: string | null
   data: T | null
   loading: boolean
   error: Error | null
@@ -117,10 +118,10 @@ function useGithubQuery<T>(
   const loadRef = useRef(load)
   loadRef.current = load
   const controllerRef = useRef<AbortController | null>(null)
-  const activeKey = useRef(key)
   const [state, setState] = useState<QueryState<T>>(() => {
     const cached = enabled && key ? readCache<T>(key, ttl) : undefined
     return {
+      key,
       data: cached ?? null,
       loading: enabled && key !== null && cached === undefined,
       error: null,
@@ -128,29 +129,28 @@ function useGithubQuery<T>(
   })
 
   const run = useCallback(async (force: boolean): Promise<void> => {
-    activeKey.current = key
     if (!enabled || !key) {
-      setState({ data: null, loading: false, error: null })
+      setState({ key, data: null, loading: false, error: null })
       return
     }
     const cached = readCache<T>(key, ttl)
     if (!force && cached !== undefined) {
-      setState({ data: cached, loading: false, error: null })
+      setState({ key, data: cached, loading: false, error: null })
       return
     }
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
     const epoch = cacheEpoch
-    setState({ data: cached ?? null, loading: true, error: null })
+    setState({ key, data: cached ?? null, loading: true, error: null })
     try {
       const data = await loadRef.current(controller.signal)
       if (controller.signal.aborted || epoch !== cacheEpoch) return
       writeCache(key, data)
-      setState({ data, loading: false, error: null })
+      setState({ key, data, loading: false, error: null })
     } catch (error) {
       if (controller.signal.aborted || epoch !== cacheEpoch) return
-      setState({ data: cached ?? null, loading: false, error: asError(error) })
+      setState({ key, data: cached ?? null, loading: false, error: asError(error) })
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null
     }
@@ -164,9 +164,9 @@ function useGithubQuery<T>(
   }, [run])
 
   const refetch = useCallback(() => run(true), [run])
-  const visible = activeKey.current === key
+  const visible = state.key === key
     ? state
-    : { data: null, loading: enabled && key !== null, error: null }
+    : { key, data: null, loading: enabled && key !== null, error: null }
 
   return { ...visible, refetch }
 }

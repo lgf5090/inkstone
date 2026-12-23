@@ -232,6 +232,8 @@ export interface Env {
 
   /** The cross-isolate GitHub request counter; optional, falls back to the isolate-local budget. */
   GITHUB_LIMITER?: DurableObjectNamespace
+  /** GitHub OAuth App client id used for Device Flow; unset hides the flow. */
+  GITHUB_OAUTH_CLIENT_ID?: string
 
   /** The cross-isolate Xget proxy counter; optional, falls back to the bounded isolate-local budget. */
   XGET_LIMITER?: DurableObjectNamespace

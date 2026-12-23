@@ -22,7 +22,8 @@ import { Menu, useContextMenu, type MenuItem } from '../../../../components/over
 import { useGithubDiscover, useStoreSearch } from '../cache'
 import { useGithubStore } from '../store'
 import { storeAddress, type GithubStoreView } from '../routes'
-import { loadSearchHistory, loadSectionView, loadStorePrefs, saveSearchHistory, saveSectionView, saveStorePrefs, type GithubSectionView } from '../prefs'
+import { loadSearchHistory, loadSectionView, loadStorePrefs, saveSearchHistory, saveSectionView, saveStorePrefs, loadSavedStoreSearches, saveSavedStoreSearches, type GithubSectionView } from '../prefs'
+import type { SavedStoreSearch } from '../lib/saved-filters'
 import { savedRepoFrom } from '../lib/saved-repos'
 import { buildMirrorDownloadUrl } from '../lib/format'
 import { GithubPanes, type SidebarPaneControls } from '../GithubPanes'
@@ -63,6 +64,8 @@ export function StorePane({
   const upsertApp = useGithubStore((state) => state.upsertApp)
   const deleteApp = useGithubStore((state) => state.deleteApp)
   const checkApps = useGithubStore((state) => state.checkApps)
+  const preferences = useGithubStore((state) => state.preferences)
+  const savePreferences = useGithubStore((state) => state.savePreferences)
   const toast = useUi((state) => state.toast)
   const [view, setView] = useState<GithubStoreView>(initialView)
   const [chart, setChart] = useState<GithubDiscoverChart>('trending')
@@ -83,7 +86,8 @@ export function StorePane({
   const [topic, setTopic] = useState('')
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
-  const [history, setHistory] = useState<string[]>(loadSearchHistory)
+  const [history, setHistory] = useState<string[]>(() => loadSearchHistory('store'))
+  const [savedSearches, setSavedSearches] = useState<SavedStoreSearch[]>(loadSavedStoreSearches)
   const [page, setPage] = useState(1)
   const [selectedRepo, setSelectedRepo] = useState<GithubRepo | null>(null)
   const [checking, setChecking] = useState(false)
@@ -91,7 +95,7 @@ export function StorePane({
   const [favoritesView, setFavoritesView] = useState<GithubSectionView>(() => loadSectionView('favorites'))
   const cardMenu = useContextMenu()
   const [cardTarget, setCardTarget] = useState<GithubDiscoverItem | null>(null)
-  const [trackTarget, setTrackTarget] = useState<{ repo: GithubRepo; platform: GithubAssetPlatform; tag: string } | null>(null)
+  const [trackTarget, setTrackTarget] = useState<{ repo: GithubRepo; platform: GithubAssetPlatform; tag: string; release: GithubDiscoverItem['release'] } | null>(null)
 
   const discoverQuery = useMemo(() => ({
     chart,
@@ -227,7 +231,7 @@ export function StorePane({
     setPage(1)
     const merged = [next, ...history.filter((entry) => entry.toLowerCase() !== next.toLowerCase())].slice(0, 8)
     setHistory(merged)
-    saveSearchHistory(merged)
+    saveSearchHistory(merged, 'store')
   }, [history, toast])
 
   const clearSearch = useCallback(() => {
@@ -238,10 +242,60 @@ export function StorePane({
 
   const pickHistory = useCallback((value: string) => commitSearch(value), [commitSearch])
 
-  const toggleFavorite = useCallback((repo: GithubRepo) => {
+  const saveCurrentSearch = useCallback((name: string) => {
+    const next: SavedStoreSearch = {
+      id: `gsearch-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      query,
+      chart,
+      platform,
+      category,
+      topic,
+      sort,
+      order: 'desc',
+      filters: { ...filters },
+      createdAt: Date.now(),
+    }
+    setSavedSearches((previous) => {
+      const updated = [...previous, next].slice(-30)
+      saveSavedStoreSearches(updated)
+      return updated
+    })
+    toast({ title: t('development.github.store.saved_search.saved', { name }), tone: 'success' })
+  }, [category, chart, filters, platform, query, sort, toast, topic])
+
+  const applySavedSearch = useCallback((search: SavedStoreSearch) => {
+    setChart(search.chart)
+    setPlatform(search.platform)
+    setCategory(search.category)
+    setTopic(search.topic)
+    setSort(search.sort)
+    setQuery(search.query)
+    setDraft(search.query)
+    setFilters({ ...search.filters })
+    setPage(1)
+    setSelectedRepo(null)
+    saveStorePrefs({
+      platform: search.platform,
+      category: search.category,
+      sort: search.sort,
+      ...search.filters,
+    })
+  }, [])
+
+  const deleteSavedSearch = useCallback((id: string) => {
+    setSavedSearches((previous) => {
+      const updated = previous.filter((search) => search.id !== id)
+      saveSavedStoreSearches(updated)
+      return updated
+    })
+  }, [])
+
+  const toggleFavorite = useCallback(async (repo: GithubRepo) => {
     const existing = useGithubStore.getState().repos.find((entry) => entry.id === String(repo.id))
     const next: SavedGithubRepo = savedRepoFrom(repo, existing, { favorited: !existing?.favorited })
-    void upsertRepo(next)
+    const saved = await upsertRepo(next)
+    if (!saved) return
     toast({ title: next.favorited ? t('development.github.store.favorited') : t('development.github.store.unfavorited'), tone: 'success' })
   }, [toast, upsertRepo])
 
@@ -327,8 +381,8 @@ export function StorePane({
     cardMenu.openAt({ x: rect.left + 12, y: rect.top + 12 })
   }, [cardMenu])
 
-  const beginTrack = useCallback((repo: GithubRepo, platform: GithubAssetPlatform = 'windows', tag = '') => {
-    setTrackTarget({ repo, platform, tag })
+  const beginTrack = useCallback((repo: GithubRepo, platform: GithubAssetPlatform = 'windows', tag = '', release: GithubDiscoverItem['release'] = null) => {
+    setTrackTarget({ repo, platform, tag, release })
   }, [])
 
   const submitTrack = useCallback(async (values: TrackAppValues): Promise<boolean> => {
@@ -387,7 +441,7 @@ export function StorePane({
       disabled: cardTracked,
       onSelect: () => {
         const platform = cardTarget.release?.platforms[0]
-        beginTrack(cardTarget.repo, platform, cardTarget.release?.tagName ?? '')
+        beginTrack(cardTarget.repo, platform, cardTarget.release?.tagName ?? '', cardTarget.release)
       },
     },
   ] : []
@@ -417,16 +471,16 @@ export function StorePane({
     <>
     <GithubPanes
       title={view === 'apps' ? t('development.github.apps.title') : view === 'favorites' ? t('development.github.store.favorites') : t('development.github.store.title')}
-      sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
+      sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} updateCount={updateCount} />}
       sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
       detailDisabled={!selectedRepo}
       detailKey={selectedRepo ? String(selectedRepo.id) : null}
       autoHideDetail
       sidebar={sidebar}
       list={({ toggleSidebar }) => (view === 'apps'
-        ? <AppsView apps={apps} checking={checking} mirror={currentMirror} view={appsView} onViewChange={changeAppsView} onCheck={(ids) => void runCheck(ids)} onRemove={removeApp} onPatch={patchApp} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
+        ? <AppsView apps={apps} checking={checking} mirror={currentMirror} view={appsView} onViewChange={changeAppsView} onCheck={(ids) => void runCheck(ids)} onRemove={removeApp} onPatch={patchApp} autoCheckEnabled={preferences.autoCheckEnabled} onToggleAutoCheck={() => { void savePreferences({ autoCheckEnabled: !preferences.autoCheckEnabled }).then((saved) => { if (saved) toast({ title: t('development.github.apps.auto_check_saved'), tone: 'success' }) }) }} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
         : view === 'favorites'
-          ? <FavoritesView favorites={favorites} view={favoritesView} onViewChange={changeFavoritesView} onOpenRepo={setSelectedRepo} onToggleFavorite={toggleFavorite} onTrack={(repo) => beginTrack(repo)} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
+          ? <FavoritesView favorites={favorites} view={favoritesView} onViewChange={changeFavoritesView} onOpenRepo={setSelectedRepo} onToggleFavorite={(repo) => void toggleFavorite(repo)} onTrack={(repo) => beginTrack(repo)} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
           : (
             <DiscoverList
               result={result}
@@ -450,7 +504,7 @@ export function StorePane({
               onSortChange={changeSort}
               categoryLabel={categoryLabel}
               favoritedIds={favoritedIds}
-              onToggleFavorite={toggleFavorite}
+              onToggleFavorite={(repo) => void toggleFavorite(repo)}
               mirrorBase={currentMirror?.url ?? ''}
               hasNext={result?.hasNext ?? false}
               filters={filters}
@@ -459,13 +513,17 @@ export function StorePane({
               onClearAllFilters={clearFilters}
               onCardContextMenu={openCardMenu}
               onCardContextKeyDown={openCardMenuAt}
+              savedSearches={savedSearches}
+              onApplySavedSearch={applySavedSearch}
+              onDeleteSavedSearch={deleteSavedSearch}
+              onSaveSavedSearch={saveCurrentSearch}
             />
           ))}
-      detail={<RepoDetail repo={selectedRepo} mirror={currentMirror} notes={saved?.notes ?? ''} favorited={Boolean(saved?.favorited)} onToggleFavorite={toggleFavorite} />}
+      detail={<RepoDetail repo={selectedRepo} mirror={currentMirror} notes={saved?.notes ?? ''} favorited={Boolean(saved?.favorited)} onToggleFavorite={(repo) => void toggleFavorite(repo)} />}
     />
     <StoreFiltersDialog open={filtersOpen} onClose={() => setFiltersOpen(false)} filters={filters} onChange={changeFilters} />
     <Menu anchor={cardMenu.point ?? ORIGIN} open={cardMenu.point !== null && cardTarget !== null} onClose={() => { cardMenu.close(); setCardTarget(null) }} items={cardMenuItems} align="start" width={220} label={t('development.github.common.menu')} />
-    <TrackAppDialog open={trackTarget !== null} repo={trackTarget?.repo ?? null} release={null} initialPlatform={trackTarget?.platform} initialTag={trackTarget?.tag} onClose={() => setTrackTarget(null)} onSubmit={submitTrack} />
+    <TrackAppDialog open={trackTarget !== null} repo={trackTarget?.repo ?? null} release={trackTarget?.release ?? null} initialPlatform={trackTarget?.platform} initialTag={trackTarget?.tag} onClose={() => setTrackTarget(null)} onSubmit={submitTrack} />
     </>
   )
 }
