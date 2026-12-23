@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { API_TESTER_STATE_VERSION, HISTORY_LIMIT, HISTORY_PINNED_LIMIT } from '@shared/development/api-tester/limits'
+import { API_TESTER_STATE_VERSION, HISTORY_LIMIT, HISTORY_PINNED_LIMIT, MAX_RETAINED_RESPONSE_RESULTS } from '@shared/development/api-tester/limits'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultState, normalizeState, stateVersionOf } from '@shared/development/api-tester/state'
 import type {
@@ -575,8 +575,19 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     setResult: (id, result) => {
       set((snapshot) => {
         const results = { ...snapshot.results }
-        if (result) results[id] = result
-        else delete results[id]
+        if (!result) {
+          delete results[id]
+          return { results }
+        }
+        delete results[id]
+        results[id] = result
+        const keys = Object.keys(results)
+        if (keys.length > MAX_RETAINED_RESPONSE_RESULTS) {
+          const protectedIds = new Set([id, snapshot.activeId].filter((key): key is string => Boolean(key)))
+          const evictable = keys.filter((key) => !protectedIds.has(key))
+          const excess = keys.length - MAX_RETAINED_RESPONSE_RESULTS
+          for (const key of evictable.slice(0, excess)) delete results[key]
+        }
         return { results }
       })
     },

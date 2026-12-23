@@ -40,6 +40,8 @@ export const MAX_RESPONSE_HEADER_BYTES = 64 * 1024
 export const MAX_RESPONSE_COOKIES = 100
 export const MAX_PROXY_REDIRECTS = 5
 export const MAX_PROXY_RESPONSE_BYTES = 5 * 1024 * 1024
+/** Only the most recent tab results stay in memory; older tabs re-run on demand. */
+export const MAX_RETAINED_RESPONSE_RESULTS = 5
 export const MIN_TIMEOUT_MS = 1_000
 export const MAX_TIMEOUT_MS = 120_000
 export const TIMEOUT_OPTIONS = [5_000, 10_000, 30_000, 60_000, 120_000] as const
