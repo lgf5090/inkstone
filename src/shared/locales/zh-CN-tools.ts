@@ -648,6 +648,7 @@ export const ZH_CN_TOOLS = {
   'tools.qrcode.batch.cancel': '取消生成',
   'tools.qrcode.batch.cancelled': '已取消本次批量生成',
   'tools.qrcode.batch.error': '批量生成失败，请减少条目或简化样式后重试',
+  'tools.qrcode.batch.too_large': '批量导出体积超出上限，请减少条目、降低尺寸或改用 SVG',
   'tools.qrcode.batch.download_finished': '批量生成完毕，ZIP 压缩包已开始下载',
 
   // Color Assistant

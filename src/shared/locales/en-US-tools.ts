@@ -648,6 +648,7 @@ export const EN_US_TOOLS = {
   'tools.qrcode.batch.cancel': 'Cancel generation',
   'tools.qrcode.batch.cancelled': 'This batch was cancelled',
   'tools.qrcode.batch.error': 'Batch generation failed. Try fewer items or simpler styling.',
+  'tools.qrcode.batch.too_large': 'Batch output is too large. Use fewer items, a smaller size, or SVG.',
   'tools.qrcode.batch.download_finished': 'Batch completed! ZIP archive download started.',
 
   // Color Assistant

@@ -14,8 +14,10 @@ import { useQrCodeStore } from '../store'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import {
   MAX_BATCH_ITEMS,
+  MAX_BATCH_SIZE,
   generateRandomString,
   runBatchGeneration,
+  sanitizeFilenamePart,
   type BatchItemConfig,
 } from './batch-engine'
 
@@ -84,12 +86,18 @@ export const QrBatchView: React.FC = () => {
         isCancelled: () => cancelRef.current,
       })
 
-      saveBlobAsFile(zipBlob, `${filenamePrefix}bundle-${Date.now()}.zip`)
+      saveBlobAsFile(zipBlob, `${sanitizeFilenamePart(filenamePrefix)}bundle-${Date.now()}.zip`)
       setDownloadReady(true)
     } catch (err) {
-      const cancelled = cancelRef.current || String((err as Error)?.message ?? '').includes('BATCH_CANCELLED')
+      const message = String((err as Error)?.message ?? '')
+      const cancelled = cancelRef.current || message.includes('BATCH_CANCELLED')
+      const tooLarge = message.includes('BATCH_TOO_LARGE')
       useUi.getState().toast({
-        title: cancelled ? t('tools.qrcode.batch.cancelled') : t('tools.qrcode.batch.error'),
+        title: cancelled
+          ? t('tools.qrcode.batch.cancelled')
+          : tooLarge
+            ? t('tools.qrcode.batch.too_large')
+            : t('tools.qrcode.batch.error'),
         tone: cancelled ? 'warning' : 'danger',
       })
     } finally {
@@ -251,9 +259,9 @@ export const QrBatchView: React.FC = () => {
                 <input
                   type="range"
                   min={300}
-                  max={1200}
+                  max={MAX_BATCH_SIZE}
                   step={50}
-                  value={size}
+                  value={Math.min(size, MAX_BATCH_SIZE)}
                   onChange={(e) => setSize(Number(e.target.value))}
                   className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
                 />
