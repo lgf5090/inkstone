@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, GitBranch, Globe, Heart, History, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
+import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, GitBranch, Globe, Heart, History, MoreHorizontal, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
 import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo, GithubWarningSource } from '@shared/development/github/types'
 import { assetPlatform } from '@shared/development/github/platforms'
 import { t, type MessageKey } from '../../../../lib/i18n'
@@ -99,9 +99,9 @@ function AssetPicker({ assets, value, onChange, mirrorBase }: { assets: GithubRe
       <Menu anchor={anchor} open={open} onClose={() => setOpen(false)} items={items} searchable align="start" width={320} label={t('development.github.repos.asset_select')} />
       {current && mirrorUrl && (
         <>
-          <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => void copy()}><Copy size={12} />{t('development.github.repos.copy_mirror_url')}</Button>
-            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Download size={12} />{t(mirrorBase ? 'development.github.repos.download_via_mirror' : 'development.github.repos.download_direct')}</a>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="secondary" size="sm" className="min-h-11 md:min-h-7" onClick={() => void copy()}><Copy size={12} />{t('development.github.repos.copy_mirror_url')}</Button>
+            <a href={mirrorUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-7"><Download size={12} />{t(mirrorBase ? 'development.github.repos.download_via_mirror' : 'development.github.repos.download_direct')}</a>
           </div>
           <div className="break-all text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={mirrorUrl}>{t(mirrorBase ? 'development.github.repos.mirror_url' : 'development.github.mirrors.direct')}: {mirrorUrl}</div>
           {current.digest
@@ -123,9 +123,11 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState(notes)
   const [cloneOpen, setCloneOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [trackOpen, setTrackOpen] = useState(false)
   const [developerOpen, setDeveloperOpen] = useState(false)
   const cloneAnchor = useRef<HTMLButtonElement>(null)
+  const moreAnchor = useRef<HTMLButtonElement>(null)
   const toast = useUi((state) => state.toast)
   const upsertApp = useGithubStore((state) => state.upsertApp)
   const checkApps = useGithubStore((state) => state.checkApps)
@@ -139,6 +141,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
     setEditingNotes(false)
     setTrackOpen(false)
     setDeveloperOpen(false)
+    setMoreOpen(false)
   }, [repo?.id])
 
   const detail = useMemo(() => {
@@ -276,6 +279,11 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
     { id: 'ssh', label: t('development.github.repos.clone_ssh'), icon: <Terminal size={13} />, onSelect: () => void copyValue(`git@github.com:${repo.fullName}.git`, t('development.github.repos.clone_copied')) },
     ...(mirrorPage ? [{ id: 'mirror', label: t('development.github.repos.clone_mirror'), icon: <Globe size={13} />, onSelect: () => void copyValue(mirrorPage, t('development.github.repos.mirror_url_copied')) }] : []),
   ]
+  const moreItems: MenuItem[] = [
+    ...(onToggleFavorite ? [{ id: 'favorite', label: favorited ? t('development.github.store.unfavorite') : t('development.github.store.favorite'), icon: <Heart size={12} className={favorited ? 'fill-[var(--accent)] text-[var(--accent)]' : ''} />, onSelect: () => onToggleFavorite(repo) }] : []),
+    { id: 'developer', label: t('development.github.dev_profile.open'), icon: <User size={12} />, onSelect: () => setDeveloperOpen(true) },
+    ...(mirrorPage ? [{ id: 'mirror', label: t('development.github.repos.open_in_mirror'), icon: <Globe size={12} />, onSelect: () => window.open(mirrorPage, '_blank', 'noopener,noreferrer') }] : []),
+  ]
 
   return (
     <div className="gh-detail h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="repo-detail">
@@ -294,19 +302,23 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
           </div>
           <div className="gh-detail-actions">
             {onToggleFavorite && (
-              <Button variant="secondary" size="sm" aria-pressed={favorited} onClick={() => onToggleFavorite(repo)}>
-                <Heart size={12} className={favorited ? 'fill-[var(--accent)] text-[var(--accent)]' : ''} />
-                {favorited ? t('development.github.store.unfavorite') : t('development.github.store.favorite')}
-              </Button>
+              <span className="hidden sm:inline-flex">
+                <Button variant="secondary" size="sm" aria-pressed={favorited} onClick={() => onToggleFavorite(repo)}>
+                  <Heart size={12} className={favorited ? 'fill-[var(--accent)] text-[var(--accent)]' : ''} />
+                  {favorited ? t('development.github.store.unfavorite') : t('development.github.store.favorite')}
+                </Button>
+              </span>
             )}
-            <Button variant="secondary" size="sm" onClick={() => setDeveloperOpen(true)}><User size={12} />{t('development.github.dev_profile.open')}</Button>
+            <span className="hidden sm:inline-flex"><Button variant="secondary" size="sm" onClick={() => setDeveloperOpen(true)}><User size={12} />{t('development.github.dev_profile.open')}</Button></span>
             <Button variant="secondary" size="sm" onClick={() => setTrackOpen(true)}><PackagePlus size={12} />{t('development.github.apps.track')}</Button>
-            <Button variant="secondary" size="sm" onClick={startAiSummary}><Sparkles size={12} />{t('development.github.repos.ai_summary')}</Button>
+            <Button variant="secondary" size="sm" title={t('development.github.repos.ai_summary_hint')} onClick={startAiSummary}><Sparkles size={12} />{t('development.github.repos.ai_summary')}</Button>
             <Button ref={cloneAnchor} variant="secondary" size="sm" onClick={() => setCloneOpen(true)}><Terminal size={12} />{t('development.github.repos.clone')}</Button>
-            {mirrorPage && <a href={mirrorPage} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"><Globe size={12} />{t('development.github.repos.open_in_mirror')}</a>}
+            {mirrorPage && <a href={mirrorPage} target="_blank" rel="noopener noreferrer" className="hidden min-h-11 items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-default)] px-2 text-[length:var(--text-11)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] sm:inline-flex md:min-h-7"><Globe size={12} />{t('development.github.repos.open_in_mirror')}</a>}
+            <Button ref={moreAnchor} variant="secondary" size="sm" className="sm:hidden" onClick={() => setMoreOpen(true)}><MoreHorizontal size={13} />{t('common.more_actions')}</Button>
           </div>
         </div>
         <Menu anchor={cloneAnchor} open={cloneOpen} onClose={() => setCloneOpen(false)} items={cloneItems} align="end" width={240} label={t('development.github.repos.clone')} />
+        <Menu anchor={moreAnchor} open={moreOpen} onClose={() => setMoreOpen(false)} items={moreItems} align="end" width={220} label={t('common.more_actions')} />
         {repo.topics.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{repo.topics.map((topic) => <span key={topic} className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[length:var(--text-11)] font-medium text-[var(--accent-on-soft)]"><TagIcon size={9} />{topic}</span>)}</div>}
         <div className="gh-detail-stats mt-3 grid gap-1.5">
           <Stat icon={<Star size={12} className="text-[var(--warning)]" />} label={t('development.github.repos.stars')} value={formatNumber(repo.stargazersCount)} />
@@ -339,14 +351,14 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
           {branchNames.length > 0 && <div>
             <div className="mb-1 text-[length:var(--text-11)] font-medium tracking-wide text-[var(--text-quaternary)] uppercase">{t('development.github.repos.branches_section', { count: detail.branchesCount })}</div>
             <div className="flex flex-wrap gap-1">
-              {branchNames.slice(0, BRANCH_CHIP_LIMIT).map((name) => <Button key={name} variant="secondary" size="sm" className="h-6 gap-1 px-1.5 text-[length:var(--text-11)]" onClick={() => void copyValue(name, t('development.github.repos.branch_copied'))}><GitBranch size={10} /><span className="max-w-28 truncate">{name}</span></Button>)}
+              {branchNames.slice(0, BRANCH_CHIP_LIMIT).map((name) => <Button key={name} variant="secondary" size="sm" className="h-11 gap-1 px-1.5 text-[length:var(--text-11)] md:h-6" onClick={() => void copyValue(name, t('development.github.repos.branch_copied'))}><GitBranch size={10} /><span className="max-w-28 truncate">{name}</span></Button>)}
               {branchNames.length > BRANCH_CHIP_LIMIT && <span className="self-center text-[length:var(--text-11)] text-[var(--text-quaternary)]">+{branchNames.length - BRANCH_CHIP_LIMIT}</span>}
             </div>
           </div>}
           {tagNames.length > 0 && <div>
             <div className="mb-1 text-[length:var(--text-11)] font-medium tracking-wide text-[var(--text-quaternary)] uppercase">{t('development.github.repos.tags_section', { count: detail.tagsCount })}</div>
             <div className="flex flex-wrap gap-1">
-              {tagNames.slice(0, TAG_CHIP_LIMIT).map((name) => <Button key={name} variant="secondary" size="sm" className="h-6 gap-1 px-1.5 text-[length:var(--text-11)]" onClick={() => void copyValue(name, t('development.github.repos.tag_copied'))}><TagIcon size={10} /><span className="max-w-28 truncate">{name}</span></Button>)}
+              {tagNames.slice(0, TAG_CHIP_LIMIT).map((name) => <Button key={name} variant="secondary" size="sm" className="h-11 gap-1 px-1.5 text-[length:var(--text-11)] md:h-6" onClick={() => void copyValue(name, t('development.github.repos.tag_copied'))}><TagIcon size={10} /><span className="max-w-28 truncate">{name}</span></Button>)}
               {tagNames.length > TAG_CHIP_LIMIT && <span className="self-center text-[length:var(--text-11)] text-[var(--text-quaternary)]">+{tagNames.length - TAG_CHIP_LIMIT}</span>}
             </div>
           </div>}
@@ -364,7 +376,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
                   <>
                     <div className="flex flex-wrap items-center gap-2">
                       {downloadUrl ? (
-                        <a href={downloadUrl} target="_blank" rel="noopener noreferrer" className={buttonClass({ size: 'sm' })}>
+                        <a href={downloadUrl} target="_blank" rel="noopener noreferrer" className={buttonClass({ size: 'sm', className: 'min-h-11 md:min-h-7' })}>
                           <Download size={12} />
                           {t('development.github.store.download_asset_short', { format: currentAsset.name.includes('.') ? currentAsset.name.slice(currentAsset.name.lastIndexOf('.') + 1).toUpperCase() : '' })}
                         </a>
@@ -389,7 +401,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
                   : <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap break-words text-[length:var(--text-11)] text-[var(--text-tertiary)]">{release.body.length > RELEASE_BODY_PREVIEW_CHARS ? `${release.body.slice(0, RELEASE_BODY_PREVIEW_CHARS)}...` : release.body}</pre>)}</div>}
             {release && release.assets.length > 0 ? <AssetPicker assets={release.assets} value={currentAsset?.name ?? ''} onChange={setAssetName} mirrorBase={mirrorBase} /> : <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-3 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.no_assets')}</p>}
             {release && release.assets.length > 0 && <div className="text-[length:var(--text-11)] font-medium tracking-wide text-[var(--text-quaternary)] uppercase">{t('development.github.repos.all_assets', { count: release.assets.length })}</div>}
-            {release && release.assets.length > 0 && <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">{release.assets.map((asset) => { const url = buildMirrorDownloadUrl(mirrorBase, asset.downloadUrl); const platform = assetPlatform(asset.name); return <li key={asset.id} className="flex items-center gap-2 px-2.5 py-1.5 text-[length:var(--text-11)]"><FileText size={11} className="shrink-0 text-[var(--text-tertiary)]" /><Button variant="ghost" size="sm" onClick={() => setAssetName(asset.name)} className="h-auto min-w-0 flex-1 justify-start truncate p-0 text-left text-[length:var(--text-11)] hover:text-[var(--accent)]" title={asset.name}>{asset.name}</Button>{platform && <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5 text-[var(--text-tertiary)]">{platformLabel(platform)}</span>}<span className="shrink-0 text-[var(--text-quaternary)]" title={t('development.github.store.downloads', { count: formatNumber(asset.downloadCount) })}>{formatNumber(asset.downloadCount)}</span><span className="shrink-0 text-[var(--text-quaternary)]">{formatFileSize(asset.size)}</span><IconButton label={t('development.github.repos.copy_mirror_url')} size="sm" onClick={() => void copyText(url).then((ok) => toast({ title: ok ? t('development.github.repos.mirror_url_copied') : t('development.github.common.copy_failed'), tone: ok ? 'success' : 'danger' }))}><Copy size={11} /></IconButton>{url && <a href={url} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]" title={t('development.github.repos.download_via_mirror')}><Download size={11} /></a>}</li> })}</ul>}
+            {release && release.assets.length > 0 && <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">{release.assets.map((asset) => { const url = buildMirrorDownloadUrl(mirrorBase, asset.downloadUrl); const platform = assetPlatform(asset.name); return <li key={asset.id} className="flex items-center gap-2 px-2.5 py-1.5 text-[length:var(--text-11)]"><FileText size={11} className="shrink-0 text-[var(--text-tertiary)]" /><Button variant="ghost" size="sm" onClick={() => setAssetName(asset.name)} className="h-auto min-w-0 flex-1 justify-start truncate p-0 text-left text-[length:var(--text-11)] hover:text-[var(--accent)]" title={asset.name}>{asset.name}</Button>{platform && <span className="shrink-0 rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5 text-[var(--text-tertiary)]">{platformLabel(platform)}</span>}<span className="shrink-0 text-[var(--text-quaternary)]" title={t('development.github.store.downloads', { count: formatNumber(asset.downloadCount) })}>{formatNumber(asset.downloadCount)}</span><span className="shrink-0 text-[var(--text-quaternary)]">{formatFileSize(asset.size)}</span><IconButton label={t('development.github.repos.copy_mirror_url')} size="sm" onClick={() => void copyText(url).then((ok) => toast({ title: ok ? t('development.github.repos.mirror_url_copied') : t('development.github.common.copy_failed'), tone: ok ? 'success' : 'danger' }))}><Copy size={11} /></IconButton>{url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex size-11 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] md:size-6" title={t('development.github.repos.download_via_mirror')}><Download size={11} /></a>}</li> })}</ul>}
           </div>
         )}
       </div>
@@ -403,7 +415,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
               <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]" title={commit.message}>{commit.message}</span>
               {commit.author && <span className="hidden shrink-0 text-[var(--text-quaternary)] sm:inline">{commit.author.name}</span>}
               <span className="shrink-0 text-[var(--text-quaternary)]">{formatDate(commit.date)}</span>
-              {commit.url && <a href={commit.url} target="_blank" rel="noopener noreferrer" aria-label={t('development.github.repos.open_on_github')} title={t('development.github.repos.open_on_github')} className="shrink-0 rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)]"><ExternalLink size={11} /></a>}
+              {commit.url && <a href={commit.url} target="_blank" rel="noopener noreferrer" aria-label={t('development.github.repos.open_on_github')} title={t('development.github.repos.open_on_github')} className="inline-flex size-11 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] md:size-6"><ExternalLink size={11} /></a>}
             </li>)}
           </ul>
         )}

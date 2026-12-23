@@ -18,14 +18,17 @@ import { RepoRow } from './RepoRow'
 function LanguageMenu({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const anchor = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const items: MenuItem[] = fuzzyMatchLanguages('').map((language) => ({
-    id: language.name,
-    label: language.name,
-    icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: language.color }} />,
-    checked: value === language.name,
-    onSelect: () => onChange(language.name),
-  }))
-  items.unshift({ id: '__clear__', label: t('development.github.repos.clear_language'), onSelect: () => onChange('') })
+  const items: MenuItem[] = useMemo(() => {
+    const list: MenuItem[] = fuzzyMatchLanguages('').map((language) => ({
+      id: language.name,
+      label: language.name,
+      icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: language.color }} />,
+      checked: value === language.name,
+      onSelect: () => onChange(language.name),
+    }))
+    list.unshift({ id: '__clear__', label: t('development.github.repos.clear_language'), onSelect: () => onChange('') })
+    return list
+  }, [onChange, value])
   return (
     <>
       <Button ref={anchor} variant="secondary" size="sm" className="h-7 max-w-32 gap-1.5" onClick={() => setOpen(true)}>
