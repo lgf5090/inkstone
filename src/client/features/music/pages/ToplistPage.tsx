@@ -20,6 +20,7 @@ import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
+import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const PAGE_SIZE = 100
 
@@ -60,6 +61,23 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
   }
 
   const pageCount = Math.max(1, Math.ceil(detail.total / PAGE_SIZE))
+  const playToplist = (queue: typeof detail.tracks, track?: (typeof detail.tracks)[number]): void => {
+    const continuation = page < pageCount && queue[0]
+      ? createPagedQueueContinuation({
+          firstTrackId: queue[0].id,
+          initialPage: page,
+          initialHasMore: page < pageCount,
+          fetchPage: async (nextPage) => {
+            const next = await musicApi.toplist(id, nextPage, PAGE_SIZE)
+            return {
+              tracks: next.tracks,
+              hasMore: nextPage < Math.max(1, Math.ceil(next.total / PAGE_SIZE)),
+            }
+          },
+        })
+      : undefined
+    playTracks(queue, track, continuation)
+  }
 
   return (
     <MusicPageBody>
@@ -79,7 +97,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
             variant="primary"
             icon={<Play size={14} />}
             disabled={detail.tracks.length === 0}
-            onClick={() => playTracks(detail.tracks)}
+            onClick={() => playToplist(detail.tracks)}
           >
             {musicText('music.common.play_all')}
           </Button>
@@ -89,7 +107,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
       <SongList
         tracks={detail.tracks}
         loading={detailQuery.status === 'loading'}
-        onPlay={(track, queue) => playTracks(queue, track)}
+        onPlay={(track, queue) => playToplist(queue, track)}
         emptyAction={(
           <Button size="sm" variant="secondary" onClick={() => navigateToAddress('/music')}>
             {musicText('music.common.discover')}
