@@ -1367,6 +1367,8 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.history.rename_failed': '重命名失败',
   'tools.id_photo.history.renamed': '已改名为「{title}」',
   'tools.id_photo.history.delete_failed': '删除记录失败',
+  'tools.id_photo.history.spec_missing': '原规格已被删除，已改用当前可用规格载入成品',
+  'tools.id_photo.history.archived_edit_hint': '当前编辑的是云端成品：背景、微调与正装已重置，避免重复处理；可继续裁切或导出。',
 
   // Spec library view
   'tools.id_photo.specs.delete_success': '自定义规格已删除',

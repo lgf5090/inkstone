@@ -10,19 +10,12 @@ import { useUi } from '../../../../store/ui'
 import { useToolsStore } from '../../store'
 import { useIdPhotoStore } from '../store'
 import { deleteIdPhotoRecord, listIdPhotoRecords, renameIdPhotoRecord } from '../api'
-import { IdPhotoOptionsPatchSchema, RenameIdPhotoRecordSchema } from '@shared/tools/id-photo/schemas'
+import { RenameIdPhotoRecordSchema } from '@shared/tools/id-photo/schemas'
 
 const RECORD_TITLE_MAX = 120
 
 const EXPORT_FORMATS = ['jpg', 'jpeg', 'png', 'webp'] as const
 
-function safeJsonParse(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
 
 const PAGE_SIZE = 12
 
@@ -47,9 +40,7 @@ export function IdPhotoHistoryView() {
   const [renameBusy, setRenameBusy] = useState(false)
   const requestId = useRef(0)
 
-  const setSelectedSpecId = useIdPhotoStore((s) => s.setSelectedSpecId)
-  const setAdjustOptions = useIdPhotoStore((s) => s.setAdjustOptions)
-  const setImageSrc = useIdPhotoStore((s) => s.setImageSrc)
+  const loadArchivedRecord = useIdPhotoStore((s) => s.loadArchivedRecord)
   const setExportFormat = useIdPhotoStore((s) => s.setExportFormat)
   const setActiveIdPhotoView = useToolsStore((s) => s.setActiveIdPhotoView)
 
@@ -155,18 +146,25 @@ export function IdPhotoHistoryView() {
   }
 
   const handleLoadEdit = async (record: IdPhotoRecord) => {
-    setSelectedSpecId(record.specId)
-    const parsed = IdPhotoOptionsPatchSchema.safeParse(safeJsonParse(record.optionsJson))
-    if (!parsed.success) {
+    const outcome = await loadArchivedRecord({
+      src: `/api/tools/id-photo/records/${record.id}/file`,
+      specId: record.specId,
+      optionsJson: record.optionsJson,
+      bgColor: record.bgColor,
+    })
+    if (outcome === 'invalid_options') {
       useUi.getState().toast({ title: t('tools.id_photo.history.load_failed'), tone: 'danger' })
       return
     }
-    setAdjustOptions({ ...parsed.data, specId: record.specId, bgColor: record.bgColor })
+    if (outcome === 'decode_failed') {
+      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
+      return
+    }
+    if (outcome === 'spec_missing') {
+      useUi.getState().toast({ title: t('tools.id_photo.history.spec_missing'), tone: 'warning' })
+    }
     if ((EXPORT_FORMATS as readonly string[]).includes(record.fileType)) {
       setExportFormat(record.fileType as IdPhotoExportFormat)
-    }
-    if (!(await setImageSrc(`/api/tools/id-photo/records/${record.id}/file`))) {
-      useUi.getState().toast({ title: t('tools.id_photo.content.decode_failed'), tone: 'danger' })
     }
     setActiveIdPhotoView('studio')
   }

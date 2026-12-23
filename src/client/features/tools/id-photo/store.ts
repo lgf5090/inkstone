@@ -78,6 +78,33 @@ function downscale(image: HTMLImageElement, width: number, height: number): HTML
   return canvas
 }
 
+interface LoadedWorkingImage {
+  working: HTMLImageElement | HTMLCanvasElement
+  sourceSize: Size
+  workingSize: Size
+}
+
+function loadWorkingImage(src: string): Promise<LoadedWorkingImage | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const plan = planSourceResize(img.naturalWidth, img.naturalHeight)
+        const working = plan ? downscale(img, plan.width, plan.height) : img
+        resolve({
+          working,
+          sourceSize: { width: img.naturalWidth, height: img.naturalHeight },
+          workingSize: { width: working.width, height: working.height },
+        })
+      } catch {
+        resolve(null)
+      }
+    }
+    img.onerror = () => resolve(null)
+    img.src = src
+  })
+}
+
 export const DEFAULT_ADJUST_OPTIONS: IdPhotoAdjustOptions = {
   specId: 'cn_one_inch',
   bgColor: '#ffffff',
@@ -124,6 +151,10 @@ export interface IdPhotoExportResult {
   fingerprint?: string
 }
 
+export type IdPhotoRenderMode = 'source' | 'archived'
+
+export type LoadArchivedResult = 'ok' | 'spec_missing' | 'invalid_options' | 'decode_failed'
+
 export interface IdPhotoState {
   // Navigation & Tabs
   activeOptionsTab: IdPhotoOptionsTab
@@ -137,6 +168,8 @@ export interface IdPhotoState {
   imageElement: HTMLImageElement | HTMLCanvasElement | null
   sourceSize: { width: number; height: number } | null
   workingSize: Size | null
+  /** `archived` means the loaded bitmap is an already processed cloud portrait. */
+  renderMode: IdPhotoRenderMode
   framingLayer: () => Size | null
   cropRect: () => CropRect | null
   headBox: HeadBoxRatios | null
@@ -146,6 +179,12 @@ export interface IdPhotoState {
   panByRatio: (dx: number, dy: number) => void
   resetCrop: () => void
   setImageSrc: (src: string | null) => Promise<boolean>
+  loadArchivedRecord: (input: {
+    src: string
+    specId: string
+    optionsJson: string
+    bgColor: string
+  }) => Promise<LoadArchivedResult>
 
   // Spec Selection
   selectedSpecId: string
@@ -237,26 +276,78 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         .then(() => false)
     }
     const ownerId = draftScope()
-    return new Promise<boolean>((resolve) => {
-      const img = new Image()
-      img.onload = () => {
-        const plan = planSourceResize(img.naturalWidth, img.naturalHeight)
-        const working = plan ? downscale(img, plan.width, plan.height) : img
-        set((s) => ({
-          imageSrc: src,
-          originalImageSrc: src,
-          imageElement: working,
-          sourceSize: { width: img.naturalWidth, height: img.naturalHeight },
-          workingSize: { width: working.width, height: working.height },
-          lastExport: null,
-          draftOwnerId: ownerId,
-          adjustOptions: uncrop(s.adjustOptions),
-        }))
-        resolve(true)
-      }
-      img.onerror = () => resolve(false)
-      img.src = src
+    return loadWorkingImage(src).then((loaded) => {
+      if (!loaded) return false
+      set((s) => ({
+        imageSrc: src,
+        originalImageSrc: src,
+        imageElement: loaded.working,
+        sourceSize: loaded.sourceSize,
+        workingSize: loaded.workingSize,
+        lastExport: null,
+        headBox: null,
+        renderMode: 'source',
+        draftOwnerId: ownerId,
+        adjustOptions: uncrop(s.adjustOptions),
+      }))
+      return true
     })
+  },
+
+  renderMode: 'source',
+  loadArchivedRecord: async ({ src, specId, optionsJson, bgColor }) => {
+    let raw: unknown
+    try {
+      raw = JSON.parse(optionsJson)
+    } catch {
+      return 'invalid_options'
+    }
+    const parsed = IdPhotoOptionsPatchSchema.safeParse(raw)
+    if (!parsed.success) return 'invalid_options'
+
+    const loaded = await loadWorkingImage(src)
+    if (!loaded) return 'decode_failed'
+
+    const { customSpecs, selectedSpecId } = get()
+    const specExists = (id: string) =>
+      customSpecs.some((spec) => spec.id === id) || BUILTIN_ID_PHOTO_SPECS.some((spec) => spec.id === id)
+    const specMissing = !specExists(specId)
+    const fallbackSpecId = specExists(selectedSpecId) ? selectedSpecId : BUILTIN_ID_PHOTO_SPECS[0].id
+    const nextSpecId = specMissing ? fallbackSpecId : specId
+    const safeBg = HEX_COLOR.test(bgColor)
+      ? bgColor
+      : parsed.data.bgColor && HEX_COLOR.test(parsed.data.bgColor)
+        ? parsed.data.bgColor
+        : DEFAULT_ADJUST_OPTIONS.bgColor
+    const preservedCrop = {
+      ...(parsed.data.cropX !== undefined ? { cropX: parsed.data.cropX } : {}),
+      ...(parsed.data.cropY !== undefined ? { cropY: parsed.data.cropY } : {}),
+      ...(parsed.data.cropWidth !== undefined ? { cropWidth: parsed.data.cropWidth } : {}),
+      ...(parsed.data.cropHeight !== undefined ? { cropHeight: parsed.data.cropHeight } : {}),
+    }
+
+    clearDraftTimer()
+    set({
+      imageSrc: src,
+      originalImageSrc: src,
+      imageElement: loaded.working,
+      sourceSize: loaded.sourceSize,
+      workingSize: loaded.workingSize,
+      selectedSpecId: nextSpecId,
+      lastExport: null,
+      headBox: null,
+      renderMode: 'archived',
+      draftOwnerId: draftScope(),
+      draftMeta: readDraftMeta(draftScope()),
+      draftStatus: 'idle',
+      adjustOptions: {
+        ...DEFAULT_ADJUST_OPTIONS,
+        specId: nextSpecId,
+        bgColor: safeBg,
+        ...preservedCrop,
+      },
+    })
+    return specMissing ? 'spec_missing' : 'ok'
   },
 
   selectedSpecId: 'cn_one_inch',
@@ -486,6 +577,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
       workingSize: null,
       lastExport: null,
       headBox: null,
+      renderMode: 'source',
       draftMeta: readDraftMeta(draftScope()),
       draftStatus: 'idle',
       draftOwnerId: null,
@@ -558,6 +650,11 @@ useIdPhotoStore.subscribe((state, previous) => {
     if (state.draftStatus !== 'idle' && state.draftStatus !== 'failed') {
       useIdPhotoStore.setState({ draftStatus: 'idle' })
     }
+    return
+  }
+  if (!draftSource(state.imageSrc)) {
+    clearDraftTimer()
+    if (state.draftStatus !== 'idle') useIdPhotoStore.setState({ draftStatus: 'idle' })
     return
   }
   const ownerId = state.draftOwnerId

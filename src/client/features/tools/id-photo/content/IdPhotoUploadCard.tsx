@@ -22,6 +22,7 @@ export function IdPhotoUploadCard() {
   const rotateImage = useIdPhotoStore((s) => s.rotateImage)
   const resetAdjustOptions = useIdPhotoStore((s) => s.resetAdjustOptions)
   const rotation = useIdPhotoStore((s) => s.adjustOptions.rotation ?? 0)
+  const renderMode = useIdPhotoStore((s) => s.renderMode)
 
   const handleFile = (file: File) => {
     if (!file.type.startsWith('image/')) return
@@ -196,6 +197,14 @@ export function IdPhotoUploadCard() {
             {t('tools.id_photo.content.reupload')}
           </Button>
         </div>
+      )}
+      {renderMode === 'archived' && (
+        <p
+          data-archived-edit-hint
+          className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-[length:var(--text-11)] text-[var(--text-secondary)]"
+        >
+          {t('tools.id_photo.history.archived_edit_hint')}
+        </p>
       )}
     </section>
   )

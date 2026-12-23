@@ -1367,6 +1367,8 @@ export const EN_US_TOOLS = {
   'tools.id_photo.history.rename_failed': 'Failed to rename the record',
   'tools.id_photo.history.renamed': 'Renamed to “{title}”',
   'tools.id_photo.history.delete_failed': 'Failed to delete record',
+  'tools.id_photo.history.spec_missing': 'The original specification was deleted, so the portrait was loaded with the current one',
+  'tools.id_photo.history.archived_edit_hint': 'You are editing the archived portrait. Background, retouch and attire were reset to avoid processing it twice; cropping and exporting still work.',
 
   // Specs library view
   'tools.id_photo.specs.delete_success': 'Custom specification deleted',
