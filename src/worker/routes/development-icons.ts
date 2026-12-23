@@ -5,7 +5,7 @@ import { requireAuth } from '../middleware/auth'
 import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { newId } from '../lib/id'
-import { sha256Hex } from '../lib/encoding'
+import { sha256Hex, toBase64 } from '../lib/encoding'
 import { readImageSize, hasReasonableImageDimensions, hasExpectedImageSignature } from '../lib/image'
 import { createMinuteBudget } from '../lib/rate-limit'
 import {
@@ -573,7 +573,42 @@ developmentIconsRoutes.post('/exports', async (c) => {
   let contentType = 'application/octet-stream'
   const licenses = { generatedAt: new Date().toISOString(), assets: assets.map((asset) => ({ id: asset.id, name: asset.name, license: asset.license, sourceUrl: asset.sourceUrl })) }
 
-  if (body.format === 'licenses') {
+  if (body.format === 'css_mask' || body.format === 'data_urls') {
+    const usedNames = new Set<string>()
+    const entries: { id: string; name: string; dataUrl?: string; file?: string }[] = []
+    const cssRules: string[] = []
+    for (const asset of assets) {
+      const object = await getIconObject(c.env, asset.r2Key)
+      if (!object) continue
+      const content = new Uint8Array(await object.arrayBuffer())
+      const base = safeName(asset.name, asset.id)
+      let file = base
+      let counter = 2
+      while (usedNames.has(file)) file = `${base}-${counter++}`
+      usedNames.add(file)
+      const filename = asset.format === 'svg' ? `${file}.svg` : `${file}.${asset.format}`
+      const dataUrl = `data:${asset.mime};base64,${toBase64(content)}`
+      if (body.format === 'css_mask') {
+        if (asset.format !== 'svg') continue
+        files[`icons/${filename}`] = content
+        cssRules.push(`.icon-${file} { display: inline-block; width: 1em; height: 1em; background-color: currentColor; -webkit-mask: url("./icons/${filename}") center / contain no-repeat; mask: url("./icons/${filename}") center / contain no-repeat; }`)
+        entries.push({ id: asset.id, name: asset.name, file: `icons/${filename}` })
+      } else {
+        entries.push({ id: asset.id, name: asset.name, dataUrl })
+      }
+    }
+    if (!entries.length) throw ApiError.badRequest('The export contains no supported icons')
+    if (body.format === 'css_mask') files['icons.css'] = new TextEncoder().encode(cssRules.join('\n'))
+    else {
+      files['data-urls.json'] = new TextEncoder().encode(JSON.stringify(entries, null, 2))
+      files['data-urls.md'] = new TextEncoder().encode(['| Name | Data URL |', '| --- | --- |', ...entries.map((entry) => `| ${entry.name.replace(/\|/g, '\\|')} | \`${entry.dataUrl}\` |`)].join('\n'))
+    }
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, entries }, null, 2))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'licenses') {
     const escapeCsv = (value: string): string => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
     const rows = ['id,name,license,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.sourceUrl].map(escapeCsv).join(','))]
     files['LICENSES.csv'] = new TextEncoder().encode(rows.join('\n'))

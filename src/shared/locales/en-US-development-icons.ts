@@ -231,6 +231,8 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.export.scope_default': 'No icons selected; exporting the first {count} from the current list',
   'development.icons.export.framework': 'Framework components',
   'development.icons.export.licenses': 'Compliance report (CSV/JSON)',
+  'development.icons.export.css_mask': 'CSS mask icons',
+  'development.icons.export.data_urls': 'Base64 / Data URL bundle',
   'development.icons.export.title': 'Export icons',
   'development.icons.export.format': 'Format',
   'development.icons.export.start': 'Create export',

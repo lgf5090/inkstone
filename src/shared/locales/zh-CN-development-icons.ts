@@ -231,6 +231,8 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.export.scope_default': '未选择图标，将导出当前列表前 {count} 个（手动选择可导出更多）',
   'development.icons.export.framework': '框架组件',
   'development.icons.export.licenses': '合规报告 (CSV/JSON)',
+  'development.icons.export.css_mask': 'CSS Mask 图标',
+  'development.icons.export.data_urls': 'Base64 / Data URL 清单',
   'development.icons.export.title': '导出图标',
   'development.icons.export.format': '格式',
   'development.icons.export.start': '创建导出',

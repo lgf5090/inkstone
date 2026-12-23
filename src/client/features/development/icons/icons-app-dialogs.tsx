@@ -108,7 +108,7 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
   assetIds: string[]
   usingSelection: boolean
 }) {
-  const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses'>('zip')
+  const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses' | 'css_mask' | 'data_urls'>('zip')
   const [framework, setFramework] = useState<'react' | 'vue' | 'svelte' | 'angular'>('react')
   const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
   const [busy, setBusy] = useState(false)
@@ -148,6 +148,8 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
           { value: 'sprite_png', label: 'PNG sprite' },
           { value: 'framework', label: t('development.icons.export.framework') },
           { value: 'licenses', label: t('development.icons.export.licenses') },
+          { value: 'css_mask', label: t('development.icons.export.css_mask') },
+          { value: 'data_urls', label: t('development.icons.export.data_urls') },
         ]} />
         {format === 'framework' && (
           <SelectMenu label={t('development.icons.export.framework')} value={framework} onChange={(value) => setFramework(value as typeof framework)} options={[
