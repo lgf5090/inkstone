@@ -28,6 +28,7 @@ const PRELUDE = `(function () {
   const params = ctx.request.params.map(function (entry) { return Object.assign({}, entry); });
   const env = Object.assign({}, ctx.environment);
   const vars = Object.assign({}, ctx.variables);
+  const iterationData = Object.assign({}, ctx.iterationData || {});
   const tests = [];
   const envSet = {};
   const envUnset = {};
@@ -212,6 +213,13 @@ const PRELUDE = `(function () {
       set: function (key, value) { vars[String(key)] = String(value); },
       get: function (key) { return vars[String(key)] !== undefined ? vars[String(key)] : (env[String(key)] === undefined ? '' : env[String(key)]); },
       unset: function (key) { delete vars[String(key)]; }
+    },
+    // The data-file row only: a column that shares its name with an environment variable stays
+    // readable under each scope without one silently overwriting the other.
+    iterationData: {
+      get: function (key) { return iterationData[String(key)] === undefined ? '' : iterationData[String(key)]; },
+      has: function (key) { return iterationData[String(key)] !== undefined; },
+      toObject: function () { return Object.assign({}, iterationData); }
     },
     request: { method: ctx.request.method, url: ctx.request.url, body: ctx.request.body || '', headers: headerApi, params: paramApi },
     response: response,

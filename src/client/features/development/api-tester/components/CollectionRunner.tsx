@@ -239,8 +239,13 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
           const baseVariables = variablesForNode(snapshot.state, node)
           const variables = [...dataVariables, ...baseVariables]
           const outcome = await runNodePipeline(useApiTesterStore, node, {
-            environment: variableRecord(variables),
+            // Each lookup table keeps the same order: data row first, then folder/env/global. The
+            // environment record never holds data columns, so `pm.environment.get` and
+            // `pm.iterationData.get` answer from their own scope while `{{var}}` and
+            // `pm.variables.get` see the row win.
+            environment: variableRecord(baseVariables),
             variables,
+            iterationData: row ?? undefined,
             signal: controller.signal,
             settings: snapshot.state.settings,
           })

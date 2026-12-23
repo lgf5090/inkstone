@@ -115,6 +115,8 @@ export interface TestResult {
 export interface ScriptContext {
   environment: Record<string, string>
   variables: Record<string, string>
+  /** One row of a collection run's data file; empty outside a data-driven run. */
+  iterationData?: Record<string, string>
   request: {
     method: string
     url: string

@@ -82,10 +82,19 @@ export function activeVariables(state: ApiTesterState): Variable[] {
   ]
 }
 
+/**
+ * One lookup table for script APIs.
+ *
+ * Resolution takes the first match, so this does too: a later variable with the same key must not
+ * silently shadow the earlier one, or `{{var}}` and `pm.variables.get('var')` would disagree about
+ * which of two same-named variables won.
+ */
 export function variableRecord(variables: readonly Variable[]): Record<string, string> {
   const record: Record<string, string> = {}
   for (const variable of variables) {
-    if (variable.enabled !== false && variable.key) record[variable.key] = valueOf(variable)
+    if (variable.enabled !== false && variable.key && !Object.prototype.hasOwnProperty.call(record, variable.key)) {
+      record[variable.key] = valueOf(variable)
+    }
   }
   return record
 }

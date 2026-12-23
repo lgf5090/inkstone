@@ -218,4 +218,19 @@ describe('API Tester QuickJS sandbox', () => {
     })
     expect(result.logs[0]?.message).toBe('undefined undefined undefined undefined')
   })
+
+  it('exposes the current data row through pm.iterationData', async () => {
+    const ctx = { ...context(), iterationData: { id: '7', name: 'Ada' } }
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        pm.variables.set('fromRow', pm.iterationData.get('name'));
+        console.log(pm.iterationData.has('id'), pm.iterationData.has('missing'), JSON.stringify(pm.iterationData.toObject()));
+      `,
+      context: ctx,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.variables.fromRow).toBe('Ada')
+    expect(result.logs[0]?.message).toBe('true false {"id":"7","name":"Ada"}')
+  })
 })

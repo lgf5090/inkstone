@@ -33,11 +33,13 @@ function contextFor(
   environment: Record<string, string>,
   request: { method: string; url: string; headers: HttpRequestConfig['headers']; params: HttpRequestConfig['params']; body?: string },
   response?: ScriptContext['response'],
+  scope?: { variables?: Record<string, string>; iterationData?: Record<string, string> },
 ): ScriptContext {
   const now = Date.now()
   return {
     environment,
-    variables: { ...environment },
+    variables: scope?.variables ? { ...scope.variables } : { ...environment },
+    ...(scope?.iterationData ? { iterationData: { ...scope.iterationData } } : {}),
     request,
     response,
     dynamic: {
@@ -296,6 +298,8 @@ export async function runNodePipeline(
   input: {
     environment: Record<string, string>
     variables: Variable[]
+    /** The current data-file row in a collection run, exposed as `pm.iterationData`. */
+    iterationData?: Record<string, string>
     signal: AbortSignal
     settings: ToolsSettings
   },
@@ -315,7 +319,7 @@ export async function runNodePipeline(
       headers: request.headers,
       params: request.params,
       body: request.body,
-    }))
+    }, undefined, { variables: variableRecord(variables), iterationData: input.iterationData }))
     if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
     logs = pre.logs
     logsTruncated = pre.logsTruncated
@@ -370,6 +374,7 @@ export async function runNodePipeline(
           durationMs: result.durationMs,
           sizeBytes: result.sizeBytes,
         },
+        { variables: variableRecord(variables), iterationData: input.iterationData },
       ),
     )
     applyEnvironmentChanges(store, tests)

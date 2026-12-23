@@ -51,6 +51,16 @@ describe('API Tester variable interpolation', () => {
     expect(variableRecord(variables)).toEqual({ base: 'https://stored.example.com', token: 'local' })
   })
 
+  it('keeps the first variable in script lookups, matching {{var}} resolution', () => {
+    const variables = [
+      { key: 'region', value: 'from-data', enabled: true },
+      { key: 'region', value: 'from-env', enabled: true },
+    ]
+    expect(resolveVariable('{{region}}', variables)).toBe('from-data')
+    expect(variableRecord(variables).region).toBe('from-data')
+    expect(variableRecord([{ key: 'constructor', value: 'safe', enabled: true }])).toEqual({ constructor: 'safe' })
+  })
+
   it('normalizes the stored value and keeps it separate from the working copy', () => {
     const state = normalizeState(
       {
