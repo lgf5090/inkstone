@@ -332,6 +332,41 @@ export const QrScannerView: React.FC = () => {
                   {t('tools.qrcode.scanner.open_link')}
                 </Button>
               )}
+              {structuredResult.state.geoContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  <div>{`${t('tools.qrcode.content.geo_latitude')}: ${structuredResult.state.geoContent.latitude}, ${t('tools.qrcode.content.geo_longitude')}: ${structuredResult.state.geoContent.longitude}`}</div>
+                  {structuredResult.state.geoContent.label && <div>{structuredResult.state.geoContent.label}</div>}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ExternalLink size={13} />}
+                    onClick={() => {
+                      const { latitude, longitude } = structuredResult.state.geoContent!
+                      window.open(
+                        `https://www.openstreetmap.org/?mlat=${encodeURIComponent(latitude)}&mlon=${encodeURIComponent(longitude)}#map=16/${encodeURIComponent(latitude)}/${encodeURIComponent(longitude)}`,
+                        '_blank',
+                        'noopener,noreferrer',
+                      )
+                    }}
+                  >
+                    {t('tools.qrcode.scanner.open_map')}
+                  </Button>
+                </div>
+              )}
+              {structuredResult.state.veventContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  <div>{structuredResult.state.veventContent.title}</div>
+                  {structuredResult.state.veventContent.location && <div>{structuredResult.state.veventContent.location}</div>}
+                  {structuredResult.state.veventContent.start && <div>{structuredResult.state.veventContent.start}</div>}
+                </div>
+              )}
+              {structuredResult.state.mecardContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  {structuredResult.state.mecardContent.name && <div>{structuredResult.state.mecardContent.name}</div>}
+                  {structuredResult.state.mecardContent.phone && <div>{structuredResult.state.mecardContent.phone}</div>}
+                  {structuredResult.state.mecardContent.email && <div>{structuredResult.state.mecardContent.email}</div>}
+                </div>
+              )}
             </div>
           )}
 

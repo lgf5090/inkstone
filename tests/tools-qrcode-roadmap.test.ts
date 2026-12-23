@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv, resolveCsvTemplate } from '../src/client/features/tools/qrcode/batch/batch-engine'
-import { withPngDpi } from '../src/client/features/tools/qrcode/engine/export-pipeline'
+import { buildEpsFromRgba, buildPdfFromJpeg, withPngDpi } from '../src/client/features/tools/qrcode/engine/export-pipeline'
 
 describe('qrcode roadmap helpers', () => {
   it('parses CSV with quoted commas, quotes and newlines', () => {
@@ -33,5 +33,20 @@ describe('qrcode roadmap helpers', () => {
     const view = new DataView(withDpi.buffer)
     expect(view.getUint32(41)).toBe(Math.round(300 / 0.0254))
     expect(withPngDpi(withDpi, 600)).toBe(withDpi)
+  })
+
+  it('builds printable PDF and EPS documents', () => {
+    const jpeg = new Uint8Array([255, 216, 255, 217])
+    const pdf = new TextDecoder('latin1').decode(buildPdfFromJpeg(jpeg, 200, 200))
+    expect(pdf.startsWith('%PDF-1.4')).toBe(true)
+    expect(pdf).toContain('/MediaBox [0 0 200 200]')
+    expect(pdf).toContain('startxref')
+    expect(pdf.trimEnd().endsWith('%%EOF')).toBe(true)
+
+    const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255])
+    const eps = buildEpsFromRgba(rgba, 2, 2)
+    expect(eps).toContain('%%BoundingBox: 0 0 2 2')
+    expect(eps).toContain('ff000000ff00\n0000ffffffff')
+    expect(eps).toContain('colorimage')
   })
 })

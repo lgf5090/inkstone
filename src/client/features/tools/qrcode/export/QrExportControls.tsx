@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { Check, Cloud, Copy, Download } from 'lucide-react'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
-import { copyQrCodeToClipboard, downloadQrCode, exportQrToBase64DataUrl } from '../engine/export-pipeline'
+import {
+  copyQrCodeToClipboard,
+  downloadQrCode,
+  downloadQrDocument,
+  exportQrToBase64DataUrl,
+} from '../engine/export-pipeline'
 import { QrEngine } from '../engine/qr-engine'
 import {
   EXPORT_SIZE_MAX,
@@ -75,6 +80,19 @@ export function QrExportControls() {
           useUi.getState().toast({ title: t('tools.qrcode.export.auto_save_error'), tone: 'warning' })
         }
       }
+    } catch {
+      useUi.getState().toast({ title: t('tools.qrcode.export.download_error'), tone: 'danger' })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  const handleDocumentDownload = async (kind: 'pdf' | 'eps') => {
+    if (!hasContent) return
+    setDownloading(true)
+    try {
+      await downloadQrDocument(getEngine(), kind, { width: exportSize })
+      useUi.getState().toast({ title: t('tools.qrcode.export.download_success'), tone: 'success' })
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.export.download_error'), tone: 'danger' })
     } finally {
@@ -164,6 +182,23 @@ export function QrExportControls() {
             </Button>
           ))}
         </div>
+        <div className="grid grid-cols-2 gap-2">
+          {(['pdf', 'eps'] as const).map((kind) => (
+            <Button
+              key={kind}
+              variant="secondary"
+              size="sm"
+              disabled={!hasContent || downloading}
+              onClick={() => handleDocumentDownload(kind)}
+              icon={<Download size={14} />}
+            >
+              {kind.toUpperCase()}
+            </Button>
+          ))}
+        </div>
+        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+          {t('tools.qrcode.export.document_hint')}
+        </p>
       </div>
 
       <Field label={t('tools.qrcode.export.title_label')}>

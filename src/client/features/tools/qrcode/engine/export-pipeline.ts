@@ -264,6 +264,128 @@ export function saveBlobAsFile(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
 }
 
+function asciiBytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff
+  return bytes
+}
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.length, 0)
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return out
+}
+
+/** Builds a single-page PDF embedding the rendered JPEG through DCTDecode. */
+export function buildPdfFromJpeg(jpeg: Uint8Array, width: number, height: number): Uint8Array {
+  const pageW = Math.max(1, Math.round(width))
+  const pageH = Math.max(1, Math.round(height))
+  const header = asciiBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')
+  const objects: Uint8Array[] = []
+  const addObject = (body: string, binary?: Uint8Array): number => {
+    const id = objects.length + 1
+    const prefix = asciiBytes(`${id} 0 obj\n`)
+    const suffix = asciiBytes('\nendobj\n')
+    objects.push(binary ? concatBytes([prefix, asciiBytes(body), binary, suffix]) : concatBytes([prefix, asciiBytes(body), suffix]))
+    return id
+  }
+  addObject('<< /Type /Catalog /Pages 2 0 R >>')
+  addObject('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
+  addObject(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
+  )
+  const imageHeader = `<< /Type /XObject /Subtype /Image /Width ${pageW} /Height ${pageH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`
+  const imageTrailer = `\nendstream`
+  const imagePrefix = asciiBytes(imageHeader)
+  const imageSuffix = asciiBytes(imageTrailer)
+  objects.push(
+    concatBytes([asciiBytes(`4 0 obj\n`), imagePrefix, jpeg, imageSuffix, asciiBytes('\nendobj\n')]),
+  )
+  const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`
+  addObject(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
+
+  const offsets: number[] = []
+  let cursor = header.length
+  for (const obj of objects) {
+    offsets.push(cursor)
+    cursor += obj.length
+  }
+  const xrefOffset = cursor
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets) {
+    xref += `${String(offset).padStart(10, '0')} 00000 n \n`
+  }
+  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+  return concatBytes([header, ...objects, asciiBytes(xref)])
+}
+
+/** Converts RGBA pixels into a Level 2 EPS colorimage document. */
+export function buildEpsFromRgba(rgba: Uint8ClampedArray, width: number, height: number): string {
+  const lines: string[] = [
+    '%!PS-Adobe-3.0 EPSF-3.0',
+    `%%BoundingBox: 0 0 ${width} ${height}`,
+    '%%EndComments',
+    'gsave',
+    `${width} ${height} scale`,
+    `${width} ${height} 8 [${width} 0 0 -${height} 0 ${height}]`,
+    `{ currentfile ${width * 3} string readhexstring pop } false 3 colorimage`,
+  ]
+  for (let y = 0; y < height; y++) {
+    const row: string[] = []
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const r = rgba[i] ?? 255
+      const g = rgba[i + 1] ?? 255
+      const b = rgba[i + 2] ?? 255
+      row.push(r.toString(16).padStart(2, '0'), g.toString(16).padStart(2, '0'), b.toString(16).padStart(2, '0'))
+    }
+    lines.push(row.join(''))
+  }
+  lines.push('grestore', 'showpage', '%%EOF', '')
+  return lines.join('\n')
+}
+
+async function renderSolidCanvas(engine: QrEngine, width: number): Promise<HTMLCanvasElement> {
+  return ensureSolidBackground(
+    await engine.renderCanvas(width, width),
+    engine.getOptions().backgroundOptions?.color || '#ffffff',
+  )
+}
+
+export async function exportQrToPdf(engine: QrEngine, width = 1000): Promise<Blob> {
+  const size = Math.max(100, Math.min(4000, width))
+  const canvas = await renderSolidCanvas(engine, size)
+  const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.95)
+  const bytes = buildPdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), size, size)
+  return new Blob([bytes], { type: 'application/pdf' })
+}
+
+export async function exportQrToEps(engine: QrEngine, width = 1000): Promise<Blob> {
+  const size = Math.max(100, Math.min(2000, width))
+  const canvas = await renderSolidCanvas(engine, size)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D canvas context is unavailable')
+  const image = ctx.getImageData(0, 0, size, size)
+  const eps = buildEpsFromRgba(image.data, size, size)
+  return new Blob([eps], { type: 'application/postscript;charset=utf-8' })
+}
+
+export async function downloadQrDocument(
+  engine: QrEngine,
+  kind: 'pdf' | 'eps',
+  options?: { width?: number; filename?: string },
+): Promise<void> {
+  const width = options?.width || 1000
+  const blob =
+    kind === 'pdf' ? await exportQrToPdf(engine, width) : await exportQrToEps(engine, width)
+  saveBlobAsFile(blob, options?.filename || `qrcode-${Date.now()}.${kind}`)
+}
+
 export async function copyQrCodeToClipboard(
   engine: QrEngine,
   options?: { width?: number }
