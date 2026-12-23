@@ -10,7 +10,37 @@ import { aiErrorResponse, resolveCall } from './ai-core'
 import { COMPARE_JSON_CONTRACT, STRUCTURED_COMPARE_COPY, STRUCTURED_PAIR_PLANS, evaluationTemplateFor, extractJson, normalizeScore, normalizeStringList, parseEvaluationText, snapshotContext, structuredCompareTemplate, structuredPairContract, structuredPairPlan, structuredRoleOf, structuredSnapshotPayload } from './ai-evaluation'
 import { buildMessages } from './ai-messages'
 import { collectCall } from './ai-optimize'
-import type { ParsedEvaluation, StructuredPairType } from './ai-evaluation'
+import type { ParsedEvaluation } from './ai-evaluation'
+
+const EVALUATION_CONCURRENCY = 3
+
+/**
+ * Runs at most `limit` workers at once while preserving input order. Each item settles on its own so
+ * one failed evaluation call cannot discard the results of its siblings.
+ */
+export async function runPool<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length)
+  let next = 0
+  const runner = async () => {
+    for (;;) {
+      const index = next
+      next += 1
+      if (index >= items.length) return
+      try {
+        results[index] = { status: 'fulfilled', value: await worker(items[index]!, index) }
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, runner))
+  return results
+}
+
 export async function evaluatePrompt(input: {
   env: Env
   userId: string
@@ -27,6 +57,7 @@ export async function evaluatePrompt(input: {
     testOutput: string
     focus: string
     compare?: { label: string; prompt: string; input?: string; variant?: 'baseline' | 'candidate'; output: string; modelLabel: string }[]
+    signal?: AbortSignal
   }
 }): Promise<EvaluationOutcome> {
   const { request } = input
@@ -52,6 +83,7 @@ export async function evaluatePrompt(input: {
       maxOutputTokens: Math.min(call.model.maxOutputTokens ?? 4096, 8192),
       temperature: 0.1,
       structured: true,
+      signal: request.signal,
     })
     addUsage(result.usage)
     return parseEvaluationText(result.text)
@@ -79,12 +111,20 @@ export async function evaluatePrompt(input: {
 
   try {
     if (isCompare && compare.length >= 2) {
-      const candidateScores: { label: string; score: number | null }[] = []
+      const candidateScores: { label: string; score: number | null; error?: string }[] = []
       const resultTemplate = request.templateId ? findBuiltinTemplate(request.templateId, language) : evaluationTemplateFor(request.workspace, 'result', language)
-      for (const entry of compare) {
-        const parsed = await runTemplate(resultTemplate, singleContext(entry.output, entry.prompt || request.optimizedPrompt, entry.input ?? request.testInput))
-        candidateScores.push({ label: entry.label, score: parsed.overall })
-      }
+      const candidateSettled = await runPool(compare, EVALUATION_CONCURRENCY, async (entry) => (
+        runTemplate(resultTemplate, singleContext(entry.output, entry.prompt || request.optimizedPrompt, entry.input ?? request.testInput))
+      ))
+      candidateSettled.forEach((outcome, index) => {
+        const entry = compare[index]!
+        if (outcome.status === 'fulfilled') {
+          candidateScores.push({ label: entry.label, score: outcome.value.overall })
+          return
+        }
+        console.error('[inkstone] prompt-optimizer candidate evaluation failed', outcome.reason instanceof Error ? outcome.reason.name : 'unknown')
+        candidateScores.push({ label: entry.label, score: null, error: 'evaluation_failed' })
+      })
       const structured = request.type === 'structured'
       let parsed: ParsedEvaluation
       if (structured) {
@@ -108,20 +148,8 @@ export async function evaluatePrompt(input: {
           role: structuredRoleOf(index),
           roleLabel: copy.roles[structuredRoleOf(index)],
         }))
-        const judgeResults: {
-          pairKey: string
-          pairType: StructuredPairType
-          verdict: string
-          winner: string
-          confidence: string
-          pairSignal: string
-          analysis: string
-          evidence: string[]
-          learnableSignals: string[]
-          overfitWarnings: string[]
-        }[] = []
         let replicaIndex = 0
-        for (const pair of structuredPairPlan(ordered.length)) {
+        const pairTasks = structuredPairPlan(ordered.length).map((pair) => {
           const plan = STRUCTURED_PAIR_PLANS[pair.pairType]
           const pairKey = pair.pairType === 'targetBaseline'
             ? 'target-vs-baseline'
@@ -129,12 +157,19 @@ export async function evaluatePrompt(input: {
               ? 'target-vs-reference'
               : pair.pairType === 'referenceBaseline'
                 ? 'reference-vs-reference-baseline'
-                : replicaIndex++ === 0 ? 'target-vs-replica' : `target-vs-replica-${replicaIndex}`
+                : (() => {
+                    replicaIndex += 1
+                    return `target-vs-replica-${replicaIndex}`
+                  })()
           const left = ordered[pair.left]!
           const right = ordered[pair.right]!
           const leftInput = left.input || request.testInput
           const rightInput = right.input || request.testInput
           const judgeInputs = [...new Set([leftInput, rightInput].filter(Boolean))]
+          return { pair, plan, pairKey, left, right, leftInput, rightInput, judgeInputs }
+        })
+        const pairSettled = await runPool(pairTasks, EVALUATION_CONCURRENCY, async (task) => {
+          const { pair, plan, pairKey, left, right, leftInput, rightInput, judgeInputs } = task
           const judgeOutcome = await runTemplate(judgeTemplate, {
             pairGuidance: copy.pairs[pair.pairType],
             pairJudgeJsonContract: structuredPairContract(pairKey, pair.pairType, plan.allowedSignals),
@@ -160,7 +195,7 @@ export async function evaluatePrompt(input: {
             }, null, 2),
           })
           const judge = extractJson(judgeOutcome.raw) as Record<string, unknown>
-          judgeResults.push({
+          return {
             pairKey: typeof judge.pairKey === 'string' ? judge.pairKey : pairKey,
             pairType: pair.pairType,
             verdict: typeof judge.verdict === 'string' ? judge.verdict : 'mixed',
@@ -171,8 +206,26 @@ export async function evaluatePrompt(input: {
             evidence: normalizeStringList(judge.evidence),
             learnableSignals: normalizeStringList(judge.learnableSignals),
             overfitWarnings: normalizeStringList(judge.overfitWarnings),
-          })
-        }
+          }
+        })
+        const judgeResults = pairSettled.map((outcome, index) => {
+          const task = pairTasks[index]!
+          if (outcome.status === 'fulfilled') return outcome.value
+          console.error('[inkstone] prompt-optimizer pair evaluation failed', outcome.reason instanceof Error ? outcome.reason.name : 'unknown')
+          return {
+            pairKey: task.pairKey,
+            pairType: task.pair.pairType,
+            verdict: 'mixed',
+            winner: 'none',
+            confidence: 'low',
+            pairSignal: 'unclear',
+            analysis: '',
+            evidence: [],
+            learnableSignals: [],
+            overfitWarnings: [],
+            error: 'evaluation_failed',
+          }
+        })
         const signalSnapshot = {
           progress: judgeResults.find((item) => item.pairType === 'targetBaseline')?.pairSignal,
           gap: judgeResults.find((item) => item.pairType === 'targetReference')?.pairSignal,
@@ -269,16 +322,22 @@ export async function evaluatePrompt(input: {
         }
         parsed = await runTemplate(compareTemplate, context)
       }
-      const best = candidateScores.reduce((winner, entry) => (entry.score !== null && (winner.score === null || entry.score > winner.score) ? entry : winner), candidateScores[0]!)
-      const winner = best?.score !== null && best ? best.label : ''
+      const scoredCandidates = candidateScores.filter((entry): entry is { label: string; score: number } => entry.score !== null)
+      const best = scoredCandidates.reduce<{ label: string; score: number } | null>(
+        (winner, entry) => (winner === null || entry.score > winner.score ? entry : winner),
+        null,
+      )
+      const insufficient = best === null
+      const tie = !insufficient && scoredCandidates.filter((entry) => entry.score === best.score).length > 1
+      const winner = best ? best.label : ''
       return {
         score: parsed.overall,
-        verdict: parsed.summary || (winner ? `Winner: ${winner}` : ''),
+        verdict: parsed.summary || (winner ? `Winner: ${winner}` : insufficient ? 'Insufficient scores' : ''),
         feedback: parsed.raw,
         strengths: parsed.dimensions.filter((dimension) => (dimension.score ?? 0) >= 70).map((dimension) => `${dimension.label}: ${dimension.score ?? '-'}`),
         weaknesses: parsed.dimensions.filter((dimension) => (dimension.score ?? 100) < 70).map((dimension) => `${dimension.label}: ${dimension.score ?? '-'}`),
         suggestions: parsed.improvements,
-        comparison: { winner, scores: candidateScores, synthesis: parsed.summary },
+        comparison: { winner, scores: candidateScores, synthesis: parsed.summary, tie, insufficient },
         raw: parsed.raw,
         timing: { durationMs: Date.now() - startedAt, modelLabel: call.modelLabel, ...usage },
       }
@@ -316,6 +375,8 @@ export async function rewriteFromEvaluation(input: {
     optimizedPrompt: string
     feedback: string
     modelId?: string
+    chainId?: string
+    signal?: AbortSignal
   }
 }): Promise<{ text: string; modelLabel: string; modelId: string; templateId: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number } }> {
   const language = input.settings.builtinTemplateLanguage
@@ -331,6 +392,7 @@ export async function rewriteFromEvaluation(input: {
       turns: assembled.turns,
       maxOutputTokens: Math.min(call.model.maxOutputTokens ?? 4096, 8192),
       temperature: 0.3,
+      signal: input.request.signal,
     })
     return { text: result.text, modelLabel: call.modelLabel, modelId: call.model.id, templateId: template.id, usage: result.usage }
   } catch (error) {
@@ -385,6 +447,7 @@ export interface RewriteFeedbackDigest {
   summary: string
   dimensionScores: { key: string; label: string; score: number }[]
   improvements: string[]
+  fallback?: boolean
 }
 
 /**
@@ -410,7 +473,9 @@ export function digestRewriteFeedback(feedback: string): RewriteFeedbackDigest {
       improvements: normalizeStringList(parsed.improvements),
     }
   } catch {
-    return { overallScore: 'N/A', summary: feedback.trim().slice(0, 1200), dimensionScores: [], improvements: [] }
+    // Older evaluations stored free-form feedback rather than strict JSON; keep the fallback explicit
+    // so callers can tell a parsed digest from a truncated plain-text summary.
+    return { overallScore: 'N/A', summary: feedback.trim().slice(0, 1200), dimensionScores: [], improvements: [], fallback: true }
   }
 }
 
@@ -436,6 +501,7 @@ export function buildRewritePayload(
       summary: digest.summary,
       dimensionScores: digest.dimensionScores,
       improvements: digest.improvements,
+      fallback: Boolean(digest.fallback),
       patchPlan: [],
       rewriteGuidance: {
         recommendation: 'rewrite',
@@ -500,7 +566,7 @@ export async function generateVariableValues(input: {
   userId: string
   settings: PromptOptimizerSettings
   request: GenerateVariablesRequest
-}): Promise<{ values: Record<string, string> }> {
+}): Promise<{ values: Record<string, string>; warnings?: string[] }> {
   const template = findBuiltinTemplate('variable-value-generation', input.settings.builtinTemplateLanguage) ??
     builtinTemplatesOfType('variable-value-generation', input.settings.builtinTemplateLanguage)[0]
   if (!template) throw new ApiError(500, 'internal', 'No variable value generation template is available')
@@ -531,13 +597,17 @@ export async function generateVariableValues(input: {
     const parsed = extractJson(result.text) as { variables?: unknown; values?: unknown }
     const source = Array.isArray(parsed.variables) ? parsed.variables : Array.isArray(parsed.values) ? parsed.values : []
     const values: Record<string, string> = {}
+    const warnings: string[] = []
     for (const item of source) {
       const record = item as Record<string, unknown>
       const name = typeof record.name === 'string' ? record.name : ''
       const value = typeof record.value === 'string' ? record.value : typeof record.sampleValue === 'string' ? record.sampleValue : ''
-      if (name && input.request.variables.some((variable) => variable.name === name)) values[name] = value.slice(0, 20000)
+      if (name && input.request.variables.some((variable) => variable.name === name)) {
+        if (value.length > 20000) warnings.push(name)
+        values[name] = value.slice(0, 20000)
+      }
     }
-    return { values }
+    return warnings.length ? { values, warnings } : { values }
   } catch (error) {
     if (error instanceof ApiError) throw error
     aiErrorResponse(error)

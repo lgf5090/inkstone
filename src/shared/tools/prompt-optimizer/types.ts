@@ -364,8 +364,10 @@ export interface EvaluationOutcome {
   suggestions: string[]
   comparison?: {
     winner: string
-    scores: { label: string; score: number | null }[]
+    scores: { label: string; score: number | null; error?: string }[]
     synthesis: string
+    tie?: boolean
+    insufficient?: boolean
   }
   raw: string
   timing: TimingInfo

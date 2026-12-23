@@ -22,8 +22,10 @@ export async function collectCall(input: {
   temperature?: number
   timeoutMs?: number
   structured?: boolean
+  signal?: AbortSignal
 }): Promise<{ text: string; reasoning: string; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number; cacheMissTokens: number }; toolCalls: { name: string; arguments: string }[] }> {
   const controller = new AbortController()
+  const signal = input.signal ?? controller.signal
   let text = ''
   let reasoning = ''
   let usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheMissTokens: 0 }
@@ -36,7 +38,7 @@ export async function collectCall(input: {
     temperature: input.temperature,
     ...(input.structured ? { structured: true } : {}),
     timeoutMs: input.timeoutMs ?? PROMPT_OPTIMIZER_TIMEOUT_MS,
-    signal: controller.signal,
+    signal,
   })) {
     if (event.type === 'text') text += event.delta
     else if (event.type === 'reasoning') reasoning += event.delta

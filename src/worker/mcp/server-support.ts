@@ -8,8 +8,11 @@ import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
+import { builtinTemplateSummaries, findBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import { PromptOptimizerStore } from '../tools/prompt-optimizer/store'
-import { iteratePrompt, optimizePrompt } from '../tools/prompt-optimizer/ai'
+import { iteratePrompt } from '../tools/prompt-optimizer/ai-evaluation'
+import { evaluatePrompt } from '../tools/prompt-optimizer/ai-evaluate'
+import { optimizePrompt } from '../tools/prompt-optimizer/ai-optimize'
 import { getMcpPreferencesCached, MCP_SCOPES } from './settings'
 import { DATABASE_TOOL_DEFS } from '@shared/development/database/tools'
 import { isWriteSql } from '@shared/development/database/sql-utils'
@@ -97,8 +100,24 @@ export const emailBody = z.string().trim().min(1).max(EMAIL_TOOL_BODY_MAX_CHARS)
 /**
  * The prompt optimizer's three tools, the same three names the reference MCP server publishes.
  */
+export const MCP_PROMPT_WORKSPACES = [
+  'basic_system',
+  'basic_user',
+  'pro_multi',
+  'pro_variable',
+  'image_text2image',
+  'image_image2image',
+  'image_multiimage',
+  'image_iterate',
+] as const
+
 export function registerPromptOptimizerTools(server: McpServer, options: InkstoneMcpServerOptions): void {
-  const optimize = async (workspace: 'basic_user' | 'basic_system', prompt: string, template?: string) => {
+  const optimize = async (
+    workspace: 'basic_user' | 'basic_system',
+    prompt: string,
+    template?: string,
+    modelId?: string,
+  ) => {
     const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
     const settings = await store.getSettings()
     const result = await optimizePrompt({
@@ -106,11 +125,11 @@ export function registerPromptOptimizerTools(server: McpServer, options: Inkston
       userId: options.auth.userId,
       store,
       settings,
-      request: { workspace, prompt, ...(template ? { templateId: template } : {}) } as never,
+      request: { workspace, prompt, ...(template ? { templateId: template } : {}), ...(modelId ? { modelId } : {}) } as never,
       variables: {},
       loadAsset: async () => null,
     })
-    return structured({ prompt: result.text, model: result.modelLabel })
+    return structured({ prompt: result.text, model: result.modelLabel, modelId: result.modelId, templateId: result.templateId })
   }
 
   server.registerTool(
@@ -121,11 +140,12 @@ export function registerPromptOptimizerTools(server: McpServer, options: Inkston
       inputSchema: z.object({
         prompt: z.string().min(1).max(64000),
         template: z.string().min(1).max(200).optional().describe('Optional template id; the account default applies when omitted'),
+        modelId: z.string().max(200).optional(),
       }),
-      outputSchema: z.object({ prompt: z.string(), model: z.string() }),
+      outputSchema: z.object({ prompt: z.string(), model: z.string(), modelId: z.string(), templateId: z.string() }),
       annotations: writeAnnotations(false),
     },
-    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.write, () => optimize('basic_user', input.prompt, input.template)),
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.promptAi, () => optimize('basic_user', input.prompt, input.template, input.modelId)),
   )
 
   server.registerTool(
@@ -136,11 +156,12 @@ export function registerPromptOptimizerTools(server: McpServer, options: Inkston
       inputSchema: z.object({
         prompt: z.string().min(1).max(64000),
         template: z.string().min(1).max(200).optional().describe('Optional template id; the account default applies when omitted'),
+        modelId: z.string().max(200).optional(),
       }),
-      outputSchema: z.object({ prompt: z.string(), model: z.string() }),
+      outputSchema: z.object({ prompt: z.string(), model: z.string(), modelId: z.string(), templateId: z.string() }),
       annotations: writeAnnotations(false),
     },
-    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.write, () => optimize('basic_system', input.prompt, input.template)),
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.promptAi, () => optimize('basic_system', input.prompt, input.template, input.modelId)),
   )
 
   server.registerTool(
@@ -151,28 +172,240 @@ export function registerPromptOptimizerTools(server: McpServer, options: Inkston
       inputSchema: z.object({
         last_optimized_prompt: z.string().min(1).max(64000),
         iterate_input: z.string().min(1).max(20000).describe('What should improve next'),
+        workspace: z.enum(MCP_PROMPT_WORKSPACES).default('basic_user'),
         template: z.string().min(1).max(200).optional(),
+        templateId: z.string().min(1).max(200).optional(),
+        modelId: z.string().max(200).optional(),
+        chainId: z.string().min(1).max(120).default('mcp'),
+        saveHistory: z.boolean().default(true),
       }),
-      outputSchema: z.object({ prompt: z.string(), model: z.string() }),
+      outputSchema: z.object({
+        prompt: z.string(),
+        model: z.string(),
+        workspace: z.string(),
+        recordId: z.string().optional(),
+      }),
       annotations: writeAnnotations(false),
     },
-    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.write, async () => {
-        const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
-        const settings = await store.getSettings()
-        const result = await iteratePrompt({
-          env: options.env,
-          userId: options.auth.userId,
-          store,
-          settings,
-          request: {
-            chainId: 'mcp',
-            lastOptimizedPrompt: input.last_optimized_prompt,
-            iterateInput: input.iterate_input,
-            workspace: 'basic_user',
-            ...(input.template ? { templateId: input.template } : {}),
-          },
-        })
-      return structured({ prompt: result.text, model: result.modelLabel })
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.promptAi, async () => {
+      const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
+      const settings = await store.getSettings()
+      const templateId = input.templateId ?? input.template
+      const result = await iteratePrompt({
+        env: options.env,
+        userId: options.auth.userId,
+        store,
+        settings,
+        request: {
+          chainId: input.chainId,
+          lastOptimizedPrompt: input.last_optimized_prompt,
+          iterateInput: input.iterate_input,
+          workspace: input.workspace,
+          ...(templateId ? { templateId } : {}),
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+        },
+      })
+      const record = input.saveHistory
+        ? await store.createRecord({
+            chainId: input.chainId,
+            recordType: 'iterate',
+            workspace: input.workspace,
+            originalPrompt: input.last_optimized_prompt,
+            optimizedPrompt: result.text,
+            reasoning: result.reasoning,
+            modelId: result.modelId,
+            modelLabel: result.modelLabel,
+            templateId: result.templateId,
+            iterationNote: input.iterate_input,
+            metadata: { source: 'mcp', usage: result.usage },
+          })
+        : null
+      return structured({
+        prompt: result.text,
+        model: result.modelLabel,
+        workspace: input.workspace,
+        ...(record ? { recordId: record.id } : {}),
+      })
+    }),
+  )
+
+  server.registerTool(
+    'list-templates',
+    {
+      title: 'List prompt templates',
+      description: 'List built-in and saved prompt templates, optionally filtered by workspace template type.',
+      inputSchema: z.object({
+        type: z.string().max(120).optional().describe('Template type such as optimize, iterate or evaluation'),
+      }),
+      outputSchema: z.object({
+        templates: z.array(z.object({
+          id: z.string(),
+          name: z.string(),
+          type: z.string(),
+          language: z.string(),
+          builtin: z.boolean(),
+        })),
+      }),
+      annotations: readOnlyAnnotations(),
+    },
+    async (input, ctx) => readTool(ctx, options, MCP_SCOPES.promptRead, async () => {
+      const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
+      const settings = await store.getSettings()
+      const builtin = builtinTemplateSummaries(settings.builtinTemplateLanguage, input.type as never)
+      const user = await store.listTemplates()
+      return structured({
+        templates: [
+          ...builtin.map((template) => ({
+            id: template.id,
+            name: template.name,
+            type: template.metadata.templateType,
+            language: template.metadata.language ?? settings.builtinTemplateLanguage,
+            builtin: true,
+          })),
+          ...user
+            .filter((template) => !input.type || template.metadata.templateType === input.type)
+            .map((template) => ({
+              id: template.id,
+              name: template.name,
+              type: template.metadata.templateType,
+              language: template.metadata.language ?? '',
+              builtin: false,
+            })),
+        ],
+      })
+    }),
+  )
+
+  server.registerTool(
+    'get-template',
+    {
+      title: 'Read a prompt template',
+      description: 'Read one built-in or saved prompt template by id, including its content.',
+      inputSchema: z.object({ id: z.string().min(1).max(200) }),
+      outputSchema: z.object({
+        id: z.string(),
+        name: z.string(),
+        content: z.unknown(),
+        type: z.string(),
+        builtin: z.boolean(),
+      }),
+      annotations: readOnlyAnnotations(),
+    },
+    async ({ id }, ctx) => readTool(ctx, options, MCP_SCOPES.promptRead, async () => {
+      const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
+      const settings = await store.getSettings()
+      const builtin = findBuiltinTemplate(id, settings.builtinTemplateLanguage)
+      const template = builtin ?? await store.getTemplate(id)
+      if (!template) throw ApiError.notFound('Template not found')
+      return structured({
+        id: template.id,
+        name: template.name,
+        content: template.content,
+        type: template.metadata.templateType,
+        builtin: Boolean(builtin),
+      })
+    }),
+  )
+
+  server.registerTool(
+    'save-favorite',
+    {
+      title: 'Save a prompt favorite',
+      description: 'Save a prompt to the account favorite library. The content is stored verbatim.',
+      inputSchema: z.object({
+        title: z.string().trim().min(1).max(200),
+        content: z.string().trim().min(1).max(64000),
+        description: z.string().max(4000).default(''),
+        functionMode: z.enum(['basic', 'context', 'image']).default('basic'),
+        optimizationMode: z.enum(['system', 'user']).optional(),
+        imageSubMode: z.enum(['text2image', 'image2image', 'multiimage']).optional(),
+        tags: z.array(z.string().min(1).max(40)).max(30).default([]),
+      }),
+      outputSchema: z.object({ id: z.string(), title: z.string() }),
+      annotations: writeAnnotations(false),
+    },
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.promptWrite, async () => {
+      const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
+      const favorite = await store.saveFavorite({
+        title: input.title,
+        content: input.content,
+        description: input.description,
+        functionMode: input.functionMode,
+        ...(input.optimizationMode ? { optimizationMode: input.optimizationMode } : {}),
+        ...(input.imageSubMode ? { imageSubMode: input.imageSubMode } : {}),
+        categoryId: null,
+        tags: input.tags,
+        metadata: { source: 'mcp' },
+        examples: [],
+      })
+      return structured({ id: favorite.id, title: favorite.title })
+    }),
+  )
+
+  server.registerTool(
+    'evaluate-prompt',
+    {
+      title: 'Evaluate a prompt result',
+      description: 'Score a prompt result with the account evaluation model and save the evaluation to history.',
+      inputSchema: z.object({
+        workspace: z.enum(MCP_PROMPT_WORKSPACES).default('basic_user'),
+        type: z.enum(['result', 'prompt-only']).default('result'),
+        originalPrompt: z.string().max(64000).default(''),
+        optimizedPrompt: z.string().min(1).max(64000),
+        testInput: z.string().max(64000).default(''),
+        testOutput: z.string().max(64000).default(''),
+        focus: z.string().max(4000).default(''),
+        modelId: z.string().max(200).optional(),
+      }),
+      outputSchema: z.object({
+        evaluationId: z.string(),
+        score: z.number().nullable(),
+        verdict: z.string(),
+        suggestions: z.array(z.string()),
+        model: z.string(),
+      }),
+      annotations: writeAnnotations(false),
+    },
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.promptAi, async () => {
+      const store = new PromptOptimizerStore(options.env.DB, options.auth.userId)
+      const settings = await store.getSettings()
+      const result = await evaluatePrompt({
+        env: options.env,
+        userId: options.auth.userId,
+        store,
+        settings,
+        request: {
+          workspace: input.workspace,
+          type: input.type,
+          originalPrompt: input.originalPrompt,
+          optimizedPrompt: input.optimizedPrompt,
+          testInput: input.testInput,
+          testOutput: input.testOutput,
+          focus: input.focus,
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+        },
+      })
+      const evaluation = await store.insertEvaluation({
+        workspace: input.workspace,
+        evaluationType: input.type,
+        score: result.score,
+        verdict: result.verdict,
+        payload: {
+          feedback: result.feedback,
+          strengths: result.strengths,
+          weaknesses: result.weaknesses,
+          suggestions: result.suggestions,
+          raw: result.raw,
+          timing: result.timing,
+        },
+      })
+      return structured({
+        evaluationId: evaluation.id,
+        score: result.score,
+        verdict: result.verdict,
+        suggestions: result.suggestions,
+        model: result.timing.modelLabel,
+      })
     }),
   )
 }
@@ -316,9 +549,11 @@ export async function writeTool(
     }
     // The two account switches answer for their whole family: a reader who has MCP writes switched off has
     // not allowed an agent to change their tasks either, and the same for anything that removes rows.
+    // The prompt optimizer scope family is gated by the same account-level write switch as other tools.
     if (
       (scope === MCP_SCOPES.write || scope === MCP_SCOPES.todoWrite
-        || scope === MCP_SCOPES.emailWrite || scope === MCP_SCOPES.emailSend)
+        || scope === MCP_SCOPES.emailWrite || scope === MCP_SCOPES.emailSend
+        || scope === MCP_SCOPES.promptWrite || scope === MCP_SCOPES.promptAi)
       && !preferences.writeEnabled
     ) {
       throw ApiError.forbidden('MCP writes are disabled in Inkstone settings')

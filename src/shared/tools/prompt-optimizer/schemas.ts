@@ -82,7 +82,10 @@ export const TestRequestSchema = z.object({
   workspace: WorkspaceSchema.optional(),
   system: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
   user: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
+  // When images are attached, the server resolves the vision role from settings first; an explicit
+  // visionModelId overrides that choice. A plain modelId only selects the text model.
   modelId: z.string().max(200).optional(),
+  visionModelId: z.string().max(200).optional(),
   images: z.array(AssetRefSchema).max(PROMPT_OPTIMIZER_LIMITS.evaluationMediaMax).optional(),
   tools: z.array(ToolDefinitionSchema).max(20).optional(),
 })
@@ -90,6 +93,8 @@ export const TestRequestSchema = z.object({
 export const ConversationTestRequestSchema = z.object({
   modelId: z.string().max(200).optional(),
   messages: z.array(MessageSchema).min(1).max(60),
+  // Precedence for conversation variables: predefined runtime values < saved workspace variables
+  // < per-request provided values. The request is the narrowest, most explicit source and wins.
   variables: z.record(z.string(), z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars)).optional(),
   tools: z.array(ToolDefinitionSchema).max(20).optional(),
 })

@@ -139,7 +139,7 @@ describe('Prompt Optimizer request contracts', () => {
 
 describe('Prompt Optimizer reference-image preview', () => {
   it('parses a fenced answer, normalises single-brace placeholders and keeps the defaults', async () => {
-    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai')
+    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai-image-prompt')
     const preview = normalizeImagePromptPreview([
       '```json',
       JSON.stringify({
@@ -155,7 +155,7 @@ describe('Prompt Optimizer reference-image preview', () => {
   })
 
   it('accepts a stringified prompt and falls back to raw text when the answer is not JSON', async () => {
-    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai')
+    const { normalizeImagePromptPreview } = await import('../src/worker/tools/prompt-optimizer/ai-image-prompt')
     const stringified = normalizeImagePromptPreview(JSON.stringify({ prompt: JSON.stringify({ 主体: '猫' }) }))
     expect(JSON.parse(stringified.prompt)).toEqual({ 主体: '猫' })
     const malformed = normalizeImagePromptPreview('这不是 JSON，但仍然是模型回答')
