@@ -98,7 +98,7 @@ describe('CompareStore projects', () => {
     const store = new CompareStore(db, USER)
     await asset(store, 's1')
     const project = await store.createProject({ name: 'Shared', kind: 'text', left_asset_id: 's1' })
-    await store.setShareSlug(project.id, 'abc123')
+    await store.setShareSlug(project.id, 'abc123', Math.floor(Date.now() / 1000) + 3600)
     const shared = await CompareStore.findSharedProject(db, 'abc123')
     expect(shared?.project.name).toBe('Shared')
     expect(shared?.left?.r2_key).toBe(`tools/compare/txt/${USER}/s1.txt`)
@@ -125,5 +125,81 @@ describe('CompareStore statistics', () => {
     expect(stats.averageChangedLines).toBe(6)
     expect(stats.trend).toHaveLength(7)
     expect(stats.trend.reduce((total, bucket) => total + bucket.count, 0)).toBe(3)
+  })
+})
+
+
+describe('CompareStore share lifecycle and partial updates (T-14, T-17)', () => {
+  it('stops serving an expired share, clears idempotently and reports removal', async () => {
+    const store = new CompareStore(db, USER)
+    const project = await store.createProject({ name: 'Shared', kind: 'text' })
+    const future = Math.floor(Date.now() / 1000) + 3600
+    await store.setShareSlug(project.id, 'live', future)
+    expect(await CompareStore.findSharedProject(db, 'live')).not.toBeNull()
+    expect(await CompareStore.sharedAsset(db, 'live', 'left')).toBeNull()
+
+    const expired = await store.createProject({ name: 'Expired', kind: 'text' })
+    await store.setShareSlug(expired.id, 'old', Math.floor(Date.now() / 1000) - 1)
+    expect(await CompareStore.findSharedProject(db, 'old')).toBeNull()
+
+    expect(await store.clearShareSlug(project.id)).toBe(true)
+    expect(await store.clearShareSlug(project.id)).toBe(false)
+    expect(await CompareStore.findSharedProject(db, 'live')).toBeNull()
+  })
+
+  it('merges a partial options patch and clears ranges explicitly', async () => {
+    const store = new CompareStore(db, USER)
+    const project = await store.createProject({
+      name: 'Options',
+      kind: 'text',
+      options: { ignoreWhitespace: true, ignoreCase: true, leftRange: { from: 1, to: 5 } },
+    })
+    const updated = await store.updateProject(project.id, { options: { ignoreCase: false, leftRange: null } })
+    expect(updated.options).toMatchObject({ ignoreWhitespace: true, ignoreCase: false, ignoreLineEndings: true, leftRange: null })
+  })
+
+  it('merges summary fields instead of replacing the whole object', async () => {
+    const store = new CompareStore(db, USER)
+    const project = await store.createProject({ name: 'Summary', kind: 'text', summary: { added: 2, removed: 1 } })
+    const updated = await store.updateProject(project.id, { summary: { changed: 3 } })
+    expect(updated.summary).toMatchObject({ added: 2, removed: 1, changed: 3 })
+  })
+
+  it('rejects an attachment whose kind does not match the project', async () => {
+    const store = new CompareStore(db, USER)
+    await asset(store, 'img', 'image')
+    await expect(store.createProject({ name: 'Wrong', kind: 'text', left_asset_id: 'img' }))
+      .rejects.toThrow(/does not match/i)
+  })
+})
+
+describe('CompareStore stats window and duration (T-13)', () => {
+  it('counts whole UTC days so totals and trend agree at the window edge', async () => {
+    const store = new CompareStore(db, USER)
+    const now = Math.floor(Date.now() / 1000)
+    const dayStart = Math.floor(now / 86_400) * 86_400
+    const since = dayStart - 6 * 86_400
+    await store.recordRun({ kind: 'text', mode: 'side_by_side', duration_ms: 120 })
+    await store.recordRun({ kind: 'text', mode: 'side_by_side' })
+    // Move the two runs to the first second of the range and one second before it.
+    await db.prepare('UPDATE tools_compare_runs SET created_at = ? WHERE rowid = 1').bind(since).run()
+    await db.prepare('UPDATE tools_compare_runs SET created_at = ? WHERE rowid = 2').bind(since - 1).run()
+    await store.recordRun({ kind: 'image', mode: 'slider', duration_ms: 240 })
+
+    const stats = await store.stats('7d')
+    expect(stats.total).toBe(2)
+    expect(stats.trend.reduce((sum, bucket) => sum + bucket.count, 0)).toBe(stats.total)
+    expect(stats.averageDurationMs).toBe(180)
+    expect(stats.byKind.image).toBe(1)
+    expect((await store.stats('90d')).trend).toHaveLength(90)
+  })
+
+  it('answers zeroed totals when there are no runs', async () => {
+    const store = new CompareStore(db, USER)
+    const stats = await store.stats('7d')
+    expect(stats.total).toBe(0)
+    expect(stats.identical).toBe(0)
+    expect(stats.averageDurationMs).toBe(0)
+    expect(stats.trend.every((bucket) => bucket.count === 0)).toBe(true)
   })
 })

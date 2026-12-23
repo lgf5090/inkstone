@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compareDirectories, normalizePath } from '../src/shared/tools/compare/directory'
+import { DirManifestSchema } from '../src/shared/tools/compare/schemas'
 import type { DirManifest } from '../src/shared/tools/compare/types'
 
 const manifest = (root: string, entries: Array<[string, string, number]>): DirManifest => ({
@@ -57,5 +58,33 @@ describe('compareDirectories', () => {
     const result = compareDirectories(manifest('l', []), manifest('r', []))
     expect(result.rows).toHaveLength(0)
     expect(result.tree).toHaveLength(0)
+  })
+})
+
+
+describe('empty folders and manifest validation (T-11)', () => {
+  it('keeps an empty folder explicit on both sides and one-sided', () => {
+    const left: DirManifest = { root: 'l', entries: [{ path: 'empty', size: 0, sha256: '', isDir: true }, { path: 'shared', size: 0, sha256: '', isDir: true }] }
+    const right: DirManifest = { root: 'r', entries: [{ path: 'shared', size: 0, sha256: '', isDir: true }] }
+    const result = compareDirectories(left, right)
+    expect(result.rows.find((row) => row.path === 'empty')?.status).toBe('left_only')
+    expect(result.rows.find((row) => row.path === 'shared')?.status).toBe('same')
+    expect(result.tree.find((node) => node.name === 'empty')).toMatchObject({ isFile: false, status: 'left_only' })
+    expect(result.tree.find((node) => node.name === 'shared')).toMatchObject({ isFile: false, status: 'same' })
+  })
+
+  it('rejects manifests over 4000 entries, duplicate paths, traversal, long paths and negative sizes', () => {
+    const entry = (path: string) => ({ path, size: 1, sha256: 'a'.repeat(64) })
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: Array.from({ length: 4000 }, (_, index) => entry(`f${index}.txt`)) }).success).toBe(true)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: Array.from({ length: 4001 }, (_, index) => entry(`f${index}.txt`)) }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('a.txt'), entry('a.txt')] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('/abs.txt')] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('a\\b.txt')] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('../escape.txt')] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('a/../b.txt')] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry(`${'a/'.repeat(600)}x.txt`)] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [{ path: 'a.txt', size: -1, sha256: 'a' }] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [{ path: 'a.txt', size: 1, sha256: 'not-a-hash' }] }).success).toBe(false)
+    expect(DirManifestSchema.safeParse({ root: 'r', entries: [entry('a.txt')], truncated: true, skipped: [{ path: 'big.bin', size: 99, reason: 'too-large' }] }).success).toBe(true)
   })
 })
