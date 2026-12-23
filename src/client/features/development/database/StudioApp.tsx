@@ -136,7 +136,7 @@ export function StudioApp() {
     draftHandlerFor,
     queryStateHandlerFor,
     visitedTabIds,
-  } = useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionRestoredRef })
+  } = useStudioDrafts({ selection, sessionKeyRef, sessionRestoredRef })
   const [editingConnection, setEditingConnection] = useState<DatabaseConnectionView | null>(null)
   const [sqlViewOpen, setSqlViewOpen] = useState<{ kind: 'view' | 'trigger'; name: string; sql: string } | null>(null)
   const [sqlDraft, setSqlDraft] = useState('')

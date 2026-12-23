@@ -220,6 +220,15 @@ describe('StudioApp query draft persistence and dirty coordination', () => {
     expect(state.saveStudioLayout).toHaveBeenCalledWith(expect.objectContaining({ draft: 'SELECT debounced' }))
   })
 
+  it('flushes a pending saved-connection draft on pagehide before the debounce', async () => {
+    await openAlpha()
+    state.saveStudioLayout.mockClear()
+    vi.useFakeTimers()
+    act(() => latestQueryProps().onDraftChange?.('SELECT leave'))
+    act(() => { window.dispatchEvent(new Event('pagehide')) })
+    expect(state.saveStudioLayout).toHaveBeenCalledWith(expect.objectContaining({ draft: 'SELECT leave' }))
+  })
+
   it('keeps local query drafts in memory only and does not flush them to layout storage', async () => {
     act(() => button(t('development.database.app.new_local')).click())
     await settle()

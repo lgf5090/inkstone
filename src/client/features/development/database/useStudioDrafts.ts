@@ -9,12 +9,11 @@ import type { StudioSelection } from './types'
 
 interface StudioDraftParams {
   selection: StudioSelection | null
-  localDirty: boolean
   sessionKeyRef: { current: string | null }
   sessionRestoredRef: { current: string | null }
 }
 
-export function useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionRestoredRef }: StudioDraftParams) {
+export function useStudioDrafts({ selection, sessionKeyRef, sessionRestoredRef }: StudioDraftParams) {
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({})
   const [queryDrafts, setQueryDrafts] = useState<Record<string, QueryDraftState>>({})
   const [tabs, setTabs] = useState<StudioTabState[]>(() => [queryTab()])
@@ -123,7 +122,6 @@ export function useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionR
 
 
   useEffect(() => {
-    if (!localDirty) return
     // The page can disappear without an in-app exit, so the pending draft is flushed here. Raising the
     // browser's leave-page dialog is not an option: native prompts are banned across the app.
     const flushStudioDraftOnUnload = () => {
@@ -143,7 +141,7 @@ export function useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionR
       window.removeEventListener('beforeunload', flushStudioDraftOnUnload)
       window.removeEventListener('pagehide', flushStudioDraftOnUnload)
     }
-  }, [localDirty])
+  }, [])
 
   useEffect(() => {
     if (!activeTabId && tabs.length > 0) setActiveTabId(tabs[0]!.id)
