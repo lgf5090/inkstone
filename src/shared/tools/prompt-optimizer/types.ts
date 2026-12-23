@@ -382,6 +382,7 @@ export const PROMPT_OPTIMIZER_LIMITS = {
   historyPageSize: 50,
   historyMaxChains: 200,
   favoritesPageSize: 60,
+  favoritesMax: 2000,
   templatesMax: 200,
   variablesMax: 400,
   contextsMax: 200,
@@ -390,6 +391,13 @@ export const PROMPT_OPTIMIZER_LIMITS = {
   backupsMax: 20,
   testGroupsMax: 8,
   evaluationMediaMax: 4,
+  feedbackMaxChars: 20_000,
+  variableValueMaxChars: 20_000,
+  sessionStateMaxBytes: 1_000_000,
+  arenaResultsMaxBytes: 512_000,
+  importMaxBytes: 2 * 1024 * 1024,
+  imagePromptMaxVariables: 5,
+  selectedContentTooLongChars: 200,
 } as const
 
 export const PROMPT_OPTIMIZER_R2_PREFIX = 'tools/PromptOptimizer'

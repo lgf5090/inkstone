@@ -2,7 +2,7 @@
 import { builtinTemplatesOfType, findBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import type { ExtractVariablesRequest, GenerateVariablesRequest } from '@shared/tools/prompt-optimizer/schemas'
 import { type EvaluationOutcome, type PromptOptimizerSettings, type PromptTemplate, type Workspace } from '@shared/tools/prompt-optimizer/types'
-import { variableNames } from '@shared/tools/prompt-optimizer/variables'
+import { validateVariableName, variableNames } from '@shared/tools/prompt-optimizer/variables'
 import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
 import type { PromptOptimizerStore } from './store'
@@ -479,7 +479,7 @@ export async function extractVariables(input: {
       .map((item) => {
         const record = item as Record<string, unknown>
         const name = typeof record.name === 'string' ? record.name.trim() : ''
-        if (!name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || seen.has(name)) return null
+        if (!name || validateVariableName(name) !== null || seen.has(name)) return null
         return {
           name,
           description: typeof record.description === 'string' ? record.description.trim().slice(0, 500) : '',

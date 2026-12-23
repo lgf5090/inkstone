@@ -3,13 +3,27 @@
  *
  * Porting a hundred templates means porting the syntax they are written in: interpolation, sections,
  * inverted sections, dotted names, the current item, delimiter switches and one lambda helper. A
- * full library is not added for this; the subset is small, the templates are trusted data, and the
- * renderer never sees reader input as a template.
+ * full library is not added for this; the subset is small.
+ *
+ * User-authored templates are rendered by the same function, so every path lookup is restricted to
+ * own properties, prototype member names are rejected, and both nesting depth and output length are
+ * bounded.
  */
+import { RESERVED_VARIABLE_NAMES } from './variables'
 
 interface Frame {
   value: unknown
   parent: Frame | null
+}
+
+export const MAX_TEMPLATE_DEPTH = 32
+export const MAX_RENDER_CHARS = 200_000
+
+class TemplateDepthError extends Error {
+  constructor() {
+    super('Template nesting is too deep')
+    this.name = 'TemplateDepthError'
+  }
 }
 
 const ESCAPES: Record<string, string> = {
@@ -24,9 +38,15 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ESCAPES[character] ?? character)
 }
 
+function ownValue(container: object, key: string): unknown {
+  if (!Object.hasOwn(container, key)) return undefined
+  return (container as Record<string, unknown>)[key]
+}
+
 function lookup(frame: Frame | null, path: string): unknown {
   if (path === '.') return frame?.value
   const parts = path.split('.')
+  if (parts.some((part) => RESERVED_VARIABLE_NAMES.has(part))) return undefined
   // Mustache resolves the first segment against the whole context stack, so a section item can still
   // reach root-level helpers (e.g. `{{#items}}{{#helpers.toJson}}{{{label}}}{{/helpers.toJson}}{{/items}}`).
   let current: Frame | null = frame
@@ -34,10 +54,13 @@ function lookup(frame: Frame | null, path: string): unknown {
   let found = false
   while (current) {
     const container = current.value
-    if (container !== null && typeof container === 'object' && parts[0] in (container as Record<string, unknown>)) {
-      base = (container as Record<string, unknown>)[parts[0]]
-      found = true
-      break
+    if (container !== null && typeof container === 'object') {
+      const value = ownValue(container, parts[0]!)
+      if (value !== undefined || Object.hasOwn(container, parts[0]!)) {
+        base = value
+        found = true
+        break
+      }
     }
     current = current.parent
   }
@@ -46,8 +69,10 @@ function lookup(frame: Frame | null, path: string): unknown {
   for (let index = 1; index < parts.length; index += 1) {
     if (value === null || value === undefined) return undefined
     if (typeof value !== 'object') return undefined
-    if (parts[index] === '') continue
-    value = (value as Record<string, unknown>)[parts[index]]
+    const key = parts[index]!
+    if (key === '') continue
+    if (!Object.hasOwn(value, key)) return undefined
+    value = ownValue(value, key)
   }
   return value
 }
@@ -68,7 +93,9 @@ function renderNodes(
   open: string,
   close: string,
   frame: Frame | null,
+  depth: number,
 ): ParseResult {
+  if (depth > MAX_TEMPLATE_DEPTH) throw new TemplateDepthError()
   let out = ''
   let index = start
   while (index < template.length) {
@@ -100,8 +127,8 @@ function renderNodes(
 
     if (raw.startsWith('=') && raw.endsWith('=')) {
       const spec = raw.slice(1, -1).trim().split(/\s+/)
-      if (spec.length === 2) {
-        const result = renderNodes(template, after, spec[0], spec[1], frame)
+      if (spec.length === 2 && spec[0] && spec[1]) {
+        const result = renderNodes(template, after, spec[0], spec[1], frame, depth + 1)
         out += result.text
         return { text: out, index: result.index }
       }
@@ -125,16 +152,16 @@ function renderNodes(
       if (typeof value === 'function') {
         const rendered = (value as (text: string, render: (text: string) => string) => unknown)(
           body,
-          (text: string) => renderNodes(text, 0, open, close, frame).text,
+          (text: string) => renderNodes(text, 0, open, close, frame, depth + 1).text,
         )
         out += String(rendered ?? '')
       } else if (inverted) {
-        if (!truthy(value)) out += renderNodes(body, 0, open, close, frame).text
+        if (!truthy(value)) out += renderNodes(body, 0, open, close, frame, depth + 1).text
       } else if (Array.isArray(value)) {
-        for (const item of value) out += renderNodes(body, 0, open, close, { value: item, parent: frame }).text
+        for (const item of value) out += renderNodes(body, 0, open, close, { value: item, parent: frame }, depth + 1).text
       } else if (truthy(value)) {
         const child: Frame = { value, parent: frame }
-        out += renderNodes(body, 0, open, close, child).text
+        out += renderNodes(body, 0, open, close, child, depth + 1).text
       }
       index = end.next
       continue
@@ -152,7 +179,7 @@ function renderNodes(
     const triple = tag.startsWith('{') && tag.endsWith('}')
     const name = triple ? tag.slice(1, -1).trim() : tag.startsWith('&') ? tag.slice(1).trim() : tag
     const value = name === '.' ? frame?.value : lookup(frame, name)
-    if (value !== null && value !== undefined) {
+    if (value !== null && value !== undefined && typeof value !== 'function') {
       const text = String(value)
       out += triple || tag.startsWith('&') ? text : escapeHtml(text)
     }
@@ -187,9 +214,7 @@ function findSectionEnd(
     if (tag.startsWith('/')) {
       depth -= 1
       if (depth === 0) {
-        if (raw.startsWith('/')) {
-          return { bodyEnd: opening, next: closingTag + close.length }
-        }
+        return { bodyEnd: opening, next: closingTag + close.length }
       }
     }
     cursor = closingTag + close.length
@@ -200,7 +225,13 @@ function findSectionEnd(
 }
 
 export function renderTemplate(template: string, context: Record<string, unknown>): string {
-  return renderNodes(template, 0, '{{', '}}', { value: context, parent: null }).text
+  try {
+    const rendered = renderNodes(template, 0, '{{', '}}', { value: context, parent: null }, 0).text
+    return rendered.length > MAX_RENDER_CHARS ? rendered.slice(0, MAX_RENDER_CHARS) : rendered
+  } catch (error) {
+    if (error instanceof TemplateDepthError) return ''
+    throw error
+  }
 }
 
 export const TEMPLATE_HELPERS = {
@@ -208,5 +239,6 @@ export const TEMPLATE_HELPERS = {
 }
 
 export function templateContextWithHelpers(context: Record<string, unknown>): Record<string, unknown> {
-  return { ...context, helpers: TEMPLATE_HELPERS }
+  const helpers = Object.assign(Object.create(null) as Record<string, unknown>, TEMPLATE_HELPERS)
+  return { ...context, helpers }
 }

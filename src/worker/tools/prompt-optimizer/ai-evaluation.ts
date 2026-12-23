@@ -197,8 +197,34 @@ export function extractJson(text: string): unknown {
   const trimmed = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()
   const start = trimmed.search(/[{\[]/)
   if (start < 0) throw new ApiError(502, 'internal', 'The model answered with no JSON')
-  const end = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'))
-  if (end <= start) throw new ApiError(502, 'internal', 'The model answered with no complete JSON')
+  const open = trimmed[start]!
+  const close = open === '{' ? '}' : ']'
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let end = -1
+  for (let index = start; index < trimmed.length; index += 1) {
+    const character = trimmed[index]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (character === '\\') escaped = true
+      else if (character === '"') inString = false
+      continue
+    }
+    if (character === '"') {
+      inString = true
+      continue
+    }
+    if (character === open) depth += 1
+    else if (character === close) {
+      depth -= 1
+      if (depth === 0) {
+        end = index
+        break
+      }
+    }
+  }
+  if (end < 0) throw new ApiError(502, 'internal', 'The model answered with no complete JSON')
   try {
     return JSON.parse(trimmed.slice(start, end + 1))
   } catch {

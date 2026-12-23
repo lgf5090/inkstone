@@ -1,7 +1,7 @@
 /** Prompt optimizer message assembly, template selection and context building. */
 import { findBuiltinTemplate, firstBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import type { OptimizeRequest } from '@shared/tools/prompt-optimizer/schemas'
-import { optimizationModeOfWorkspace, type ConversationMessage, type PromptOptimizerSettings, type PromptTemplate, type TemplateType, type ToolDefinition, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { optimizationModeOfWorkspace, PROMPT_OPTIMIZER_LIMITS, type ConversationMessage, type PromptOptimizerSettings, type PromptTemplate, type TemplateType, type ToolDefinition, type Workspace } from '@shared/tools/prompt-optimizer/types'
 import { renderTemplate, templateContextWithHelpers } from '@shared/tools/prompt-optimizer/template-render'
 import { ApiError } from '../../lib/errors'
 import type { PromptOptimizerStore } from './store'
@@ -172,15 +172,16 @@ export function buildOptimizeContext(
     builtinTemplateLanguage: settings.builtinTemplateLanguage,
   }
   for (const [name, value] of Object.entries(variables)) {
-    if (base[name] === undefined) base[name] = value
+    if (!Object.hasOwn(base, name)) base[name] = value
   }
+  const contentTooLongLimit = PROMPT_OPTIMIZER_LIMITS.selectedContentTooLongChars
   if (selected) {
     base.selectedMessage = {
       index: selectedIndex + 1,
       roleLabel: selected.role.toUpperCase(),
       content: selected.content,
-      contentTooLong: selected.content.length > 200,
-      contentPreview: selected.content.length > 200 ? selected.content.slice(0, 150) : undefined,
+      contentTooLong: selected.content.length > contentTooLongLimit,
+      contentPreview: selected.content.length > contentTooLongLimit ? selected.content.slice(0, contentTooLongLimit - 50) : undefined,
     }
     base.messageRole = selected.role
   }

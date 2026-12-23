@@ -12,6 +12,7 @@ import {
   WORKSPACES,
   type PromptTemplate,
 } from './types'
+import { isReservedVariableName } from './variables'
 
 export const WorkspaceSchema = z.enum(WORKSPACES as unknown as [string, ...string[]])
 
@@ -112,14 +113,14 @@ export const EvaluateRequestSchema = z.object({
   testInput: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
   testOutput: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
   focus: z.string().max(4000).default(''),
-  compare: z.array(CompareEntrySchema).max(6).optional(),
+  compare: z.array(CompareEntrySchema).max(PROMPT_OPTIMIZER_LIMITS.testGroupsMax).optional(),
 })
 
 export const RewriteRequestSchema = z.object({
   workspace: WorkspaceSchema,
   originalPrompt: z.string().min(1).max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars),
   optimizedPrompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).default(''),
-  feedback: z.string().max(20000).default(''),
+  feedback: z.string().max(PROMPT_OPTIMIZER_LIMITS.feedbackMaxChars).default(''),
   modelId: z.string().max(200).optional(),
 })
 
@@ -261,7 +262,7 @@ export const FavoriteInputSchema = z.object({
     evaluation: z.object({
       score: z.number().nullable(),
       verdict: z.string().max(200),
-      feedback: z.string().max(20000),
+      feedback: z.string().max(PROMPT_OPTIMIZER_LIMITS.feedbackMaxChars),
     }).optional(),
     createdAt: z.number().int(),
   })).max(20).optional(),
@@ -285,8 +286,9 @@ export const CategoryInputSchema = z.object({
 })
 
 export const VariableInputSchema = z.object({
-  name: z.string().min(1).max(80).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Variable names start with a letter or underscore'),
-  value: z.string().max(20000).default(''),
+  name: z.string().min(1).max(80).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Variable names start with a letter or underscore')
+    .refine((name) => !isReservedVariableName(name), 'This name is reserved by the runtime'),
+  value: z.string().max(PROMPT_OPTIMIZER_LIMITS.variableValueMaxChars).default(''),
   description: z.string().max(1000).default(''),
 })
 
@@ -294,15 +296,22 @@ export const ContextInputSchema = z.object({
   title: z.string().min(1).max(200),
   mode: z.enum(['system', 'user']).default('system'),
   messages: z.array(MessageSchema).max(60).default([]),
-  variables: z.record(z.string(), z.string().max(20000)).default({}),
+  variables: z.record(z.string(), z.string().max(PROMPT_OPTIMIZER_LIMITS.variableValueMaxChars)).default({}),
   tools: z.array(ToolDefinitionSchema).max(20).default([]),
   tags: z.array(z.string().min(1).max(40)).max(30).default([]),
   description: z.string().max(4000).default(''),
 })
 
+function jsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length
+}
+
 export const SessionSaveSchema = z.object({
   rev: z.number().int().min(0),
   state: z.record(z.string(), z.unknown()),
+}).refine((value) => jsonBytes(value.state) <= PROMPT_OPTIMIZER_LIMITS.sessionStateMaxBytes, {
+  message: 'The workspace session is too large',
+  path: ['state'],
 })
 
 export const ArenaSaveSchema = z.object({
@@ -316,6 +325,9 @@ export const ArenaSaveSchema = z.object({
   })).min(1).max(6),
   results: z.record(z.string(), z.unknown()).default({}),
   lastActiveAt: z.number().int(),
+}).refine((value) => jsonBytes(value.results) <= PROMPT_OPTIMIZER_LIMITS.arenaResultsMaxBytes, {
+  message: 'The arena results are too large',
+  path: ['results'],
 })
 
 export const ImageUploadSchema = z.object({
