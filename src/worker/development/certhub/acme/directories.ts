@@ -32,6 +32,7 @@ export function directoryFor(
 ): string {
   if (override) return override
   if (ca === 'sslcom') {
+    if (environment === 'staging') throw new Error('ca_staging_unsupported:sslcom')
     return `https://acme.ssl.com/sslcom-dv-${keyAlgorithm === 'rsa2048' ? 'rsa' : 'ecc'}`
   }
   const entry = DIRECTORIES[ca]

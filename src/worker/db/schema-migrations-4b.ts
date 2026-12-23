@@ -447,6 +447,142 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     statements: PROJECT_TIME_SCHEMA_STATEMENTS,
   },
   {
+    // Renewals retry with backoff; the attempt counter lives on the source certificate so a failed
+    // renewal child no longer causes a new order on every cron tick.
+    version: 610,
+    skipIfColumnExists: { table: 'development_certhub_orders', column: 'renew_attempts' },
+    statements: ['ALTER TABLE development_certhub_orders ADD COLUMN renew_attempts INTEGER NOT NULL DEFAULT 0'],
+  },
+  {
+    // An idempotency key may only replay the same request; storing its digest lets a conflicting
+    // payload be rejected instead of silently returning the old order.
+    version: 611,
+    skipIfColumnExists: { table: 'development_certhub_orders', column: 'request_hash' },
+    statements: ["ALTER TABLE development_certhub_orders ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''"],
+  },
+  {
+    // Revocation now claims the order with a revoking status before calling the CA, so a concurrent
+    // action can no longer leave a revoked certificate visible as issued. SQLite cannot widen a CHECK
+    // constraint in place, so the table is rebuilt with the same columns plus the new status.
+    version: 612,
+    statements: [
+      `CREATE TABLE development_certhub_orders_revoking (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        ca TEXT NOT NULL,
+        environment TEXT NOT NULL,
+        key_algorithm TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        subject_json TEXT NOT NULL DEFAULT '{}',
+        auto_renew INTEGER NOT NULL DEFAULT 1,
+        renew_at INTEGER,
+        renew_attempts INTEGER NOT NULL DEFAULT 0,
+        order_expires_at INTEGER,
+        acme_order_url TEXT NOT NULL DEFAULT '',
+        finalize_url TEXT NOT NULL DEFAULT '',
+        csr_object_key TEXT NOT NULL DEFAULT '',
+        cert_object_key TEXT NOT NULL DEFAULT '',
+        chain_object_key TEXT NOT NULL DEFAULT '',
+        key_object_key TEXT NOT NULL DEFAULT '',
+        key_fingerprint TEXT NOT NULL DEFAULT '',
+        serial_number TEXT NOT NULL DEFAULT '',
+        issuer TEXT NOT NULL DEFAULT '',
+        cert_not_before INTEGER,
+        cert_not_after INTEGER,
+        issued_at INTEGER,
+        revoked_at INTEGER,
+        revoke_reason INTEGER,
+        key_purged_at INTEGER,
+        failure_code TEXT,
+        failure_message TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_attempt_at INTEGER,
+        lock_owner TEXT,
+        locked_until INTEGER,
+        renew_from_order_id TEXT,
+        idempotency_key TEXT NOT NULL DEFAULT '',
+        request_hash TEXT NOT NULL DEFAULT '',
+        deleted_at INTEGER,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id),
+        CHECK (key_algorithm IN ('rsa2048','eccp256','eccp384')),
+        CHECK (status IN ('queued','creating_order','awaiting_dns','awaiting_http',
+                          'validating','ready','finalizing','issued','failed',
+                          'revoking','revoked','expired','canceled','deleting')),
+        CHECK (auto_renew IN (0,1))
+      )`,
+      `INSERT INTO development_certhub_orders_revoking (
+        user_id, id, account_id, ca, environment, key_algorithm, status, subject_json, auto_renew,
+        renew_at, renew_attempts, order_expires_at, acme_order_url, finalize_url, csr_object_key,
+        cert_object_key, chain_object_key, key_object_key, key_fingerprint, serial_number, issuer,
+        cert_not_before, cert_not_after, issued_at, revoked_at, revoke_reason, key_purged_at,
+        failure_code, failure_message, attempts, last_attempt_at, lock_owner, locked_until,
+        renew_from_order_id, idempotency_key, request_hash, deleted_at, version, created_at, updated_at
+      ) SELECT
+        user_id, id, account_id, ca, environment, key_algorithm, status, subject_json, auto_renew,
+        renew_at, renew_attempts, order_expires_at, acme_order_url, finalize_url, csr_object_key,
+        cert_object_key, chain_object_key, key_object_key, key_fingerprint, serial_number, issuer,
+        cert_not_before, cert_not_after, issued_at, revoked_at, revoke_reason, key_purged_at,
+        failure_code, failure_message, attempts, last_attempt_at, lock_owner, locked_until,
+        renew_from_order_id, idempotency_key, request_hash, deleted_at, version, created_at, updated_at
+      FROM development_certhub_orders`,
+      'DROP TABLE development_certhub_orders',
+      'ALTER TABLE development_certhub_orders_revoking RENAME TO development_certhub_orders',
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_status_updated
+         ON development_certhub_orders(user_id, status, updated_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_renew
+         ON development_certhub_orders(user_id, renew_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_not_after
+         ON development_certhub_orders(user_id, cert_not_after)`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_created
+         ON development_certhub_orders(user_id, created_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_renew_from
+         ON development_certhub_orders(user_id, renew_from_order_id)`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_certhub_orders_idempotency
+         ON development_certhub_orders(user_id, idempotency_key)
+         WHERE idempotency_key <> ''`,
+    ],
+  },
+  {
+    version: 613,
+    statements: [
+      "ALTER TABLE development_certhub_orders ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE development_certhub_orders ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE development_certhub_orders ADD COLUMN source TEXT NOT NULL DEFAULT 'web'",
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_source
+         ON development_certhub_orders(user_id, source, updated_at DESC, id DESC)`,
+    ],
+  },
+  {
+    version: 614,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS development_certhub_api_logs (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        token_id TEXT NOT NULL,
+        method TEXT NOT NULL,
+        path TEXT NOT NULL,
+        status INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        error_code TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_api_logs_user_created
+         ON development_certhub_api_logs(user_id, created_at DESC, id DESC)`,
+    ],
+  },
+  {
+    version: 615,
+    statements: [
+      "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_url TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_ciphertext TEXT NOT NULL DEFAULT ''",
+    ],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

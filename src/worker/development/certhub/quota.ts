@@ -1,10 +1,10 @@
 import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
+import { readResponseTextLimited } from '../../lib/response-body'
 import type { CerthubCa, CerthubConfigView, CerthubQuotaView, CerthubSettingsView } from '@shared/development/certhub/types'
 import {
   countActiveOrders,
   countLiveCertificates,
-  incrementUsage,
   readConfig,
   readSettings,
   readUsage,
@@ -34,6 +34,7 @@ export async function quotaContext(db: D1Database, userId: string): Promise<Quot
       maxActiveCerts: settings.maxActiveCerts,
       activeCerts,
       pendingOrders,
+      pendingLimit: config.maxPendingOrders,
       dailyUsed,
       dailyLimit: config.maxOrdersPerDay,
       monthlyUsed,
@@ -64,15 +65,10 @@ export async function assertCanCreateOrder(
   if (context.quota.monthlyUsed >= context.config.maxOrdersPerMonth) {
     throw new ApiError(429, 'quota_exceeded', 'The monthly certificate order limit has been reached')
   }
-  if (context.quota.activeCerts >= context.settings.maxActiveCerts) {
+  if (context.settings.maxActiveCerts > 0 && context.quota.activeCerts >= context.settings.maxActiveCerts) {
     throw new ApiError(429, 'quota_exceeded', 'The active certificate limit has been reached')
   }
   return context
-}
-
-export async function recordOrderCreated(db: D1Database, userId: string): Promise<void> {
-  await incrementUsage(db, userId, 'orders_created', usageDay())
-  await incrementUsage(db, userId, 'orders_created', usageMonth())
 }
 
 export async function verifyTurnstile(env: Env, token: string | undefined, remoteIp: string | undefined): Promise<void> {
@@ -90,10 +86,12 @@ export async function verifyTurnstile(env: Env, token: string | undefined, remot
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
     })
-    const payload = await response.json() as { success?: boolean }
+    const text = await readResponseTextLimited(response, 16 * 1024, 'turnstile_response_too_large')
+    const payload = JSON.parse(text) as { success?: boolean }
     if (!payload.success) throw new ApiError(403, 'forbidden', 'The human verification did not pass')
   } catch (error) {
     if (error instanceof ApiError) throw error
+    console.warn('[certhub] turnstile verification failed:', error instanceof Error ? error.name : 'unknown')
     throw new ApiError(502, 'upstream_unavailable', 'The human verification service is unavailable')
   }
 }

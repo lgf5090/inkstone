@@ -273,4 +273,6 @@ export type ApiErrorCode =
   | 'config_unavailable'
   | 'vault_unavailable'
   | 'order_state_conflict'
+  | 'dns_credential_missing'
+  | 'dns_auth'
   | 'upstream_unavailable'

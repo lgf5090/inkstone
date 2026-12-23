@@ -7,7 +7,7 @@ import { AcmeFailure } from './acme/errors'
 import type { CerthubActor } from '@shared/development/certhub/types'
 import { dcvAvailable, deleteDelegatedTxt } from './dns/dcv'
 import { deleteDnsRecord } from './dns/cloudflare'
-import { appendEvent, enqueueJob, findDomain, findOrder, findProvider, listProviders, updateDomain, updateOrder, type DomainRow, type OrderRow } from './store'
+import { appendEvent, enqueueJob, findDomain, findOrder, findProvider, listDomains, listProviders, updateDomain, updateOrder, type DomainRow, type OrderRow } from './store'
 
 export const PENDING_HEARTBEAT_MS = 10 * 60_000
 
@@ -117,6 +117,37 @@ export async function  recordOrderFailed(
     kind: failure.kind,
     detail: failure.detail,
   })
+}
+
+async function deleteDomainDnsRecord(env: Env, db: D1Database, userId: string, domain: DomainRow): Promise<void> {
+  if (!domain.dns_record_id || !domain.dns_provider_id) return
+  const provider = await findProvider(db, userId, domain.dns_provider_id)
+  if (!provider) return
+  try {
+    if (provider.kind === 'cloudflare') {
+      await deleteDnsRecord(await providerToken(env, provider), provider.zone_id, domain.dns_record_id)
+    } else if (provider.kind === 'dcv-delegate') {
+      await deleteDelegatedTxt(env, domain.dns_record_id)
+    }
+  } catch (error) {
+    console.warn('[certhub] dns record cleanup failed:', error instanceof Error ? error.name : 'unknown')
+  }
+}
+
+export async function cleanupOrderDnsRecords(env: Env, db: D1Database, userId: string, orderId: string): Promise<void> {
+  const domains = await listDomains(db, userId, orderId)
+  for (const domain of domains) {
+    await deleteDomainDnsRecord(env, db, userId, domain)
+    if (domain.dns_record_id || domain.dns_record_name || domain.dns_record_type || domain.dns_record_value) {
+      await updateDomain(db, userId, orderId, domain.id, {
+        dns_record_id: '',
+        dns_record_name: '',
+        dns_record_type: '',
+        dns_record_value: '',
+        updated_at: now(),
+      })
+    }
+  }
 }
 
 export async function  providerToken(env: Env, provider: { id: string; credential_ciphertext: string }): Promise<string> {

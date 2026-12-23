@@ -1,10 +1,11 @@
 import type { Env } from '../../env'
+import { decryptCerthubOrderKey } from '../../lib/crypto'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { sha256Hex } from '../../lib/encoding'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { certificateName, type ValidatedDomain } from '@shared/development/certhub/validation'
-import type { CerthubAction, CerthubActor, CerthubSubject } from '@shared/development/certhub/types'
+import { certificateName, normalizeDomain, type ValidatedDomain } from '@shared/development/certhub/validation'
+import type { CerthubAction, CerthubActor, CerthubOrderStatus, CerthubSubject } from '@shared/development/certhub/types'
 import {
   createAcmeOrder,
   downloadCertificate,
@@ -17,28 +18,29 @@ import {
 } from './acme/client'
 import { AcmeFailure, parseAcmeFailure } from './acme/errors'
 import { ensureAccount, accountBundle } from './accounts'
-import { parseCertificate } from './crypto/keys'
+import { parseCertificate, validateIssuedCertificate } from './crypto/keys'
+import { deployOrderCertificate } from './deploy'
 import { splitCertificateChain } from './crypto/pem'
 import { queryDns } from './dns/doh'
 import { notifyFromOrder } from './notify'
-import { deleteDelegatedTxt } from './dns/dcv'
-import { deleteDnsRecord } from './dns/cloudflare'
 import {
   cancelJobsForOrder,
   enqueueJob,
+  findAccount,
   findDomain,
   findOrder,
-  findProvider,
   insertOrder,
   listDomains,
+  readConfig,
   readSettings,
   updateDomain,
   updateOrder,
+  type AccountRow,
   type DomainRow,
   type OrderRow,
 } from './store'
 import { certhubObjectKey, deleteCerthubObjects, putCerthubText, readCerthubText } from './storage'
-import { autoBindMissingProviders, domainsWithoutProvider, now, providerToken, record, recordOrderFailed, recordProviderMissing, touchWaitingOrder } from './state-machine-providers'
+import { autoBindMissingProviders, cleanupOrderDnsRecords, domainsWithoutProvider, now, record, recordOrderFailed, recordProviderMissing, touchWaitingOrder } from './state-machine-providers'
 import { ensureKeyAndCsr, prepareChallenges } from './state-machine-challenges'
 export { autoBindMissingProviders, bindOrderDomainProvider, domainsWithoutProvider } from './state-machine-providers'
 
@@ -52,55 +54,49 @@ export interface AdvanceResult {
   blocked?: 'dns_provider_missing'
 }
 
-const TERMINAL = new Set(['issued', 'revoked', 'expired', 'canceled', 'deleting'])
+const TERMINAL = new Set<CerthubOrderStatus>(['issued', 'revoking', 'revoked', 'expired', 'canceled', 'deleting'])
+const ACTIVE_STATUSES = new Set<CerthubOrderStatus>(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready', 'finalizing'])
+const WAITING_ACTIONS = new Set<CerthubOrderStatus>([...ACTIVE_STATUSES, 'failed'])
 
-/** A waiting order may be re-checked often; its `updated_at` moves at most this slowly. */
+export const ACTION_TRANSITIONS: Record<CerthubAction, ReadonlySet<CerthubOrderStatus>> = {
+  advance: WAITING_ACTIONS,
+  verify: WAITING_ACTIONS,
+  verify_domain: WAITING_ACTIONS,
+  regenerate: new Set(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready']),
+  renew: new Set(['issued', 'expired']),
+  revoke: new Set(['issued', 'expired', 'revoking']),
+  purge_key: new Set(['issued', 'expired', 'revoked', 'failed', 'canceled']),
+  cancel: new Set(ACTIVE_STATUSES),
+  delete: new Set(['failed', 'canceled', 'revoked', 'expired']),
+}
 
-/** The missing-provider event repeats at most this slowly, so a stuck order cannot flood the log. */
+export function canRunAction(action: CerthubAction, status: CerthubOrderStatus): boolean {
+  return ACTION_TRANSITIONS[action].has(status)
+}
 
-/** A retryable failure is reported at most this slowly; retries themselves are unaffected. */
+function pollingDelay(order: OrderRow, baseMs: number): number {
+  const steps = Math.floor(Math.max(0, now() - order.created_at) / (30 * 60_000))
+  return Math.min(baseMs * 2 ** Math.min(steps, 4), 30 * 60_000)
+}
 
 export function isTerminal(status: string): boolean {
-  return TERMINAL.has(status)
+  return TERMINAL.has(status as CerthubOrderStatus)
+}
+
+function parseOrderSubject(raw: string): CerthubSubject | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed as CerthubSubject
+  } catch (error) {
+    console.warn('[certhub] order subject parse failed:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
 }
 
 function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: string } {
   return { type: domain.isIp ? 'ip' : 'dns', value: certificateName(domain) }
 }
-
-/** The DNS-01 domains that still have no provider to write their TXT record. */
-
-/**
- * Moves `updated_at` so a waiting order does not look frozen in the list, without touching `version`.
- *
- * The heartbeat is throttled: the poller wakes every few minutes, and rewriting the row on every wake
- * would turn an idle order into constant D1 writes. No event is written here — the pending-DNS event
- * already explains the wait, and one such row per tick would bury the rest of the history.
- */
-
-/**
- * Records that this order cannot be written automatically, at most once an hour.
- *
- * The queue touches the same condition every five minutes; an event per wake would fill the ten-row
- * detail view with the same line and force older events out of the retention window.
- */
-
-/**
- * Binds every waiting DNS-01 domain that a stored provider's zone covers.
- *
- * The request form applies this rule to new orders; an order created before that rule existed still
- * carries an empty provider, and the queue is the only place that revisits it. Binding here also
- * forces the order back to `queued` so the next step re-reads the authorizations and writes the TXT
- * record through the provider it just chose. A domain no provider covers is left untouched, which
- * keeps the explicit "missing provider" block for the cases it describes.
- */
-
-/**
- * Reports a retryable failure at most twice an hour.
- *
- * The queue wakes every minute; writing one row per wake buried the real history under copies of
- * the same line, which is how "a transient DNS error" came to look like "this has failed forever".
- */
 
 async function dnsReady(env: Env, domain: DomainRow): Promise<boolean> {
   const override = env.CERTHUB_ALLOW_INSECURE_ACME === '1' ? env.CERTHUB_DOH_ENDPOINT : undefined
@@ -126,6 +122,7 @@ async function verifyChallenges(
 ): Promise<'awaiting_dns' | 'validating' | 'ready'> {
   let allValid = true
   let waitingForDns = false
+  let authorizationsPromise: ReturnType<typeof fetchAuthorizations> | null = null
   for (const domain of domains) {
     if (domain.status === 'valid') continue
     const ready = await dnsReady(env, domain)
@@ -155,7 +152,8 @@ async function verifyChallenges(
       continue
     }
     allValid = false
-    const authorizations = await fetchAuthorizations(bundle, order.acme_order_url)
+    authorizationsPromise ??= fetchAuthorizations(bundle, order.acme_order_url)
+    const authorizations = await authorizationsPromise
     const authz = authorizations.find((entry) => entry.url === domain.authz_url)
     if (!authz) throw new ApiError(422, 'acme_error', 'The authorization is no longer available')
     if (authz.status === 'valid') {
@@ -209,6 +207,20 @@ async function issueCertificate(
 ): Promise<OrderRow> {
   const fullchain = await downloadCertificate(bundle, order.acme_order_url)
   if (fullchain.length > CERTHUB_LIMITS.maxCertBytes) throw new ApiError(502, 'acme_error', 'The certificate chain is too large')
+  const keyCiphertext = await readCerthubText(env, order.key_object_key)
+  const privateKey = keyCiphertext ? await decryptCerthubOrderKey(env, order.id, keyCiphertext) : null
+  const domainRows = await listDomains(db, order.user_id, order.id)
+  try {
+    if (!privateKey) throw new Error('certificate_key_missing')
+    await validateIssuedCertificate(fullchain, {
+      domains: domainRows.map((domain) => certificateName({ name: domain.name, wildcard: domain.wildcard === 1 })),
+      privateKeyPem: privateKey,
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'certificate_invalid'
+    await failOrder(env, db, order.user_id, order, 'cert_validation_failed', `Issued certificate failed validation: ${reason}`)
+    return (await findOrder(db, order.user_id, order.id))!
+  }
   const sha = await sha256Hex(fullchain)
   const certKey = certhubObjectKey('certs', order.user_id, order.id, `fullchain-${sha}.pem`)
   await putCerthubText(env, certKey, fullchain, 'application/x-pem-file', { orderId: order.id, kind: 'fullchain' })
@@ -245,6 +257,7 @@ async function issueCertificate(
   if (!latest) throw ApiError.notFound('The order disappeared after issuance')
   const domains = await listDomains(db, order.user_id, order.id)
   await notifyFromOrder(env, db, latest, domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)))
+  await deployOrderCertificate(env, db, latest.user_id, latest.id)
   return latest
 }
 
@@ -265,6 +278,29 @@ async function finalize(
   }, order.version)
   await record(db, order.user_id, order.id, 'system', 'order.finalized', 'order.finalized')
   return { ...order, status: 'finalizing', version: order.version + 1, updated_at: now() }
+}
+
+async function resolveOrderAccount(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  order: OrderRow,
+): Promise<{ order: OrderRow; account: AccountRow; timeoutMs: number }> {
+  const timeoutMs = (await readConfig(db)).acmeTimeoutMs
+  const bound = order.account_id ? await findAccount(db, userId, order.account_id) : null
+  if (bound && bound.ca === order.ca && bound.environment === order.environment) {
+    return { order, account: bound, timeoutMs }
+  }
+  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '', timeoutMs)
+  if (order.account_id === account.id) return { order, account, timeoutMs }
+  const at = now()
+  const changed = await updateOrder(db, userId, order.id, {
+    account_id: account.id,
+    updated_at: at,
+    version: order.version + 1,
+  }, order.version)
+  if (!changed) throw ApiError.conflict('The order changed while its account was being bound')
+  return { order: { ...order, account_id: account.id, version: order.version + 1, updated_at: at }, account, timeoutMs }
 }
 
 export async function advanceOrder(
@@ -289,6 +325,15 @@ export async function advanceOrder(
     }, order.version)
     if (resumed) order = (await findOrder(db, userId, orderId))!
   }
+  if (
+    ACTIVE_STATUSES.has(order.status)
+    && order.acme_order_url
+    && order.order_expires_at !== null
+    && now() >= order.order_expires_at - 30_000
+  ) {
+    await failOrder(env, db, userId, order, 'acme_order_expired', 'The ACME order expired before completion')
+    return { order: (await findOrder(db, userId, orderId))!, retryAfterMs: 0 }
+  }
   let domains = await listDomains(db, userId, order.id)
   // A stored order can predate the form's default provider, and no surface revisits it. The queue is
   // the one path every waiting order takes, so the matching provider is bound here before the step
@@ -297,25 +342,26 @@ export async function advanceOrder(
     order = (await findOrder(db, userId, orderId))!
     domains = await listDomains(db, userId, order.id)
   }
-  const validated: ValidatedDomain[] = domains.map((domain) => ({
-    name: domain.name,
-    wildcard: domain.wildcard === 1,
-    primary: domain.is_primary === 1,
-    challengeMode: domain.challenge_mode,
-    dnsProviderId: domain.dns_provider_id,
-    isIp: false,
-  }))
-  const subject: CerthubSubject = JSON.parse(order.subject_json) as CerthubSubject
-  const { account } = await ensureAccount(
-    env,
-    db,
-    userId,
-    order.ca,
-    order.environment,
-    order.key_algorithm,
-    '',
-  )
-  const bundle = await accountBundle(env, account, order.key_algorithm)
+  const validated: ValidatedDomain[] = domains.map((domain) => {
+    const isIp = normalizeDomain(domain.name).isIp
+    return {
+      name: domain.name,
+      wildcard: domain.wildcard === 1,
+      primary: domain.is_primary === 1,
+      challengeMode: isIp ? 'http-01' : domain.challenge_mode,
+      dnsProviderId: domain.dns_provider_id,
+      isIp,
+    }
+  })
+  const subject = parseOrderSubject(order.subject_json)
+  if (!subject) {
+    console.warn('[certhub] order subject_json is invalid:', order.id)
+    await failOrder(env, db, userId, order, 'invalid_order_data', 'The stored order metadata is invalid')
+    return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 0 }
+  }
+  const resolved = await resolveOrderAccount(env, db, userId, order)
+  order = resolved.order
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)
   try {
     if (order.status === 'queued' || order.status === 'creating_order') {
       const generated = await ensureKeyAndCsr(env, order, validated, subject)
@@ -369,10 +415,10 @@ export async function advanceOrder(
           // because the manual path becomes valid the moment the record appears in DNS.
           const touched = await touchWaitingOrder(db, userId, order, at)
           await recordProviderMissing(db, userId, order, freshDomains)
-          return { order: touched, retryAfterMs: 5 * 60_000, blocked: 'dns_provider_missing' }
+          return { order: touched, retryAfterMs: pollingDelay(order, 5 * 60_000), blocked: 'dns_provider_missing' }
         }
         if (order.status === 'awaiting_dns') {
-          return { order: await touchWaitingOrder(db, userId, order, at), retryAfterMs: 5 * 60_000 }
+          return { order: await touchWaitingOrder(db, userId, order, at), retryAfterMs: pollingDelay(order, 5 * 60_000) }
         }
         const changed = await updateOrder(db, userId, order.id, {
           status: 'awaiting_dns',
@@ -380,7 +426,7 @@ export async function advanceOrder(
           version: order.version + 1,
         }, order.version)
         if (!changed) throw ApiError.conflict('The order changed while it was waiting for DNS')
-        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 5 * 60_000 }
+        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: pollingDelay(order, 5 * 60_000) }
       }
       if (next === 'ready') {
         const changed = await updateOrder(db, userId, order.id, {
@@ -397,7 +443,7 @@ export async function advanceOrder(
           version: order.version + 1,
         }, order.version)
         if (!changed) throw ApiError.conflict('The order changed while its challenges were being verified')
-        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 3 * 60_000 }
+        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: pollingDelay(order, 3 * 60_000) }
       }
     }
 
@@ -449,12 +495,55 @@ async function failOrder(env: Env, db: D1Database, userId: string, order: OrderR
     version: order.version + 1,
   }, order.version)
   const domains = await listDomains(db, userId, order.id)
+  await cleanupOrderDnsRecords(env, db, userId, order.id)
   await notifyFromOrder(
     env,
     db,
     order,
     domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
     order.renew_from_order_id ? 'renew_failed' : 'failed',
+  )
+  if (order.renew_from_order_id) {
+    await recordRenewalFailure(env, db, userId, order.renew_from_order_id, message, false)
+  }
+}
+
+export async function recordRenewalFailure(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  sourceOrderId: string,
+  message: string,
+  notify = true,
+): Promise<void> {
+  const source = await findOrder(db, userId, sourceOrderId)
+  if (!source) return
+  const attempts = (source.renew_attempts ?? 0) + 1
+  const exhausted = attempts >= CERTHUB_LIMITS.renewMaxAttempts
+  const backoff = CERTHUB_LIMITS.renewBackoffMs[Math.min(attempts - 1, CERTHUB_LIMITS.renewBackoffMs.length - 1)]!
+  const at = now()
+  const changed = await updateOrder(db, userId, source.id, {
+    renew_attempts: attempts,
+    renew_at: exhausted ? null : at + backoff,
+    auto_renew: exhausted ? 0 : source.auto_renew,
+    failure_code: exhausted ? 'renew_exhausted' : 'renew_failed',
+    failure_message: message.slice(0, 160),
+    updated_at: at,
+    version: source.version + 1,
+  }, source.version)
+  if (!changed) return
+  await record(db, userId, source.id, 'system', 'renew.failed', 'renew.failed', 'error', undefined, {
+    attempts,
+    exhausted,
+  })
+  if (!notify) return
+  const domains = await listDomains(db, userId, source.id)
+  await notifyFromOrder(
+    env,
+    db,
+    source,
+    domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
+    'renew_failed',
   )
 }
 
@@ -469,14 +558,17 @@ export async function renewOrder(
   if (source.status !== 'issued' && source.status !== 'expired') {
     throw new ApiError(409, 'order_state_conflict', 'Only an issued or expired certificate can be renewed')
   }
+  await cleanupOrderDnsRecords(env, db, userId, orderId)
   const domains = await listDomains(db, userId, orderId)
-  void env
   const nextId = newId()
   const nowMs = now()
   const newOrder: OrderRow = {
     ...source,
     id: nextId,
     status: 'queued',
+    source: 'renewal',
+    tags_json: source.tags_json ?? '[]',
+    note: source.note ?? '',
     acme_order_url: '',
     finalize_url: '',
     csr_object_key: '',
@@ -494,12 +586,14 @@ export async function renewOrder(
     key_purged_at: null,
     failure_code: null,
     failure_message: null,
+    renew_attempts: 0,
     attempts: 0,
     last_attempt_at: null,
     lock_owner: null,
     locked_until: null,
     renew_from_order_id: source.id,
     idempotency_key: '',
+    request_hash: '',
     deleted_at: null,
     version: 1,
     created_at: nowMs,
@@ -539,28 +633,58 @@ export async function revokeOrder(
   reason: number,
   actor: CerthubActor,
 ): Promise<OrderRow> {
-  const order = await findOrder(db, userId, orderId)
+  let order = await findOrder(db, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
-  if (order.status !== 'issued' && order.status !== 'expired') {
-    throw new ApiError(409, 'order_state_conflict', 'Only an issued or expired certificate can be revoked')
+  if (!canRunAction('revoke', order.status)) {
+    throw new ApiError(409, 'order_state_conflict', 'Only an issued, expired, or revoking certificate can be revoked')
   }
   const pem = await readCerthubText(env, order.cert_object_key)
   if (!pem) throw ApiError.notFound('The certificate content is missing')
-  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '')
-  const bundle = await accountBundle(env, account, order.key_algorithm)
-  await revokeAcmeCertificate(bundle, pem, reason)
+  const reasonCode = order.revoke_reason ?? reason
+  if (order.status !== 'revoking') {
+    const claimed = await updateOrder(db, userId, order.id, {
+      status: 'revoking',
+      revoke_reason: reasonCode,
+      failure_code: null,
+      failure_message: null,
+      updated_at: now(),
+      version: order.version + 1,
+    }, order.version)
+    if (!claimed) throw ApiError.conflict('The order changed while it was being revoked')
+    order = (await findOrder(db, userId, orderId))!
+  }
+  const resolved = await resolveOrderAccount(env, db, userId, order)
+  order = resolved.order
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)
+  try {
+    await revokeAcmeCertificate(bundle, pem, reasonCode)
+  } catch (error) {
+    const failure = parseAcmeFailure(error)
+    if (failure.kind !== 'already_revoked') {
+      await updateOrder(db, userId, order.id, {
+        failure_code: 'revoke_failed',
+        failure_message: failure.detail.slice(0, 160),
+        updated_at: now(),
+        version: order.version + 1,
+      }, order.version)
+      throw new ApiError(502, 'ca_unavailable', 'The certificate authority could not revoke the certificate')
+    }
+  }
   if (order.key_object_key) await deleteCerthubObjects(env, [order.key_object_key])
   const changed = await updateOrder(db, userId, order.id, {
     status: 'revoked',
     revoked_at: now(),
-    revoke_reason: reason,
+    revoke_reason: reasonCode,
     key_object_key: '',
     key_purged_at: now(),
+    failure_code: null,
+    failure_message: null,
     updated_at: now(),
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being revoked')
-  await record(db, userId, order.id, actor, 'cert.revoked', 'cert.revoked', 'warn', undefined, { reason })
+  await cleanupOrderDnsRecords(env, db, userId, order.id)
+  await record(db, userId, order.id, actor, 'cert.revoked', 'cert.revoked', 'warn', undefined, { reason: reasonCode })
   const domains = await listDomains(db, userId, order.id)
   await notifyFromOrder(
     env,
@@ -594,6 +718,7 @@ export async function purgeOrderKey(
 }
 
 export async function cancelOrder(
+  env: Env,
   db: D1Database,
   userId: string,
   orderId: string,
@@ -601,7 +726,9 @@ export async function cancelOrder(
 ): Promise<OrderRow> {
   const order = await findOrder(db, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
-  if (order.status === 'issued') throw new ApiError(409, 'order_state_conflict', 'An issued order cannot be canceled')
+  if (!ACTION_TRANSITIONS.cancel.has(order.status)) {
+    throw new ApiError(409, 'order_state_conflict', 'Only an active order can be canceled')
+  }
   await cancelJobsForOrder(db, userId, orderId)
   const changed = await updateOrder(db, userId, orderId, {
     status: 'canceled',
@@ -609,6 +736,16 @@ export async function cancelOrder(
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being canceled')
+  await cleanupOrderDnsRecords(env, db, userId, orderId)
+  if (order.renew_from_order_id) {
+    const source = await findOrder(db, userId, order.renew_from_order_id)
+    if (source) {
+      await updateOrder(db, userId, source.id, {
+        renew_at: now() + CERTHUB_LIMITS.renewBackoffMs[0]!,
+        updated_at: now(),
+      })
+    }
+  }
   await record(db, userId, order.id, actor, 'order.canceled', 'order.canceled', 'warn')
   return (await findOrder(db, userId, orderId))!
 }
@@ -623,6 +760,11 @@ export async function handleOrderAction(
   options: { domainId?: string; revokeReason?: number } = {},
 ): Promise<AdvanceResult> {
   if (action === 'advance' || action === 'verify' || action === 'verify_domain') {
+    const existing = await findOrder(db, userId, orderId)
+    if (!existing) throw ApiError.notFound('The certificate order was not found')
+    if (!canRunAction(action, existing.status)) {
+      throw new ApiError(409, 'order_state_conflict', `Action ${action} is not allowed while the order is ${existing.status}`)
+    }
     if (action === 'verify_domain') {
       if (!options.domainId) throw ApiError.badRequest('A domain id is required')
       const domain = await findDomain(db, userId, orderId, options.domainId)
@@ -645,34 +787,31 @@ export async function handleOrderAction(
     const order = await renewOrder(env, db, userId, orderId)
     return { order, retryAfterMs: 0 }
   }
+  if (action === 'delete') {
+    throw ApiError.badRequest('Deletion is handled by the delete endpoint')
+  }
+  if (!(action in ACTION_TRANSITIONS)) throw ApiError.badRequest('Unknown certificate action')
+  if (action !== 'revoke' && action !== 'cancel') {
+    const existing = await findOrder(db, userId, orderId)
+    if (!existing) throw ApiError.notFound('The certificate order was not found')
+    if (!canRunAction(action, existing.status)) {
+      throw new ApiError(409, 'order_state_conflict', `Action ${action} is not allowed while the order is ${existing.status}`)
+    }
+  }
   if (action === 'revoke') {
     const order = await revokeOrder(env, db, userId, orderId, options.revokeReason ?? 0, actor)
     return { order, retryAfterMs: 0 }
   }
-  if (action === 'purge_key') {
-    const order = await purgeOrderKey(env, db, userId, orderId, actor)
-    return { order, retryAfterMs: 0 }
-  }
   if (action === 'cancel') {
-    const order = await cancelOrder(db, userId, orderId, actor)
+    const order = await cancelOrder(env, db, userId, orderId, actor)
     return { order, retryAfterMs: 0 }
-  }
-  if (action === 'delete') {
-    throw ApiError.badRequest('Deletion is handled by the delete endpoint')
   }
   if (action === 'regenerate') {
     const order = await findOrder(db, userId, orderId)
     if (!order) throw ApiError.notFound('The certificate order was not found')
     const domains = await listDomains(db, userId, orderId)
+    await cleanupOrderDnsRecords(env, db, userId, orderId)
     for (const domain of domains) {
-      if (domain.dns_record_id && domain.dns_provider_id) {
-        const provider = await findProvider(db, userId, domain.dns_provider_id)
-        if (provider?.kind === 'cloudflare') {
-          await deleteDnsRecord(await providerToken(env, provider), provider.zone_id, domain.dns_record_id)
-        } else if (provider?.kind === 'dcv-delegate') {
-          await deleteDelegatedTxt(env, domain.dns_record_id)
-        }
-      }
       await updateDomain(db, userId, orderId, domain.id, {
         status: 'pending',
         authz_url: '',
@@ -694,20 +833,3 @@ export async function handleOrderAction(
   throw ApiError.badRequest('Unknown certificate action')
 }
 
-/** The order states in which a domain may still change its provider: everything before the CA decides. */
-
-/**
- * Binds (or changes, or clears) the DNS provider of one domain, then re-queues the order.
- *
- * The order goes back to `queued` so the next advance re-reads the authorizations and writes the
- * record through the newly bound provider; the domain's own record fields are cleared because the
- * record that was attached to the previous provider no longer describes where the value lives.
- *
- * Only the stored `dns_record_id` is deleted on the way out. Two orders for `example.com` and
- * `*.example.com` share `_acme-challenge.example.com` but hold different values, and deleting by id
- * removes this domain's value while leaving the other order's TXT in place.
- */
-
-export function orderRetryAfter(result: AdvanceResult): number {
-  return result.retryAfterMs
-}

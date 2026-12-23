@@ -1,4 +1,7 @@
+import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { ApiError } from '../../../lib/errors'
+import { certhubMetric } from '../metrics'
+import { readResponseTextLimited } from '../../../lib/response-body'
 import type { Env } from '../../../env'
 
 const BASE = 'https://api.cloudflare.com/client/v4'
@@ -86,6 +89,7 @@ async function request<T>(
 ): Promise<T> {
   const token = assertCloudflareToken(rawToken, path)
   const url = `${BASE}${path}`
+  const startedAt = Date.now()
   let response: Response
   try {
     response = await fetch(url, {
@@ -100,6 +104,12 @@ async function request<T>(
     })
   } catch (error) {
     const name = (error as Error)?.name
+    certhubMetric('error', 'cloudflare_call', {
+      path,
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      errorName: name ?? 'unknown',
+    })
     throw new ApiError(
       503,
       'dns_network',
@@ -109,10 +119,18 @@ async function request<T>(
       { endpoint: path, cause: String((error as Error)?.message ?? error).slice(0, 120) },
     )
   }
-  const text = await response.text()
-  if (text.length > 256 * 1024) {
-    throw new ApiError(502, 'dns_error', 'The DNS provider answered with too much data', { endpoint: path, upstreamStatus: response.status })
-  }
+  certhubMetric(response.status >= 500 ? 'warn' : 'info', 'cloudflare_call', {
+    path,
+    ok: response.ok,
+    status: response.status,
+    durationMs: Date.now() - startedAt,
+  })
+  const text = await readResponseTextLimited(response, CERTHUB_LIMITS.maxAcmeBodyBytes, 'dns_response_too_large').catch((error: unknown) => {
+    if (error instanceof Error && error.message === 'dns_response_too_large') {
+      throw new ApiError(502, 'dns_error', 'The DNS provider answered with too much data', { endpoint: path, upstreamStatus: response.status })
+    }
+    throw error
+  })
   let payload: CloudflareResponse<T>
   try {
     payload = JSON.parse(text) as CloudflareResponse<T>

@@ -47,21 +47,6 @@ export async function putCerthubText(
   return { key, sha256, kind: key.split('/')[2] as CerthubObjectKind }
 }
 
-export async function putCerthubBytes(
-  env: Env,
-  key: string,
-  bytes: Uint8Array,
-  contentType: string,
-  metadata: Record<string, string>,
-): Promise<CerthubObjectRef> {
-  const sha256 = await sha256Hex(bytes)
-  await bucket(env).put(key, bytes, {
-    httpMetadata: { contentType },
-    customMetadata: { ...metadata, sha256 },
-  })
-  return { key, sha256, kind: key.split('/')[2] as CerthubObjectKind }
-}
-
 export async function readCerthubText(env: Env, key: string): Promise<string | null> {
   if (!key) return null
   const object = await bucket(env).get(key)
@@ -80,12 +65,4 @@ export async function deleteCerthubObjects(env: Env, keys: string[]): Promise<vo
   const unique = [...new Set(keys.filter((key) => key.length > 0))]
   if (unique.length === 0) return
   await bucket(env).delete(unique)
-}
-
-export async function verifyCerthubObject(env: Env, key: string, expectedSha256: string): Promise<boolean> {
-  const object = await bucket(env).get(key)
-  if (!object) return false
-  const stored = object.customMetadata?.sha256 ?? ''
-  if (stored && stored !== expectedSha256) return false
-  return true
 }

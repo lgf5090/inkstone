@@ -1,8 +1,8 @@
 /** Cert hub shared constants, error messages, API wrappers, and route view helpers. */
 import { ApiError, request } from '../../../lib/api'
-import { t } from '../../../lib/i18n'
+import { t, translateApiError } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import type { CerthubCa, CerthubDnsProviderView, CerthubKeyAlgorithm, CerthubOrderView } from '../../../../shared/development/certhub/types'
+import type { CerthubCa, CerthubDnsProviderView, CerthubKeyAlgorithm, CerthubOrderStatus, CerthubOrderView } from '../../../../shared/development/certhub/types'
 export const BASE = '/api/development/certhub'
 
 export const CA_OPTIONS: Array<{ value: CerthubCa; label: string; disabled?: boolean }> = [
@@ -10,8 +10,22 @@ export const CA_OPTIONS: Array<{ value: CerthubCa; label: string; disabled?: boo
   { value: 'google-trust', label: 'Google Trust' },
   { value: 'zerossl', label: 'ZeroSSL' },
   { value: 'sslcom', label: 'SSL.com' },
-  { value: 'buypass', label: 'Buypass', disabled: true },
 ]
+
+export function caOptions(enabledCas?: readonly CerthubCa[]): Array<{ value: CerthubCa; label: string }> {
+  const enabled = enabledCas && enabledCas.length > 0 ? new Set(enabledCas) : null
+  return CA_OPTIONS
+    .filter((option) => !option.disabled && (!enabled || enabled.has(option.value)))
+    .map(({ value, label }) => ({ value, label }))
+}
+
+export function caLabel(ca: string): string {
+  return CA_OPTIONS.find((option) => option.value === ca)?.label ?? ca
+}
+
+export function keyAlgorithmLabel(algorithm: string): string {
+  return ALGORITHM_OPTIONS.find((option) => option.value === algorithm)?.label ?? algorithm
+}
 
 export const ALGORITHM_OPTIONS: Array<{ value: CerthubKeyAlgorithm; label: string }> = [
   { value: 'eccp256', label: 'ECC P-256' },
@@ -29,6 +43,7 @@ export const STATUS_TONES: Record<string, 'neutral' | 'accent' | 'success' | 'wa
   finalizing: 'accent',
   issued: 'success',
   failed: 'danger',
+  revoking: 'warning',
   revoked: 'danger',
   expired: 'danger',
   canceled: 'neutral',
@@ -50,10 +65,28 @@ export function statusKey(status: string): string {
 }
 
 export function toastError(error: unknown): void {
-  useUi.getState().toast({
-    title: error instanceof Error ? error.message : t('development.certhub.error.generic'),
-    tone: 'danger',
-  })
+  let title = t('development.certhub.error.generic')
+  if (error instanceof ApiError) {
+    const key = `development.certhub.error.${error.code}`
+    const translated = t(key as never)
+    title = translated !== key ? translated : translateApiError(error.code, error.message)
+  } else {
+    console.warn('[certhub] request failed:', error instanceof Error ? error.name : 'unknown')
+  }
+  useUi.getState().toast({ title, tone: 'danger' })
+}
+
+export async function toastResponseError(response: Response): Promise<void> {
+  let code = 'unknown'
+  let message = `HTTP ${response.status}`
+  try {
+    const body = await response.json() as { error?: { code?: unknown; message?: unknown } } | null
+    if (typeof body?.error?.code === 'string') code = body.error.code
+    if (typeof body?.error?.message === 'string') message = body.error.message
+  } catch (reason) {
+    console.warn('[certhub] error response was not JSON:', reason instanceof Error ? reason.name : 'unknown')
+  }
+  useUi.getState().toast({ title: translateApiError(code, message), tone: 'danger' })
 }
 
 /**
@@ -96,7 +129,15 @@ export function toastDnsFailure(error: unknown): void {
  * `advance` persists a permanent DNS refusal as `status: failed` and still answers 200 (the action
  * itself ran); a success toast on that row would say the opposite of what the order now holds.
  */
-export function notifyActionResult(result: { order: CerthubOrderView; retryAfterMs?: number }): void {
+export type CerthubActionResult =
+  | { order: CerthubOrderView; retryAfterMs?: number }
+  | { deleted: true; orderId: string }
+
+export function notifyActionResult(result: CerthubActionResult): void {
+  if ('deleted' in result) {
+    useUi.getState().toast({ title: t('development.certhub.cert.action_done'), tone: 'success' })
+    return
+  }
   if (result.order.status === 'failed') {
     useUi.getState().toast({
       title: result.order.failureMessage || t('development.certhub.failure.title'),
@@ -116,20 +157,29 @@ export async function api<T>(path: string, options: Parameters<typeof request>[1
   return response.data
 }
 
-export type ModuleView = 'overview' | 'certificates' | 'detail' | 'apply' | 'accounts' | 'dns' | 'settings' | 'api' | 'admin'
+export type ModuleView = 'overview' | 'certificates' | 'detail' | 'apply' | 'accounts' | 'dns' | 'settings' | 'api' | 'admin' | 'notFound'
 
 export function viewForPath(pathname: string): { view: ModuleView; id: string } {
   const rest = pathname.replace(/^\/development\/certhub/, '')
   if (!rest || rest === '/') return { view: 'overview', id: '' }
-  if (rest.startsWith('/certificates/')) return { view: 'detail', id: rest.slice('/certificates/'.length) }
-  if (rest.startsWith('/certificates')) return { view: 'certificates', id: '' }
-  if (rest.startsWith('/new') || rest.startsWith('/apply')) return { view: 'apply', id: '' }
-  if (rest.startsWith('/accounts')) return { view: 'accounts', id: '' }
-  if (rest.startsWith('/dns')) return { view: 'dns', id: '' }
-  if (rest.startsWith('/settings')) return { view: 'settings', id: '' }
-  if (rest.startsWith('/api')) return { view: 'api', id: '' }
-  if (rest.startsWith('/admin')) return { view: 'admin', id: '' }
-  return { view: 'overview', id: '' }
+  if (rest.startsWith('/certificates/')) {
+    let id = ''
+    try {
+      id = decodeURIComponent(rest.slice('/certificates/'.length)).trim()
+    } catch (reason) {
+      console.warn('[certhub] malformed certificate path:', reason instanceof Error ? reason.name : 'unknown')
+    }
+    if (!id || id.length > 128 || id.includes('/')) return { view: 'certificates', id: '' }
+    return { view: 'detail', id }
+  }
+  if (rest === '/certificates') return { view: 'certificates', id: '' }
+  if (rest === '/new' || rest === '/apply') return { view: 'apply', id: '' }
+  if (rest === '/accounts') return { view: 'accounts', id: '' }
+  if (rest === '/dns') return { view: 'dns', id: '' }
+  if (rest === '/settings') return { view: 'settings', id: '' }
+  if (rest === '/api') return { view: 'api', id: '' }
+  if (rest === '/admin') return { view: 'admin', id: '' }
+  return { view: 'notFound', id: '' }
 }
 
 export const ORDER_ACTIVE_STATUSES = ['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready', 'finalizing']
@@ -137,3 +187,5 @@ export const ORDER_ACTIVE_STATUSES = ['queued', 'creating_order', 'awaiting_dns'
 export const ORDER_FINISHED_STATUSES = ['failed', 'canceled', 'revoked', 'expired']
 
 export const ORDER_DNS_BINDABLE_STATUSES = ['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating']
+
+export const ORDER_TERMINAL_STATUSES: ReadonlySet<CerthubOrderStatus> = new Set(['revoking', 'issued', 'revoked', 'expired', 'canceled', 'deleting'])

@@ -2,7 +2,7 @@
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { isValidId } from '../../lib/id'
-import type { CerthubCa, CerthubChallengeMode, CerthubDomainStatus, CerthubDomainView, CerthubEventLevel, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderStatus, CerthubOrderSummary, CerthubOrderView, CerthubSubject } from '@shared/development/certhub/types'
+import type { CerthubCa, CerthubChallengeMode, CerthubDomainStatus, CerthubDomainView, CerthubEventLevel, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderSource, CerthubOrderStatus, CerthubOrderSummary, CerthubOrderView, CerthubSubject } from '@shared/development/certhub/types'
 export interface AccountRow {
   user_id: string
   id: string
@@ -31,7 +31,11 @@ export interface OrderRow {
   status: CerthubOrderStatus
   subject_json: string
   auto_renew: number
+  tags_json: string
+  note: string
+  source: CerthubOrderSource
   renew_at: number | null
+  renew_attempts: number
   order_expires_at: number | null
   acme_order_url: string
   finalize_url: string
@@ -56,6 +60,7 @@ export interface OrderRow {
   locked_until: number | null
   renew_from_order_id: string | null
   idempotency_key: string
+  request_hash: string
   deleted_at: number | null
   version: number
   created_at: number
@@ -119,11 +124,11 @@ export interface JobRow {
 }
 
 export const ORDER_SELECT = `o.user_id, o.id, o.account_id, o.ca, o.environment, o.key_algorithm, o.status,
-  o.subject_json, o.auto_renew, o.renew_at, o.order_expires_at, o.acme_order_url, o.finalize_url,
+  o.subject_json, o.auto_renew, o.tags_json, o.note, o.source, o.renew_at, o.renew_attempts, o.order_expires_at, o.acme_order_url, o.finalize_url,
   o.csr_object_key, o.cert_object_key, o.chain_object_key, o.key_object_key, o.key_fingerprint,
   o.serial_number, o.issuer, o.cert_not_before, o.cert_not_after, o.issued_at, o.revoked_at,
   o.revoke_reason, o.key_purged_at, o.failure_code, o.failure_message, o.attempts, o.last_attempt_at,
-  o.lock_owner, o.locked_until, o.renew_from_order_id, o.idempotency_key, o.deleted_at, o.version,
+  o.lock_owner, o.locked_until, o.renew_from_order_id, o.idempotency_key, o.request_hash, o.deleted_at, o.version,
   o.created_at, o.updated_at`
 
 export const DOMAIN_SELECT = `d.user_id, d.id, d.order_id, d.name, d.wildcard, d.is_primary, d.challenge_mode,
@@ -145,6 +150,18 @@ export function assertId(id: string): string {
   return id
 }
 
+export function parseOrderTags(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 10)
+  } catch (error) {
+    console.warn('[certhub] order tags_json parse failed:', error instanceof Error ? error.name : 'unknown')
+    return []
+  }
+}
+
 export function orderFromRow(row: OrderRow): CerthubOrderView {
   const domains = domainsForSubject(row)
   return {
@@ -154,6 +171,9 @@ export function orderFromRow(row: OrderRow): CerthubOrderView {
     environment: row.environment,
     keyAlgorithm: row.key_algorithm,
     autoRenew: row.auto_renew === 1,
+    tags: parseOrderTags(row.tags_json),
+    note: row.note ?? '',
+    source: row.source ?? 'web',
     subject: domains.subject,
     primaryDomain: domains.primary,
     domains: [],
@@ -208,9 +228,14 @@ export function orderWithDomains(row: OrderRow, domains: DomainRow[]): CerthubOr
 
 export function domainsForSubject(row: OrderRow): { subject: CerthubSubject; primary: string } {
   try {
-    const subject = JSON.parse(row.subject_json) as CerthubSubject
-    return { subject, primary: '' }
-  } catch {
+    const parsed: unknown = JSON.parse(row.subject_json)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      console.warn('[certhub] order subject_json is not an object:', row.id)
+      return { subject: {}, primary: '' }
+    }
+    return { subject: parsed as CerthubSubject, primary: '' }
+  } catch (error) {
+    console.warn('[certhub] order subject_json parse failed:', row.id, error instanceof Error ? error.name : 'unknown')
     return { subject: {}, primary: '' }
   }
 }
@@ -225,6 +250,9 @@ export function summaryFromRow(
     ca: row.ca,
     keyAlgorithm: row.key_algorithm,
     autoRenew: row.auto_renew === 1,
+    tags: parseOrderTags(row.tags_json),
+    note: row.note ?? '',
+    source: row.source ?? 'web',
     primaryDomain: primary ? (row.primary_wildcard === 1 ? `*.${primary}` : primary) : '',
     domainCount: Number(row.domain_count ?? 0),
     createdAt: row.created_at,

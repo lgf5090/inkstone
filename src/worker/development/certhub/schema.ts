@@ -33,7 +33,11 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     status TEXT NOT NULL DEFAULT 'queued',
     subject_json TEXT NOT NULL DEFAULT '{}',
     auto_renew INTEGER NOT NULL DEFAULT 1,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'web',
     renew_at INTEGER,
+    renew_attempts INTEGER NOT NULL DEFAULT 0,
     order_expires_at INTEGER,
     acme_order_url TEXT NOT NULL DEFAULT '',
     finalize_url TEXT NOT NULL DEFAULT '',
@@ -58,6 +62,7 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     locked_until INTEGER,
     renew_from_order_id TEXT,
     idempotency_key TEXT NOT NULL DEFAULT '',
+    request_hash TEXT NOT NULL DEFAULT '',
     deleted_at INTEGER,
     version INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
@@ -66,7 +71,7 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     CHECK (key_algorithm IN ('rsa2048','eccp256','eccp384')),
     CHECK (status IN ('queued','creating_order','awaiting_dns','awaiting_http',
                       'validating','ready','finalizing','issued','failed',
-                      'revoked','expired','canceled','deleting')),
+                      'revoking','revoked','expired','canceled','deleting')),
     CHECK (auto_renew IN (0,1))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_status_updated
@@ -82,6 +87,8 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_certhub_orders_idempotency
      ON development_certhub_orders(user_id, idempotency_key)
      WHERE idempotency_key <> ''`,
+  `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_source
+     ON development_certhub_orders(user_id, source)`,
 
   `CREATE TABLE IF NOT EXISTS development_certhub_order_domains (
     user_id TEXT NOT NULL,
@@ -134,6 +141,8 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     notify_on_expired INTEGER NOT NULL DEFAULT 1,
     max_active_certs INTEGER NOT NULL DEFAULT 50,
     require_reauth_for_keys INTEGER NOT NULL DEFAULT 1,
+    deploy_webhook_url TEXT NOT NULL DEFAULT '',
+    deploy_webhook_ciphertext TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id),
@@ -159,6 +168,20 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
      ON development_certhub_api_tokens(token_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_certhub_tokens_user_created
      ON development_certhub_api_tokens(user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS development_certhub_api_logs (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    token_id TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    error_code TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_certhub_api_logs_user_created
+     ON development_certhub_api_logs(user_id, created_at DESC, id DESC)`,
 ]
 
 export const DEVELOPMENT_CERTHUB_ASYNC_SCHEMA_STATEMENTS: readonly string[] = [
@@ -278,6 +301,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_TABLES: readonly string[] = [
   'development_certhub_order_domains',
   'development_certhub_settings',
   'development_certhub_api_tokens',
+  'development_certhub_api_logs',
   'development_certhub_jobs',
   'development_certhub_events',
   'development_certhub_usage',
@@ -293,12 +317,14 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_INDEXES: readonly string[] = [
   'idx_certhub_orders_user_created',
   'idx_certhub_orders_renew_from',
   'idx_certhub_orders_idempotency',
+  'idx_certhub_orders_user_source',
   'idx_certhub_domains_user_order_name',
   'idx_certhub_domains_user_order',
   'idx_certhub_domains_user_name',
   'idx_certhub_domains_user_status',
   'idx_certhub_tokens_hash',
   'idx_certhub_tokens_user_created',
+  'idx_certhub_api_logs_user_created',
   'idx_certhub_jobs_claim',
   'idx_certhub_jobs_user_order',
   'idx_certhub_jobs_order_kind_active',
@@ -318,12 +344,16 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
   ],
   development_certhub_orders: [
     'user_id', 'id', 'account_id', 'ca', 'environment', 'key_algorithm', 'status', 'subject_json',
-    'auto_renew', 'renew_at', 'order_expires_at', 'acme_order_url', 'finalize_url', 'csr_object_key',
+    'tags_json', 'note', 'source',
+    'auto_renew', 'renew_at', 'renew_attempts', 'order_expires_at', 'acme_order_url', 'finalize_url', 'csr_object_key',
     'cert_object_key', 'chain_object_key', 'key_object_key', 'key_fingerprint', 'serial_number',
     'issuer', 'cert_not_before', 'cert_not_after', 'issued_at', 'revoked_at', 'revoke_reason',
     'key_purged_at', 'failure_code', 'failure_message', 'attempts', 'last_attempt_at', 'lock_owner',
-    'locked_until', 'renew_from_order_id', 'idempotency_key', 'deleted_at', 'version', 'created_at',
+    'locked_until', 'renew_from_order_id', 'idempotency_key', 'request_hash', 'deleted_at', 'version', 'created_at',
     'updated_at',
+  ],
+  development_certhub_api_logs: [
+    'user_id', 'id', 'token_id', 'method', 'path', 'status', 'duration_ms', 'error_code', 'created_at',
   ],
   development_certhub_order_domains: [
     'user_id', 'id', 'order_id', 'name', 'wildcard', 'is_primary', 'challenge_mode', 'status',
@@ -334,7 +364,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
   development_certhub_settings: [
     'user_id', 'default_ca', 'default_key_algorithm', 'default_challenge_mode', 'default_auto_renew',
     'renew_days_before', 'notify_on_issued', 'notify_on_failed', 'notify_on_expiring',
-    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'created_at', 'updated_at',
+    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'deploy_webhook_url', 'deploy_webhook_ciphertext', 'created_at', 'updated_at',
   ],
   development_certhub_api_tokens: [
     'user_id', 'id', 'name', 'token_hash', 'token_prefix', 'scopes', 'expires_at', 'last_used_at',

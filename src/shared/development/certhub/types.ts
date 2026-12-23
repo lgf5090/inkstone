@@ -17,6 +17,7 @@ export const CERTHUB_ORDER_STATUSES = [
   'finalizing',
   'issued',
   'failed',
+  'revoking',
   'revoked',
   'expired',
   'canceled',
@@ -45,6 +46,9 @@ export type CerthubTokenScope = (typeof CERTHUB_TOKEN_SCOPES)[number]
 
 export const CERTHUB_ORDER_SORTS = ['updated', 'expires', 'name'] as const
 export type CerthubOrderSort = (typeof CERTHUB_ORDER_SORTS)[number]
+
+export const CERTHUB_ORDER_SOURCES = ['web', 'api', 'renewal', 'import'] as const
+export type CerthubOrderSource = (typeof CERTHUB_ORDER_SOURCES)[number]
 
 export type CerthubActor = 'user' | 'api' | 'system' | 'owner'
 export type CerthubEventLevel = 'info' | 'warn' | 'error'
@@ -90,6 +94,9 @@ export interface CerthubOrderView {
   environment: 'production' | 'staging'
   keyAlgorithm: CerthubKeyAlgorithm
   autoRenew: boolean
+  tags: string[]
+  note: string
+  source: CerthubOrderSource
   subject: CerthubSubject
   primaryDomain: string
   domains: CerthubDomainView[]
@@ -117,6 +124,9 @@ export interface CerthubOrderSummary {
   ca: CerthubCa
   keyAlgorithm: CerthubKeyAlgorithm
   autoRenew: boolean
+  tags: string[]
+  note: string
+  source: CerthubOrderSource
   primaryDomain: string
   domainCount: number
   createdAt: number
@@ -185,6 +195,8 @@ export interface CerthubSettingsView {
   notifyOnExpired: boolean
   maxActiveCerts: number
   requireReauthForKeys: boolean
+  deployWebhookUrl: string
+  deployWebhookConfigured: boolean
 }
 
 export interface CerthubTokenView {
@@ -198,10 +210,22 @@ export interface CerthubTokenView {
   createdAt: number
 }
 
+export interface CerthubApiLogView {
+  id: string
+  tokenId: string
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  errorCode: string | null
+  createdAt: number
+}
+
 export interface CerthubQuotaView {
   maxActiveCerts: number
   activeCerts: number
   pendingOrders: number
+  pendingLimit: number
   dailyUsed: number
   dailyLimit: number
   monthlyUsed: number

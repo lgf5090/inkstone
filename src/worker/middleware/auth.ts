@@ -120,8 +120,9 @@ function isShortlinksApiKeyRequest(c: Context<AppBindings>): boolean {
 }
 
 function isCerthubTokenRequest(c: Context<AppBindings>): boolean {
-  return c.req.path.startsWith('/api/development/certhub/v1/')
-    && /^Bearer\s+crt_[A-Za-z0-9_-]+$/.test(c.req.header('Authorization') ?? '')
+  if (!c.req.path.startsWith('/api/development/certhub/v1/')) return false
+  if (/^Bearer\s+crt_[A-Za-z0-9_-]+$/.test(c.req.header('Authorization') ?? '')) return true
+  return /^crt_[A-Za-z0-9_-]+$/.test((c.req.header('X-Certhub-Token') ?? '').trim())
 }
 
 /** The public AI gateway is a bearer-key data plane, not a cookie-authenticated browser API. */

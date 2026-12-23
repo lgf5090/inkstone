@@ -9,6 +9,8 @@ export const EN_US_CERTHUB_NOTIFY = {
   failedBody: 'CA: {ca}\nOpen CertHub for the reason and retry.',
   expiringTitle: 'Certificate expiring · {name}',
   expiringBody: 'CA: {ca}\nExpires: {expiry}\nRenewal has been scheduled.',
+  expiredTitle: 'Certificate expired · {name}',
+  expiredBody: 'CA: {ca}\nExpires: {expiry}\nIssue a replacement in CertHub soon.',
   revokedTitle: 'Certificate revoked · {name}',
   revokedBody: 'CA: {ca}\nThe certificate was revoked at the CA and its private key was purged.',
 }

@@ -2,13 +2,16 @@ import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { subjectFromInput, validateDomainRows, type ValidatedDomain } from '@shared/development/certhub/validation'
+import { normalizeOrderTags, subjectFromInput, validateDomainRows, type ValidatedDomain } from '@shared/development/certhub/validation'
 import type { CerthubActor, CerthubOrderView } from '@shared/development/certhub/types'
 import { ensureAccount } from './accounts'
-import { assertCanCreateOrder, recordOrderCreated } from './quota'
+import { assertCanCreateOrder } from './quota'
 import { certhubValidationApiError } from './validation-error'
 import {
   appendEvent,
+  countActiveOrders,
+  countLiveCertificates,
+  deleteOrderRows,
   enqueueJob,
   findOrderByIdempotency,
   findProvider,
@@ -16,14 +19,22 @@ import {
   listDomains,
   orderWithDomains,
   readSettings,
+  releaseUsage,
+  tryReserveUsage,
+  usageDay,
+  usageMonth,
 } from './store'
+import { sha256Hex } from '../../lib/encoding'
+import type { CerthubKeyAlgorithm, CerthubCa, CerthubSubject } from '@shared/development/certhub/types'
 
 export interface CreateOrderInput {
   domains: Array<{ name: string; wildcard?: boolean; primary?: boolean; challengeMode?: 'dns-01' | 'http-01'; dnsProviderId?: string }>
-  ca?: import('@shared/development/certhub/types').CerthubCa
-  keyAlgorithm?: import('@shared/development/certhub/types').CerthubKeyAlgorithm
+  ca?: CerthubCa
+  keyAlgorithm?: CerthubKeyAlgorithm
   autoRenew?: boolean
-  subject?: import('@shared/development/certhub/types').CerthubSubject
+  subject?: CerthubSubject
+  tags?: string[]
+  note?: string
 }
 
 export interface CreatedOrder {
@@ -46,19 +57,56 @@ export async function createOrderForUser(
   const settings = await readSettings(db, userId)
   const ca = body.ca ?? settings.defaultCa
   const keyAlgorithm = body.keyAlgorithm ?? settings.defaultKeyAlgorithm
-  await assertCanCreateOrder(db, userId, ca, domains.length)
+  const subjectInput = subjectFromInput(body.subject)
+  const autoRenew = body.autoRenew !== false
+  const tags = normalizeOrderTags(body.tags ?? [])
+  const note = (body.note ?? '').trim()
+  const source = actor === 'api' ? 'api' as const : 'web' as const
+  const requestHash = await sha256Hex(JSON.stringify({
+    domains: domains.map((domain) => ({
+      name: domain.name,
+      wildcard: domain.wildcard,
+      primary: domain.primary,
+      challengeMode: domain.challengeMode,
+      dnsProviderId: domain.dnsProviderId,
+    })),
+    ca,
+    keyAlgorithm,
+    autoRenew,
+    subject: subjectInput,
+    tags,
+    note,
+    environment,
+  }))
   if (idempotencyKey) {
     const existing = await findOrderByIdempotency(db, userId, idempotencyKey)
     if (existing) {
+      if (existing.request_hash && existing.request_hash !== requestHash) {
+        throw new ApiError(409, 'conflict', 'The idempotency key was already used for a different request')
+      }
       return { order: orderWithDomains(existing, await listDomains(db, userId, existing.id)), jobId: '', reused: true }
     }
   }
+  const context = await assertCanCreateOrder(db, userId, ca, domains.length)
   for (const domain of domains) {
     if (domain.dnsProviderId && !(await findProvider(db, userId, domain.dnsProviderId))) {
       throw ApiError.badRequest('The selected DNS provider was not found')
     }
   }
-  const { account } = await ensureAccount(env, db, userId, ca, environment, keyAlgorithm, login)
+  const { account } = await ensureAccount(env, db, userId, ca, environment, keyAlgorithm, login, context.config.acmeTimeoutMs)
+  const dayPeriod = usageDay()
+  const monthPeriod = usageMonth()
+  const dayReserved = await tryReserveUsage(db, userId, 'orders_created', dayPeriod, context.config.maxOrdersPerDay)
+  const monthReserved = dayReserved
+    && await tryReserveUsage(db, userId, 'orders_created', monthPeriod, context.config.maxOrdersPerMonth)
+  if (!dayReserved || !monthReserved) {
+    if (dayReserved) await releaseUsage(db, userId, 'orders_created', dayPeriod)
+    throw new ApiError(429, 'quota_exceeded', 'The certificate order quota has been reached')
+  }
+  const releaseReservation = async () => {
+    await releaseUsage(db, userId, 'orders_created', monthPeriod)
+    await releaseUsage(db, userId, 'orders_created', dayPeriod)
+  }
   const now = Date.now()
   const orderId = newId()
   const order = {
@@ -69,9 +117,13 @@ export async function createOrderForUser(
     environment,
     key_algorithm: keyAlgorithm,
     status: 'queued' as const,
-    subject_json: JSON.stringify(subjectFromInput(body.subject)),
-    auto_renew: body.autoRenew === false ? 0 : 1,
+    subject_json: JSON.stringify(subjectInput),
+    auto_renew: autoRenew ? 1 : 0,
+    tags_json: JSON.stringify(tags),
+    note,
+    source,
     renew_at: null,
+    renew_attempts: 0,
     order_expires_at: null,
     acme_order_url: '',
     finalize_url: '',
@@ -96,6 +148,7 @@ export async function createOrderForUser(
     locked_until: null,
     renew_from_order_id: null,
     idempotency_key: idempotencyKey,
+    request_hash: requestHash,
     deleted_at: null,
     version: 1,
     created_at: now,
@@ -125,9 +178,28 @@ export async function createOrderForUser(
     created_at: now,
     updated_at: now,
   }))
-  await insertOrder(db, { order, domains: domainRows })
+  try {
+    await insertOrder(db, { order, domains: domainRows })
+  } catch (error) {
+    await releaseReservation()
+    if (idempotencyKey) {
+      const existing = await findOrderByIdempotency(db, userId, idempotencyKey)
+      if (existing) {
+        return { order: orderWithDomains(existing, await listDomains(db, userId, existing.id)), jobId: '', reused: true }
+      }
+    }
+    throw error
+  }
+  const activeOrders = await countActiveOrders(db, userId)
+  const liveCerts = await countLiveCertificates(db, userId)
+  const pendingExceeded = activeOrders > context.config.maxPendingOrders
+  const activeExceeded = context.settings.maxActiveCerts > 0 && liveCerts > context.settings.maxActiveCerts
+  if (pendingExceeded || activeExceeded) {
+    await deleteOrderRows(db, userId, orderId)
+    await releaseReservation()
+    throw new ApiError(429, 'quota_exceeded', 'The certificate quota has been reached')
+  }
   const job = await enqueueJob(db, { userId, orderId, kind: 'advance' })
-  await recordOrderCreated(db, userId)
   await appendEvent(db, {
     userId,
     orderId,
@@ -145,7 +217,7 @@ export function orderLimit(): number {
 
 function parseDomains(rows: CreateOrderInput['domains']): ValidatedDomain[] {
   try {
-    return validateDomainRows(rows)
+    return validateDomainRows(rows, CERTHUB_LIMITS.maxDomainsPerOrderCeiling)
   } catch (error) {
     throw certhubValidationApiError(error) ?? error
   }

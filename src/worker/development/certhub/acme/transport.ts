@@ -1,4 +1,7 @@
 import * as acme from 'acme-client'
+import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
+import { readResponseTextLimited } from '../../../lib/response-body'
+import { certhubMetric } from '../metrics'
 
 let allowLoopbackHttp = false
 
@@ -27,6 +30,14 @@ const LOOPBACK_HTTPS = /^https:\/\/127\.0\.0\.1:(\d+)(\/.*)$/
 
 async function workerdFetchAdapter(config: FetchAdapterConfig): Promise<FetchAdapterResponse> {
   const url = config.url ?? ''
+  const method = (config.method ?? 'GET').toUpperCase()
+  let host = 'unknown'
+  try {
+    host = new URL(url).host
+  } catch (reason) {
+    console.warn('[certhub] ACME target URL parse failed:', reason instanceof Error ? reason.name : 'unknown')
+  }
+  const startedAt = Date.now()
   let target = url
   if (allowLoopbackHttp) {
     const loopback = LOOPBACK_HTTPS.exec(url)
@@ -43,14 +54,33 @@ async function workerdFetchAdapter(config: FetchAdapterConfig): Promise<FetchAda
     : typeof config.data === 'string'
       ? config.data
       : JSON.stringify(config.data)
-  const response = await fetch(target, {
-    method: (config.method ?? 'GET').toUpperCase(),
-    headers,
-    body,
-    redirect: 'manual',
-    signal: AbortSignal.timeout(config.timeout ?? 15_000),
+  let response: Response
+  try {
+    response = await fetch(target, {
+      method,
+      headers,
+      body,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(config.timeout ?? 15_000),
+    })
+  } catch (reason) {
+    certhubMetric('error', 'acme_call', {
+      host,
+      method,
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      errorName: reason instanceof Error ? reason.name : 'unknown',
+    })
+    throw reason
+  }
+  certhubMetric(response.status >= 500 ? 'warn' : 'info', 'acme_call', {
+    host,
+    method,
+    ok: response.ok,
+    status: response.status,
+    durationMs: Date.now() - startedAt,
   })
-  const text = await response.text()
+  const text = await readResponseTextLimited(response, CERTHUB_LIMITS.maxAcmeBodyBytes, 'acme_response_too_large')
   let data: unknown = text
   try {
     data = text ? JSON.parse(text) : ''

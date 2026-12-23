@@ -219,6 +219,18 @@ export async function decryptCerthubOrderKey(env: Env, orderId: string, stored: 
   return isPrivateKeyPem(privateKey) ? privateKey : null
 }
 
+export async function encryptCerthubDeploySecret(env: Env, userId: string, secret: string): Promise<string> {
+  if (!isValidId(userId) || secret.length < 16 || secret.length > 256) throw new Error('invalid_certhub_credential')
+  return encryptCredential(env, `certhub-deploy:${userId}`, { secret })
+}
+
+export async function decryptCerthubDeploySecret(env: Env, userId: string, stored: string): Promise<string | null> {
+  if (!isValidId(userId) || !stored || stored.length > 8 * 1024) return null
+  const value = await decryptCredential(env, `certhub-deploy:${userId}`, stored)
+  const secret = isPlainRecord(value) ? value.secret : null
+  return typeof secret === 'string' && secret.length >= 16 && secret.length <= 256 ? secret : null
+}
+
 export async function encryptCerthubDnsCredential(
   env: Env,
   providerId: string,

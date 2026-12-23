@@ -2,7 +2,7 @@
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
-import type { CerthubCa, CerthubChallengeMode, CerthubConfigView, CerthubEventLevel, CerthubEventView, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderStatus, CerthubOrderSummary, CerthubSettingsView } from '@shared/development/certhub/types'
+import type { CerthubCa, CerthubChallengeMode, CerthubConfigView, CerthubEventLevel, CerthubEventView, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderSource, CerthubOrderStatus, CerthubOrderSummary, CerthubSettingsView } from '@shared/development/certhub/types'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { EVENT_SELECT, ORDER_SELECT, encodeCursor, summaryFromRow } from './certhub-store-support'
 import type { EventRow, OrderCursor, OrderRow } from './certhub-store-support'
@@ -13,6 +13,8 @@ export async function listOrders(
     status?: CerthubOrderStatus
     ca?: CerthubCa
     q?: string
+    tag?: string
+    source?: CerthubOrderSource
     expiringWithinDays?: number
     sort?: CerthubOrderSort
     cursor?: OrderCursor | null
@@ -35,12 +37,29 @@ export async function listOrders(
     index += 1
   }
   if (options.q?.trim()) {
-    const like = `%${options.q.trim().toLowerCase()}%`
-    where.push(`(o.id LIKE ?${index} OR EXISTS (
-      SELECT 1 FROM development_certhub_order_domains d
-      WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.name LIKE ?${index}
-    ))`)
-    params.push(like)
+    const query = options.q.trim().toLowerCase()
+    if (query.length >= 2) {
+      const idPrefix = `${query}%`
+      where.push(`(o.id LIKE ?${index} OR EXISTS (
+        SELECT 1 FROM development_certhub_order_domains d
+        WHERE d.user_id = o.user_id AND d.order_id = o.id AND (d.name = ?${index + 1} OR d.name LIKE ?${index + 2})
+      ))`)
+      params.push(idPrefix, query, `%.${query}`)
+      index += 3
+    } else {
+      where.push(`o.id LIKE ?${index}`)
+      params.push(`${query}%`)
+      index += 1
+    }
+  }
+  if (options.source) {
+    where.push(`o.source = ?${index}`)
+    params.push(options.source)
+    index += 1
+  }
+  if (options.tag?.trim()) {
+    where.push(`EXISTS (SELECT 1 FROM json_each(o.tags_json) WHERE lower(json_each.value) = lower(?${index}))`)
+    params.push(options.tag.trim())
     index += 1
   }
   if (options.expiringWithinDays && options.expiringWithinDays > 0) {
@@ -48,12 +67,11 @@ export async function listOrders(
     params.push(Date.now() + options.expiringWithinDays * 86_400_000)
     index += 1
   }
-  const primaryName = `(SELECT d.name FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.is_primary = 1 LIMIT 1)`
+  const primaryName = `COALESCE(d.primary_name, '')`
   const sortExpr = sort === 'expires'
     ? 'COALESCE(o.cert_not_after, 9e15)'
     : sort === 'name'
-      ? `COALESCE(${primaryName}, '')`
+      ? primaryName
       : 'o.updated_at'
   const direction = sort === 'updated' ? 'DESC' : 'ASC'
   const compare = direction === 'DESC' ? '<' : '>'
@@ -64,12 +82,18 @@ export async function listOrders(
   }
   const limit = Math.min(CERTHUB_LIMITS.listPageMax, Math.max(1, options.limit))
   const { results } = await db.prepare(`SELECT ${ORDER_SELECT},
-      ${primaryName} AS primary_name,
-      (SELECT d.wildcard FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.is_primary = 1 LIMIT 1) AS primary_wildcard,
-      (SELECT COUNT(*) FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id) AS domain_count
+      d.primary_name AS primary_name,
+      d.primary_wildcard AS primary_wildcard,
+      COALESCE(d.domain_count, 0) AS domain_count
     FROM development_certhub_orders o
+    LEFT JOIN (
+      SELECT user_id, order_id,
+        MIN(CASE WHEN is_primary = 1 THEN name END) AS primary_name,
+        MIN(CASE WHEN is_primary = 1 THEN wildcard END) AS primary_wildcard,
+        COUNT(*) AS domain_count
+      FROM development_certhub_order_domains
+      GROUP BY user_id, order_id
+    ) d ON d.user_id = o.user_id AND d.order_id = o.id
     WHERE ${where.join(' AND ')}
     ORDER BY ${sortExpr} ${direction}, o.id ${direction}
     LIMIT ?${index}`)
@@ -128,7 +152,7 @@ export async function listEvents(
 
 export async function listRecentEvents(db: D1Database, userId: string, limit: number): Promise<CerthubEventView[]> {
   const { results } = await db.prepare(`SELECT ${EVENT_SELECT} FROM development_certhub_events
-    WHERE user_id = ?1 ORDER BY created_at DESC LIMIT ?2`)
+    WHERE user_id = ?1 AND order_id <> '' ORDER BY created_at DESC, id DESC LIMIT ?2`)
     .bind(userId, Math.min(50, Math.max(1, limit))).all<EventRow>()
   return results.map(eventView)
 }
@@ -138,8 +162,10 @@ export function eventView(row: EventRow): CerthubEventView {
   try {
     const parsed = JSON.parse(row.detail_json) as unknown
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) detail = parsed as Record<string, unknown>
-  } catch {
-    detail = {}
+    else console.warn('[certhub] event detail_json is not an object:', row.id)
+  } catch (error) {
+    console.warn('[certhub] event detail_json parse failed:', row.id, error instanceof Error ? error.name : 'unknown')
+    detail = { malformed: true }
   }
   return {
     id: row.id,
@@ -205,7 +231,7 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
   await ensureSettings(db, userId)
   const row = await db.prepare(`SELECT default_ca, default_key_algorithm, default_challenge_mode,
     default_auto_renew, renew_days_before, notify_on_issued, notify_on_failed, notify_on_expiring,
-    notify_on_expired, max_active_certs, require_reauth_for_keys
+    notify_on_expired, max_active_certs, require_reauth_for_keys, deploy_webhook_url, deploy_webhook_ciphertext
     FROM development_certhub_settings WHERE user_id = ?1`)
     .bind(userId).first<{
       default_ca: CerthubCa
@@ -219,6 +245,8 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
       notify_on_expired: number
       max_active_certs: number
       require_reauth_for_keys: number
+      deploy_webhook_url: string
+      deploy_webhook_ciphertext: string
     }>()
   if (!row) throw new ApiError(500, 'internal', 'The certificate settings row is missing')
   return {
@@ -233,6 +261,8 @@ export async function readSettings(db: D1Database, userId: string): Promise<Cert
     notifyOnExpired: row.notify_on_expired === 1,
     maxActiveCerts: row.max_active_certs,
     requireReauthForKeys: row.require_reauth_for_keys === 1,
+    deployWebhookUrl: row.deploy_webhook_url,
+    deployWebhookConfigured: Boolean(row.deploy_webhook_ciphertext),
   }
 }
 
@@ -241,10 +271,11 @@ export async function updateSettings(
   userId: string,
   patch: Record<string, unknown>,
 ): Promise<void> {
+  await ensureSettings(db, userId)
   const allowed = new Set([
     'default_ca', 'default_key_algorithm', 'default_challenge_mode', 'default_auto_renew',
     'renew_days_before', 'notify_on_issued', 'notify_on_failed', 'notify_on_expiring',
-    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'updated_at',
+    'notify_on_expired', 'max_active_certs', 'require_reauth_for_keys', 'deploy_webhook_url', 'deploy_webhook_ciphertext', 'updated_at',
   ])
   const fields: string[] = []
   const values: unknown[] = []

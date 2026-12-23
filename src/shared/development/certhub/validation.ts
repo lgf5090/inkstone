@@ -5,6 +5,7 @@ import {
   CERTHUB_CAS,
   CERTHUB_CHALLENGE_MODES,
   CERTHUB_KEY_ALGORITHMS,
+  CERTHUB_ORDER_SOURCES,
   CERTHUB_TOKEN_SCOPES,
   type CerthubChallengeMode,
   type CerthubDomainInput,
@@ -53,7 +54,7 @@ export interface ValidatedDomain {
   isIp: boolean
 }
 
-export function validateDomainRows(rows: CerthubDomainInput[], max = CERTHUB_LIMITS.maxDomainsPerOrder): ValidatedDomain[] {
+export function validateDomainRows(rows: CerthubDomainInput[], max: number = CERTHUB_LIMITS.maxDomainsPerOrder): ValidatedDomain[] {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('domains_required')
   if (rows.length > max) throw new Error('domains_too_many')
   const result: ValidatedDomain[] = []
@@ -120,13 +121,55 @@ export const domainInputSchema = z
   })
   .strict()
 
+export function normalizeOrderTags(values: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const tags: string[] = []
+  for (const raw of values) {
+    const tag = raw.trim()
+    if (!tag) continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    tags.push(tag)
+    if (tags.length >= CERTHUB_LIMITS.maxOrderTags) break
+  }
+  return tags
+}
+
+export const orderTagsSchema = z.array(
+  z.string().trim().min(1).max(CERTHUB_LIMITS.maxOrderTagLength),
+).max(CERTHUB_LIMITS.maxOrderTags).transform(normalizeOrderTags)
+
+export const orderNoteSchema = z.string().trim().max(CERTHUB_LIMITS.maxOrderNoteLength)
+
+export const orderMetaSchema = z
+  .object({
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
+  })
+  .strict()
+  .refine((value) => value.tags !== undefined || value.note !== undefined, { message: 'meta_required' })
+
+export const importOrderSchema = z
+  .object({
+    certPem: z.string().trim().min(1).max(180_000),
+    keyPem: z.string().trim().max(70_000).optional(),
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
+  })
+  .strict()
+
+export const orderSourceSchema = z.enum(CERTHUB_ORDER_SOURCES)
+
 export const createOrderSchema = z
   .object({
-    domains: z.array(domainInputSchema).min(1).max(CERTHUB_LIMITS.maxDomainsPerOrder),
+    domains: z.array(domainInputSchema).min(1).max(CERTHUB_LIMITS.maxDomainsPerOrderCeiling),
     ca: z.enum(CERTHUB_CAS).optional(),
     keyAlgorithm: z.enum(CERTHUB_KEY_ALGORITHMS).optional(),
     autoRenew: z.boolean().optional(),
     subject: subjectSchema,
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
     captchaToken: z.string().trim().max(4096).optional(),
   })
   .strict()
@@ -148,6 +191,12 @@ export const actionSchema = z
   })
   .strict()
 
+export const revokeSchema = z
+  .object({
+    reason: z.number().int().min(0).max(10).optional(),
+  })
+  .strict()
+
 export const settingsSchema = z
   .object({
     defaultCa: z.enum(CERTHUB_CAS).optional(),
@@ -161,6 +210,21 @@ export const settingsSchema = z
     notifyOnExpired: z.boolean().optional(),
     maxActiveCerts: z.number().int().min(0).max(CERTHUB_LIMITS.maxActiveCertsCeiling).optional(),
     requireReauthForKeys: z.boolean().optional(),
+    deployWebhookUrl: z.string().trim().max(500).refine((value) => {
+      if (value === '') return true
+      if (!/^https:\/\//i.test(value)) return false
+      try {
+        const parsed = new URL(value)
+        return !['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(parsed.hostname)
+          && !/^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(parsed.hostname)
+      } catch {
+        return false
+      }
+    }, { message: 'invalid_webhook_url' }).optional(),
+    deployWebhookSecret: z.union([
+      z.string().trim().min(16).max(256),
+      z.literal(''),
+    ]).optional(),
   })
   .strict()
 
@@ -187,14 +251,20 @@ export const dnsProviderSchema = z
 export const tokenCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(CERTHUB_LIMITS.maxTokenNameLength),
-    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).optional(),
+    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).refine((scopes) => new Set(scopes).size === scopes.length, {
+      message: 'duplicate_scope',
+    }).optional(),
     expiresAt: z.number().int().positive().optional(),
   })
   .strict()
 
 export const tokenPatchSchema = z
   .object({
-    confirm: z.string().trim().max(64).optional(),
+    name: z.string().trim().min(1).max(CERTHUB_LIMITS.maxTokenNameLength).optional(),
+    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).refine((scopes) => new Set(scopes).size === scopes.length, {
+      message: 'duplicate_scope',
+    }).optional(),
+    expiresAt: z.union([z.number().int().positive(), z.null()]).optional(),
   })
   .strict()
 
@@ -205,7 +275,7 @@ export const configPatchSchema = z
     maxOrdersPerMonth: z.number().int().min(1).max(1000).optional(),
     maxPendingOrders: z.number().int().min(1).max(100).optional(),
     maxActiveCertsDefault: z.number().int().min(1).max(CERTHUB_LIMITS.maxActiveCertsCeiling).optional(),
-    maxDomainsPerOrder: z.number().int().min(1).max(50).optional(),
+    maxDomainsPerOrder: z.number().int().min(1).max(CERTHUB_LIMITS.maxDomainsPerOrderCeiling).optional(),
     acmeTimeoutMs: z.number().int().min(5000).max(60000).optional(),
     jobBatchSize: z.number().int().min(1).max(60).optional(),
   })

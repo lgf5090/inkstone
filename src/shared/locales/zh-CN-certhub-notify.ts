@@ -9,6 +9,8 @@ export const ZH_CN_CERTHUB_NOTIFY = {
   failedBody: 'CA：{ca}\n可在 CertHub 查看原因并重试。',
   expiringTitle: '证书即将到期 · {name}',
   expiringBody: 'CA：{ca}\n到期：{expiry}\n已按计划发起续期。',
+  expiredTitle: '证书已过期 · {name}',
+  expiredBody: 'CA：{ca}\n到期：{expiry}\n请尽快在 CertHub 重新签发。',
   revokedTitle: '证书已吊销 · {name}',
   revokedBody: 'CA：{ca}\n该证书已从 CA 吊销，私钥已清除。',
 }

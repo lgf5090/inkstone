@@ -106,21 +106,21 @@ export async function insertOrder(db: D1Database, created: CreateOrderRow): Prom
   const statements = [
     db.prepare(`INSERT INTO development_certhub_orders (
       user_id, id, account_id, ca, environment, key_algorithm, status, subject_json, auto_renew,
-      renew_at, order_expires_at, acme_order_url, finalize_url, csr_object_key, cert_object_key,
+      tags_json, note, source, renew_at, renew_attempts, order_expires_at, acme_order_url, finalize_url, csr_object_key, cert_object_key,
       chain_object_key, key_object_key, key_fingerprint, serial_number, issuer, cert_not_before,
       cert_not_after, issued_at, revoked_at, revoke_reason, key_purged_at, failure_code, failure_message,
       attempts, last_attempt_at, lock_owner, locked_until, renew_from_order_id, idempotency_key,
-      deleted_at, version, created_at, updated_at
+      deleted_at, version, created_at, updated_at, request_hash
     ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
-      ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38)`)
+      ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43)`)
       .bind(
         o.user_id, o.id, o.account_id, o.ca, o.environment, o.key_algorithm, o.status, o.subject_json,
-        o.auto_renew, o.renew_at, o.order_expires_at, o.acme_order_url, o.finalize_url,
+        o.auto_renew, o.tags_json, o.note, o.source, o.renew_at, o.renew_attempts, o.order_expires_at, o.acme_order_url, o.finalize_url,
         o.csr_object_key, o.cert_object_key, o.chain_object_key, o.key_object_key, o.key_fingerprint,
         o.serial_number, o.issuer, o.cert_not_before, o.cert_not_after, o.issued_at, o.revoked_at,
         o.revoke_reason, o.key_purged_at, o.failure_code, o.failure_message, o.attempts,
         o.last_attempt_at, o.lock_owner, o.locked_until, o.renew_from_order_id, o.idempotency_key,
-        o.deleted_at, o.version, o.created_at, o.updated_at,
+        o.deleted_at, o.version, o.created_at, o.updated_at, o.request_hash,
       ),
     ...created.domains.map((d) => db.prepare(`INSERT INTO development_certhub_order_domains (
       user_id, id, order_id, name, wildcard, is_primary, challenge_mode, status, authz_url, challenge_url,
@@ -138,7 +138,7 @@ export async function insertOrder(db: D1Database, created: CreateOrderRow): Prom
 }
 
 export const ORDER_PATCH_COLUMNS = new Set([
-  'account_id', 'status', 'renew_at', 'order_expires_at', 'acme_order_url', 'finalize_url',
+  'account_id', 'status', 'auto_renew', 'tags_json', 'note', 'source', 'renew_at', 'renew_attempts', 'order_expires_at', 'acme_order_url', 'finalize_url',
   'csr_object_key', 'cert_object_key', 'chain_object_key', 'key_object_key', 'key_fingerprint',
   'serial_number', 'issuer', 'cert_not_before', 'cert_not_after', 'issued_at', 'revoked_at',
   'revoke_reason', 'key_purged_at', 'failure_code', 'failure_message', 'attempts', 'last_attempt_at',

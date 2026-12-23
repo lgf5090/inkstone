@@ -15,9 +15,37 @@ export async function countActiveOrders(db: D1Database, userId: string): Promise
 
 export async function countLiveCertificates(db: D1Database, userId: string): Promise<number> {
   const row = await db.prepare(`SELECT COUNT(*) AS c FROM development_certhub_orders
-    WHERE user_id = ?1 AND deleted_at IS NULL AND status IN ('issued','expired')`).bind(userId)
-    .first<{ c: number }>()
+    WHERE user_id = ?1 AND deleted_at IS NULL AND status = 'issued'
+      AND (cert_not_after IS NULL OR cert_not_after > ?2)`)
+    .bind(userId, Date.now()).first<{ c: number }>()
   return Number(row?.c ?? 0)
+}
+
+export async function tryReserveUsage(
+  db: D1Database,
+  userId: string,
+  metric: 'orders_created' | 'attempts' | 'downloads' | 'api_calls',
+  period: string,
+  limit: number,
+): Promise<boolean> {
+  const row = await db.prepare(`INSERT INTO development_certhub_usage (user_id, metric, period, value, updated_at)
+    VALUES (?1, ?2, ?3, 1, ?4)
+    ON CONFLICT(user_id, metric, period) DO UPDATE SET value = value + 1, updated_at = excluded.updated_at
+    WHERE development_certhub_usage.value < ?5
+    RETURNING value`)
+    .bind(userId, metric, period, Date.now(), limit).first<{ value: number }>()
+  return Boolean(row)
+}
+
+export async function releaseUsage(
+  db: D1Database,
+  userId: string,
+  metric: 'orders_created' | 'attempts' | 'downloads' | 'api_calls',
+  period: string,
+): Promise<void> {
+  await db.prepare(`UPDATE development_certhub_usage SET value = MAX(value - 1, 0), updated_at = ?1
+    WHERE user_id = ?2 AND metric = ?3 AND period = ?4`)
+    .bind(Date.now(), userId, metric, period).run()
 }
 
 export async function incrementUsage(
@@ -93,6 +121,21 @@ export async function enqueueJob(
   return row ? { ...job, id: row.id } : job
 }
 
+export async function reapExpiredJobs(db: D1Database): Promise<number> {
+  const now = Date.now()
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+      lock_owner = NULL,
+      locked_until = NULL,
+      run_after = CASE WHEN attempts >= max_attempts THEN run_after ELSE ?1 END,
+      last_error_code = 'job_lease_expired',
+      last_error_message = 'The job lease expired before the worker completed',
+      updated_at = ?1
+    WHERE status = 'running' AND locked_until IS NOT NULL AND locked_until <= ?1`)
+    .bind(now).run()
+  return Number(result.meta.changes ?? 0)
+}
+
 export async function claimJobs(db: D1Database, owner: string, limit: number): Promise<JobRow[]> {
   const now = Date.now()
   const { results } = await db.prepare(`UPDATE development_certhub_jobs
@@ -123,31 +166,51 @@ export async function claimJobForOrder(
     .first<JobRow>()
 }
 
+export async function releaseJob(db: D1Database, job: JobRow): Promise<boolean> {
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET status = 'queued', lock_owner = NULL, locked_until = NULL,
+      attempts = MAX(attempts - 1, 0), updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+    .bind(Date.now(), job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
+}
+
+export async function heartbeatJob(db: D1Database, job: JobRow): Promise<boolean> {
+  const now = Date.now()
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET locked_until = ?1, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+    .bind(now + CERTHUB_LIMITS.jobLeaseMs, job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
+}
+
 export async function finishJob(
   db: D1Database,
   job: JobRow,
   outcome: { ok: boolean; errorCode?: string; errorMessage?: string; retryAfterMs?: number },
-): Promise<void> {
+): Promise<boolean> {
   const now = Date.now()
   if (outcome.ok) {
-    await db.prepare(`UPDATE development_certhub_jobs SET status = 'done', lock_owner = NULL,
+    const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'done', lock_owner = NULL,
       locked_until = NULL, last_error_code = NULL, last_error_message = NULL, updated_at = ?1
-      WHERE user_id = ?2 AND id = ?3`).bind(now, job.user_id, job.id).run()
-    return
+      WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+      .bind(now, job.user_id, job.id, job.lock_owner).run()
+    return Number(result.meta.changes ?? 0) === 1
   }
   const exhausted = job.attempts >= job.max_attempts
   if (exhausted) {
-    await db.prepare(`UPDATE development_certhub_jobs SET status = 'dead', lock_owner = NULL,
+    const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'dead', lock_owner = NULL,
       locked_until = NULL, last_error_code = ?1, last_error_message = ?2, updated_at = ?3
-      WHERE user_id = ?4 AND id = ?5`)
-      .bind(outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id).run()
-    return
+      WHERE user_id = ?4 AND id = ?5 AND status = 'running' AND lock_owner = ?6`)
+      .bind(outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id, job.lock_owner).run()
+    return Number(result.meta.changes ?? 0) === 1
   }
   const backoff = outcome.retryAfterMs ?? Math.min(30 * 60_000, 30_000 * 2 ** Math.max(0, job.attempts - 1))
-  await db.prepare(`UPDATE development_certhub_jobs SET status = 'queued', lock_owner = NULL,
+  const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'queued', lock_owner = NULL,
     locked_until = NULL, run_after = ?1, last_error_code = ?2, last_error_message = ?3, updated_at = ?4
-    WHERE user_id = ?5 AND id = ?6`)
-    .bind(now + backoff, outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id).run()
+    WHERE user_id = ?5 AND id = ?6 AND status = 'running' AND lock_owner = ?7`)
+    .bind(now + backoff, outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
 }
 
 export async function cancelJobsForOrder(db: D1Database, userId: string, orderId: string): Promise<void> {
@@ -173,13 +236,21 @@ export async function listDueRenewals(db: D1Database, limit: number): Promise<Or
   const { results } = await db.prepare(`SELECT ${ORDER_SELECT} FROM development_certhub_orders o
     WHERE o.deleted_at IS NULL AND o.status IN ('issued','expired') AND o.auto_renew = 1
       AND o.renew_at IS NOT NULL AND o.renew_at <= ?1
+      AND o.renew_attempts < ?3
       AND NOT EXISTS (
         SELECT 1 FROM development_certhub_orders n
         WHERE n.user_id = o.user_id AND n.renew_from_order_id = o.id AND n.deleted_at IS NULL
           AND n.status NOT IN ('failed','canceled')
       )
     ORDER BY o.renew_at ASC LIMIT ?2`)
-    .bind(Date.now(), limit).all<OrderRow>()
+    .bind(Date.now(), limit, CERTHUB_LIMITS.renewMaxAttempts).all<OrderRow>()
+  return results
+}
+
+export async function listRevokingOrders(db: D1Database, limit: number): Promise<OrderRow[]> {
+  const { results } = await db.prepare(`SELECT ${ORDER_SELECT} FROM development_certhub_orders o
+    WHERE o.deleted_at IS NULL AND o.status = 'revoking' AND o.updated_at <= ?2
+    ORDER BY o.updated_at ASC LIMIT ?1`).bind(limit, Date.now() - 120_000).all<OrderRow>()
   return results
 }
 

@@ -1,9 +1,10 @@
 import * as acme from 'acme-client'
 import type { Env } from '../../../env'
 import type { CerthubCa, CerthubKeyAlgorithm } from '@shared/development/certhub/types'
+import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { directoryFor, eabFor } from './directories'
 import { parseAcmeFailure } from './errors'
-import { allowInsecureLoopbackAcme } from './transport'
+import { allowInsecureLoopbackAcme, configureAcmeTransport } from './transport'
 
 export interface AcmeBundle {
   client: acme.Client
@@ -20,7 +21,9 @@ export function buildAcmeClient(
   accountKey: string,
   environment: 'production' | 'staging',
   accountUrl: string,
+  timeoutMs: number = CERTHUB_LIMITS.acmeTimeoutMs,
 ): AcmeBundle {
+  configureAcmeTransport(timeoutMs)
   const directoryUrl = directoryFor(ca, environment, keyAlgorithm, env.CERTHUB_ACME_DIRECTORY)
   if (env.CERTHUB_ALLOW_INSECURE_ACME === '1' && /^https?:\/\/127\.0\.0\.1:/.test(directoryUrl)) allowInsecureLoopbackAcme()
   const client = new acme.Client({

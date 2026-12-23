@@ -1,7 +1,9 @@
 import * as acme from 'acme-client'
+import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { X509Certificate } from '@peculiar/x509'
 import { sha256Hex } from '../../../lib/encoding'
 import type { CerthubKeyAlgorithm, CerthubSubject } from '@shared/development/certhub/types'
+import { splitCertificateChain } from './pem'
 
 export interface CertificateFacts {
   notBefore: number
@@ -37,7 +39,7 @@ export async function createCsr(
 }
 
 export async function parseCertificate(fullchainPem: string): Promise<CertificateFacts> {
-  const leafPem = fullchainPem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0]
+  const { leaf: leafPem } = splitCertificateChain(fullchainPem)
   if (!leafPem) throw new Error('certificate_pem_invalid')
   const cert = new X509Certificate(leafPem)
   const raw = new Uint8Array(cert.rawData)
@@ -52,4 +54,41 @@ export async function parseCertificate(fullchainPem: string): Promise<Certificat
       ? infos.domains.altNames
       : [infos.domains.commonName],
   }
+}
+
+const CLOCK_SKEW_MS = 5 * 60_000
+
+function normalizeIdentifier(name: string): string {
+  return name.trim().toLowerCase().replace(/\.$/, '')
+}
+
+function publicKeyFingerprint(key: Uint8Array | ArrayBuffer): Promise<string> {
+  return sha256Hex(new Uint8Array(key))
+}
+
+export async function validateIssuedCertificate(
+  fullchainPem: string,
+  expected: { domains: string[]; privateKeyPem: string; now?: number },
+): Promise<CertificateFacts> {
+  const facts = await parseCertificate(fullchainPem)
+  const nowMs = expected.now ?? Date.now()
+  if (facts.notAfter <= nowMs) throw new Error('certificate_expired')
+  if (facts.notBefore > nowMs + CLOCK_SKEW_MS) throw new Error('certificate_not_yet_valid')
+  const covered = new Set(facts.domains.map(normalizeIdentifier))
+  for (const name of expected.domains) {
+    if (!covered.has(normalizeIdentifier(name))) throw new Error('certificate_domain_mismatch')
+  }
+  const { all: blocks } = splitCertificateChain(fullchainPem)
+  const leaf = new X509Certificate(blocks[0]!)
+  const certKeyPrint = await publicKeyFingerprint(leaf.publicKey.rawData)
+  const localKeyPrint = await publicKeyFingerprint(
+    createPublicKey(createPrivateKey(expected.privateKeyPem)).export({ type: 'spki', format: 'der' }),
+  )
+  if (certKeyPrint !== localKeyPrint) throw new Error('certificate_key_mismatch')
+  if (blocks.length > 1) {
+    const issuer = new X509Certificate(blocks[1])
+    if (String(leaf.issuer) !== String(issuer.subject)) throw new Error('certificate_chain_mismatch')
+    if (!(await leaf.verify({ publicKey: issuer.publicKey }))) throw new Error('certificate_chain_invalid')
+  }
+  return facts
 }
