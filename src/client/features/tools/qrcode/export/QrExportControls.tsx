@@ -11,7 +11,7 @@ import {
   useQrPayload,
 } from '../store'
 import { saveQrRecord } from '../api'
-import { Field, Slider } from '../../../../components/form'
+import { Checkbox, Field, Input, Slider } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
 import { t } from '../../../../lib/i18n'
@@ -21,6 +21,8 @@ export function QrExportControls() {
   const [copying, setCopying] = useState(false)
   const [savingCloud, setSavingCloud] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [transparent, setTransparent] = useState(false)
+  const [recordTitle, setRecordTitle] = useState('')
 
   const exportSize = useQrCodeStore((s) => s.exportSize)
   const setExportSize = useQrCodeStore((s) => s.setExportSize)
@@ -31,12 +33,19 @@ export function QrExportControls() {
   const payload = useQrPayload()
   const hasContent = Boolean(payload.trim())
 
-  const getEngine = () => new QrEngine(options, payload)
+  const getEngine = (allowTransparent = false) =>
+    new QrEngine(
+      allowTransparent
+        ? { ...options, backgroundOptions: { ...options.backgroundOptions, color: 'transparent' } }
+        : options,
+      payload,
+    )
 
   const persistRecord = async (format: QrExportFormat) => {
     const engine = getEngine()
     const dataUrl = await exportQrToBase64DataUrl(engine, { width: exportSize, format })
     await saveQrRecord({
+      ...(recordTitle.trim() ? { title: recordTitle.trim() } : {}),
       contentType,
       contentRaw: payload,
       options,
@@ -51,7 +60,7 @@ export function QrExportControls() {
     if (!hasContent) return
     setDownloading(true)
     try {
-      const engine = getEngine()
+      const engine = getEngine(transparent && (format === 'png' || format === 'svg'))
       await downloadQrCode(engine, {
         format,
         width: exportSize,
@@ -131,6 +140,12 @@ export function QrExportControls() {
         </div>
       </Field>
 
+      <Checkbox
+        checked={transparent}
+        onChange={(checked) => setTransparent(checked)}
+        label={t('tools.qrcode.export.transparent_bg')}
+      />
+
       <div className="flex flex-col gap-2">
         <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           {t('tools.qrcode.export.format_label')}
@@ -150,6 +165,15 @@ export function QrExportControls() {
           ))}
         </div>
       </div>
+
+      <Field label={t('tools.qrcode.export.title_label')}>
+        <Input
+          value={recordTitle}
+          onChange={(e) => setRecordTitle(e.target.value)}
+          placeholder={t('tools.qrcode.export.title_placeholder')}
+          maxLength={80}
+        />
+      </Field>
 
       <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-subtle)]">
         <Button

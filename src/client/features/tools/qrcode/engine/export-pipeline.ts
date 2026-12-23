@@ -6,6 +6,65 @@ export interface ExportOptions {
   format?: QrExportFormat
   quality?: number
   filename?: string
+  /** Print resolution written into the PNG pHYs chunk. Defaults to 300 DPI. */
+  dpi?: number
+}
+
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(bytes: Uint8Array, start: number, end: number): number {
+  let crc = 0xffffffff
+  for (let i = start; i < end; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function makeChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.length)
+  const view = new DataView(chunk.buffer)
+  view.setUint32(0, data.length)
+  for (let i = 0; i < 4; i++) chunk[4 + i] = type.charCodeAt(i)
+  chunk.set(data, 8)
+  view.setUint32(8 + data.length, crc32(chunk, 4, 8 + data.length))
+  return chunk
+}
+
+/** Inserts a pHYs chunk right after IHDR so print software sees the intended physical size. */
+export function withPngDpi(png: Uint8Array, dpi: number): Uint8Array {
+  if (png.length < 33) return png
+  for (let i = 0; i < PNG_SIGNATURE.length; i++) {
+    if (png[i] !== PNG_SIGNATURE[i]) return png
+  }
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
+  const ihdrLength = view.getUint32(8)
+  const insertAt = 8 + 12 + ihdrLength
+  if (insertAt > png.length) return png
+  for (let offset = 8; offset + 8 <= png.length; ) {
+    const length = view.getUint32(offset)
+    const type = String.fromCharCode(png[offset + 4], png[offset + 5], png[offset + 6], png[offset + 7])
+    if (type === 'pHYs') return png
+    offset += 12 + length
+  }
+  const ppm = Math.max(1, Math.round(dpi / 0.0254))
+  const data = new Uint8Array(9)
+  const dataView = new DataView(data.buffer)
+  dataView.setUint32(0, ppm)
+  dataView.setUint32(4, ppm)
+  data[8] = 1
+  const chunk = makeChunk('pHYs', data)
+  const out = new Uint8Array(png.length + chunk.length)
+  out.set(png.subarray(0, insertAt), 0)
+  out.set(chunk, insertAt)
+  out.set(png.subarray(insertAt), insertAt + chunk.length)
+  return out
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {
@@ -110,7 +169,11 @@ export async function exportQrToBlob(
     return canvasToBlob(canvas, 'image/webp', quality)
   }
 
-  return canvasToBlob(canvas, 'image/png')
+  const png = await canvasToBlob(canvas, 'image/png')
+  if (typeof png.arrayBuffer !== 'function') return png
+  const dpi = Math.max(72, Math.min(1200, options?.dpi ?? 300))
+  const bytes = withPngDpi(new Uint8Array(await png.arrayBuffer()), dpi)
+  return new Blob([bytes], { type: 'image/png' })
 }
 
 export async function exportQrToDataUrl(

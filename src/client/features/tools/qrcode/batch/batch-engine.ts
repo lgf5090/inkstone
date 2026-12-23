@@ -75,6 +75,65 @@ export function sanitizeFilenamePart(raw: string): string {
   return cleaned || 'qr'
 }
 
+export interface ParsedCsv {
+  headers: string[]
+  rows: string[][]
+}
+
+/** RFC 4180 style CSV parser; quotes escape commas, quotes and newlines inside a cell. */
+export function parseCsv(text: string): ParsedCsv {
+  const source = text.replace(/^\uFEFF/, '')
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuotes = false
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (source[i + 1] === '"') {
+          cell += '"'
+          i += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cell += ch
+      }
+      continue
+    }
+    if (ch === '"') inQuotes = true
+    else if (ch === ',') {
+      row.push(cell.trim())
+      cell = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && source[i + 1] === '\n') i += 1
+      row.push(cell.trim())
+      cell = ''
+      if (row.some((value) => value.length > 0)) rows.push(row)
+      row = []
+    } else {
+      cell += ch
+    }
+  }
+  row.push(cell.trim())
+  if (row.some((value) => value.length > 0)) rows.push(row)
+  if (rows.length === 0) return { headers: [], rows: [] }
+  const headers = rows[0].map((h, i) => h || `列${i + 1}`)
+  return { headers, rows: rows.slice(1) }
+}
+
+/** Replaces `{{列名}}` placeholders with values from the current CSV row. */
+export function resolveCsvTemplate(template: string, headers: string[], row: string[]): string {
+  return template.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, rawName: string) => {
+    const name = rawName.trim()
+    const index = headers.findIndex((h) => h === name)
+    if (index >= 0) return row[index] ?? ''
+    const numeric = /^\d+$/.test(name) ? Number(name) - 1 : -1
+    return numeric >= 0 ? (row[numeric] ?? '') : ''
+  })
+}
+
 export function batchFileExtension(format: QrExportFormat): string {
   if (format === 'jpg' || format === 'jpeg') return 'jpg'
   if (format === 'svg') return 'svg'

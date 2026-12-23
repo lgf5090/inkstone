@@ -5,28 +5,37 @@ import {
   Dices,
   Layers,
   ListPlus,
+  Upload,
 } from 'lucide-react'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { saveBlobAsFile } from '../engine/export-pipeline'
 import { Button } from '../../../../components/primitives'
-import { Segmented, Slider, Switch } from '../../../../components/form'
+import { Field, Input, Segmented, Slider, Switch } from '../../../../components/form'
 import { useQrCodeStore } from '../store'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import {
   MAX_BATCH_ITEMS,
   MAX_BATCH_SIZE,
   generateRandomString,
+  parseCsv,
+  resolveCsvTemplate,
   runBatchGeneration,
   sanitizeFilenamePart,
   type BatchItemConfig,
+  type ParsedCsv,
 } from './batch-engine'
 
 export const QrBatchView: React.FC = () => {
-  const [inputMode, setInputMode] = useState<'text' | 'random'>('text')
+  const [inputMode, setInputMode] = useState<'text' | 'random' | 'csv'>('text')
   const [linesText, setLinesText] = useState<string>(
     'https://inkstone.app/doc1\nhttps://inkstone.app/doc2\nhttps://inkstone.app/doc3'
   )
+  const [csvText, setCsvText] = useState<string>('')
+  const [csvData, setCsvData] = useState<ParsedCsv>({ headers: [], rows: [] })
+  const [csvContentTemplate, setCsvContentTemplate] = useState<string>('{{1}}')
+  const [csvFilenameTemplate, setCsvFilenameTemplate] = useState<string>('{{1}}')
+  const csvInputRef = useRef<HTMLInputElement>(null)
   const [randomCount, setRandomCount] = useState<number>(10)
   const [randomLength, setRandomLength] = useState<number>(12)
   const [filenamePrefix, setFilenamePrefix] = useState<string>('batch-qr-')
@@ -42,6 +51,38 @@ export const QrBatchView: React.FC = () => {
 
   const options = useQrCodeStore((s) => s.options)
 
+  const handleCsvLoaded = (text: string) => {
+    setCsvText(text)
+    const parsed = parseCsv(text)
+    setCsvData(parsed)
+    const contentIdx = Math.max(
+      0,
+      parsed.headers.findIndex((h) => /^(content|data|url|text|内容|网址|链接)$/i.test(h.trim())),
+    )
+    const filenameIdx = Math.max(
+      0,
+      parsed.headers.findIndex((h) => /^(filename|name|file|文件名|名称)$/i.test(h.trim())),
+    )
+    const contentHeader = parsed.headers[contentIdx] || '1'
+    const filenameHeader = parsed.headers[filenameIdx] || contentHeader
+    setCsvContentTemplate(`{{${contentHeader}}}`)
+    setCsvFilenameTemplate(`{{${filenameHeader}}}`)
+  }
+
+  const handleCsvFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      handleCsvLoaded(text)
+    } catch (error) {
+      console.warn('[qrcode/batch] csv read failed', error)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.csv_read_error'), tone: 'danger' })
+    } finally {
+      event.target.value = ''
+    }
+  }
+
   const handleStartBatch = async () => {
     let items: BatchItemConfig[] = []
 
@@ -56,6 +97,15 @@ export const QrBatchView: React.FC = () => {
         text,
         filename: `${filenamePrefix}${idx + 1}-${text.slice(0, 16).replace(/[^\w-]/g, '_')}`,
       }))
+    } else if (inputMode === 'csv') {
+      if (csvData.headers.length === 0 || csvData.rows.length === 0) return
+      items = csvData.rows
+        .map((row) => ({
+          text: resolveCsvTemplate(csvContentTemplate, csvData.headers, row).trim(),
+          filename: `${filenamePrefix}${resolveCsvTemplate(csvFilenameTemplate, csvData.headers, row).trim() || 'qr'}`,
+        }))
+        .filter((item) => item.text.length > 0)
+      if (items.length === 0) return
     } else {
       for (let i = 0; i < randomCount; i++) {
         const text = generateRandomString(randomLength)
@@ -148,6 +198,16 @@ export const QrBatchView: React.FC = () => {
           >
             {t('tools.qrcode.batch.mode_random')}
           </Button>
+          <Button
+            variant={inputMode === 'csv' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'csv'}
+            onClick={() => setInputMode('csv')}
+            icon={<Upload size={14} />}
+          >
+            {t('tools.qrcode.batch.mode_csv')}
+          </Button>
         </div>
 
         {/* Main Configuration Card */}
@@ -171,6 +231,55 @@ export const QrBatchView: React.FC = () => {
                     count: linesText.split('\n').filter((l) => l.trim()).length,
                   })}
                 </span>
+              </div>
+            ) : inputMode === 'csv' ? (
+              <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={csvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="sr-only"
+                    onChange={handleCsvFile}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => csvInputRef.current?.click()}
+                    icon={<Upload size={14} />}
+                  >
+                    {t('tools.qrcode.batch.csv_choose_file')}
+                  </Button>
+                  <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                    {csvData.rows.length > 0
+                      ? t('tools.qrcode.batch.csv_rows', { count: csvData.rows.length })
+                      : t('tools.qrcode.batch.csv_empty')}
+                  </span>
+                </div>
+                <Field label={t('tools.qrcode.batch.csv_content_template')}>
+                  <Input
+                    value={csvContentTemplate}
+                    onChange={(e) => setCsvContentTemplate(e.target.value)}
+                    placeholder="{{列名}}"
+                  />
+                </Field>
+                <Field label={t('tools.qrcode.batch.csv_filename_template')}>
+                  <Input
+                    value={csvFilenameTemplate}
+                    onChange={(e) => setCsvFilenameTemplate(e.target.value)}
+                    placeholder="{{列名}}"
+                  />
+                </Field>
+                {csvData.headers.length > 0 && (
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {`${t('tools.qrcode.batch.csv_columns')}: ${csvData.headers.join(' / ')}`}
+                  </p>
+                )}
+                {csvText && csvData.rows.length === 0 && (
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t('tools.qrcode.batch.csv_no_rows')}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">

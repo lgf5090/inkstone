@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest'
+import { parseCsv, resolveCsvTemplate } from '../src/client/features/tools/qrcode/batch/batch-engine'
+import { withPngDpi } from '../src/client/features/tools/qrcode/engine/export-pipeline'
+
+describe('qrcode roadmap helpers', () => {
+  it('parses CSV with quoted commas, quotes and newlines', () => {
+    const parsed = parseCsv('name,content\n"Ada, L",https://a.test\n"quote ""x""",https://b.test\n"multi\nline",https://c.test\n')
+    expect(parsed.headers).toEqual(['name', 'content'])
+    expect(parsed.rows).toEqual([
+      ['Ada, L', 'https://a.test'],
+      ['quote "x"', 'https://b.test'],
+      ['multi\nline', 'https://c.test'],
+    ])
+  })
+
+  it('resolves CSV template placeholders by header and index', () => {
+    const headers = ['name', 'url']
+    const row = ['Ada', 'https://example.com']
+    expect(resolveCsvTemplate('{{name}} <{{url}}> {{2}} {{missing}}', headers, row)).toBe(
+      'Ada <https://example.com> https://example.com ',
+    )
+  })
+
+  it('injects a pHYs chunk into a PNG without replacing an existing one', () => {
+    const signature = [137, 80, 78, 71, 13, 10, 26, 10]
+    const ihdr = new Uint8Array(25)
+    new DataView(ihdr.buffer).setUint32(0, 13)
+    ihdr.set([73, 72, 68, 82], 4)
+    const png = new Uint8Array([...signature, ...ihdr])
+    const withDpi = withPngDpi(png, 300)
+    expect(withDpi.length).toBe(png.length + 21)
+    expect(String.fromCharCode(...withDpi.slice(37, 41))).toBe('pHYs')
+    const view = new DataView(withDpi.buffer)
+    expect(view.getUint32(41)).toBe(Math.round(300 / 0.0254))
+    expect(withPngDpi(withDpi, 600)).toBe(withDpi)
+  })
+})

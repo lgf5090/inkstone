@@ -101,6 +101,21 @@ export async function saveQrTemplate(payload: {
   })
 }
 
+export async function updateQrTemplate(
+  id: string,
+  payload: {
+    name?: string
+    category?: string
+    previewSvg?: string
+    options?: QrStylingOptions
+  },
+): Promise<QrCodeTemplate> {
+  return request<QrCodeTemplate>(`/templates/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function deleteQrTemplate(id: string): Promise<void> {
   await request<void>(`/templates/${encodeURIComponent(id)}`, {
     method: 'DELETE',
