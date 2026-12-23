@@ -1,5 +1,6 @@
 
-import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X } from 'lucide-react'
+import { useState } from 'react'
+import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X, ListTodo } from 'lucide-react'
 import type { QueryHistoryEntry, QueryResult, SavedQuery } from '@shared/development/database/types'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { cn } from '../../../lib/cn'
@@ -15,6 +16,7 @@ import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { StructurePeekDialog } from './StructurePeekDialog'
 import { ResultChart } from './ResultChart'
 import { QueryStatsPanel } from './QueryStatsPanel'
+import { TaskTemplatesDialog } from './TaskTemplatesDialog'
 import { AggregatePanel } from './AggregatePanel'
 import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './ExplainPlanView'
 import { type PlaceholderValues } from './placeholders'
@@ -260,6 +262,7 @@ export function QueryTabView({
   ensureWritable,
   onSchemaChanged,
 }: QueryTabViewProps) {
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const { dragging: sqlDragging, dropProps } = useSqlFileDrop({
     onSql: (text) => setSql(text),
     onError,
@@ -376,6 +379,7 @@ export function QueryTabView({
               { id: 'peek', label: t('development.database.query.peek_title'), icon: <Table2 size={13} />, onSelect: () => { setMoreOpen(false); setPeekOpen(true) } },
               { id: 'format', label: t('development.database.query.format'), icon: <Wand2 size={13} />, onSelect: () => { setMoreOpen(false); void format() } },
               { id: 'snippets', label: t('development.database.snippets.title'), icon: <Blocks size={13} />, onSelect: () => { setMoreOpen(false); setSnippetsOpen(true) } },
+              { id: 'tasks', label: t('development.database.tasks.title'), icon: <ListTodo size={13} />, onSelect: () => { setMoreOpen(false); setTemplatesOpen(true) } },
               { id: 'clear', label: t('development.database.query.clear_results'), icon: <Eraser size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); clearResults() } },
               { id: 'history', label: t('development.database.query.history'), icon: <History size={13} />, separatorBefore: true, onSelect: () => { setMoreOpen(false); setHistoryOpen(true) } },
               { id: 'saved', label: t('development.database.query.saved_queries'), icon: <Bookmark size={13} />, onSelect: () => { setMoreOpen(false); setSavedOpen(true) } },
@@ -650,6 +654,15 @@ export function QueryTabView({
         historyLimited={historyLimited}
         setHistoryLimited={setHistoryLimited}
         saveHistoryLimit={saveHistoryLimit}
+      />
+
+      <TaskTemplatesDialog
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        sql={sql}
+        connectionId={connectionId}
+        onLoad={setSql}
+        onRun={async (nextSql) => { setSql(nextSql); await execute(nextSql) }}
       />
 
       <DatabaseDumpDialog
