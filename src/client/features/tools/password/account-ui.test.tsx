@@ -383,7 +383,7 @@ describe('AccountForm', () => {
     expect(host.querySelector('[data-testid="account-form-empty"]')).not.toBeNull()
   })
 
-  it('renders details, supports anti-touch lock/unlock, password toggle, and copy', async () => {
+  it('renders details, switches between editing and read-only, toggles password, and copies', async () => {
     act(() => {
       root.render(createElement(AccountForm))
     })
@@ -399,11 +399,17 @@ describe('AccountForm', () => {
     expect(passwordInput.value).toBe('Password123!')
     expect(passwordInput.type).toBe('password')
 
-    // Existing content defaults to locked
+    // Existing content opens in editing mode (anti-touch lock is opt-in via the toggle)
+    expect(titleInput.disabled).toBe(false)
+
+    // Toggle read-only
+    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
+    act(() => {
+      lockBtn.click()
+    })
     expect(titleInput.disabled).toBe(true)
 
-    // Unlock anti-touch
-    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
+    // Toggle back to editing
     act(() => {
       lockBtn.click()
     })
@@ -438,12 +444,6 @@ describe('AccountForm', () => {
       root.render(createElement(AccountForm))
     })
 
-    // Unlock
-    const lockBtn = host.querySelector<HTMLButtonElement>('[data-testid="form-lock-btn"]')!
-    act(() => {
-      lockBtn.click()
-    })
-
     const titleInput = host.querySelector<HTMLInputElement>('[data-testid="input-title"]')!
 
     act(() => {
@@ -458,9 +458,11 @@ describe('AccountForm', () => {
       await delay(350)
     })
 
-    expect(updateSpy).toHaveBeenCalledWith('acc-1', expect.objectContaining({
-      title: 'GitHub Enterprise',
-    }))
+    expect(updateSpy).toHaveBeenCalledWith(
+      'acc-1',
+      expect.objectContaining({ title: 'GitHub Enterprise' }),
+      undefined,
+    )
   })
 
   it('opens URL and copies password on website link button click', async () => {

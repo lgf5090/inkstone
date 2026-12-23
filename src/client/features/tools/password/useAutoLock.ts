@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { usePasswordVaultStore } from './store'
+import { flushPendingPasswordSaves } from './utils/pending-save'
 
 export const DEFAULT_AUTO_LOCK_TIMEOUT = 5 * 60 * 1000 // 5 minutes
 
@@ -27,10 +28,17 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
       return
     }
 
+    // Flush the debounced editor save with the key still present, then drop the key.
+    const lockAfterFlush = () => {
+      void flushPendingPasswordSaves().finally(() => {
+        lock()
+      })
+    }
+
     const arm = () => {
       if (timerRef.current) clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => {
-        lock()
+        lockAfterFlush()
       }, timeoutMs)
     }
 
@@ -43,7 +51,7 @@ export function useAutoLock(timeoutMs = DEFAULT_AUTO_LOCK_TIMEOUT) {
       if (blurTimeRef.current) {
         const elapsed = Date.now() - blurTimeRef.current
         if (elapsed >= timeoutMs) {
-          lock()
+          lockAfterFlush()
         }
       }
       if (timerRef.current) {

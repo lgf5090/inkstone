@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Button, Spinner } from '../../../components/primitives'
 import { useToolsStore } from '../store'
 import { usePasswordVaultStore } from './store'
 import { Door } from './Door'
@@ -16,11 +17,13 @@ import { ExportModal } from './ExportModal'
 import { ImportModal } from './ImportModal'
 import { BackupSettingsModal } from './BackupSettingsModal'
 import { clearClipboardSecret } from './utils/clipboard'
+import { t } from '../../../lib/i18n'
 
 export function PasswordApp() {
   const activePasswordView = useToolsStore((s) => s.activePasswordView)
   const isUnlocked = usePasswordVaultStore((s) => s.isUnlocked)
   const vaultState = usePasswordVaultStore((s) => s.vaultState)
+  const vaultStateError = usePasswordVaultStore((s) => s.vaultStateError)
   const checkVaultAndAutoUnlock = usePasswordVaultStore((s) => s.checkVaultAndAutoUnlock)
 
   // Store modal states
@@ -83,7 +86,46 @@ export function PasswordApp() {
   }
 
   if (!isUnlocked) {
-    if (vaultState && !vaultState.hasVault) {
+    if (vaultState === null) {
+      if (vaultStateError) {
+        return (
+          <div
+            data-testid="password-app-root"
+            className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden bg-[var(--bg-base)] p-6 text-center"
+          >
+            <div
+              data-testid="password-app-load-error"
+              role="alert"
+              className="max-w-sm space-y-3"
+            >
+              <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">
+                {t('tools.password.common.vault_state_failed')}
+              </p>
+              <Button variant="primary" onClick={() => void checkVaultAndAutoUnlock()}>
+                {t('tools.password.common.retry')}
+              </Button>
+            </div>
+          </div>
+        )
+      }
+      return (
+        <div
+          data-testid="password-app-root"
+          className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-base)]"
+        >
+          <div
+            data-testid="password-app-loading"
+            role="status"
+            className="flex flex-1 items-center justify-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]"
+          >
+            <Spinner size={16} />
+            <span>{t('tools.password.common.loading')}</span>
+          </div>
+        </div>
+      )
+    }
+
+    if (!vaultState.hasVault) {
       return (
         <div
           data-testid="password-app-root"

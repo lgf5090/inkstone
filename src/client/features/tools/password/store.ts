@@ -98,6 +98,9 @@ function lockedState(state: PasswordVaultStore): Partial<PasswordVaultStore> {
     decryptedAccounts: {},
     nextAccountsCursor: null,
     accountsLoaded: false,
+    isLoadingMoreAccounts: false,
+    accountsLoading: false,
+    accountsError: false,
   }
 }
 
@@ -127,8 +130,15 @@ export type PasswordViewMode =
   | 'batch_operations'
   | 'health'
 
+export interface UpdateAccountOptions {
+  /** Skip the optimistic version check after the reader chose to keep their own copy. */
+  force?: boolean
+}
+
 export interface PasswordVaultStore {
   vaultState: PasswordVaultState | null
+  vaultStateLoading: boolean
+  vaultStateError: boolean
   /** Server-side preferences; `autoLockMinutes` is what the auto-lock timer actually uses. */
   settings: PasswordSettings | null
   isUnlocked: boolean
@@ -148,6 +158,8 @@ export interface PasswordVaultStore {
    */
   accountsLoaded: boolean
   isLoadingMoreAccounts: boolean
+  accountsLoading: boolean
+  accountsError: boolean
   /**
    * Bumped by every unlock, lock and wipe. Async work captures it before awaiting and refuses to
    * write back when it moved, so a stale response cannot repopulate a locked vault or overwrite a
@@ -183,7 +195,12 @@ export interface PasswordVaultStore {
 
   // CRUD
   createAccount: (data: Partial<DecryptedAccount> & { groupId: string }) => Promise<PasswordAccount>
-  updateAccount: (id: string, data: Partial<DecryptedAccount>) => Promise<PasswordAccount>
+  updateAccount: (
+    id: string,
+    data: Partial<DecryptedAccount>,
+    options?: UpdateAccountOptions,
+  ) => Promise<PasswordAccount>
+  reloadAccount: (id: string) => Promise<DecryptedAccount | null>
   deleteAccount: (id: string) => Promise<void>
   toggleFavorite: (id: string) => Promise<void>
 
@@ -289,6 +306,8 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
 
 export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   vaultState: null,
+  vaultStateLoading: false,
+  vaultStateError: false,
   settings: null,
   isUnlocked: false,
   keyIV: null,
@@ -302,6 +321,8 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   nextAccountsCursor: null,
   accountsLoaded: false,
   isLoadingMoreAccounts: false,
+  accountsLoading: false,
+  accountsError: false,
   keyEpoch: 0,
 
   isSettingOpen: false,
@@ -315,17 +336,19 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   targetGroupForExportImport: null,
 
   checkVaultAndAutoUnlock: async () => {
+    set({ vaultStateLoading: true, vaultStateError: false })
     try {
       const state = await passwordApi.getVaultState()
-      set({ vaultState: state })
+      set({ vaultState: state, vaultStateLoading: false })
 
       if (!state.hasVault) {
         set({ isSettingOpen: true, isUnlocked: false })
       }
     } catch (error) {
-      // `vaultState` stays null, so the pane keeps its loading branch — the honest answer when the
-      // server could not be asked. Log the failure so it is not silent in the console.
+      // `vaultState` stays null, so the pane shows the retryable error branch instead of guessing
+      // whether the vault exists. Log the failure so it is not silent in the console.
       console.warn('password: vault state check failed', error)
+      set({ vaultStateLoading: false, vaultStateError: true })
     }
   },
 
@@ -400,6 +423,8 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedGroupId: null,
       nextAccountsCursor: null,
       accountsLoaded: false,
+      accountsLoading: false,
+      accountsError: false,
     }))
   },
 
@@ -410,6 +435,8 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     set((state) => ({
       keyEpoch: state.keyEpoch + 1,
       vaultState: null,
+      vaultStateLoading: false,
+      vaultStateError: false,
       isUnlocked: false,
       keyIV: null,
       groups: [],
@@ -420,6 +447,8 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedGroupId: null,
       nextAccountsCursor: null,
       accountsLoaded: false,
+      accountsLoading: false,
+      accountsError: false,
       isSettingOpen: false,
       isResetOpen: false,
       isRecoverOpen: false,
@@ -436,6 +465,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     const { keyIV, keyEpoch } = get()
     if (!keyIV) return
 
+    set({ accountsLoading: true, accountsError: false })
     try {
       // The first page is what the list needs to paint. Everything else (counts, search, health,
       // batch selection) asks for the rest through `ensureAllAccounts`, which keeps a 10,000-row
@@ -463,6 +493,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         decryptedAccounts: decryptedMap,
         nextAccountsCursor: page.nextCursor,
         accountsLoaded: true,
+        accountsError: false,
         selectedGroupId: get().selectedGroupId || (groups[0]?.id ?? null),
       })
 
@@ -470,9 +501,12 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       // batch selection, export, drag reorder, a group or favourites view) ask for it explicitly
       // through `ensureAllAccounts`; unlocking a 10,000-row vault must not decrypt all of it first.
     } catch (error) {
-      // Best effort: the vault stays on whatever it showed before and the next refresh retries, but
-      // the failure is logged instead of being swallowed silently.
+      // The list surfaces a retry banner instead of pretending an empty vault. Keep whatever rows
+      // were already loaded so a background refresh failure does not blank the screen.
       console.warn('password: refresh failed', error)
+      if (get().keyEpoch === keyEpoch) set({ accountsError: true })
+    } finally {
+      if (get().keyEpoch === keyEpoch) set({ accountsLoading: false })
     }
   },
 
@@ -614,15 +648,16 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     return created
   },
 
-  updateAccount: async (id, data) => {
+  updateAccount: async (id, data, options) => {
     const { keyIV, keyEpoch, accounts } = get()
     if (!keyIV) throw new Error('Vault is locked')
 
     const encryptedUpdates: Partial<PasswordAccount> & { expectedUpdatedAt?: number } = {}
     // The version the editor last saw: a second tab that wrote in the meantime gets a conflict
-    // instead of being silently overwritten.
+    // instead of being silently overwritten. A reader who resolved the conflict with "keep mine"
+    // drops the precondition so the server takes the version on screen.
     const known = accounts.find((account) => account.id === id)
-    if (known) encryptedUpdates.expectedUpdatedAt = known.updatedAt
+    if (known && !options?.force) encryptedUpdates.expectedUpdatedAt = known.updatedAt
     if (data.groupId !== undefined) encryptedUpdates.groupId = data.groupId
     if (data.title !== undefined) encryptedUpdates.title = encryptValue(keyIV, data.title, sealedAad(id, 'title'))
     if (data.username !== undefined) encryptedUpdates.username = encryptValue(keyIV, data.username, sealedAad(id, 'username'))
@@ -663,6 +698,26 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     })
 
     return updated
+  },
+
+  reloadAccount: async (id) => {
+    const { keyIV, keyEpoch } = get()
+    if (!keyIV) return null
+    const all = await passwordApi.getAccounts()
+    if (get().keyEpoch !== keyEpoch) return null
+    const stored = all.find((account) => account.id === id)
+    if (!stored) return null
+    const decrypted = decryptAccount(stored, keyIV)
+    set((state) => {
+      const known = state.accounts.some((account) => account.id === id)
+      return {
+        accounts: known
+          ? state.accounts.map((account) => (account.id === id ? stored : account))
+          : [...state.accounts, stored],
+        decryptedAccounts: { ...state.decryptedAccounts, [id]: decrypted },
+      }
+    })
+    return decrypted
   },
 
   deleteAccount: async (id) => {

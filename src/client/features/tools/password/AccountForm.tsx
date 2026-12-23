@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -7,25 +7,30 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Pencil,
   Share2,
   Sparkles,
   Star,
   Trash2,
-  Unlock,
 } from 'lucide-react'
 import type { DecryptedAccount } from '@shared/tools/password/types'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { Empty } from '../../../components/feedback'
-import { IconButton, Spinner } from '../../../components/primitives'
-import { Input, Textarea } from '../../../components/form'
+import { Button, IconButton, Spinner } from '../../../components/primitives'
+import { Input, Select, Textarea } from '../../../components/form'
 import { Tooltip, confirm } from '../../../components/overlay'
 import { PasswordStrengthIndicator } from '../../../components/password-strength'
 import { TotpCodeLine } from './TotpCodeLine'
 import { usePasswordVaultStore } from './store'
+import { PasswordApiError } from './api'
 import { copySecret } from './utils/clipboard'
 import { FaviconAvatar } from './FaviconAvatar'
+import { AccountConflictDialog } from './AccountConflictDialog'
+import { passwordErrorMessage } from './utils/password-error'
+import { registerPendingSaveFlusher } from './utils/pending-save'
+import { flattenGroupOptions } from './utils/group-options'
 
 export interface AccountFormProps {
   onBack?: () => void
@@ -41,6 +46,7 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
   const createAccount = usePasswordVaultStore((s) => s.createAccount)
   const selectedGroupId = usePasswordVaultStore((s) => s.selectedGroupId)
   const groups = usePasswordVaultStore((s) => s.groups)
+  const reloadAccount = usePasswordVaultStore((s) => s.reloadAccount)
   const openGeneratorModal = usePasswordVaultStore((s) => s.openGeneratorModal)
 
   const activeAccount: DecryptedAccount | undefined = selectedAccountId
@@ -48,37 +54,93 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
     : undefined
 
   const [formData, setFormData] = useState<DecryptedAccount | null>(null)
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [saveStatus, setSaveStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'conflict' | 'error'
+  >('idle')
   const [showPassword, setShowPassword] = useState(false)
-  const [isLocked, setIsLocked] = useState(false)
+  // Existing rows open in edit mode: an "anti-touch" lock that hid every field by default looked
+  // like a broken read-only form. The lock button is now an explicit read-only switch.
+  const [isEditing, setIsEditing] = useState(true)
+  const [conflictOpen, setConflictOpen] = useState(false)
+  const [conflictSaving, setConflictSaving] = useState(false)
 
   const saveTimerRef = useRef<number | null>(null)
   const latestDataRef = useRef<DecryptedAccount | null>(null)
+  const flushRef = useRef<() => Promise<void>>(async () => undefined)
+  const conflictRef = useRef(false)
 
-  // The debounce is the only copy of the last few keystrokes: unmounting or switching accounts
-  // inside the 300 ms window used to throw them away. Both paths now write them out first.
-  const flushPendingSave = () => {
+  const groupOptions = useMemo(() => flattenGroupOptions(groups), [groups])
+
+  const buildPayload = (data: DecryptedAccount) => ({
+    groupId: data.groupId,
+    title: data.title,
+    username: data.username,
+    password: data.password,
+    link: data.link,
+    remark: data.remark,
+    totpSecret: data.totpSecret,
+  })
+
+  const accountText = (data: DecryptedAccount) =>
+    [
+      `[${data.title || t('tools.password.account.title')}]`,
+      data.username ? `${t('tools.password.account.username')}: ${data.username}` : '',
+      data.password ? `${t('tools.password.account.password')}: ${data.password}` : '',
+      data.totpSecret ? `${t('tools.password.account.totp')}: ${data.totpSecret}` : '',
+      data.link ? `${t('tools.password.account.link')}: ${data.link}` : '',
+      data.remark ? `${t('tools.password.account.remark')}:\n${data.remark}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+  const handleConflict = () => {
+    conflictRef.current = true
+    setSaveStatus('conflict')
+    setConflictOpen(true)
+  }
+
+  const runSave = async (data: DecryptedAccount, force = false): Promise<boolean> => {
+    setSaveStatus('saving')
+    try {
+      await updateAccount(data.id, buildPayload(data), force ? { force: true } : undefined)
+      conflictRef.current = false
+      setConflictOpen(false)
+      setSaveStatus('saved')
+      return true
+    } catch (err) {
+      if (err instanceof PasswordApiError && (err.status === 409 || err.code === 'conflict')) {
+        handleConflict()
+        return false
+      }
+      setSaveStatus('error')
+      useUi.getState().toast({
+        title: passwordErrorMessage(err, 'common.save_failed'),
+        tone: 'danger',
+      })
+      return false
+    }
+  }
+
+  // The debounce is the only copy of the last few keystrokes: unmounting, switching accounts,
+  // hiding the page or an auto-lock inside the 300 ms window all write them out first.
+  const flushPendingSave = async (): Promise<void> => {
     if (!saveTimerRef.current) return
     window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = null
 
     const pending = latestDataRef.current
-    if (!pending) return
-    void updateAccount(pending.id, {
-      title: pending.title,
-      username: pending.username,
-      password: pending.password,
-      link: pending.link,
-      remark: pending.remark,
-      totpSecret: pending.totpSecret,
-    }).catch(() => {
-      useUi.getState().toast({ title: t('common.save_failed'), tone: 'danger' })
-    })
+    // A conflicted editor stays paused until the reader explicitly picks a resolution.
+    if (!pending || conflictRef.current) return
+    await runSave(pending)
   }
+  flushRef.current = flushPendingSave
 
   // Sync state when selected account changes
   useEffect(() => {
-    flushPendingSave()
+    void flushRef.current()
+    conflictRef.current = false
+    setConflictOpen(false)
+    setConflictSaving(false)
 
     if (!activeAccount) {
       setFormData(null)
@@ -90,20 +152,24 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
     latestDataRef.current = activeAccount
     setSaveStatus('idle')
     setShowPassword(false)
-
-    // Default lock anti-touch if account has existing content
-    const hasExistingContent = Boolean(
-      activeAccount.title?.trim() ||
-        activeAccount.username?.trim() ||
-        activeAccount.password?.trim() ||
-        activeAccount.link?.trim(),
-    )
-    setIsLocked(hasExistingContent)
+    setIsEditing(true)
   }, [activeAccount?.id])
 
   useEffect(() => {
+    const unregister = registerPendingSaveFlusher(() => flushRef.current())
+    const flushOnHide = () => {
+      void flushRef.current()
+    }
+    const flushOnVisibility = () => {
+      if (document.visibilityState === 'hidden') void flushRef.current()
+    }
+    window.addEventListener('pagehide', flushOnHide)
+    document.addEventListener('visibilitychange', flushOnVisibility)
     return () => {
-      flushPendingSave()
+      unregister()
+      window.removeEventListener('pagehide', flushOnHide)
+      document.removeEventListener('visibilitychange', flushOnVisibility)
+      void flushRef.current()
     }
   }, [])
 
@@ -111,32 +177,24 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
     latestDataRef.current = dataToSave
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    if (conflictRef.current) {
+      // Keep editing locally while paused: the next resolution saves the latest form contents.
+      setSaveStatus('conflict')
+      return
     }
 
     setSaveStatus('saving')
-    saveTimerRef.current = window.setTimeout(async () => {
-      try {
-        await updateAccount(dataToSave.id, {
-          title: dataToSave.title,
-          username: dataToSave.username,
-          password: dataToSave.password,
-          link: dataToSave.link,
-          remark: dataToSave.remark,
-          totpSecret: dataToSave.totpSecret,
-        })
-        setSaveStatus('saved')
-      } catch {
-        setSaveStatus('idle')
-        useUi.getState().toast({
-          title: t('common.save_failed'),
-          tone: 'danger',
-        })
-      }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null
+      const pending = latestDataRef.current
+      if (pending) void runSave(pending)
     }, 300)
   }
 
   const handleFieldChange = (field: keyof DecryptedAccount, value: string) => {
-    if (isLocked || !formData) return
+    if (!isEditing || !formData) return
     const next = {
       ...formData,
       [field]: value,
@@ -201,18 +259,8 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
 
   const handleShare = async () => {
     if (!formData) return
-    const text = [
-      `[${formData.title || t('tools.password.account.title')}]`,
-      formData.username ? `${t('tools.password.account.username')}: ${formData.username}` : '',
-      formData.password ? `${t('tools.password.account.password')}: ${formData.password}` : '',
-      formData.link ? `${t('tools.password.account.link')}: ${formData.link}` : '',
-      formData.remark ? `${t('tools.password.account.remark')}:\n${formData.remark}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n')
-
     try {
-      await copySecret(text)
+      await copySecret(accountText(formData))
       useUi.getState().toast({
         title: t('tools.password.account.copied'),
         description: t('tools.password.account.share'),
@@ -239,19 +287,95 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
         saveTimerRef.current = null
       }
       latestDataRef.current = null
-      await deleteAccount(formData.id)
-      useUi.getState().toast({
-        title: t('notes.deleted'),
-        tone: 'success',
-      })
+      try {
+        await deleteAccount(formData.id)
+        useUi.getState().toast({
+          title: t('tools.password.account.deleted'),
+          tone: 'success',
+        })
+      } catch (err) {
+        useUi.getState().toast({
+          title: passwordErrorMessage(err, 'common.save_failed'),
+          tone: 'danger',
+        })
+      }
     }
+  }
+
+  const handleConflictReload = async () => {
+    if (!formData) return
+    setConflictSaving(true)
+    try {
+      const latest = await reloadAccount(formData.id)
+      if (!latest) {
+        useUi.getState().toast({ title: t('tools.password.error.not_found'), tone: 'danger' })
+        return
+      }
+      conflictRef.current = false
+      setConflictOpen(false)
+      setFormData(latest)
+      latestDataRef.current = latest
+      setSaveStatus('idle')
+    } catch (err) {
+      useUi.getState().toast({
+        title: passwordErrorMessage(err, 'common.save_failed'),
+        tone: 'danger',
+      })
+    } finally {
+      setConflictSaving(false)
+    }
+  }
+
+  const handleConflictOverwrite = async () => {
+    const current = latestDataRef.current ?? formData
+    if (!current) return
+    setConflictSaving(true)
+    await runSave(current, true)
+    setConflictSaving(false)
+  }
+
+  const handleConflictCopy = async () => {
+    const current = latestDataRef.current ?? formData
+    if (!current) return
+    try {
+      await copySecret(accountText(current))
+      useUi.getState().toast({ title: t('tools.password.account.copied'), tone: 'success' })
+    } catch {
+      useUi.getState().toast({ title: t('preview.could_not_copy'), tone: 'danger' })
+    }
+  }
+
+  const handleRetrySave = () => {
+    if (!formData) return
+    latestDataRef.current = formData
+    void runSave(formData)
   }
 
   // Keyboard shortcuts (Ctrl/Cmd + U, Ctrl/Cmd + P, Ctrl/Cmd + N)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey
-      if (!isMod) return
+      if (!isMod || e.shiftKey || e.altKey || e.isComposing) return
+
+      const target = e.target as HTMLElement | null
+      const editable =
+        target !== null &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      const state = usePasswordVaultStore.getState()
+      const modalOpen =
+        state.isSettingOpen ||
+        state.isResetOpen ||
+        state.isRecoverOpen ||
+        state.isGeneratorModalOpen ||
+        state.isBatchOperationsOpen ||
+        state.isExportModalOpen ||
+        state.isImportModalOpen ||
+        state.isBackupSettingsOpen ||
+        document.querySelector('[role="dialog"][aria-modal="true"]') !== null
+      if (editable || modalOpen) return
 
       const key = e.key.toLowerCase()
       if (key === 'u') {
@@ -279,7 +403,7 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
           remark: '',
         }).catch((err: unknown) => {
           useUi.getState().toast({
-            title: err instanceof Error ? err.message : t('common.save_failed'),
+            title: passwordErrorMessage(err, 'common.save_failed'),
             tone: 'danger',
           })
         })
@@ -331,27 +455,27 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
             </Tooltip>
           )}
 
-          {/* Anti-touch Lock / Unlock Switch */}
+          {/* Read-only / editing switch */}
           <Tooltip
             label={
-              isLocked
-                ? t('tools.password.account.unlocked')
-                : t('tools.password.account.locked')
+              isEditing
+                ? t('tools.password.account.lock_editing')
+                : t('tools.password.account.edit')
             }
           >
             <IconButton
               label={
-                isLocked
-                  ? t('tools.password.account.unlocked')
-                  : t('tools.password.account.locked')
+                isEditing
+                  ? t('tools.password.account.lock_editing')
+                  : t('tools.password.account.edit')
               }
               size="sm"
-              variant={isLocked ? 'secondary' : 'primary'}
-              active={!isLocked}
-              onClick={() => setIsLocked(!isLocked)}
+              variant={isEditing ? 'secondary' : 'primary'}
+              active={!isEditing}
+              onClick={() => setIsEditing((editing) => !editing)}
               data-testid="form-lock-btn"
             >
-              {isLocked ? <Lock size={15} /> : <Unlock size={15} />}
+              {isEditing ? <Lock size={15} /> : <Pencil size={15} />}
             </IconButton>
           </Tooltip>
 
@@ -368,6 +492,16 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
                 <Check size={12} className="text-[var(--success)]" />
                 <span>{t('tools.password.common.saved')}</span>
               </>
+            )}
+            {saveStatus === 'conflict' && (
+              <span className="text-[var(--warning)]">
+                {t('tools.password.account.save_status_conflict')}
+              </span>
+            )}
+            {saveStatus === 'error' && (
+              <span className="text-[var(--danger)]">
+                {t('tools.password.account.save_status_error')}
+              </span>
             )}
           </div>
         </div>
@@ -390,8 +524,15 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
               size="sm"
               variant="ghost"
               onClick={async () => {
-                await toggleFavorite(formData.id)
-                setFormData((prev) => (prev ? { ...prev, isFavorite: !prev.isFavorite } : null))
+                try {
+                  await toggleFavorite(formData.id)
+                  setFormData((prev) => (prev ? { ...prev, isFavorite: !prev.isFavorite } : null))
+                } catch (err) {
+                  useUi.getState().toast({
+                    title: passwordErrorMessage(err, 'common.save_failed'),
+                    tone: 'danger',
+                  })
+                }
               }}
               data-testid="form-favorite-btn"
             >
@@ -443,6 +584,18 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
               {t('tools.password.account.decrypt_unreadable')}
             </p>
           )}
+          {saveStatus === 'error' && (
+            <div
+              data-testid="account-save-error"
+              role="alert"
+              className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] bg-[var(--danger-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]"
+            >
+              <span>{t('tools.password.account.save_failed_banner')}</span>
+              <Button size="sm" variant="secondary" onClick={handleRetrySave}>
+                {t('tools.password.account.retry_save')}
+              </Button>
+            </div>
+          )}
           {/* Title Header with Favicon */}
           <div className="flex items-center gap-3">
             <FaviconAvatar
@@ -451,12 +604,16 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
               size={44}
             />
             <div className="flex-1 min-w-0">
-              <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+              <label
+                htmlFor="account-title-input"
+                className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+              >
                 {t('tools.password.account.title')}
               </label>
               <Input
+                id="account-title-input"
                 value={formData.title}
-                disabled={isLocked}
+                disabled={!isEditing}
                 onChange={(e: ChangeEvent<HTMLInputElement>) =>
                   handleFieldChange('title', e.target.value)
                 }
@@ -467,16 +624,45 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
             </div>
           </div>
 
+          {/* Group selector: the mobile sidebar hides the drag-and-drop target */}
+          <div>
+            <label
+              htmlFor="account-group-select"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
+              {t('tools.password.account.group')}
+            </label>
+            <Select
+              id="account-group-select"
+              value={formData.groupId}
+              disabled={!isEditing || groupOptions.length === 0}
+              onChange={(e) => handleFieldChange('groupId', e.target.value)}
+              wrapperClassName="w-full"
+              data-testid="input-group"
+            >
+              {groupOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {'\u3000'.repeat(option.depth - 1)}
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+
           {/* Username */}
           <div>
-            <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="account-username-input"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
               {t('tools.password.account.username')}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <Input
+                  id="account-username-input"
                   value={formData.username}
-                  disabled={isLocked}
+                  disabled={!isEditing}
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange('username', e.target.value)
                   }
@@ -500,18 +686,22 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
 
           {/* Password */}
           <div>
-            <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="account-password-input"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
               {t('tools.password.account.password')}
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
                 <Input
+                  id="account-password-input"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="off"
                   spellCheck={false}
                   aria-label={t('tools.password.account.password')}
                   value={formData.password}
-                  disabled={isLocked}
+                  disabled={!isEditing}
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange('password', e.target.value)
                   }
@@ -548,7 +738,7 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
                   label={t('tools.password.generator.title')}
                   size="md"
                   variant="secondary"
-                  disabled={isLocked}
+                  disabled={!isEditing}
                   onClick={() => openGeneratorModal()}
                   data-testid="form-generator-btn"
                 >
@@ -563,12 +753,16 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
 
           {/* TOTP secret and its live code */}
           <div>
-            <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="account-totp-input"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
               {t('tools.password.account.totp')}
             </label>
             <Input
+              id="account-totp-input"
               value={formData.totpSecret ?? ''}
-              disabled={isLocked}
+              disabled={!isEditing}
               onChange={(e: ChangeEvent<HTMLInputElement>) =>
                 handleFieldChange('totpSecret', e.target.value)
               }
@@ -592,14 +786,18 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
 
           {/* Website Link */}
           <div>
-            <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="account-link-input"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
               {t('tools.password.account.link')}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex-1 min-w-0">
                 <Input
+                  id="account-link-input"
                   value={formData.link}
-                  disabled={isLocked}
+                  disabled={!isEditing}
                   onChange={(e: ChangeEvent<HTMLInputElement>) =>
                     handleFieldChange('link', e.target.value)
                   }
@@ -624,13 +822,17 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
 
           {/* Remark / Notes */}
           <div>
-            <label className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1">
+            <label
+              htmlFor="account-remark-input"
+              className="block text-[length:var(--text-11-5)] font-medium text-[var(--text-secondary)] mb-1"
+            >
               {t('tools.password.account.remark')}
             </label>
             <Textarea
+              id="account-remark-input"
               rows={4}
               value={formData.remark}
-              disabled={isLocked}
+              disabled={!isEditing}
               onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
                 handleFieldChange('remark', e.target.value)
               }
@@ -640,6 +842,13 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
           </div>
         </div>
       </div>
+      <AccountConflictDialog
+        open={conflictOpen}
+        saving={conflictSaving}
+        onReload={() => void handleConflictReload()}
+        onOverwrite={() => void handleConflictOverwrite()}
+        onCopy={() => void handleConflictCopy()}
+      />
     </div>
   )
 }
