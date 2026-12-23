@@ -10,6 +10,7 @@ import { parseCSV, type ParsedCsvAccount } from '@shared/tools/password/csv-pars
 import { encryptValue } from './crypto'
 import { passwordApi } from './api'
 import type { PasswordGroup } from '@shared/tools/password/types'
+import { MAX_IMPORT_ACCOUNTS, MAX_IMPORT_BYTES } from '@shared/tools/password/types'
 
 export interface ImportModalProps {
   open?: boolean
@@ -29,7 +30,11 @@ const IMPORT_TXT_VOCABULARY = {
   LINK_KEY2: '链接',
   REMARK_KEY1: '备注',
   REMARK_KEY2: '说明',
+  TOTP_KEY1: 'TOTP',
+  TOTP_KEY2: '验证码',
 }
+
+const TXT_SEPARATOR = /\n\s*[-=]{3,}\s*\n/
 
 export function parseImportData(text: string): ParsedCsvAccount[] {
   if (!text || !text.trim()) return []
@@ -42,25 +47,62 @@ export function parseImportData(text: string): ParsedCsvAccount[] {
     text.includes('Title:') ||
     text.includes('Username:')
   ) {
-    const blocks = text.split(/[-=]{3,}|\n\s*\n/)
+    const normalized = text.replace(/\r\n?/g, '\n')
+    // Exported blocks are separated by a dashed line. Pasted TXT without one still splits on blank
+    // lines, but a remark containing a blank line stays intact when the separator is present.
+    const blocks = TXT_SEPARATOR.test(normalized)
+      ? normalized.split(TXT_SEPARATOR)
+      : normalized.split(/\n\s*\n/)
     const results: ParsedCsvAccount[] = []
 
     for (const block of blocks) {
-      const lines = block.split('\n')
-      const acc: ParsedCsvAccount = { title: '', username: '', password: '', link: '', remark: '' }
+      const lines = block.replace(/^\n+|\n+$/g, '').split('\n')
+      let title = ''
+      let username = ''
+      let password = ''
+      let link = ''
+      let remark = ''
+      let totp = ''
+      let lastField: 'title' | 'username' | 'password' | 'link' | 'remark' | 'totp' | null = null
       for (const line of lines) {
         const colonIdx = line.indexOf(':')
-        if (colonIdx === -1) continue
-        const k = line.substring(0, colonIdx).trim()
-        const v = line.substring(colonIdx + 1).trim()
-        if (k.includes(IMPORT_TXT_VOCABULARY.TITLE_KEY) || /title/i.test(k)) acc.title = v
-        else if (k.includes(IMPORT_TXT_VOCABULARY.USER_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.USER_KEY2) || /user|account/i.test(k)) acc.username = v
-        else if (k.includes(IMPORT_TXT_VOCABULARY.PASS_KEY) || /pass|pwd/i.test(k)) acc.password = v
-        else if (k.includes(IMPORT_TXT_VOCABULARY.LINK_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.LINK_KEY2) || /url|link/i.test(k)) acc.link = v
-        else if (k.includes(IMPORT_TXT_VOCABULARY.REMARK_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.REMARK_KEY2) || /remark|note/i.test(k)) acc.remark = v
+        const k = colonIdx === -1 ? '' : line.substring(0, colonIdx).trim()
+        const v = colonIdx === -1 ? '' : line.substring(colonIdx + 1).trim()
+        if (k.includes(IMPORT_TXT_VOCABULARY.TITLE_KEY) || /title/i.test(k)) {
+          title = v
+          lastField = 'title'
+        } else if (k.includes(IMPORT_TXT_VOCABULARY.USER_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.USER_KEY2) || /user|account/i.test(k)) {
+          username = v
+          lastField = 'username'
+        } else if (k.includes(IMPORT_TXT_VOCABULARY.PASS_KEY) || /pass|pwd/i.test(k)) {
+          password = v
+          lastField = 'password'
+        } else if (k.includes(IMPORT_TXT_VOCABULARY.LINK_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.LINK_KEY2) || /url|link/i.test(k)) {
+          link = v
+          lastField = 'link'
+        } else if (k.includes(IMPORT_TXT_VOCABULARY.TOTP_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.TOTP_KEY2) || /totp|2fa|otp/i.test(k)) {
+          totp = v
+          lastField = 'totp'
+        } else if (k.includes(IMPORT_TXT_VOCABULARY.REMARK_KEY1) || k.includes(IMPORT_TXT_VOCABULARY.REMARK_KEY2) || /remark|note/i.test(k)) {
+          remark = v
+          lastField = 'remark'
+        } else if (lastField === 'remark') {
+          // Continuation of a multiline remark (or a remark line that itself contains a colon).
+          remark = remark ? `${remark}\n${line}` : line
+        } else if (lastField === 'link' && line.trim()) {
+          // Wrapped long URLs are joined without inserting a space.
+          link += line.trim()
+        }
       }
-      if (acc.title || acc.username || acc.password || acc.link) {
-        results.push(acc)
+      if (title || username || password || link) {
+        results.push({
+          title,
+          username,
+          password,
+          link,
+          remark,
+          ...(totp ? { totp } : {}),
+        })
       }
     }
 
@@ -82,6 +124,7 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
   const selectedGroupId = usePasswordVaultStore((s) => s.selectedGroupId)
   const keyIV = usePasswordVaultStore((s) => s.keyIV)
   const refreshData = usePasswordVaultStore((s) => s.refreshData)
+  const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
 
   const isVisible = open !== undefined ? open : storeIsOpen
   const handleClose = onClose || storeClose
@@ -100,6 +143,11 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
   const handleTextChange = (text: string) => {
     setRawText(text)
     setErrorMsg('')
+    if (text.length > MAX_IMPORT_BYTES) {
+      setParsedData([])
+      setErrorMsg(t('tools.password.import.file_too_large'))
+      return
+    }
     const parsed = parseImportData(text)
     setParsedData(parsed)
   }
@@ -108,6 +156,12 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
     if (!file) return
     setFileName(file.name)
     setErrorMsg('')
+    if (file.size > MAX_IMPORT_BYTES) {
+      setRawText('')
+      setParsedData([])
+      setErrorMsg(t('tools.password.import.file_too_large'))
+      return
+    }
     try {
       const text = await file.text()
       handleTextChange(text)
@@ -158,32 +212,82 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
 
     setIsSubmitting(true)
     setErrorMsg('')
+    let done = 0
     try {
-      const payload = parsedData.map((acc, index) => {
-        const id = crypto.randomUUID()
-        return {
-          id,
-          groupId: targetGroupId,
-          title: acc.title ? encryptValue(keyIV, acc.title, `title:${id}`) : '',
-          username: acc.username ? encryptValue(keyIV, acc.username, `username:${id}`) : '',
-          password: acc.password ? encryptValue(keyIV, acc.password, `password:${id}`) : '',
-          link: acc.link ? encryptValue(keyIV, acc.link, `link:${id}`) : '',
-          remark: acc.remark ? encryptValue(keyIV, acc.remark, `remark:${id}`) : '',
-          isFavorite: false,
-          sort: index,
+      await ensureAllAccounts()
+      const snapshot = usePasswordVaultStore.getState()
+      const duplicateKey = (row: { title: string; username: string; link: string }) =>
+        `${row.title.toLowerCase()}\u0000${row.username.toLowerCase()}\u0000${row.link.toLowerCase()}`
+      const seen = new Set<string>()
+      for (const account of snapshot.accounts) {
+        const dec = snapshot.decryptedAccounts[account.id]
+        if (!dec || dec.decryptUnreadable) continue
+        seen.add(duplicateKey(dec))
+      }
+      const unique: ParsedCsvAccount[] = []
+      let skipped = 0
+      for (const acc of parsedData) {
+        const key = duplicateKey(acc)
+        if (seen.has(key)) {
+          skipped += 1
+          continue
         }
-      })
+        seen.add(key)
+        unique.push(acc)
+      }
+      if (unique.length === 0) {
+        setErrorMsg(t('tools.password.import.all_duplicates'))
+        return
+      }
 
-      await passwordApi.batchImportAccounts(targetGroupId, payload)
+      const nextSort =
+        snapshot.accounts.reduce((max, account) => Math.max(max, account.sort), -1) + 1
+      let processed = 0
+      for (let offset = 0; offset < unique.length; offset += MAX_IMPORT_ACCOUNTS) {
+        const chunk = unique.slice(offset, offset + MAX_IMPORT_ACCOUNTS)
+        const payload = chunk.map((acc, index) => {
+          const id = crypto.randomUUID()
+          return {
+            id,
+            groupId: targetGroupId,
+            title: acc.title ? encryptValue(keyIV, acc.title, `title:${id}`) : '',
+            username: acc.username ? encryptValue(keyIV, acc.username, `username:${id}`) : '',
+            password: acc.password ? encryptValue(keyIV, acc.password, `password:${id}`) : '',
+            link: acc.link ? encryptValue(keyIV, acc.link, `link:${id}`) : '',
+            remark: acc.remark ? encryptValue(keyIV, acc.remark, `remark:${id}`) : '',
+            totpSecret: acc.totp ? encryptValue(keyIV, acc.totp, `totpSecret:${id}`) : '',
+            isFavorite: false,
+            sort: nextSort + offset + index,
+          }
+        })
+        await passwordApi.batchImportAccounts(targetGroupId, payload)
+        processed += chunk.length
+        done = processed
+      }
       await refreshData()
 
       toast({
-        title: t('tools.password.import.success', { count: parsedData.length }),
+        title: t('tools.password.import.success', { count: unique.length }),
         tone: 'success',
       })
+      if (skipped > 0) {
+        toast({
+          title: t('tools.password.import.skipped_duplicates', { count: skipped }),
+          tone: 'warning',
+        })
+      }
       handleClose()
-    } catch (err: any) {
-      setErrorMsg(err?.message || t('tools.password.import.failed'))
+    } catch (err) {
+      if (done > 0) {
+        await refreshData().catch((refreshError: unknown) => {
+          console.warn('password: refresh after partial import failed', refreshError)
+        })
+        setErrorMsg(
+          t('tools.password.import.partial_failed', { done: String(done), total: String(parsedData.length) }),
+        )
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : t('tools.password.import.failed'))
+      }
     } finally {
       setIsSubmitting(false)
     }

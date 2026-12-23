@@ -342,6 +342,20 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       const parsed = parseCSV(csvString)
       expect(parsed).toEqual(original)
     })
+
+    it('roundtrips the optional TOTP column', () => {
+      const original = [
+        {
+          title: 'GitHub',
+          username: 'octocat',
+          password: 'gh-pwd',
+          link: 'https://github.com',
+          remark: 'notes',
+          totp: 'JBSWY3DPEHPK3PXP',
+        },
+      ]
+      expect(parseCSV(toCSV(original))).toEqual(original)
+    })
   })
 
   // =========================================================================
@@ -726,6 +740,16 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(parsed[1].title).toBe('OpenAI')
     })
 
+    it('keeps multiline remarks and TOTP when parsing exported TXT blocks', () => {
+      const txt =
+        '标题: GitHub\n用户名: octocat\n密码: pwd\n网址: https://github.com\n备注: line1\nline2: with colon\nTOTP: JBSWY3DPEHPK3PXP\n\n--------------------------------------------------\n\n标题: GitLab\n用户名: dev\n密码: pwd2\n网址: https://gitlab.com\n备注: second'
+      const parsed = parseImportData(txt)
+      expect(parsed).toHaveLength(2)
+      expect(parsed[0].remark).toBe('line1\nline2: with colon')
+      expect(parsed[0].totp).toBe('JBSWY3DPEHPK3PXP')
+      expect(parsed[1].title).toBe('GitLab')
+    })
+
     it('parses pasted CSV data, renders preview, and submits to batchImportAccounts', async () => {
       const onClose = vi.fn()
       const view = renderElement(createElement(ImportModal, { open: true, onClose }))
@@ -733,8 +757,8 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       const textarea = document.querySelector('textarea') as HTMLTextAreaElement
       setInputValue(
         textarea,
-        'title,username,password,link,remark\n' +
-          'Notion,notion_user,notion_pwd,https://notion.so,workspace notes'
+        'title,username,password,link,remark,totp\n' +
+          'Notion,notion_user,notion_pwd,https://notion.so,workspace notes,JBSWY3DPEHPK3PXP'
       )
 
       expect(document.body.textContent).toContain('已识别 1 条记录')
@@ -753,6 +777,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(groupId).toBe('g-root')
       expect(accs).toHaveLength(1)
       expect(accs[0].title).not.toBe('Notion') // encrypted!
+      expect(accs[0].totpSecret).not.toBe('JBSWY3DPEHPK3PXP') // encrypted!
       expect(onClose).toHaveBeenCalled()
       view.unmount()
     })

@@ -139,6 +139,7 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
           password: dec.password,
           link: dec.link,
           remark: dec.remark,
+          totp: dec.totpSecret,
         }
       })
       if (resolvedAccounts.length === 0) {
@@ -152,10 +153,17 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
         content = toCSV(resolvedAccounts)
       } else {
         content = resolvedAccounts
-          .map(
-            (a) =>
-              `${t('tools.password.account.title')}: ${a.title}\n${t('tools.password.account.username')}: ${a.username}\n${t('tools.password.account.password')}: ${a.password}\n${t('tools.password.account.link')}: ${a.link}\n${t('tools.password.account.remark')}: ${a.remark}`
-          )
+          .map((a) => {
+            const lines = [
+              `${t('tools.password.account.title')}: ${a.title}`,
+              `${t('tools.password.account.username')}: ${a.username}`,
+              `${t('tools.password.account.password')}: ${a.password}`,
+              `${t('tools.password.account.link')}: ${a.link}`,
+              `${t('tools.password.account.remark')}: ${a.remark}`,
+            ]
+            if (a.totp) lines.push(`TOTP: ${a.totp}`)
+            return lines.join('\n')
+          })
           .join('\n\n--------------------------------------------------\n\n')
       }
 

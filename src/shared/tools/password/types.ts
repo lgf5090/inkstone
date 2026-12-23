@@ -17,6 +17,12 @@ export const AUTO_LOCK_MAX_MINUTES = 120
 /** Maximum ids one batch write accepts; clients chunk larger selections by this size. */
 export const MAX_BATCH_ACCOUNTS = 200
 
+/** Maximum rows one import batch accepts; clients chunk larger CSV files by this size. */
+export const MAX_IMPORT_ACCOUNTS = 500
+
+/** Largest CSV/TXT import file the reader may load into the browser. */
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024
+
 /** Destructive operations that exchange a fresh master-password proof for a confirmation token. */
 export const CONFIRM_ACTIONS = ['wipe', 'restore-local', 'backup-restore', 'backup-delete'] as const
 export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number]
