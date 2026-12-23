@@ -79,6 +79,20 @@ function seedStore(node: CollectionNode): void {
   })
 }
 
+function scriptBase(context: ScriptContext) {
+  return {
+    variables: context.variables,
+    env: context.environment,
+    globals: context.globals ?? {},
+    logs: [],
+    logsTruncated: false,
+    envSetKeys: [],
+    envUnsetKeys: [],
+    globalSetKeys: [],
+    globalUnsetKeys: [],
+  }
+}
+
 beforeEach(() => {
   apiMock.appendHistory.mockReset().mockResolvedValue({ ok: true })
   apiMock.exchangeOAuthToken.mockReset()
@@ -94,11 +108,11 @@ describe('node pipeline variable precedence', () => {
     const captured: ScriptContext[] = []
     scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => {
       captured.push(context)
-      return { ...context, variables: context.variables, env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
+      return scriptBase(context)
     })
     scriptMock.runTests.mockImplementation(async (_script: string, context: ScriptContext) => {
       captured.push(context)
-      return { results: [], env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
+      return { results: [], ...scriptBase(context) }
     })
 
     const outcome = await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
@@ -133,13 +147,8 @@ describe('pre-script param edits', () => {
     scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => {
       seen = context
       return {
-        variables: context.variables,
-        env: context.environment,
+        ...scriptBase(context),
         params: [...context.request.params, { id: 'new1', key: 'sig', value: 'abc', enabled: true }],
-        logs: [],
-        logsTruncated: false,
-        envSetKeys: [],
-        envUnsetKeys: [],
       }
     })
 
@@ -163,13 +172,8 @@ describe('pre-script param edits', () => {
     const url = 'https://api.example.com/users?page=2&q=hello%20world&flag'
     seedStore(requestNode({ preScript: 'pm.request.params.get("page")' }, { url }))
     scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => ({
-      variables: context.variables,
-      env: context.environment,
+      ...scriptBase(context),
       params: context.request.params.map((entry) => ({ ...entry })),
-      logs: [],
-      logsTruncated: false,
-      envSetKeys: [],
-      envUnsetKeys: [],
     }))
 
     await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
@@ -180,6 +184,68 @@ describe('pre-script param edits', () => {
     })
 
     expect(relayMock.executeRequest.mock.calls[0]?.[0]?.url).toBe(url)
+  })
+})
+
+describe('pre-script globals and request body edits', () => {
+  it('applies pm.globals changes to the workspace globals and feeds them into the request', async () => {
+    seedStore({ ...requestNode({ preScript: 'pm.globals.set("tenant", "acme")' }), })
+    useApiTesterStore.setState((current) => ({
+      ...current,
+      state: {
+        ...current.state,
+        globalVariables: [
+          { id: 'g1', key: 'stale', value: 'old', enabled: true },
+          { id: 'g2', key: 'disabled', value: 'keep', enabled: false },
+        ],
+      },
+    }))
+    scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => ({
+      ...scriptBase(context),
+      globals: { ...context.globals, tenant: 'acme' },
+      env: context.environment,
+      globalSetKeys: ['tenant'],
+      globalUnsetKeys: ['stale'],
+    }))
+
+    const outcome = await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
+      environment: {},
+      variables: [],
+      signal: new AbortController().signal,
+      settings: useApiTesterStore.getState().state.settings,
+      iteration: 2,
+      iterationCount: 5,
+    })
+
+    expect(outcome.kind).toBe('done')
+    if (outcome.kind === 'done') expect(outcome.variables.find((variable) => variable.key === 'tenant')?.value).toBe('acme')
+    const globals = useApiTesterStore.getState().state.globalVariables
+    expect(globals.map((variable) => [variable.key, variable.value, variable.enabled])).toEqual([
+      ['disabled', 'keep', false],
+      ['tenant', 'acme', true],
+    ])
+    const seen = scriptMock.runPreScript.mock.calls[0]?.[1] as ScriptContext
+    expect(seen.info).toEqual({ eventName: 'prerequest', iteration: 2, iterationCount: 5, requestName: 'probe', requestId: '01m99dahkt0sam38qx3kvew1a1' })
+  })
+
+  it('uses a body replaced by pm.request.body.update in the outgoing request', async () => {
+    seedStore(requestNode({ preScript: 'pm.request.body.update("{\\"n":1}")' }, { method: 'POST', bodyType: 'json', body: '{"n":0}' }))
+    scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => ({
+      ...scriptBase(context),
+      env: context.environment,
+      body: '{"n":1}',
+    }))
+
+    const outcome = await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
+      environment: {},
+      variables: [],
+      signal: new AbortController().signal,
+      settings: useApiTesterStore.getState().state.settings,
+    })
+
+    expect(outcome.kind).toBe('done')
+    if (outcome.kind === 'done') expect(outcome.request.body).toBe('{"n":1}')
+    expect(relayMock.executeRequest.mock.calls[0]?.[0]?.body).toBe('{"n":1}')
   })
 })
 

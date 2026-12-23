@@ -117,8 +117,18 @@ export interface TestResult {
 export interface ScriptContext {
   environment: Record<string, string>
   variables: Record<string, string>
+  /** Workspace-wide globals, readable and writable through `pm.globals`. */
+  globals?: Record<string, string>
   /** One row of a collection run's data file; empty outside a data-driven run. */
   iterationData?: Record<string, string>
+  /** Run metadata exposed as `pm.info`. */
+  info?: {
+    eventName: 'prerequest' | 'test'
+    iteration?: number
+    iterationCount?: number
+    requestName?: string
+    requestId?: string
+  }
   request: {
     method: string
     url: string

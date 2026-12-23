@@ -43,13 +43,20 @@ function contextFor(
   environment: Record<string, string>,
   request: { method: string; url: string; headers: HttpRequestConfig['headers']; params: HttpRequestConfig['params']; body?: string },
   response?: ScriptContext['response'],
-  scope?: { variables?: Record<string, string>; iterationData?: Record<string, string> },
+  scope?: {
+    variables?: Record<string, string>
+    iterationData?: Record<string, string>
+    globals?: Record<string, string>
+    info?: ScriptContext['info']
+  },
 ): ScriptContext {
   const now = Date.now()
   return {
     environment,
     variables: scope?.variables ? { ...scope.variables } : { ...environment },
+    ...(scope?.globals ? { globals: { ...scope.globals } } : {}),
     ...(scope?.iterationData ? { iterationData: { ...scope.iterationData } } : {}),
+    ...(scope?.info ? { info: { ...scope.info } } : {}),
     request,
     response,
     dynamic: {
@@ -58,6 +65,11 @@ function contextFor(
       iso: new Date(now).toISOString(),
     },
   }
+}
+
+/** Enabled workspace globals in the same lookup shape the sandbox receives. */
+function globalRecord(store: typeof useApiTesterStore): Record<string, string> {
+  return variableRecord(store.getState().state.globalVariables ?? [])
 }
 
 /**
@@ -120,6 +132,49 @@ export function applyEnvironmentChanges(
     variables.push({ id: newApiTesterId(), key, value, enabled: true })
   }
   if (changed) store.getState().updateEnvironment(environment.id, { variables })
+}
+
+/**
+ * Writes the workspace globals `pm.globals.set` / `pm.globals.unset` named. The snapshot carries
+ * disabled rows too, so only the named keys are treated as intent, mirroring the environment table.
+ */
+export function applyGlobalChanges(
+  store: typeof useApiTesterStore,
+  changes: { globals: Record<string, string>; globalSetKeys: string[]; globalUnsetKeys: string[] },
+): void {
+  const setKeys = new Set(changes.globalSetKeys ?? [])
+  const unsetKeys = new Set(changes.globalUnsetKeys ?? [])
+  if (setKeys.size === 0 && unsetKeys.size === 0) return
+  const state = store.getState()
+  const next: EnvVariable[] = []
+  const kept = new Set<string>()
+  let changed = false
+  for (const variable of state.state.globalVariables ?? []) {
+    if (unsetKeys.has(variable.key)) {
+      changed = true
+      continue
+    }
+    kept.add(variable.key)
+    if (!setKeys.has(variable.key)) {
+      next.push(variable)
+      continue
+    }
+    const value = changes.globals[variable.key]
+    if (value !== undefined && value !== variable.value) {
+      changed = true
+      next.push({ ...variable, value })
+    } else {
+      next.push(variable)
+    }
+  }
+  for (const key of setKeys) {
+    if (kept.has(key)) continue
+    const value = changes.globals?.[key]
+    if (value === undefined) continue
+    changed = true
+    next.push({ id: newApiTesterId(), key, value, enabled: true })
+  }
+  if (changed) store.getState().patchState((current) => ({ ...current, globalVariables: next }))
 }
 
 /** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */
@@ -319,6 +374,10 @@ export async function runNodePipeline(
     variables: Variable[]
     /** The current data-file row in a collection run, exposed as `pm.iterationData`. */
     iterationData?: Record<string, string>
+    /** Zero-based run iteration exposed as `pm.info.iteration`. */
+    iteration?: number
+    /** Total run iterations exposed as `pm.info.iterationCount`. */
+    iterationCount?: number
     signal: AbortSignal
     settings: ToolsSettings
   },
@@ -342,7 +401,12 @@ export async function runNodePipeline(
       headers: request.headers,
       params: initialParams,
       body: request.body,
-    }, undefined, { variables: variableRecord(variables), iterationData: input.iterationData }))
+    }, undefined, {
+      variables: variableRecord(variables),
+      iterationData: input.iterationData,
+      globals: globalRecord(store),
+      info: { eventName: 'prerequest', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id },
+    }))
     if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
     logs = pre.logs
     logsTruncated = pre.logsTruncated
@@ -351,13 +415,16 @@ export async function runNodePipeline(
       ...request,
       headers: pre.headers ?? request.headers,
       ...(paramsEdited ? { params: pre.params!, url: urlFromParams(request.url, pre.params!) } : {}),
+      ...(pre.body !== undefined && pre.body !== (request.body ?? '') ? { body: pre.body } : {}),
     }
+    applyEnvironmentChanges(store, pre)
+    applyGlobalChanges(store, pre)
     variables = [
-      ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
+      ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env) && !(variable.key in (pre.globals ?? {}))),
       ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
       ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
+      ...Object.entries(pre.globals ?? {}).map(([key, value]) => ({ key, value, enabled: true })),
     ]
-    applyEnvironmentChanges(store, pre)
     environment = pre.env
   }
 
@@ -402,10 +469,11 @@ export async function runNodePipeline(
           durationMs: result.durationMs,
           sizeBytes: result.sizeBytes,
         },
-        { variables: variableRecord(variables), iterationData: input.iterationData },
+        { variables: variableRecord(variables), iterationData: input.iterationData, globals: globalRecord(store), info: { eventName: 'test', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id } },
       ),
     )
     applyEnvironmentChanges(store, tests)
+    applyGlobalChanges(store, tests)
     environment = tests.env
   }
 
