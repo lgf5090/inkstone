@@ -25,6 +25,7 @@ import {
   IconIconifySearchSchema,
   IconIconifyPickSchema,
   IconTransformSchema,
+  IconShareCreateSchema,
 } from '@shared/development/icons/schemas'
 import {
   ICON_EXPORT_MAX_BYTES,
@@ -106,6 +107,7 @@ import { listDeletedAssets, purgeDeletedAsset, purgeExpiredTrash, restoreDeleted
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
 import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
 import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
+import { createCollectionShare, deleteCollectionShare, listCollectionShares, renderShareHtml, renderSharePasswordHtml, resolveShare } from '../development/icons/shares'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -144,6 +146,33 @@ function spriteContentType(file: string): string {
   if (file.endsWith('.css')) return 'text/css'
   return 'text/x-scss'
 }
+
+developmentIconsRoutes.get('/share/:token', async (c) => {
+  const token = c.req.param('token')
+  if (!/^[a-f0-9]{36}$/.test(token)) return c.html('<!DOCTYPE html><html><body>Share link not found</body></html>', 404)
+  const password = c.req.query('password')
+  const query = c.req.query('q') ?? ''
+  try {
+    const resolved = await resolveShare(c.env, token, password, query)
+    const response = c.html(renderShareHtml(resolved, '', query))
+    response.headers.set('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors *")
+    response.headers.set('X-Content-Type-Options', 'nosniff')
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('Cache-Control', 'no-store')
+    return response
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.code === 'icons_share_password_required' || error.code === 'icons_share_password_invalid') {
+        const response = c.html(renderSharePasswordHtml(), error.status)
+        response.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors *")
+        response.headers.set('Cache-Control', 'no-store')
+        return response
+      }
+      return c.html('<!DOCTYPE html><html><body>Share link unavailable</body></html>', error.status)
+    }
+    throw error
+  }
+})
 
 developmentIconsRoutes.use('*', requireAuth)
 
@@ -495,6 +524,25 @@ developmentIconsRoutes.patch('/collections/:id', async (c) => {
 developmentIconsRoutes.delete('/collections/:id', async (c) => {
   writeBudget(userId(c))
   await deleteCollection(c.env.DB, userId(c), c.req.param('id'))
+  return c.json({ ok: true, data: { deleted: true } })
+})
+
+developmentIconsRoutes.post('/collections/:id/shares', async (c) => {
+  writeBudget(userId(c))
+  const body = IconShareCreateSchema.parse(await readJson<unknown>(c, 16 * 1024))
+  const created = await createCollectionShare(c.env.DB, userId(c), c.req.param('id'), body)
+  const url = `${new URL(c.req.url).origin}/api/development/icons/share/${created.token}`
+  return c.json({ ok: true, data: { share: created.share, token: created.token, url } }, 201)
+})
+
+developmentIconsRoutes.get('/shares', async (c) => {
+  readBudget(userId(c))
+  return c.json({ ok: true, data: await listCollectionShares(c.env.DB, userId(c)) })
+})
+
+developmentIconsRoutes.delete('/shares/:id', async (c) => {
+  writeBudget(userId(c))
+  await deleteCollectionShare(c.env.DB, userId(c), c.req.param('id'))
   return c.json({ ok: true, data: { deleted: true } })
 })
 

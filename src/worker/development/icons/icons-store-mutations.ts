@@ -79,6 +79,7 @@ export async function deleteCollection(db: D1Database, userId: string, id: strin
   const now = Date.now()
   await db.batch([
     db.prepare(`UPDATE development_icons_assets SET collection_id = NULL, updated_at = ?3 WHERE user_id = ?1 AND collection_id = ?2`).bind(userId, id, now),
+    db.prepare(`DELETE FROM development_icons_shares WHERE user_id = ?1 AND collection_id = ?2`).bind(userId, id),
     db.prepare(`DELETE FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`).bind(userId, id),
   ])
 }

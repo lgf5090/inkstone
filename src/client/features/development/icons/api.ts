@@ -108,6 +108,29 @@ export function replaceAsset(id: string, file: File, optimize = false, name?: st
   return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/replace`, { method: 'POST', body: form }).then((response) => response.data)
 }
 
+export interface IconShareSummary {
+  id: string
+  collectionId: string
+  collectionName: string
+  passwordProtected: boolean
+  allowDownload: boolean
+  expiresAt: number | null
+  views: number
+  createdAt: number
+}
+
+export function createShare(collectionId: string, input: { password?: string; allowDownload?: boolean; expiresAt?: number | null }): Promise<{ share: IconShareSummary; token: string; url: string }> {
+  return request<Envelope<{ share: IconShareSummary; token: string; url: string }>>(`${BASE}/collections/${collectionId}/shares`, { method: 'POST', body: input }).then((response) => response.data)
+}
+
+export function listShares(): Promise<IconShareSummary[]> {
+  return readData('/shares')
+}
+
+export function deleteShare(id: string): Promise<void> {
+  return request(`${BASE}/shares/${id}`, { method: 'DELETE' }).then(() => undefined)
+}
+
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
   return request<Envelope<{ results: { id: string; ok: boolean; error?: string }[] }>>(`${BASE}/assets/batch`, {
     method: 'POST',

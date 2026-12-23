@@ -16,7 +16,7 @@ import { FilterPanel } from './components/FilterPanel'
 import { DetailDrawer } from './components/DetailDrawer'
 import { IconCard, IconRow, IconTableRow } from './components/IconCard'
 import { CollectionManager, IconImportDialog, JobStrip, SettingsDialog, TagManager, UploadDialog } from './icons-app-collections'
-import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog, IconTrashDialog } from './icons-app-dialogs'
+import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog, IconShareDialog, IconTrashDialog } from './icons-app-dialogs'
 import { BatchMoveDialog, BatchStyleDialog, BatchTagDialog } from './components/BatchDialogs'
 import { StatsDialog } from './components/StatsDialog'
 import { useIconsImports, useIconsJobActions } from './icons-app-hooks'
@@ -62,6 +62,7 @@ export function IconsApp() {
   const [exportOpen, setExportOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
+  const [shareCollection, setShareCollection] = useState<IconCollection | null>(null)
   const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | 'transform' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -963,7 +964,9 @@ export function IconsApp() {
         onClose={() => setStatsCollection(null)}
         onFull={() => { if (statsCollection) void startImport(statsCollection.slug, 'full') }}
         onMissing={() => { if (statsCollection) void startImport(statsCollection.slug, 'missing') }}
+        onShare={() => { if (statsCollection) { setShareCollection(statsCollection); setStatsCollection(null) } }}
       />
+      <IconShareDialog collection={shareCollection} onClose={() => setShareCollection(null)} />
       <FailuresDialog open={failuresOpen} onClose={() => setFailuresOpen(false)} failures={importFailures} />
       <StatsDialog open={statsOpen} onClose={() => setStatsOpen(false)} onOpenAsset={(id) => { setStatsOpen(false); void openDetail({ id }) }} />
       <IconTrashDialog open={trashOpen} onClose={() => setTrashOpen(false)} onChanged={() => void refresh()} />

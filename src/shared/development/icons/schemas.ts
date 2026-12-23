@@ -244,6 +244,12 @@ export const IconUrlImportSchema = z.object({
   license: z.string().trim().max(120).optional(),
 })
 
+export const IconShareCreateSchema = z.object({
+  password: z.string().trim().max(128).optional(),
+  allowDownload: z.boolean().optional(),
+  expiresAt: z.number().int().positive().nullable().optional(),
+})
+
 export const IconIconifySearchSchema = z.object({
   query: z.string().trim().min(1).max(80),
   prefix: z.string().trim().regex(/^[a-z0-9-]{1,64}$/i).optional(),

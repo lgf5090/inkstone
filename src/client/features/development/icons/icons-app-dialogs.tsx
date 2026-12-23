@@ -8,8 +8,9 @@ import { Button } from '../../../components/primitives'
 import { Checkbox, Slider } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal } from '../../../components/overlay'
-import { createExport, fetchTrash, purgeTrashAsset, restoreTrashAsset } from './api'
+import { createExport, createShare, deleteShare, fetchTrash, listShares, purgeTrashAsset, restoreTrashAsset, type IconShareSummary } from './api'
 import { formatBytes } from './icons-app-support'
+import { copyText } from '../../../lib/clipboard'
 
 export function IconTrashDialog({ open, onClose, onChanged }: { open: boolean; onClose: () => void; onChanged: () => void }) {
   const [items, setItems] = useState<{ id: string; name: string; format: string; bytes: number; deletedAt: number }[]>([])
@@ -77,13 +78,95 @@ const IMPORT_STATUS_KEYS: Record<IconCollectionStats['status'], string> = {
   failed: 'development.icons.import.status.failed',
   canceled: 'development.icons.import.status.canceled',
 }
-export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull, onMissing }: {
+export function IconShareDialog({ collection, onClose }: { collection: IconCollection | null; onClose: () => void }) {
+  const [shares, setShares] = useState<IconShareSummary[]>([])
+  const [password, setPassword] = useState('')
+  const [allowDownload, setAllowDownload] = useState(true)
+  const [days, setDays] = useState('')
+  const [createdUrl, setCreatedUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const load = async (): Promise<void> => {
+    try {
+      setShares(await listShares())
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.share.load_failed'))
+    }
+  }
+  useEffect(() => {
+    if (collection) {
+      setCreatedUrl('')
+      setPassword('')
+      setDays('')
+      setAllowDownload(true)
+      setError('')
+      void load()
+    }
+  }, [collection?.id])
+  const create = async (): Promise<void> => {
+    if (!collection) return
+    setBusy(true)
+    setError('')
+    try {
+      const dayCount = Number(days)
+      const expiresAt = days.trim() && Number.isFinite(dayCount) && dayCount > 0 ? Date.now() + dayCount * 24 * 60 * 60 * 1000 : null
+      const result = await createShare(collection.id, { password: password.trim() || undefined, allowDownload, expiresAt })
+      setCreatedUrl(result.url)
+      await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.share.create_failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const remove = async (id: string): Promise<void> => {
+    try {
+      await deleteShare(id)
+      await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.share.delete_failed'))
+    }
+  }
+  return (
+    <Modal open={Boolean(collection)} onClose={onClose} title={t('development.icons.share.title')} width={520}>
+      {collection && (
+        <div className="space-y-3 text-[length:var(--text-12)]">
+          <div className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{collection.name}</div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" placeholder={t('development.icons.share.password')} aria-label={t('development.icons.share.password')} className="h-8 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[length:var(--text-12)]" />
+            <input value={days} onChange={(event) => setDays(event.target.value)} type="number" min={1} max={365} placeholder={t('development.icons.share.expires_days')} aria-label={t('development.icons.share.expires_days')} className="h-8 rounded-[var(--r-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[length:var(--text-12)]" />
+          </div>
+          <Checkbox checked={allowDownload} onChange={(event) => setAllowDownload(event.target.checked)} label={t('development.icons.share.allow_download')} />
+          {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+          {createdUrl && (
+            <div className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] text-[var(--text-secondary)]">{createdUrl}</span>
+              <Button size="sm" variant="secondary" onClick={() => void copyText(createdUrl)}>{t('development.icons.share.copy')}</Button>
+            </div>
+          )}
+          <Button size="sm" disabled={busy} onClick={() => void create()}>{t('development.icons.share.create')}</Button>
+          <div className="max-h-48 space-y-1 overflow-y-auto">
+            {shares.filter((share) => share.collectionId === collection.id).map((share) => (
+              <div key={share.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{share.views} {t('development.icons.share.views')}{share.passwordProtected ? ` · ${t('development.icons.share.password')}` : ''}</span>
+                <Button size="sm" variant="ghost" onClick={() => void remove(share.id)}>{t('development.icons.common.delete')}</Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull, onMissing, onShare }: {
   collection: IconCollection | null
   stats: IconCollectionStats | null
   busy: boolean
   onClose: () => void
   onFull: () => void
   onMissing: () => void
+  onShare: () => void
 }) {
   return (
     <Modal open={Boolean(collection)} onClose={onClose} title={t('development.icons.collection.stats')} width={480}>
@@ -131,6 +214,7 @@ export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull
           )}
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button size="sm" variant="secondary" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+            <Button size="sm" variant="secondary" onClick={onShare}>{t('development.icons.share.title')}</Button>
             <Button size="sm" variant="secondary" onClick={onMissing} disabled={busy || (stats?.missing ?? 0) === 0}><Download size={13} />{t('development.icons.stats.fill_missing')}</Button>
             <Button size="sm" onClick={onFull} disabled={busy}><Images size={13} />{t('development.icons.stats.import_all')}</Button>
           </div>
