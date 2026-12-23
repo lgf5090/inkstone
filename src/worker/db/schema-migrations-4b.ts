@@ -486,8 +486,6 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    // A job lease lets a closed tab or a stopped queue worker be reclaimed instead of blocking the
-    // account's single active conversion slot forever.
     version: 610,
     skipIfColumnExists: { table: 'development_icons_jobs', column: 'lease_expires_at' },
     statements: DEVELOPMENT_ICONS_JOB_LEASE_STATEMENTS,
