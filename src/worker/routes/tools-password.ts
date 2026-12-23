@@ -612,7 +612,11 @@ toolsPasswordRoutes.delete('/backups/:id', async (c) => {
   await requireDangerousConfirm(c, 'backup-delete', id)
   const record = await store.deleteBackupRecord(id)
   if (record) {
-    await deleteFromR2(c.env.FILES, record.r2Key).catch(() => {})
+    await deleteFromR2(c.env.FILES, record.r2Key).catch((error: unknown) => {
+      // Best effort: the row is already gone, so a leftover object only costs storage. Log it
+      // instead of failing the delete the user asked for or hiding the failure silently.
+      console.warn('password: deleted backup object not removed', record.r2Key, error)
+    })
   }
   await audit(c, 'backup_deleted', { id })
   return c.json({ ok: true })

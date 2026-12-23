@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CONFIRM_ACTIONS, isValidNewMasterHash } from './types'
+import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
@@ -147,7 +147,7 @@ export const BatchImportAccountsSchema = z.object({
 // Every field is optional on purpose: the store reads "absent" as "keep what is stored", and a
 // schema-level default would turn a partial body into an explicit empty value that wipes it.
 export const SaveSettingsSchema = z.object({
-  autoLockMinutes: z.number().int().min(1).max(120).optional(),
+  autoLockMinutes: z.number().int().min(AUTO_LOCK_MIN_MINUTES).max(AUTO_LOCK_MAX_MINUTES).optional(),
 })
 
 /**

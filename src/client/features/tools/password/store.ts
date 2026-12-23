@@ -140,8 +140,6 @@ export interface PasswordVaultStore {
   selectedAccountId: string | null
   selectedGroupId: string | null
   activeView: PasswordViewMode
-  isLoading: boolean
-  lastActiveTime: number
   /** Cursor for the next list page; null when every row the server has is loaded. */
   nextAccountsCursor: string | null
   /**
@@ -182,7 +180,6 @@ export interface PasswordVaultStore {
   setSelectedAccountId: (id: string | null) => void
   setSelectedGroupId: (id: string | null) => void
   setActiveView: (view: PasswordViewMode) => void
-  touchActivity: () => void
 
   // CRUD
   createAccount: (data: Partial<DecryptedAccount> & { groupId: string }) => Promise<PasswordAccount>
@@ -302,8 +299,6 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   selectedAccountId: null,
   selectedGroupId: null,
   activeView: 'all',
-  isLoading: false,
-  lastActiveTime: Date.now(),
   nextAccountsCursor: null,
   accountsLoaded: false,
   isLoadingMoreAccounts: false,
@@ -319,22 +314,18 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   isBackupSettingsOpen: false,
   targetGroupForExportImport: null,
 
-  touchActivity: () => set({ lastActiveTime: Date.now() }),
-
   checkVaultAndAutoUnlock: async () => {
-    set({ isLoading: true })
     try {
       const state = await passwordApi.getVaultState()
       set({ vaultState: state })
 
       if (!state.hasVault) {
-        set({ isSettingOpen: true, isUnlocked: false, isLoading: false })
+        set({ isSettingOpen: true, isUnlocked: false })
       }
-    } catch {
+    } catch (error) {
       // `vaultState` stays null, so the pane keeps its loading branch — the honest answer when the
-      // server could not be asked.
-    } finally {
-      set({ isLoading: false })
+      // server could not be asked. Log the failure so it is not silent in the console.
+      console.warn('password: vault state check failed', error)
     }
   },
 
@@ -346,7 +337,6 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       keyEpoch: state.keyEpoch + 1,
       isUnlocked: true,
       keyIV: keyiv,
-      lastActiveTime: Date.now(),
       // Whoever holds the key has a vault: the locked pane asks `vaultState.hasVault` to choose between the
       // door and the setup form, and the answer read before the vault was created would lock a reader out of
       // an empty screen until the next reload.
@@ -361,8 +351,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     if (!get().keyIV) return
     try {
       set({ settings: await passwordApi.getSettings() })
-    } catch {
+    } catch (error) {
       // Keep the last known value; the 5-minute default covers a first read that failed.
+      console.warn('password: settings load failed', error)
     }
   },
 
@@ -445,7 +436,6 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     const { keyIV, keyEpoch } = get()
     if (!keyIV) return
 
-    set({ isLoading: true })
     try {
       // The first page is what the list needs to paint. Everything else (counts, search, health,
       // batch selection) asks for the rest through `ensureAllAccounts`, which keeps a 10,000-row
@@ -479,12 +469,10 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       // The rest arrives page by page as the list scrolls. Whole-vault features (search, health,
       // batch selection, export, drag reorder, a group or favourites view) ask for it explicitly
       // through `ensureAllAccounts`; unlocking a 10,000-row vault must not decrypt all of it first.
-    } catch {
-      // The vault stays on whatever it showed before; the next refresh retries.
-    } finally {
-      if (get().keyEpoch === keyEpoch) {
-        set({ isLoading: false })
-      }
+    } catch (error) {
+      // Best effort: the vault stays on whatever it showed before and the next refresh retries, but
+      // the failure is logged instead of being swallowed silently.
+      console.warn('password: refresh failed', error)
     }
   },
 
@@ -514,8 +502,9 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         decryptedAccounts: { ...existing, ...additions },
         nextAccountsCursor: page.nextCursor,
       })
-    } catch {
-      // Leave the list as it is; scrolling again retries.
+    } catch (error) {
+      // Best effort: leave the list as it is; scrolling again retries. Log the failed page.
+      console.warn('password: load more accounts failed', error)
     } finally {
       if (get().keyEpoch === keyEpoch) set({ isLoadingMoreAccounts: false })
     }

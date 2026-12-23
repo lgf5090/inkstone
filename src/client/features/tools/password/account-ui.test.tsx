@@ -151,7 +151,6 @@ beforeEach(() => {
     },
     selectedAccountId: 'acc-1',
     selectedGroupId: 'g-default',
-    isLoading: false,
     isGeneratorModalOpen: false,
     isBatchOperationsOpen: false,
   })

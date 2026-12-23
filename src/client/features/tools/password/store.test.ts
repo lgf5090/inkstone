@@ -52,7 +52,6 @@ function resetStore(): void {
     decryptedAccounts: {},
     selectedAccountId: null,
     selectedGroupId: null,
-    isLoading: false,
     nextAccountsCursor: null,
     accountsLoaded: true,
   })

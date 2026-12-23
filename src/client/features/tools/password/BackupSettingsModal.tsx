@@ -22,6 +22,8 @@ import type {
   VerifierTier,
 } from '@shared/tools/password/types'
 import {
+  AUTO_LOCK_MAX_MINUTES,
+  AUTO_LOCK_MIN_MINUTES,
   FREE_PLAN_CPU_MS,
   VERIFIER_TIERS,
   isVerifierTierCost,
@@ -91,37 +93,43 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
 
   const [auditEntries, setAuditEntries] = useState<PasswordAuditEntry[]>([])
   const [isLoadingAudit, setIsLoadingAudit] = useState(false)
+  const [backupsError, setBackupsError] = useState<string | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [auditError, setAuditError] = useState<string | null>(null)
 
   const fetchBackups = async () => {
     setIsLoadingBackups(true)
+    setBackupsError(null)
     try {
       const records = await passwordApi.getBackups()
       setBackups(records || [])
-    } catch {
-      // Ignored
+    } catch (err) {
+      setBackupsError(err instanceof Error ? err.message : t('tools.password.backup.load_failed'))
     } finally {
       setIsLoadingBackups(false)
     }
   }
 
   const fetchSettings = async () => {
+    setSettingsError(null)
     try {
       const next = await passwordApi.getSettings()
       setSettings(next)
       if (next?.autoLockMinutes) {
         setAutoLockMinutes(next.autoLockMinutes)
       }
-    } catch {
-      // Ignored
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : t('tools.password.settings.load_failed'))
     }
   }
 
   const fetchAudit = async () => {
     setIsLoadingAudit(true)
+    setAuditError(null)
     try {
       setAuditEntries(await passwordApi.getAudit(20))
-    } catch {
-      // Keep whatever is on screen; the next open or refresh retries.
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : t('tools.password.audit.load_failed'))
     } finally {
       setIsLoadingAudit(false)
     }
@@ -470,14 +478,19 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
                 <Slider
                   label={t('tools.password.backup.auto_lock')}
                   value={autoLockMinutes}
-                  min={1}
-                  max={60}
+                  min={AUTO_LOCK_MIN_MINUTES}
+                  max={AUTO_LOCK_MAX_MINUTES}
                   suffix={t('tools.password.common.minutes')}
                   onChange={handleAutoLockChange}
                 />
                 <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
                   {t('tools.password.backup.auto_lock_desc')}
                 </p>
+                {settingsError && (
+                  <p role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">
+                    {t('tools.password.settings.load_failed_detail', { message: settingsError })}
+                  </p>
+                )}
               </div>
 
               {/* Verifier cost. This is the only dial that changes how much CPU an unlock costs the
@@ -571,8 +584,15 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
 
                 <div className="max-h-56 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   {backups.length === 0 ? (
-                    <div className="flex h-32 items-center justify-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
-                      {isLoadingBackups ? t('tools.password.backup.loading_history') : t('tools.password.backup.no_history')}
+                    <div
+                      role={backupsError ? 'alert' : undefined}
+                      className="flex h-32 items-center justify-center px-4 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]"
+                    >
+                      {isLoadingBackups
+                        ? t('tools.password.backup.loading_history')
+                        : backupsError
+                          ? t('tools.password.backup.load_failed_detail', { message: backupsError })
+                          : t('tools.password.backup.no_history')}
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border-subtle)]">
@@ -650,8 +670,13 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
                   className="max-h-48 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
                 >
                   {auditEntries.length === 0 ? (
-                    <div className="flex h-20 items-center justify-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
-                      {t('tools.password.audit.empty')}
+                    <div
+                      role={auditError ? 'alert' : undefined}
+                      className="flex h-20 items-center justify-center px-4 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]"
+                    >
+                      {auditError
+                        ? t('tools.password.audit.load_failed_detail', { message: auditError })
+                        : t('tools.password.audit.empty')}
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border-subtle)]">

@@ -10,6 +10,10 @@
 export const MASTER_PASSWORD_MIN_LENGTH = 8
 export const MASTER_PASSWORD_MAX_LENGTH = 128
 
+/** Auto-lock window bounds shared by the server schema and the settings slider. */
+export const AUTO_LOCK_MIN_MINUTES = 1
+export const AUTO_LOCK_MAX_MINUTES = 120
+
 /** Destructive operations that exchange a fresh master-password proof for a confirmation token. */
 export const CONFIRM_ACTIONS = ['wipe', 'restore-local', 'backup-restore', 'backup-delete'] as const
 export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number]
