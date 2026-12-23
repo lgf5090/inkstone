@@ -195,6 +195,7 @@ export function VariableAutocomplete({
     placeholder,
     'aria-label': ariaLabel,
     role: 'combobox',
+    'aria-haspopup': 'listbox' as const,
     'aria-expanded': menu !== null,
     'aria-controls': menu ? menuId : undefined,
     'aria-autocomplete': 'list' as const,
