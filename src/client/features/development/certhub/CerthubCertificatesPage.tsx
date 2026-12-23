@@ -395,8 +395,26 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
       return
     }
     if (exportKind === 'pfx') {
-      const key = response.headers.get('X-Certhub-Pfx-Password') ?? ''
-      setPfxPassword(key)
+      const payload = await response.json() as {
+        ok: boolean
+        data?: { filename: string; contentType: string; password: string; base64: string }
+        error?: { message?: string }
+      }
+      if (!payload.ok || !payload.data) {
+        toastError(new Error(payload.error?.message ?? `HTTP ${response.status}`))
+        return
+      }
+      const binary = atob(payload.data.base64)
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+      const url = URL.createObjectURL(new Blob([bytes], { type: payload.data.contentType }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = payload.data.filename
+      anchor.click()
+      URL.revokeObjectURL(url)
+      setPfxPassword(payload.data.password)
+      return
     }
     const blob = await response.blob()
     const disposition = response.headers.get('Content-Disposition') ?? ''

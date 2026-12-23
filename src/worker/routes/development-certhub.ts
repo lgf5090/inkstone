@@ -5,7 +5,8 @@ import { requireAuth } from '../middleware/auth'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { newId } from '../lib/id'
-import { sha256Hex } from '../lib/encoding'
+import { sha256Hex, toBase64 } from '../lib/encoding'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { requireCurrentPassword } from '../lib/reauth'
 import { decryptCerthubDnsCredential, decryptCerthubOrderKey, encryptCerthubDnsCredential } from '../lib/crypto'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
@@ -275,6 +276,13 @@ developmentCerthubRoutes.get('/orders/:id/download', async (c) => {
   if (!order) throw ApiError.notFound('The certificate order was not found')
   const kind = c.req.query('kind') ?? 'fullchain'
   if (!['cert', 'chain', 'fullchain', 'key', 'csr'].includes(kind)) throw ApiError.badRequest('Unknown download kind')
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    kind === 'key' ? 'certhub:key-download' : 'certhub:download',
+    userId,
+    kind === 'key' ? CERTHUB_LIMITS.keyDownloadPerMinute : CERTHUB_LIMITS.downloadPerMinute,
+    'The certificate download budget is exhausted',
+  )
   if (!order.cert_object_key && kind !== 'csr' && kind !== 'key') throw ApiError.notFound('The certificate is not ready')
   if (kind === 'key') {
     const settings = await readSettings(c.env.DB, userId)
@@ -325,6 +333,13 @@ developmentCerthubRoutes.get('/orders/:id/export', async (c) => {
   if (!order) throw ApiError.notFound('The certificate order was not found')
   const kind = c.req.query('kind')
   if (kind !== 'zip' && kind !== 'pfx') throw ApiError.badRequest('Unknown export kind')
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'certhub:key-export',
+    userId,
+    CERTHUB_LIMITS.keyDownloadPerMinute,
+    'The certificate export budget is exhausted',
+  )
   if (!order.cert_object_key || !order.key_object_key || order.key_purged_at !== null) {
     throw ApiError.notFound('The certificate or private key is not available')
   }
@@ -346,12 +361,13 @@ developmentCerthubRoutes.get('/orders/:id/export', async (c) => {
   if (kind === 'pfx') {
     const password = exportPassword()
     const bytes = pemToPfx(privateKey, fullchain, password, primaryName)
-    return new Response(bytes, {
-      headers: {
-        'Content-Type': 'application/x-pkcs12',
-        'Content-Disposition': `attachment; filename="${primaryName.replace(/[^a-z0-9.-]/gi, '_')}.pfx"`,
-        'Cache-Control': 'no-store',
-        'X-Certhub-Pfx-Password': password,
+    return c.json({
+      ok: true,
+      data: {
+        filename: `${primaryName.replace(/[^a-z0-9.-]/gi, '_')}.pfx`,
+        contentType: 'application/x-pkcs12',
+        password,
+        base64: toBase64(bytes),
       },
     })
   }
@@ -382,6 +398,7 @@ developmentCerthubRoutes.get('/orders/:id/export', async (c) => {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="${primaryName.replace(/[^a-z0-9.-]/gi, '_')}.zip"`,
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     },
   })
 })

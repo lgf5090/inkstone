@@ -3,8 +3,8 @@ import { z } from 'zod'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
-import { sha256Hex } from '../lib/encoding'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { sha256Hex, toBase64 } from '../lib/encoding'
+import { createMinuteBudget, consumeD1MinuteBudget } from '../lib/rate-limit'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { actionSchema, createOrderSchema } from '@shared/development/certhub/validation'
 import { createOrderForUser } from '../development/certhub/orders'
@@ -121,6 +121,13 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/download', async (c) => {
   if (!(DOWNLOAD_KINDS as readonly string[]).includes(kind)) throw ApiError.badRequest('Unknown download kind')
   if (kind === 'key') requireScope(auth, 'read-key')
   else requireScope(auth, 'read')
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    kind === 'key' ? 'certhub:api-key-download' : 'certhub:api-download',
+    auth.userId,
+    kind === 'key' ? CERTHUB_LIMITS.keyDownloadPerMinute : CERTHUB_LIMITS.downloadPerMinute,
+    'The certificate download budget is exhausted',
+  )
   if (!order.cert_object_key && kind !== 'csr' && kind !== 'key') throw ApiError.notFound('The certificate is not ready')
   if (kind === 'key') {
     if (!order.key_object_key || order.key_purged_at !== null) throw ApiError.notFound('The private key is not available')
@@ -135,6 +142,7 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/download', async (c) => {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': `attachment; filename="${order.id}-key.pem"`,
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   }
@@ -156,6 +164,8 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/download', async (c) => {
       'Content-Type': 'application/x-pem-file',
       'Content-Disposition': `attachment; filename="${order.id}-${kind}.pem"`,
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Access-Control-Expose-Headers': 'Content-Disposition',
     },
   })
 })
@@ -173,6 +183,13 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/export', async (c) => {
   if (!order) throw ApiError.notFound('The certificate order was not found')
   const kind = c.req.query('kind')
   if (kind !== 'zip' && kind !== 'pfx') throw ApiError.badRequest('Unknown export kind')
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'certhub:api-key-export',
+    auth.userId,
+    CERTHUB_LIMITS.keyDownloadPerMinute,
+    'The certificate export budget is exhausted',
+  )
   const fullchain = await readCerthubText(c.env, order.cert_object_key)
   const ciphertext = await readCerthubText(c.env, order.key_object_key)
   const privateKey = ciphertext ? await decryptCerthubOrderKey(c.env, order.id, ciphertext) : null
@@ -183,14 +200,14 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/export', async (c) => {
   })
   if (kind === 'pfx') {
     const password = exportPassword()
-    return new Response(pemToPfx(privateKey, fullchain, password, order.id), {
-      headers: {
-        'Content-Type': 'application/x-pkcs12',
-        'Content-Disposition': `attachment; filename="${order.id}.pfx"`,
-        'Cache-Control': 'no-store',
-        'X-Certhub-Pfx-Password': password,
-        'X-PFX-Password': password,
-        'Access-Control-Expose-Headers': 'Content-Disposition, X-Certhub-Pfx-Password, X-PFX-Password',
+    const bytes = pemToPfx(privateKey, fullchain, password, order.id)
+    return c.json({
+      ok: true,
+      data: {
+        filename: `${order.id}.pfx`,
+        contentType: 'application/x-pkcs12',
+        password,
+        base64: toBase64(bytes),
       },
     })
   }
@@ -206,6 +223,7 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/export', async (c) => {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="${order.id}.zip"`,
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       'Access-Control-Expose-Headers': 'Content-Disposition',
     },
   })
