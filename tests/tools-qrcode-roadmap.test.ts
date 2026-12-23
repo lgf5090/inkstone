@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv, resolveCsvTemplate } from '../src/client/features/tools/qrcode/batch/batch-engine'
 import { buildEpsFromRgba, buildPdfFromJpeg, withPngDpi } from '../src/client/features/tools/qrcode/engine/export-pipeline'
+import { batchScanToCsv } from '../src/client/features/tools/qrcode/scanner/batch-scan'
 
 describe('qrcode roadmap helpers', () => {
   it('parses CSV with quoted commas, quotes and newlines', () => {
@@ -48,5 +49,15 @@ describe('qrcode roadmap helpers', () => {
     expect(eps).toContain('%%BoundingBox: 0 0 2 2')
     expect(eps).toContain('ff000000ff00\n0000ffffffff')
     expect(eps).toContain('colorimage')
+  })
+
+  it('exports batch scan results as escaped CSV', () => {
+    const csv = batchScanToCsv([
+      { filename: 'a.png', text: 'https://example.com/?a=1,2', status: 'found' },
+      { filename: 'b "x".png', text: '', status: 'not_found' },
+    ])
+    expect(csv.startsWith('\uFEFFfilename,status,content\r\n')).toBe(true)
+    expect(csv).toContain('"a.png",found,"https://example.com/?a=1,2"')
+    expect(csv).toContain('"b ""x"".png",not_found,""')
   })
 })

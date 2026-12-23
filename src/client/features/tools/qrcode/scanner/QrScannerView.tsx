@@ -25,6 +25,7 @@ import { saveBlobAsFile } from '../engine/export-pipeline'
 import { useUi } from '../../../../store/ui'
 import { useToolsStore } from '../../store'
 import { CameraScanner } from './CameraScanner'
+import { batchScanToCsv, scanImageFile, type BatchScanRow } from './batch-scan'
 import { ImageDropZone } from '../ImageDropZone'
 import { Button } from '../../../../components/primitives'
 import { Slider, Switch } from '../../../../components/form'
@@ -61,6 +62,9 @@ export const QrScannerView: React.FC = () => {
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const batchInputRef = useRef<HTMLInputElement>(null)
+  const [batchRows, setBatchRows] = useState<BatchScanRow[]>([])
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null)
   // A picked or pasted image only has to outlive the decode; without releasing it the page kept one
   // blob URL alive per file for the rest of the session.
   const objectUrlRef = useRef<string | null>(null)
@@ -165,6 +169,36 @@ export const QrScannerView: React.FC = () => {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) showImage(file)
+  }
+
+  const handleBatchFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, 50)
+    e.target.value = ''
+    if (files.length === 0) return
+    setBatchRows([])
+    const rows: BatchScanRow[] = []
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      setBatchProgress({ current: i + 1, total: files.length })
+      try {
+        const text = await scanImageFile(file, preprocessOpts)
+        rows.push({ filename: file.name, text: text || '', status: text ? 'found' : 'not_found' })
+      } catch (error) {
+        console.warn('[qrcode/scanner] batch image failed', file.name, error)
+        rows.push({ filename: file.name, text: '', status: 'error' })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    setBatchRows(rows)
+    setBatchProgress(null)
+  }
+
+  const handleExportBatchCsv = () => {
+    if (batchRows.length === 0) return
+    saveBlobAsFile(
+      new Blob([batchScanToCsv(batchRows)], { type: 'text/csv;charset=utf-8' }),
+      `qr-scan-results-${Date.now()}.csv`,
+    )
   }
 
   const handleCopy = async () => {
@@ -508,6 +542,76 @@ export const QrScannerView: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {/* Batch image recognition */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 space-y-3">
+                <input
+                  ref={batchInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleBatchFiles}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                    {t('tools.qrcode.scanner.batch_title')}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={batchProgress !== null}
+                      loading={batchProgress !== null}
+                      onClick={() => batchInputRef.current?.click()}
+                      icon={<Upload size={13} />}
+                    >
+                      {batchProgress
+                        ? t('tools.qrcode.scanner.batch_progress', {
+                            current: batchProgress.current,
+                            total: batchProgress.total,
+                          })
+                        : t('tools.qrcode.scanner.batch_select')}
+                    </Button>
+                    {batchRows.length > 0 && (
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        onClick={handleExportBatchCsv}
+                        icon={<Download size={13} />}
+                      >
+                        {t('tools.qrcode.scanner.batch_export_csv')}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {batchRows.length > 0 && (
+                  <div className="max-h-56 overflow-auto rounded-lg border border-[var(--border-subtle)]">
+                    <table className="w-full text-left text-[length:var(--text-11)]">
+                      <thead className="bg-[var(--bg-inset)] text-[var(--text-tertiary)]">
+                        <tr>
+                          <th className="px-2 py-1.5">{t('tools.qrcode.scanner.batch_col_file')}</th>
+                          <th className="px-2 py-1.5">{t('tools.qrcode.scanner.batch_col_result')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {batchRows.map((row, index) => (
+                          <tr key={`${row.filename}-${index}`} className="border-t border-[var(--border-subtle)]">
+                            <td className="max-w-[140px] truncate px-2 py-1.5 text-[var(--text-secondary)]">{row.filename}</td>
+                            <td className="break-all px-2 py-1.5 font-mono text-[var(--text-primary)]">
+                              {row.status === 'found'
+                                ? row.text
+                                : row.status === 'not_found'
+                                  ? t('tools.qrcode.scanner.batch_not_found')
+                                  : t('tools.qrcode.scanner.batch_error')}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
               {/* Preprocessing Sliders */}
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 space-y-3">
