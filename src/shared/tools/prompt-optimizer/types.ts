@@ -325,7 +325,7 @@ export interface BackupRecord {
   id: string
   filename: string
   bytes: number
-  kind: 'manual'
+  kind: 'manual' | 'pre_restore'
   createdAt: number
 }
 

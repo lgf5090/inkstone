@@ -16,7 +16,7 @@ export async function createBackup(input: {
   env: Env
   store: PromptOptimizerStore
   userId: string
-  kind: 'manual'
+  kind: BackupRecord['kind']
 }): Promise<BackupRecord> {
   if (!input.env.FILES) throw new ApiError(503, 'internal', 'This deployment has no file bucket')
   const payload = await input.store.exportAll()

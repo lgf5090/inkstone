@@ -7,7 +7,7 @@
 
 import { Hono } from 'hono'
 
-import { ArenaSaveSchema, CategoryInputSchema, ContextInputSchema, ConversationTestRequestSchema, EvaluateRequestSchema, ExtractVariablesRequestSchema, FavoriteInputSchema, GenerateVariablesRequestSchema, ImageGenerateSchema, ImageUnderstandSchema, ImageUploadSchema, ImportDocumentSchema, IterateRequestSchema, OptimizeRequestSchema, PromptTemplateSchema, RewriteRequestSchema, SessionSaveSchema, AnalyzeRequestSchema, SettingsPatchSchema, TestRequestSchema, TemplateImportSchema, VariableInputSchema } from '@shared/tools/prompt-optimizer/schemas'
+import { ArenaSaveSchema, CategoryInputSchema, ContextInputSchema, ConversationTestRequestSchema, EvaluateRequestSchema, ExtractVariablesRequestSchema, FavoriteInputSchema, GenerateVariablesRequestSchema, ImageGenerateSchema, ImageUnderstandSchema, ImageUploadSchema, ImportDocumentSchema, IterateRequestSchema, OptimizeRequestSchema, PromptTemplateSchema, RewriteRequestSchema, SessionSaveSchema, AnalyzeRequestSchema, SettingsPatchSchema, TestRequestSchema, TemplateImportSchema, VariableInputSchema, WorkspaceSchema } from '@shared/tools/prompt-optimizer/schemas'
 import { PROMPT_OPTIMIZER_LIMITS, type TemplateType, type Workspace } from '@shared/tools/prompt-optimizer/types'
 import { builtinTemplateSummaries, findBuiltinTemplate } from '@shared/tools/prompt-optimizer/builtin'
 import { AssistantStore } from '../assistant/store'
@@ -92,7 +92,8 @@ toolsPromptOptimizerRoutes.put('/templates/:id', async (c) => {
 
 toolsPromptOptimizerRoutes.delete('/templates/:id', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).deleteTemplate(c.req.param('id'))
+  const deleted = await getStore(c).deleteTemplate(c.req.param('id'))
+  if (!deleted) throw ApiError.notFound('Template not found')
   return c.json({ data: { deleted: true } })
 })
 
@@ -115,10 +116,6 @@ toolsPromptOptimizerRoutes.get('/templates/:id/export', async (c) => {
 toolsPromptOptimizerRoutes.get('/history', async (c) => {
   readBudget(getUserId(c))
   const store = getStore(c)
-  const config = await settings(c)
-  if (config.historyRetentionDays > 0) {
-    await store.pruneHistory(Date.now() - config.historyRetentionDays * 86_400_000)
-  }
   const chains = await store.listChains({
     search: c.req.query('search') ?? '',
     workspace: c.req.query('workspace') ?? '',
@@ -126,6 +123,14 @@ toolsPromptOptimizerRoutes.get('/history', async (c) => {
     offset: Math.max(0, Number(c.req.query('offset') ?? 0) || 0),
   })
   return c.json({ data: { chains } })
+})
+
+toolsPromptOptimizerRoutes.post('/history/prune', async (c) => {
+  writeBudget(getUserId(c))
+  const config = await settings(c)
+  if (config.historyRetentionDays <= 0) return c.json({ data: { pruned: false } })
+  await getStore(c).pruneHistory(Date.now() - config.historyRetentionDays * 86_400_000)
+  return c.json({ data: { pruned: true } })
 })
 
 toolsPromptOptimizerRoutes.delete('/history/:chainId', async (c) => {
@@ -153,7 +158,8 @@ toolsPromptOptimizerRoutes.post('/variables', async (c) => {
 
 toolsPromptOptimizerRoutes.delete('/variables/:name', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).deleteVariable(c.req.param('name'))
+  const deleted = await getStore(c).deleteVariable(c.req.param('name'))
+  if (!deleted) throw ApiError.notFound('Variable not found')
   return c.json({ data: { deleted: true } })
 })
 
@@ -180,10 +186,12 @@ toolsPromptOptimizerRoutes.post('/variables/generate', async (c) => {
 toolsPromptOptimizerRoutes.get('/favorites', async (c) => {
   readBudget(getUserId(c))
   const store = getStore(c)
+  const limit = Number(c.req.query('limit') ?? '')
   const favorites = await store.listFavorites({
     search: c.req.query('search') ?? '',
     categoryId: c.req.query('category') ?? '',
     tag: c.req.query('tag') ?? '',
+    limit: Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), PROMPT_OPTIMIZER_LIMITS.favoritesMax) : undefined,
     offset: Math.max(0, Number(c.req.query('offset') ?? 0) || 0),
   })
   return c.json({ data: favorites })
@@ -216,13 +224,15 @@ toolsPromptOptimizerRoutes.put('/favorites/:id', async (c) => {
 
 toolsPromptOptimizerRoutes.delete('/favorites/:id', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).deleteFavorite(c.req.param('id'))
+  const deleted = await getStore(c).deleteFavorite(c.req.param('id'))
+  if (!deleted) throw ApiError.notFound('Favorite not found')
   return c.json({ data: { deleted: true } })
 })
 
 toolsPromptOptimizerRoutes.post('/favorites/:id/use', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).touchFavorite(c.req.param('id'))
+  const used = await getStore(c).touchFavorite(c.req.param('id'))
+  if (!used) throw ApiError.notFound('Favorite not found')
   return c.json({ data: { used: true } })
 })
 
@@ -245,7 +255,8 @@ toolsPromptOptimizerRoutes.put('/categories/:id', async (c) => {
 
 toolsPromptOptimizerRoutes.delete('/categories/:id', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).deleteCategory(c.req.param('id'))
+  const deleted = await getStore(c).deleteCategory(c.req.param('id'))
+  if (!deleted) throw ApiError.notFound('Category not found')
   return c.json({ data: { deleted: true } })
 })
 
@@ -260,23 +271,32 @@ toolsPromptOptimizerRoutes.post('/contexts', async (c) => {
   return c.json({ data: await getStore(c).saveContext(input) }, 201)
 })
 
+toolsPromptOptimizerRoutes.put('/contexts/:id', async (c) => {
+  writeBudget(getUserId(c))
+  const input = await parseBody(c, ContextInputSchema)
+  return c.json({ data: await getStore(c).saveContext(input, c.req.param('id')) })
+})
+
 toolsPromptOptimizerRoutes.delete('/contexts/:id', async (c) => {
   writeBudget(getUserId(c))
-  await getStore(c).deleteContext(c.req.param('id'))
+  const deleted = await getStore(c).deleteContext(c.req.param('id'))
+  if (!deleted) throw ApiError.notFound('Context not found')
   return c.json({ data: { deleted: true } })
 })
 
 toolsPromptOptimizerRoutes.get('/sessions/:workspace', async (c) => {
   readBudget(getUserId(c))
-  const session = await getStore(c).getSession(c.req.param('workspace'))
+  const workspace = workspaceParam(c.req.param('workspace'))
+  const session = await getStore(c).getSession(workspace)
   return c.json({ data: session })
 })
 
 toolsPromptOptimizerRoutes.put('/sessions/:workspace', async (c) => {
   writeBudget(getUserId(c))
+  const workspace = workspaceParam(c.req.param('workspace'))
   const input = await parseBody(c, SessionSaveSchema)
   try {
-    const session = await getStore(c).saveSession(c.req.param('workspace'), input.rev, input.state)
+    const session = await getStore(c).saveSession(workspace, input.rev, input.state)
     return c.json({ data: session })
   } catch (error) {
     if (error instanceof SessionConflictError) {
@@ -600,15 +620,14 @@ toolsPromptOptimizerRoutes.post('/images', async (c) => {
   writeBudget(getUserId(c))
   const input = await parseBody(c, ImageUploadSchema)
   const store = getStore(c)
-  if ((await store.listAssets(4000)).length >= PROMPT_OPTIMIZER_LIMITS.assetsPerUser) {
-    throw ApiError.badRequest('This account has reached its image storage limit')
-  }
   return c.json({ data: await uploadAsset({ env: c.env, store, userId: getUserId(c), dataUrl: input.dataUrl, kind: input.kind, prompt: input.prompt }) }, 201)
 })
 
 toolsPromptOptimizerRoutes.get('/images', async (c) => {
   readBudget(getUserId(c))
-  return c.json({ data: await getStore(c).listAssets(200) })
+  const limit = Math.min(Math.max(1, Math.floor(Number(c.req.query('limit') ?? 200) || 200)), PROMPT_OPTIMIZER_LIMITS.assetsPerUser)
+  const offset = Math.max(0, Math.floor(Number(c.req.query('offset') ?? 0) || 0))
+  return c.json({ data: await getStore(c).listAssets(limit, offset) })
 })
 
 toolsPromptOptimizerRoutes.delete('/images/:id', async (c) => {
@@ -668,14 +687,7 @@ toolsPromptOptimizerRoutes.get('/backups', async (c) => {
 
 toolsPromptOptimizerRoutes.post('/backups', async (c) => {
   writeBudget(getUserId(c))
-  const store = getStore(c)
-  const backups = await store.listBackups()
-  while (backups.length >= PROMPT_OPTIMIZER_LIMITS.backupsMax) {
-    const oldest = backups.pop()
-    if (!oldest) break
-    await deleteBackup({ env: c.env, store, id: oldest.id })
-  }
-  return c.json({ data: await createBackup({ env: c.env, store, userId: getUserId(c), kind: 'manual' }) }, 201)
+  return c.json({ data: await createBackupWithRetention({ env: c.env, store: getStore(c), userId: getUserId(c), kind: 'manual' }) }, 201)
 })
 
 toolsPromptOptimizerRoutes.post('/backups/:id/restore', async (c) => {
@@ -686,6 +698,13 @@ toolsPromptOptimizerRoutes.post('/backups/:id/restore', async (c) => {
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     throw new ApiError(422, 'bad_request', `Backup document failed validation: ${issue ? `${issue.path.join('.') || 'shape'} — ${issue.message}` : 'shape'}`)
+  }
+  if (c.env.FILES) {
+    try {
+      await createBackupWithRetention({ env: c.env, store, userId: getUserId(c), kind: 'pre_restore' })
+    } catch (error) {
+      console.error('[prompt-optimizer] pre-restore backup failed', error)
+    }
   }
   return c.json({ data: await store.importAll(parsed.data as unknown as Record<string, unknown>) })
 })
@@ -736,8 +755,12 @@ toolsPromptOptimizerRoutes.post('/import', async (c) => {
 toolsPromptOptimizerRoutes.post('/clear', async (c) => {
   writeBudget(getUserId(c))
   const store = getStore(c)
-  for (const asset of await store.listAssets(4000)) {
-    await deleteAsset({ env: c.env, store, id: asset.id })
+  for (;;) {
+    const assets = await store.listAssets(200)
+    if (!assets.length) break
+    for (const asset of assets) {
+      await deleteAsset({ env: c.env, store, id: asset.id })
+    }
   }
   for (const backup of await store.listBackups()) {
     await deleteBackup({ env: c.env, store, id: backup.id })
@@ -750,6 +773,22 @@ toolsPromptOptimizerRoutes.get('/stats', async (c) => {
   readBudget(getUserId(c))
   return c.json({ data: await getStore(c).stats() })
 })
+
+function workspaceParam(value: string): Workspace {
+  const parsed = WorkspaceSchema.safeParse(value)
+  if (!parsed.success) throw ApiError.badRequest('Unknown workspace')
+  return parsed.data as Workspace
+}
+
+async function createBackupWithRetention(input: Parameters<typeof createBackup>[0]) {
+  const backups = await input.store.listBackups()
+  while (backups.length >= PROMPT_OPTIMIZER_LIMITS.backupsMax) {
+    const oldest = backups.pop()
+    if (!oldest) break
+    await deleteBackup({ env: input.env, store: input.store, id: oldest.id })
+  }
+  return createBackup(input)
+}
 
 function recordTypeFor(workspace: string) {
   if (workspace === 'basic_user') return 'userOptimize'

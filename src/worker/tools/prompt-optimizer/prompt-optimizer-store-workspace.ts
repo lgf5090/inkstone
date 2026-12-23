@@ -1,6 +1,8 @@
 /** Variable, context, session, arena, and asset methods. */
 import { PROMPT_OPTIMIZER_LIMITS, type ArenaState, type AssetRecord, type BackupRecord, type ContextPackage, type EvaluationRecord, type VariableEntry, type Workspace, type WorkspaceSession } from '@shared/tools/prompt-optimizer/types'
 import type { ArenaSaveInput, ContextInput, VariableInput } from '@shared/tools/prompt-optimizer/schemas'
+import { validateVariableName } from '@shared/tools/prompt-optimizer/variables'
+import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { parseJson, assetOf, SessionConflictError } from './prompt-optimizer-store-support'
 import type { VariableRow, ContextRow, SessionRow, AssetRow, BackupRow } from './prompt-optimizer-store-support'
@@ -23,10 +25,14 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
   }
 
   async saveVariable(input: VariableInput): Promise<VariableEntry> {
+    if (validateVariableName(input.name) !== null) throw ApiError.badRequest('This variable name is reserved or invalid')
     const existing = await this.db
       .prepare(`SELECT created_at FROM tools_PromptOptimizer_variables WHERE user_id = ? AND name = ?`)
       .bind(this.userId, input.name)
       .first<{ created_at: number }>()
+    if (!existing && (await this.count('tools_PromptOptimizer_variables')) >= PROMPT_OPTIMIZER_LIMITS.variablesMax) {
+      throw ApiError.badRequest(`Variable limit reached (${PROMPT_OPTIMIZER_LIMITS.variablesMax})`)
+    }
     const now = Date.now()
     await this.db
       .prepare(
@@ -46,17 +52,18 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
     }
   }
 
-  async deleteVariable(name: string): Promise<void> {
-    await this.db
+  async deleteVariable(name: string): Promise<boolean> {
+    const result = await this.db
       .prepare(`DELETE FROM tools_PromptOptimizer_variables WHERE user_id = ? AND name = ?`)
       .bind(this.userId, name)
       .run()
+    return (result.meta?.changes ?? 0) > 0
   }
 
   async listContexts(): Promise<ContextPackage[]> {
     const rows = await this.db
-      .prepare(`SELECT * FROM tools_PromptOptimizer_contexts WHERE user_id = ? ORDER BY updated_at DESC`)
-      .bind(this.userId)
+      .prepare(`SELECT * FROM tools_PromptOptimizer_contexts WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?`)
+      .bind(this.userId, PROMPT_OPTIMIZER_LIMITS.contextsMax)
       .all<ContextRow>()
     return (rows.results ?? []).map((row) => ({
       id: row.id,
@@ -78,6 +85,10 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
       .prepare(`SELECT created_at FROM tools_PromptOptimizer_contexts WHERE user_id = ? AND id = ?`)
       .bind(this.userId, contextId)
       .first<{ created_at: number }>()
+    if (id && !existing) throw ApiError.notFound('Context not found')
+    if (!existing && (await this.count('tools_PromptOptimizer_contexts')) >= PROMPT_OPTIMIZER_LIMITS.contextsMax) {
+      throw ApiError.badRequest(`Context limit reached (${PROMPT_OPTIMIZER_LIMITS.contextsMax})`)
+    }
     const now = Date.now()
     await this.db
       .prepare(
@@ -117,8 +128,9 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
     }
   }
 
-  async deleteContext(id: string): Promise<void> {
-    await this.db.prepare(`DELETE FROM tools_PromptOptimizer_contexts WHERE user_id = ? AND id = ?`).bind(this.userId, id).run()
+  async deleteContext(id: string): Promise<boolean> {
+    const result = await this.db.prepare(`DELETE FROM tools_PromptOptimizer_contexts WHERE user_id = ? AND id = ?`).bind(this.userId, id).run()
+    return (result.meta?.changes ?? 0) > 0
   }
 
   async getSession(workspace: string): Promise<WorkspaceSession | null> {
@@ -136,22 +148,31 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
   }
 
   async saveSession(workspace: string, rev: number, state: Record<string, unknown>): Promise<WorkspaceSession> {
-    const current = await this.getSession(workspace)
-    if (current && current.rev !== rev) {
-      throw new SessionConflictError(current)
-    }
-    const nextRev = (current?.rev ?? 0) + 1
     const now = Date.now()
-    await this.db
-      .prepare(
-        `INSERT INTO tools_PromptOptimizer_sessions (user_id, workspace, rev, state, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, workspace) DO UPDATE SET
-           rev = excluded.rev, state = excluded.state, updated_at = excluded.updated_at`,
-      )
-      .bind(this.userId, workspace, nextRev, JSON.stringify(state), now)
-      .run()
-    return { workspace: workspace as Workspace, rev: nextRev, state, updatedAt: now }
+    const serialized = JSON.stringify(state)
+    if (rev === 0) {
+      const result = await this.db
+        .prepare(
+          `INSERT INTO tools_PromptOptimizer_sessions (user_id, workspace, rev, state, updated_at)
+           VALUES (?, ?, 1, ?, ?)
+           ON CONFLICT(user_id, workspace) DO NOTHING`,
+        )
+        .bind(this.userId, workspace, serialized, now)
+        .run()
+      if ((result.meta?.changes ?? 0) > 0) return { workspace: workspace as Workspace, rev: 1, state, updatedAt: now }
+    } else {
+      const result = await this.db
+        .prepare(
+          `UPDATE tools_PromptOptimizer_sessions
+              SET rev = rev + 1, state = ?, updated_at = ?
+            WHERE user_id = ? AND workspace = ? AND rev = ?`,
+        )
+        .bind(serialized, now, this.userId, workspace, rev)
+        .run()
+      if ((result.meta?.changes ?? 0) > 0) return { workspace: workspace as Workspace, rev: rev + 1, state, updatedAt: now }
+    }
+    const current = await this.getSession(workspace)
+    throw new SessionConflictError(current ?? { workspace: workspace as Workspace, rev: 0, state: {}, updatedAt: 0 })
   }
 
   async getArena(): Promise<ArenaState | null> {
@@ -226,10 +247,14 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
     return { ...assetOf(row), r2Key: row.r2_key }
   }
 
-  async listAssets(limit = 200): Promise<AssetRecord[]> {
+  async countAssets(): Promise<number> {
+    return this.count('tools_PromptOptimizer_assets')
+  }
+
+  async listAssets(limit = 200, offset = 0): Promise<AssetRecord[]> {
     const rows = await this.db
-      .prepare(`SELECT * FROM tools_PromptOptimizer_assets WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .bind(this.userId, limit)
+      .prepare(`SELECT * FROM tools_PromptOptimizer_assets WHERE user_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+      .bind(this.userId, Math.min(Math.max(1, limit), PROMPT_OPTIMIZER_LIMITS.assetsPerUser), Math.max(0, offset))
       .all<AssetRow>()
     return (rows.results ?? []).map(assetOf)
   }
@@ -281,7 +306,7 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
     return record
   }
 
-  async insertBackup(row: { id?: string; filename: string; r2Key: string; bytes: number; kind: 'manual' }): Promise<BackupRecord> {
+  async insertBackup(row: { id?: string; filename: string; r2Key: string; bytes: number; kind: BackupRecord['kind'] }): Promise<BackupRecord> {
     const record: BackupRecord = {
       id: row.id ?? newId(),
       filename: row.filename,
@@ -304,11 +329,12 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
       .prepare(`SELECT * FROM tools_PromptOptimizer_backups WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`)
       .bind(this.userId, limit)
       .all<BackupRow>()
+    const kindOf = (value: string): BackupRecord['kind'] => (value === 'pre_restore' ? 'pre_restore' : 'manual')
     return (rows.results ?? []).map((row) => ({
       id: row.id,
       filename: row.filename,
       bytes: row.bytes,
-      kind: 'manual',
+      kind: kindOf(row.kind),
       createdAt: row.created_at,
     }))
   }
@@ -323,7 +349,7 @@ export abstract class PromptOptimizerStoreWorkspace extends PromptOptimizerStore
       id: row.id,
       filename: row.filename,
       bytes: row.bytes,
-      kind: 'manual',
+      kind: row.kind === 'pre_restore' ? 'pre_restore' : 'manual',
       createdAt: row.created_at,
       r2Key: row.r2_key,
     }

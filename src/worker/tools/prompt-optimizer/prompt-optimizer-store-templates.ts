@@ -1,6 +1,7 @@
 /** Template, category, and tag methods. */
-import { type FavoriteCategory, type PromptTemplate } from '@shared/tools/prompt-optimizer/types'
+import { PROMPT_OPTIMIZER_LIMITS, type FavoriteCategory, type PromptTemplate } from '@shared/tools/prompt-optimizer/types'
 import type { CategoryInput } from '@shared/tools/prompt-optimizer/schemas'
+import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { parseJson, categoryOf } from './prompt-optimizer-store-support'
 import type { TemplateRow, CategoryRow, TagRow } from './prompt-optimizer-store-support'
@@ -52,6 +53,9 @@ export abstract class PromptOptimizerStoreTemplates extends PromptOptimizerStore
 
   async saveTemplate(template: PromptTemplate): Promise<PromptTemplate> {
     const existing = await this.getTemplate(template.id)
+    if (!existing && (await this.count('tools_PromptOptimizer_templates')) >= PROMPT_OPTIMIZER_LIMITS.templatesMax) {
+      throw ApiError.badRequest(`Template limit reached (${PROMPT_OPTIMIZER_LIMITS.templatesMax})`)
+    }
     const now = Date.now()
     await this.db
       .prepare(
@@ -83,11 +87,12 @@ export abstract class PromptOptimizerStoreTemplates extends PromptOptimizerStore
     return (await this.getTemplate(template.id))!
   }
 
-  async deleteTemplate(id: string): Promise<void> {
-    await this.db
+  async deleteTemplate(id: string): Promise<boolean> {
+    const result = await this.db
       .prepare(`DELETE FROM tools_PromptOptimizer_templates WHERE user_id = ? AND id = ?`)
       .bind(this.userId, id)
       .run()
+    return (result.meta?.changes ?? 0) > 0
   }
 
   async listCategories(): Promise<FavoriteCategory[]> {
@@ -107,6 +112,22 @@ export abstract class PromptOptimizerStoreTemplates extends PromptOptimizerStore
       .prepare(`SELECT * FROM tools_PromptOptimizer_categories WHERE user_id = ? AND id = ?`)
       .bind(this.userId, categoryId)
       .first<CategoryRow>()
+    if (id && !existing) throw ApiError.notFound('Category not found')
+    const parentId = input.parentId ?? null
+    if (parentId !== null) {
+      if (parentId === categoryId) throw ApiError.badRequest('A category cannot be its own parent')
+      const categories = await this.listCategories()
+      const byId = new Map(categories.map((category) => [category.id, category]))
+      if (!byId.has(parentId)) throw ApiError.badRequest('Parent category does not exist')
+      let cursor: string | null = parentId
+      const seen = new Set<string>()
+      while (cursor) {
+        if (cursor === categoryId) throw ApiError.badRequest('Category hierarchy cannot contain a cycle')
+        if (seen.has(cursor)) break
+        seen.add(cursor)
+        cursor = byId.get(cursor)?.parentId ?? null
+      }
+    }
     await this.db
       .prepare(
         `INSERT INTO tools_PromptOptimizer_categories
@@ -124,7 +145,7 @@ export abstract class PromptOptimizerStoreTemplates extends PromptOptimizerStore
         this.userId,
         input.name,
         input.description,
-        input.parentId ?? null,
+        parentId,
         input.color,
         input.sortOrder,
         existing?.created_at ?? Date.now(),
@@ -136,17 +157,24 @@ export abstract class PromptOptimizerStoreTemplates extends PromptOptimizerStore
       .first<CategoryRow>())!)
   }
 
-  async deleteCategory(id: string): Promise<void> {
-    await this.db
-      .prepare(`DELETE FROM tools_PromptOptimizer_categories WHERE user_id = ? AND id = ?`)
+  async deleteCategory(id: string): Promise<boolean> {
+    const existing = await this.db
+      .prepare(`SELECT id FROM tools_PromptOptimizer_categories WHERE user_id = ? AND id = ?`)
       .bind(this.userId, id)
-      .run()
-    await this.db
-      .prepare(
-        `UPDATE tools_PromptOptimizer_favorites SET category_id = NULL WHERE user_id = ? AND category_id = ?`,
-      )
-      .bind(this.userId, id)
-      .run()
+      .first<{ id: string }>()
+    if (!existing) return false
+    await this.db.batch([
+      this.db
+        .prepare(`UPDATE tools_PromptOptimizer_categories SET parent_id = NULL WHERE user_id = ? AND parent_id = ?`)
+        .bind(this.userId, id),
+      this.db
+        .prepare(`UPDATE tools_PromptOptimizer_favorites SET category_id = NULL WHERE user_id = ? AND category_id = ?`)
+        .bind(this.userId, id),
+      this.db
+        .prepare(`DELETE FROM tools_PromptOptimizer_categories WHERE user_id = ? AND id = ?`)
+        .bind(this.userId, id),
+    ])
+    return true
   }
 
   async tagsFor(favoriteIds: string[]): Promise<Map<string, string[]>> {

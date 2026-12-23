@@ -73,31 +73,52 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
 
   async exportScope(scope: 'all' | 'history' | 'favorites', filter: { search?: string; workspace?: string } = {}): Promise<Record<string, unknown>> {
     if (scope === 'all') return await this.exportAll()
-    const all = await this.exportAll()
+    const exportedAt = Date.now()
     if (scope === 'history') {
       const search = filter.search?.trim().toLowerCase() ?? ''
-      const rows = (all.records as Record<string, unknown>[]).filter((row) => {
-        if (filter.workspace && row.workspace !== filter.workspace) return false
-        if (!search) return true
-        return ['original_prompt', 'optimized_prompt', 'iteration_note'].some((key) => String(row[key] ?? '').toLowerCase().includes(search))
-      })
-      const ids = new Set(rows.map((row) => String(row.id ?? '')))
+      const clauses = ['user_id = ?']
+      const binds: unknown[] = [this.userId]
+      if (filter.workspace) {
+        clauses.push('workspace = ?')
+        binds.push(filter.workspace)
+      }
+      if (search) {
+        clauses.push('(instr(lower(original_prompt), ?) > 0 OR instr(lower(optimized_prompt), ?) > 0 OR instr(lower(iteration_note), ?) > 0)')
+        binds.push(search, search, search)
+      }
+      const where = clauses.join(' AND ')
+      const [records, evaluations] = await Promise.all([
+        this.db.prepare(`SELECT * FROM tools_PromptOptimizer_records WHERE ${where}`).bind(...binds).all<RecordRow>(),
+        this.db
+          .prepare(
+            `SELECT * FROM tools_PromptOptimizer_evaluations
+              WHERE user_id = ? AND record_id IN (SELECT id FROM tools_PromptOptimizer_records WHERE ${where})`,
+          )
+          .bind(this.userId, ...binds)
+          .all<EvaluationRow>(),
+      ])
       return {
-        format: all.format,
-        version: all.version,
-        exportedAt: all.exportedAt,
-        records: rows,
-        evaluations: (all.evaluations as Record<string, unknown>[]).filter((row) => ids.has(String(row.record_id ?? ''))),
+        format: 'inkstone-prompt-optimizer',
+        version: 1,
+        exportedAt,
+        records: records.results ?? [],
+        evaluations: evaluations.results ?? [],
       }
     }
+    const [favorites, categories, favoriteTags, favoriteVersions] = await Promise.all([
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_favorites WHERE user_id = ?`).bind(this.userId).all<FavoriteRow>(),
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_categories WHERE user_id = ?`).bind(this.userId).all<CategoryRow>(),
+      this.db.prepare(`SELECT favorite_id, tag FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ?`).bind(this.userId).all<TagRow>(),
+      this.db.prepare(`SELECT * FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ?`).bind(this.userId).all<FavoriteVersionRow>(),
+    ])
     return {
-      format: all.format,
-      version: all.version,
-      exportedAt: all.exportedAt,
-      favorites: all.favorites,
-      categories: all.categories,
-      favoriteTags: all.favoriteTags,
-      favoriteVersions: all.favoriteVersions,
+      format: 'inkstone-prompt-optimizer',
+      version: 1,
+      exportedAt,
+      favorites: favorites.results ?? [],
+      categories: categories.results ?? [],
+      favoriteTags: favoriteTags.results ?? [],
+      favoriteVersions: favoriteVersions.results ?? [],
     }
   }
 
@@ -117,9 +138,7 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
       'tools_PromptOptimizer_assets',
       'tools_PromptOptimizer_backups',
     ]
-    for (const table of tables) {
-      await this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(this.userId).run()
-    }
+    await this.db.batch(tables.map((table) => this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).bind(this.userId)))
   }
 
   async importAll(payload: Record<string, unknown>): Promise<{ imported: Record<string, number> }> {

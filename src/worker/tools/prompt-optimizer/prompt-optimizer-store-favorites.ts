@@ -1,6 +1,7 @@
 /** Favorite, version, and statistics methods. */
 import { PROMPT_OPTIMIZER_LIMITS, type FavoritePrompt, type FavoriteStats, type FavoriteVersion } from '@shared/tools/prompt-optimizer/types'
 import type { FavoriteInput } from '@shared/tools/prompt-optimizer/schemas'
+import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { parseJson, favoriteOf } from './prompt-optimizer-store-support'
 import type { FavoriteRow, FavoriteVersionRow } from './prompt-optimizer-store-support'
@@ -27,7 +28,7 @@ export abstract class PromptOptimizerStoreFavorites extends PromptOptimizerStore
           WHERE s.user_id = f.user_id AND s.favorite_id = f.id AND lower(s.tag) LIKE ?))`)
       params.push(pattern, pattern, pattern, pattern)
     }
-    const limit = options.limit ?? PROMPT_OPTIMIZER_LIMITS.favoritesPageSize * 4
+    const limit = Math.min(Math.max(1, options.limit ?? PROMPT_OPTIMIZER_LIMITS.favoritesPageSize), PROMPT_OPTIMIZER_LIMITS.favoritesMax)
     const offset = Math.max(0, options.offset ?? 0)
     const rows = await this.db
       .prepare(
@@ -55,48 +56,89 @@ export abstract class PromptOptimizerStoreFavorites extends PromptOptimizerStore
   async saveFavorite(input: FavoriteInput, id?: string): Promise<FavoritePrompt> {
     const favoriteId = id ?? newId()
     const existing = await this.getFavorite(favoriteId)
-    const now = Date.now()
-    await this.db
-      .prepare(
-        `INSERT INTO tools_PromptOptimizer_favorites
-           (id, user_id, title, content, description, function_mode, optimization_mode, image_sub_mode,
-            category_id, use_count, metadata, examples, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, id) DO UPDATE SET
-           title = excluded.title,
-           content = excluded.content,
-           description = excluded.description,
-           function_mode = excluded.function_mode,
-           optimization_mode = excluded.optimization_mode,
-           image_sub_mode = excluded.image_sub_mode,
-           category_id = excluded.category_id,
-           metadata = excluded.metadata,
-           examples = excluded.examples,
-           updated_at = excluded.updated_at`,
-      )
-      .bind(
-        favoriteId,
-        this.userId,
-        input.title,
-        input.content,
-        input.description,
-        input.functionMode,
-        input.optimizationMode ?? '',
-        input.imageSubMode ?? '',
-        input.categoryId ?? null,
-        existing?.useCount ?? 0,
-        JSON.stringify(input.metadata),
-        JSON.stringify(input.examples ?? []),
-        existing?.createdAt ?? now,
-        now,
-      )
-      .run()
-    if (existing && existing.content !== input.content) {
-      await this.addFavoriteVersion(existing, (await this.countFavoriteVersions(favoriteId)) + 1)
+    if (id && !existing) throw ApiError.notFound('Favorite not found')
+    if (!existing && (await this.count('tools_PromptOptimizer_favorites')) >= PROMPT_OPTIMIZER_LIMITS.favoritesMax) {
+      throw ApiError.badRequest(`Favorite limit reached (${PROMPT_OPTIMIZER_LIMITS.favoritesMax})`)
     }
-    await this.replaceTags(favoriteId, input.tags)
+    if (input.categoryId) {
+      const category = await this.db
+        .prepare(`SELECT id FROM tools_PromptOptimizer_categories WHERE user_id = ? AND id = ?`)
+        .bind(this.userId, input.categoryId)
+        .first<{ id: string }>()
+      if (!category) throw ApiError.badRequest('Category does not exist')
+    }
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          `INSERT INTO tools_PromptOptimizer_favorites
+             (id, user_id, title, content, description, function_mode, optimization_mode, image_sub_mode,
+              category_id, use_count, metadata, examples, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, id) DO UPDATE SET
+             title = excluded.title,
+             content = excluded.content,
+             description = excluded.description,
+             function_mode = excluded.function_mode,
+             optimization_mode = excluded.optimization_mode,
+             image_sub_mode = excluded.image_sub_mode,
+             category_id = excluded.category_id,
+             metadata = excluded.metadata,
+             examples = excluded.examples,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(
+          favoriteId,
+          this.userId,
+          input.title,
+          input.content,
+          input.description,
+          input.functionMode,
+          input.optimizationMode ?? '',
+          input.imageSubMode ?? '',
+          input.categoryId ?? null,
+          existing?.useCount ?? 0,
+          JSON.stringify(input.metadata),
+          JSON.stringify(input.examples ?? []),
+          existing?.createdAt ?? now,
+          now,
+        ),
+    ]
+    if (existing && existing.content !== input.content) {
+      statements.push(this.db
+        .prepare(
+          `INSERT INTO tools_PromptOptimizer_favorite_versions
+             (id, user_id, favorite_id, version, title, content, description, metadata, created_at)
+           VALUES (?, ?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ? AND favorite_id = ?), ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          newId(),
+          this.userId,
+          favoriteId,
+          this.userId,
+          favoriteId,
+          existing.title,
+          existing.content,
+          existing.description,
+          JSON.stringify(existing.metadata),
+          now,
+        ))
+    }
+    statements.push(
+      this.db
+        .prepare(`DELETE FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ? AND favorite_id = ?`)
+        .bind(this.userId, favoriteId),
+    )
+    for (const tag of [...new Set(input.tags.map((value) => value.trim()).filter(Boolean))]) {
+      statements.push(this.db
+        .prepare(
+          `INSERT INTO tools_PromptOptimizer_favorite_tags (user_id, favorite_id, tag, created_at)
+           VALUES (?, ?, ?, ?)`,
+        )
+        .bind(this.userId, favoriteId, tag, now))
+    }
     for (const version of input.versions ?? []) {
-      await this.db
+      statements.push(this.db
         .prepare(
           `INSERT OR REPLACE INTO tools_PromptOptimizer_favorite_versions
              (id, user_id, favorite_id, version, title, content, description, metadata, created_at)
@@ -112,36 +154,40 @@ export abstract class PromptOptimizerStoreFavorites extends PromptOptimizerStore
           version.description,
           JSON.stringify(version.metadata),
           version.createdAt,
-        )
-        .run()
+        ))
     }
+    await this.db.batch(statements)
     return (await this.getFavorite(favoriteId))!
   }
 
   async replaceTags(favoriteId: string, tags: string[]): Promise<void> {
-    await this.db
-      .prepare(`DELETE FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ? AND favorite_id = ?`)
-      .bind(this.userId, favoriteId)
-      .run()
-    for (const tag of [...new Set(tags.map((value) => value.trim()).filter(Boolean))]) {
-      await this.db
+    const statements: D1PreparedStatement[] = [
+      this.db
+        .prepare(`DELETE FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ? AND favorite_id = ?`)
+        .bind(this.userId, favoriteId),
+      ...[...new Set(tags.map((value) => value.trim()).filter(Boolean))].map((tag) => this.db
         .prepare(
           `INSERT INTO tools_PromptOptimizer_favorite_tags (user_id, favorite_id, tag, created_at)
            VALUES (?, ?, ?, ?)`,
         )
-        .bind(this.userId, favoriteId, tag, Date.now())
-        .run()
-    }
+        .bind(this.userId, favoriteId, tag, Date.now())),
+    ]
+    await this.db.batch(statements)
   }
 
-  async deleteFavorite(id: string): Promise<void> {
-    await this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorites WHERE user_id = ? AND id = ?`).bind(this.userId, id).run()
-    await this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ? AND favorite_id = ?`).bind(this.userId, id).run()
-    await this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ? AND favorite_id = ?`).bind(this.userId, id).run()
+  async deleteFavorite(id: string): Promise<boolean> {
+    const existing = await this.getFavorite(id)
+    if (!existing) return false
+    await this.db.batch([
+      this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorite_tags WHERE user_id = ? AND favorite_id = ?`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ? AND favorite_id = ?`).bind(this.userId, id),
+      this.db.prepare(`DELETE FROM tools_PromptOptimizer_favorites WHERE user_id = ? AND id = ?`).bind(this.userId, id),
+    ])
+    return true
   }
 
-  async touchFavorite(id: string): Promise<void> {
-    await this.db
+  async touchFavorite(id: string): Promise<boolean> {
+    const result = await this.db
       .prepare(
         `UPDATE tools_PromptOptimizer_favorites
             SET use_count = use_count + 1, updated_at = updated_at
@@ -149,6 +195,7 @@ export abstract class PromptOptimizerStoreFavorites extends PromptOptimizerStore
       )
       .bind(this.userId, id)
       .run()
+    return (result.meta?.changes ?? 0) > 0
   }
 
   async countFavoriteVersions(favoriteId: string): Promise<number> {
@@ -162,18 +209,19 @@ export abstract class PromptOptimizerStoreFavorites extends PromptOptimizerStore
     return row?.total ?? 0
   }
 
-  async addFavoriteVersion(favorite: FavoritePrompt, version: number): Promise<void> {
+  async addFavoriteVersion(favorite: FavoritePrompt, _version?: number): Promise<void> {
     await this.db
       .prepare(
         `INSERT INTO tools_PromptOptimizer_favorite_versions
            (id, user_id, favorite_id, version, title, content, description, metadata, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM tools_PromptOptimizer_favorite_versions WHERE user_id = ? AND favorite_id = ?), ?, ?, ?, ?, ?)`,
       )
       .bind(
         newId(),
         this.userId,
         favorite.id,
-        version,
+        this.userId,
+        favorite.id,
         favorite.title,
         favorite.content,
         favorite.description,
