@@ -50,6 +50,10 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
 
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all')
   const [searchFilter, setSearchFilter] = useState<string>('')
+  const [visibleLimit, setVisibleLimit] = useState(100)
+  useEffect(() => {
+    setVisibleLimit(100)
+  }, [selectedGroupFilter, searchFilter])
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const [targetGroupId, setTargetGroupId] = useState<string>(groups[0]?.id ?? '')
@@ -361,7 +365,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-subtle)]">
-                {filteredAccounts.map((acc) => {
+                {filteredAccounts.slice(0, visibleLimit).map((acc) => {
                   const isChecked = selectedIds.has(acc.id)
                   const groupName = groupNameMap.get(acc.groupId) || t('tools.password.common.ungrouped')
                   return (
@@ -390,6 +394,21 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
                     </label>
                   )
                 })}
+                {filteredAccounts.length > visibleLimit && (
+                  <div className="p-2 text-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="batch-show-more"
+                      onClick={() => setVisibleLimit((value) => value + 100)}
+                    >
+                      {t('tools.password.batch.show_more', {
+                        count: String(filteredAccounts.length - visibleLimit),
+                      })}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>

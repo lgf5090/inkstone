@@ -1,17 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import {
-  Cloud,
-  RefreshCw,
-  Download,
-  Upload,
-  RotateCcw,
-  Trash2,
-  AlertTriangle,
-} from 'lucide-react'
-import { t, type MessageKey } from '../../../lib/i18n'
+import { t } from '../../../lib/i18n'
 import { Modal, confirm } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
-import { Segmented, Slider, Input } from '../../../components/form'
+import { Input } from '../../../components/form'
 import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { passwordApi, PasswordApiError } from './api'
@@ -23,37 +14,19 @@ import type {
   VerifierTier,
 } from '@shared/tools/password/types'
 import {
-  AUTO_LOCK_MAX_MINUTES,
-  AUTO_LOCK_MIN_MINUTES,
   FREE_PLAN_CPU_MS,
   VERIFIER_TIERS,
   isVerifierTierCost,
 } from '@shared/tools/password/types'
 import { ReauthDialog } from './ReauthDialog'
 import { RestoreConfirmModal, VerifierWarningModal } from './BackupConfirmModals'
+import { AuditSection } from './backup/AuditSection'
+import { BackupSection } from './backup/BackupSection'
+import { SecuritySection } from './backup/SecuritySection'
 
 export interface BackupSettingsModalProps {
   open?: boolean
   onClose?: () => void
-}
-
-/** Action names the server writes; anything else is shown verbatim rather than hidden. */
-const AUDIT_LABEL_KEYS: Record<string, MessageKey> = {
-  unlock_ok: 'tools.password.audit.unlock_ok',
-  unlock_failed: 'tools.password.audit.unlock_failed',
-  reauth_ok: 'tools.password.audit.reauth_ok',
-  reauth_failed: 'tools.password.audit.reauth_failed',
-  reset_ok: 'tools.password.audit.reset_ok',
-  reset_failed: 'tools.password.audit.reset_failed',
-  wipe_ok: 'tools.password.audit.wipe_ok',
-  restore_ok: 'tools.password.audit.restore_ok',
-  backup_created: 'tools.password.audit.backup_created',
-  backup_deleted: 'tools.password.audit.backup_deleted',
-  confirm_rejected: 'tools.password.audit.confirm_rejected',
-  verifier_target_changed: 'tools.password.audit.verifier_target_changed',
-  verifier_retargeted: 'tools.password.audit.verifier_retargeted',
-  verifier_retarget_failed: 'tools.password.audit.verifier_retarget_failed',
-  verifier_switch_failed: 'tools.password.audit.verifier_switch_failed',
 }
 
 export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps) {
@@ -61,6 +34,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
   const storeIsOpen = usePasswordVaultStore((s) => s.isBackupSettingsOpen)
   const storeClose = usePasswordVaultStore((s) => s.closeBackupSettings)
   const refreshData = usePasswordVaultStore((s) => s.refreshData)
+  const vaultState = usePasswordVaultStore((s) => s.vaultState)
 
   const isVisible = open !== undefined ? open : storeIsOpen
   const handleClose = onClose || storeClose
@@ -94,6 +68,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
 
   const [auditEntries, setAuditEntries] = useState<PasswordAuditEntry[]>([])
   const [isLoadingAudit, setIsLoadingAudit] = useState(false)
+  const [auditHasMore, setAuditHasMore] = useState(false)
   const [backupsError, setBackupsError] = useState<string | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [auditError, setAuditError] = useState<string | null>(null)
@@ -124,11 +99,17 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     }
   }
 
-  const fetchAudit = async () => {
+  const AUDIT_PAGE_SIZE = 20
+
+  const fetchAudit = async (append = false) => {
     setIsLoadingAudit(true)
     setAuditError(null)
     try {
-      setAuditEntries(await passwordApi.getAudit(20))
+      const offset = append ? auditEntries.length : 0
+      const entries = await passwordApi.getAudit(AUDIT_PAGE_SIZE + 1, offset)
+      setAuditHasMore(entries.length > AUDIT_PAGE_SIZE)
+      const page = entries.slice(0, AUDIT_PAGE_SIZE)
+      setAuditEntries(append ? [...auditEntries, ...page] : page)
     } catch (err) {
       setAuditError(passwordErrorMessage(err, 'tools.password.audit.load_failed'))
     } finally {
@@ -168,13 +149,6 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
       if (verifierPollRef.current) clearTimeout(verifierPollRef.current)
     }
   }, [])
-
-  const tierOfCost = (cost: number): VerifierTier | null => {
-    const entry = (Object.keys(VERIFIER_TIERS) as VerifierTier[]).find(
-      (tier) => VERIFIER_TIERS[tier] === cost,
-    )
-    return entry ?? null
-  }
 
   const measuredFor = (cost: number): number | null => {
     const value = settings?.verifierSamples[String(cost)]
@@ -325,7 +299,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     if (action.kind === 'restore-local') {
       setIsRestoring(true)
       try {
-        await passwordApi.restoreLocalBackup(action.payload, confirmToken)
+        await passwordApi.restoreLocalBackup(action.payload, confirmToken, vaultState?.updatedAt)
         await refreshData()
         toast({ title: t('tools.password.backup.restore_local_done'), tone: 'success' })
         setAuthorizing(null)
@@ -344,7 +318,7 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
     if (action.kind === 'restore' && action.id) {
       setIsRestoring(true)
       try {
-        await passwordApi.restoreBackup(action.id, confirmToken)
+        await passwordApi.restoreBackup(action.id, confirmToken, vaultState?.updatedAt)
         await refreshData()
         toast({
           title: t('tools.password.backup.restored'),
@@ -431,285 +405,36 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         width={680}
       >
         <div className="flex flex-col gap-5 text-[var(--text-primary)]">
-          <div className="flex flex-col gap-5">
-              {/* Actions Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
-                <div>
-                  <h4 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-                    {t('tools.password.backup.snapshot_ops')}
-                  </h4>
-                  <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-secondary)]">
-                    {t('tools.password.backup.snapshot_desc')}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Download size={14} />}
-                    onClick={() => void handleDownloadLocalBackup()}
-                    loading={isPreparingLocalBackup}
-                  >
-                    {t('tools.password.backup.download')}
-                  </Button>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] px-3 py-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
-                    <Upload size={14} aria-hidden="true" />
-                    <span>{t('tools.password.backup.restore_local')}</span>
-                    <input
-                      type="file"
-                      accept=".json,application/json"
-                      className="sr-only"
-                      data-testid="backup-local-input"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0]
-                        if (file) void handleLocalRestoreFile(file)
-                        event.currentTarget.value = ''
-                      }}
-                    />
-                  </label>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    icon={<Cloud size={14} />}
-                    onClick={handleCreateCloudBackup}
-                    loading={isCreatingBackup}
-                  >
-                    {t('tools.password.backup.now')}
-                  </Button>
-                </div>
-              </div>
-
-              {/* Auto-lock. The value lived in the database with no control and no reader. */}
-              <div className="flex flex-col gap-2 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
-                <Slider
-                  label={t('tools.password.backup.auto_lock')}
-                  value={autoLockMinutes}
-                  min={AUTO_LOCK_MIN_MINUTES}
-                  max={AUTO_LOCK_MAX_MINUTES}
-                  suffix={t('tools.password.common.minutes')}
-                  onChange={handleAutoLockChange}
-                />
-                <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
-                  {t('tools.password.backup.auto_lock_desc')}
-                </p>
-                {settingsError && (
-                  <p role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">
-                    {t('tools.password.settings.load_failed_detail', { message: settingsError })}
-                  </p>
-                )}
-              </div>
-
-              {/* Verifier cost. This is the only dial that changes how much CPU an unlock costs the
-                  Worker, so the reader picks it and sees what this deployment actually measured. */}
-              <div
-                data-testid="password-verifier-section"
-                className="flex flex-col gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4"
-              >
-                <div className="min-w-0">
-                  <span className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
-                    {t('tools.password.settings.title')}
-                  </span>
-                  <p className="mt-0.5 text-[length:var(--text-11)] leading-relaxed text-[var(--text-secondary)]">
-                    {t('tools.password.settings.desc')}
-                  </p>
-                </div>
-
-                <Segmented<VerifierTier>
-                  value={tierOfCost(settings?.verifierCost ?? VERIFIER_TIERS.standard) ?? 'standard'}
-                  size="sm"
-                  label={t('tools.password.settings.title')}
-                  disabled={isSwitchingVerifier}
-                  onChange={(tier) => void handleSelectVerifierTier(tier)}
-                  options={[
-                    { value: 'low', label: t('tools.password.settings.tier_low') },
-                    { value: 'standard', label: t('tools.password.settings.tier_standard') },
-                    { value: 'high', label: t('tools.password.settings.tier_high') },
-                  ]}
-                />
-
-                <div className="flex flex-col gap-1" data-testid="password-verifier-tiers">
-                  {(Object.keys(VERIFIER_TIERS) as VerifierTier[]).map((tier) => {
-                    const cost = VERIFIER_TIERS[tier]
-                    const measured = measuredFor(cost)
-                    return (
-                      <div
-                        key={tier}
-                        data-testid={`password-verifier-tier-${tier}`}
-                        className="flex items-baseline justify-between gap-3 text-[length:var(--text-11)]"
-                      >
-                        <span className="text-[var(--text-secondary)]">
-                          {t(`tools.password.settings.tier_${tier}` as MessageKey)}
-                          <span className="ml-1 text-[var(--text-quaternary)]">{` cost ${cost}`}</span>
-                        </span>
-                        <span
-                          data-testid={`password-verifier-measured-${tier}`}
-                          className="font-mono text-[var(--text-tertiary)]"
-                        >
-                          {measured === null
-                            ? t('tools.password.settings.unmeasured')
-                            : t('tools.password.settings.measured', { ms: measured.toFixed(1) })}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-
-                <p
-                  data-testid="password-verifier-effective"
-                  className="text-[length:var(--text-11)] text-[var(--text-secondary)]"
-                >
-                  {t('tools.password.settings.effective', {
-                    target: String(settings?.verifierCost ?? VERIFIER_TIERS.standard),
-                    stored: String(settings?.verifierStoredCost ?? VERIFIER_TIERS.standard),
-                  })}
-                </p>
-
-                <p className="flex items-start gap-1.5 rounded-[var(--r-sm)] bg-[var(--warning-soft)] px-2.5 py-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-primary)]">
-                  <AlertTriangle size={12} className="mt-0.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
-                  <span>{t('tools.password.settings.free_note', { limit: String(FREE_PLAN_CPU_MS) })}</span>
-                </p>
-              </div>
-
-              {/* Backup History List */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
-                    {t('tools.password.backup.history')}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon={<RefreshCw size={12} />}
-                    onClick={fetchBackups}
-                    loading={isLoadingBackups}
-                  >
-                    {t('tools.password.common.refresh')}
-                  </Button>
-                </div>
-
-                <div className="max-h-56 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                  {backups.length === 0 ? (
-                    <div
-                      role={backupsError ? 'alert' : undefined}
-                      className="flex h-32 items-center justify-center px-4 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]"
-                    >
-                      {isLoadingBackups
-                        ? t('tools.password.backup.loading_history')
-                        : backupsError
-                          ? t('tools.password.backup.load_failed_detail', { message: backupsError })
-                          : t('tools.password.backup.no_history')}
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-[var(--border-subtle)]">
-                      {backups.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex items-center justify-between gap-3 p-3 hover:bg-[var(--bg-hover)]"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[length:var(--text-12)] font-medium text-[var(--text-primary)] truncate">
-                                {rec.filename}
-                              </span>
-                              <span className="rounded bg-[var(--bg-sunken)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-tertiary)] uppercase">
-                                {rec.type}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                              {`${new Date(rec.createdAt).toLocaleString()} • ${(rec.size / 1024).toFixed(1)} KB`}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              icon={<RotateCcw size={13} />}
-                              onClick={() => setRestoreTarget(rec)}
-                            >
-                              {t('tools.password.backup.restore')}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              icon={<Trash2 size={13} className="text-[var(--danger)]" />}
-                              onClick={() => handleDeleteBackup(rec)}
-                              aria-label={t('tools.password.backup.delete_snapshot')}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Security log: what the server recorded, so a wipe or a refused confirmation the
-                  reader did not perform is visible instead of only living in the deployment log. */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
-                      {t('tools.password.audit.title')}
-                    </span>
-                    <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-secondary)]">
-                      {t('tools.password.audit.hint')}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon={<RefreshCw size={12} />}
-                    onClick={fetchAudit}
-                    loading={isLoadingAudit}
-                  >
-                    {t('tools.password.common.refresh')}
-                  </Button>
-                </div>
-
-                <div
-                  data-testid="password-audit-list"
-                  className="max-h-48 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-                >
-                  {auditEntries.length === 0 ? (
-                    <div
-                      role={auditError ? 'alert' : undefined}
-                      className="flex h-20 items-center justify-center px-4 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]"
-                    >
-                      {auditError
-                        ? t('tools.password.audit.load_failed_detail', { message: auditError })
-                        : t('tools.password.audit.empty')}
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-[var(--border-subtle)]">
-                      {auditEntries.map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="flex items-center justify-between gap-3 px-3 py-2"
-                          data-testid="password-audit-row"
-                        >
-                          <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">
-                            {AUDIT_LABEL_KEYS[entry.action]
-                              ? t(AUDIT_LABEL_KEYS[entry.action]!)
-                              : entry.action}
-                          </span>
-                          <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                            {new Date(entry.createdAt).toLocaleString()}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <BackupSection
+            backups={backups}
+            backupsError={backupsError}
+            isLoadingBackups={isLoadingBackups}
+            isCreatingBackup={isCreatingBackup}
+            isPreparingLocalBackup={isPreparingLocalBackup}
+            onRefresh={() => void fetchBackups()}
+            onCreateCloudBackup={() => void handleCreateCloudBackup()}
+            onDownloadLocalBackup={() => void handleDownloadLocalBackup()}
+            onLocalRestoreFile={(file) => void handleLocalRestoreFile(file)}
+            onRestore={setRestoreTarget}
+            onDelete={handleDeleteBackup}
+          />
+          <SecuritySection
+            autoLockMinutes={autoLockMinutes}
+            settings={settings}
+            settingsError={settingsError}
+            isSwitchingVerifier={isSwitchingVerifier}
+            onAutoLockChange={handleAutoLockChange}
+            onSelectVerifierTier={(tier) => handleSelectVerifierTier(tier)}
+          />
+          <AuditSection
+            auditEntries={auditEntries}
+            auditError={auditError}
+            isLoadingAudit={isLoadingAudit}
+            hasMore={auditHasMore}
+            onRefresh={() => void fetchAudit()}
+            onLoadMore={() => void fetchAudit(true)}
+          />
+        </div>
       </Modal>
 
       {/* Restore Confirmation Modal */}

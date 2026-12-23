@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
@@ -27,6 +27,7 @@ export function Reset({ open, onClose }: ResetProps) {
   const storeOpen = usePasswordVaultStore((s) => s.isResetOpen)
   const storeClose = usePasswordVaultStore((s) => s.closeReset)
   const unlock = usePasswordVaultStore((s) => s.unlock)
+  const vaultState = usePasswordVaultStore((s) => s.vaultState)
 
   const isModalOpen = open !== undefined ? open : storeOpen
   const handleClose = onClose || storeClose
@@ -36,6 +37,9 @@ export function Reset({ open, onClose }: ResetProps) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const oldPassId = useId()
+  const newPassId = useId()
+  const confirmPassId = useId()
 
   const strength = evaluatePasswordStrength(newPassword)
 
@@ -88,7 +92,7 @@ export function Reset({ open, onClose }: ResetProps) {
       // The server requires the reset payload to cover every row it holds. The store's `accounts` is a
 // paged view and may be stale or empty while the modal is open, so the complete snapshot is always
 // fetched explicitly here instead of relying on that implicit assumption.
-      const allAccounts = await passwordApi.getAccounts()
+      const allAccounts = await passwordApi.getAllAccounts()
 
       const { rows: reencrypted, failedIndex } = reencryptAccounts(allAccounts, oldKeyIv, newKeyIv)
       if (failedIndex >= 0) {
@@ -114,6 +118,7 @@ export function Reset({ open, onClose }: ResetProps) {
         newMasterHash: hashMasterPassword(newPassword),
         newKdfSalt: newSalt,
         accounts: reencrypted,
+        ...(vaultState?.updatedAt !== undefined ? { expectedUpdatedAt: vaultState.updatedAt } : {}),
       })
 
       // 4. Update memory keys and unlock
@@ -147,10 +152,11 @@ export function Reset({ open, onClose }: ResetProps) {
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 pt-1">
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={oldPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.old_pass')}
           </label>
           <input
+            id={oldPassId}
             data-testid="password-reset-old"
             type="password"
             autoComplete="new-password"
@@ -174,10 +180,11 @@ export function Reset({ open, onClose }: ResetProps) {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={newPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.new_pass')}
           </label>
           <input
+            id={newPassId}
             data-testid="password-reset-new"
             type="password"
             autoComplete="new-password"
@@ -242,10 +249,11 @@ export function Reset({ open, onClose }: ResetProps) {
         )}
 
         <div>
-          <label className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <label htmlFor={confirmPassId} className="mb-1.5 block text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {t('tools.password.reset.confirm_new')}
           </label>
           <input
+            id={confirmPassId}
             data-testid="password-reset-confirm"
             type="password"
             autoComplete="new-password"

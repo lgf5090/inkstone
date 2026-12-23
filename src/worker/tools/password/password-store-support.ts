@@ -4,7 +4,7 @@ import { ApiError } from '../../lib/errors'
 
 export const STATEMENT_CHUNK = 90
 
-export const MAX_GROUP_DEPTH = 7
+export { MAX_GROUP_DEPTH, groupDepth, subtreeHeight } from '@shared/tools/password/group-tree'
 
 export const AUDIT_RETENTION = 1000
 
@@ -107,25 +107,6 @@ export interface BackupRow {
   created_at: number
 }
 
-export function groupDepth(groups: PasswordGroup[], groupId: string): number {
-  const byId = new Map(groups.map((group) => [group.id, group]))
-  let depth = 1
-  let cursor = byId.get(groupId)
-  const seen = new Set<string>()
-  while (cursor?.parentId) {
-    if (seen.has(cursor.id)) break
-    seen.add(cursor.id)
-    depth += 1
-    cursor = byId.get(cursor.parentId)
-  }
-  return byId.has(groupId) ? depth : 0
-}
-
-export function subtreeHeight(groups: PasswordGroup[], groupId: string): number {
-  const children = groups.filter((group) => group.parentId === groupId)
-  if (children.length === 0) return 1
-  return 1 + Math.max(...children.map((child) => subtreeHeight(groups, child.id)))
-}
 
 export function toGroup(row: GroupRow): PasswordGroup {
   return {

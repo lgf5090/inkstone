@@ -8,6 +8,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { parseCSV, type ParsedCsvAccount } from '@shared/tools/password/csv-parser'
 import { encryptValue } from './crypto'
+import { sealedAad } from '@shared/tools/password/aad'
 import { passwordApi } from './api'
 import { passwordErrorMessage } from './utils/password-error'
 import type { PasswordGroup } from '@shared/tools/password/types'
@@ -251,12 +252,12 @@ export function ImportModal({ open, onClose, group }: ImportModalProps) {
           return {
             id,
             groupId: targetGroupId,
-            title: acc.title ? encryptValue(keyIV, acc.title, `title:${id}`) : '',
-            username: acc.username ? encryptValue(keyIV, acc.username, `username:${id}`) : '',
-            password: acc.password ? encryptValue(keyIV, acc.password, `password:${id}`) : '',
-            link: acc.link ? encryptValue(keyIV, acc.link, `link:${id}`) : '',
-            remark: acc.remark ? encryptValue(keyIV, acc.remark, `remark:${id}`) : '',
-            totpSecret: acc.totp ? encryptValue(keyIV, acc.totp, `totpSecret:${id}`) : '',
+            title: acc.title ? encryptValue(keyIV, acc.title, sealedAad(id, 'title')) : '',
+            username: acc.username ? encryptValue(keyIV, acc.username, sealedAad(id, 'username')) : '',
+            password: acc.password ? encryptValue(keyIV, acc.password, sealedAad(id, 'password')) : '',
+            link: acc.link ? encryptValue(keyIV, acc.link, sealedAad(id, 'link')) : '',
+            remark: acc.remark ? encryptValue(keyIV, acc.remark, sealedAad(id, 'remark')) : '',
+            totpSecret: acc.totp ? encryptValue(keyIV, acc.totp, sealedAad(id, 'totpSecret')) : '',
             isFavorite: false,
             sort: nextSort + offset + index,
           }

@@ -1,4 +1,7 @@
-import type { PasswordGroup } from '@shared/tools/password/types'
+import type { PasswordGroup } from './types'
+
+/** Maximum nesting depth shared by the tree UI and the worker validation. */
+export const MAX_GROUP_DEPTH = 7
 
 export interface GroupOption {
   id: string
@@ -9,6 +12,43 @@ export interface GroupOption {
 
 function groupOrder(a: PasswordGroup, b: PasswordGroup): number {
   return a.sort !== b.sort ? a.sort - b.sort : a.name.localeCompare(b.name)
+}
+
+/** True when `childId` equals or sits below `parentId`; guards reparenting against cycles. */
+export function isDescendant(groups: PasswordGroup[], parentId: string, childId: string): boolean {
+  if (parentId === childId) return true
+  const groupMap = new Map(groups.map((group) => [group.id, group]))
+  let current = groupMap.get(childId)
+  const seen = new Set<string>()
+  while (current && current.parentId) {
+    if (seen.has(current.id)) return false
+    seen.add(current.id)
+    if (current.parentId === parentId) return true
+    current = groupMap.get(current.parentId)
+  }
+  return false
+}
+
+/** 1-based depth of a group in the flat list; 0 when the id is unknown. */
+export function groupDepth(groups: PasswordGroup[], groupId: string): number {
+  const byId = new Map(groups.map((group) => [group.id, group]))
+  let depth = 1
+  let cursor = byId.get(groupId)
+  const seen = new Set<string>()
+  while (cursor?.parentId) {
+    if (seen.has(cursor.id)) break
+    seen.add(cursor.id)
+    depth += 1
+    cursor = byId.get(cursor.parentId)
+  }
+  return byId.has(groupId) ? depth : 0
+}
+
+/** Height of the subtree rooted at `groupId`, counted in levels; a leaf is 1. */
+export function subtreeHeight(groups: PasswordGroup[], groupId: string): number {
+  const children = groups.filter((group) => group.parentId === groupId)
+  if (children.length === 0) return 1
+  return 1 + Math.max(...children.map((child) => subtreeHeight(groups, child.id)))
 }
 
 /**

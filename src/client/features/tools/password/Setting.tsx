@@ -7,6 +7,7 @@ import { Button, Spinner } from '../../../components/primitives'
 import { Modal } from '../../../components/overlay'
 import { usePasswordVaultStore } from './store'
 import { MASTER_PASSWORD_MAX_LENGTH, MASTER_PASSWORD_MIN_LENGTH } from '@shared/tools/password/types'
+import { sealedAad } from '@shared/tools/password/aad'
 import { PasswordApiError, passwordApi } from './api'
 import { passwordErrorMessage } from './utils/password-error'
 import {
@@ -84,7 +85,7 @@ export function Setting({ open, onClose }: SettingProps) {
         (await passwordApi.createGroup({ name: t('tools.password.setting.default_group') }))
 
       // 3. Create the guided welcome account only when the vault is still empty.
-      const existingAccounts = await passwordApi.getAccounts()
+      const existingAccounts = await passwordApi.getAllAccounts()
       if (existingAccounts.length === 0) {
         const welcomeTitle = t('tools.password.setting.welcome_account_title')
         const welcomeUser = t('tools.password.setting.welcome_account_user')
@@ -94,13 +95,13 @@ export function Setting({ open, onClose }: SettingProps) {
         await passwordApi.createAccount({
           id,
           groupId: defaultGroup.id,
-          title: encryptValue(keyiv, welcomeTitle, `title:${id}`),
-          username: encryptValue(keyiv, welcomeUser, `username:${id}`),
+          title: encryptValue(keyiv, welcomeTitle, sealedAad(id, 'title')),
+          username: encryptValue(keyiv, welcomeUser, sealedAad(id, 'username')),
           // No dummy password: a fixed weak password made the health page flag a fresh vault on its
           // first open, and a stored master password would turn the row into an offline oracle.
           password: '',
-          link: encryptValue(keyiv, 'https://github.com/shuaiplus/inkstone', `link:${id}`),
-          remark: encryptValue(keyiv, welcomeRemark, `remark:${id}`),
+          link: encryptValue(keyiv, 'https://github.com/shuaiplus/inkstone', sealedAad(id, 'link')),
+          remark: encryptValue(keyiv, welcomeRemark, sealedAad(id, 'remark')),
         })
       }
 

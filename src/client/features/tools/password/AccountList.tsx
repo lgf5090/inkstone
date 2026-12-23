@@ -404,6 +404,8 @@ export function AccountList({
       <div className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] p-2.5">
         <div className="relative flex-1 min-w-0">
           <Input
+            type="search"
+            aria-label={t('tools.password.account.search_placeholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('tools.password.account.search_placeholder')}
@@ -542,6 +544,9 @@ export function AccountList({
 
       {/* Account items list */}
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+        <p aria-live="polite" className="sr-only" data-testid="account-list-count">
+          {t('tools.password.list.result_count', { count: String(filteredAccounts.length) })}
+        </p>
         {filteredAccounts.length === 0 && accountsLoading && decryptedList.length === 0 ? (
           <div
             role="status"

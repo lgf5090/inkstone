@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ShieldCheck, ShieldAlert } from 'lucide-react'
 import type { DecryptedAccount } from '@shared/tools/password/types'
 import { t } from '../../../lib/i18n'
@@ -11,6 +11,12 @@ import { breachCount } from './utils/breach'
 
 /** One request per distinct password, and the server allows 60 per ten minutes. */
 const BREACH_CHECK_LIMIT = 50
+
+/** Small parallel window: fast enough to finish in seconds without tripping the server budget. */
+const BREACH_CONCURRENCY = 3
+
+/** Long health lists start folded so a 10k-row vault does not mount thousands of buttons at once. */
+const HEALTH_SECTION_PREVIEW = 50
 
 const SECTIONS = [
   { key: 'weak', labelKey: 'tools.password.health.weak', tone: 'text-[var(--danger)]' },
@@ -78,8 +84,12 @@ export function PasswordHealthView() {
     checked: number
     total: number
     truncated: boolean
+    remaining: number
     hits: DecryptedAccount[]
-  }>({ status: 'idle', checked: 0, total: 0, truncated: false, hits: [] })
+  }>({ status: 'idle', checked: 0, total: 0, truncated: false, remaining: 0, hits: [] })
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
+  const breachRunRef = useRef(0)
+  const breachCacheRef = useRef<Map<string, number>>(new Map())
 
   const openAccount = (id: string) => {
     setSelectedAccountId(id)
@@ -87,9 +97,9 @@ export function PasswordHealthView() {
   }
 
   /**
-   * Checks distinct passwords one at a time. Everything stays local except the five-character prefix
-   * of each password's SHA-1; a failed lookup stops the run with a toast and leaves the rest of the
-   * page usable, because health information must never block the vault itself.
+   * Checks distinct passwords in a small parallel window. Everything stays local except the
+   * five-character prefix of each password's SHA-1; a failed lookup stops the run with a toast
+   * and leaves the rest of the page usable, because health information must never block the vault.
    */
   const runBreachCheck = async () => {
     const unique: DecryptedAccount[] = []
@@ -100,41 +110,71 @@ export function PasswordHealthView() {
       unique.push(account)
     }
     const targets = unique.slice(0, BREACH_CHECK_LIMIT)
+    const runId = breachRunRef.current + 1
+    breachRunRef.current = runId
     setBreach({
       status: 'running',
       checked: 0,
       total: targets.length,
       truncated: unique.length > targets.length,
+      remaining: unique.length - targets.length,
       hits: [],
     })
 
     const hits: DecryptedAccount[] = []
-    try {
-      for (let index = 0; index < targets.length; index += 1) {
-        const account = targets[index]!
-        const count = await breachCount(account.password)
-        if (count > 0) hits.push(account)
-        setBreach({
-          status: 'running',
-          checked: index + 1,
-          total: targets.length,
-          truncated: unique.length > targets.length,
-          hits: [...hits],
-        })
-        // Let React paint the progress before the next hash.
-        await new Promise((resolve) => setTimeout(resolve, 0))
+    let checked = 0
+    let nextIndex = 0
+    let failed = false
+    const cache = breachCacheRef.current
+    const worker = async () => {
+      while (!failed && breachRunRef.current === runId) {
+        const index = nextIndex
+        nextIndex += 1
+        const account = targets[index]
+        if (!account) return
+        try {
+          let count = cache.get(account.password)
+          if (count === undefined) {
+            count = await breachCount(account.password)
+            cache.set(account.password, count)
+          }
+          if (breachRunRef.current !== runId) return
+          if (count > 0) hits.push(account)
+          checked += 1
+          setBreach({
+            status: 'running',
+            checked,
+            total: targets.length,
+            truncated: unique.length > targets.length,
+            remaining: unique.length - targets.length,
+            hits: [...hits],
+          })
+        } catch {
+          failed = true
+          return
+        }
       }
-      setBreach({
-        status: 'done',
-        checked: targets.length,
-        total: targets.length,
-        truncated: unique.length > targets.length,
-        hits,
-      })
-    } catch {
+    }
+    await Promise.all(Array.from({ length: BREACH_CONCURRENCY }, () => worker()))
+    if (breachRunRef.current !== runId) return
+    if (failed) {
       toast({ title: t('tools.password.breach.failed'), tone: 'warning' })
       setBreach((previous) => ({ ...previous, status: 'failed' }))
+      return
     }
+    setBreach({
+      status: 'done',
+      checked,
+      total: targets.length,
+      truncated: unique.length > targets.length,
+      remaining: unique.length - targets.length,
+      hits,
+    })
+  }
+
+  const cancelBreachCheck = () => {
+    breachRunRef.current += 1
+    setBreach((previous) => ({ ...previous, status: 'done' }))
   }
 
   return (
@@ -198,16 +238,29 @@ export function PasswordHealthView() {
                 {t('tools.password.breach.hint')}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              data-testid="password-breach-run"
-              onClick={() => void runBreachCheck()}
-              loading={breach.status === 'running'}
-            >
-              {t('tools.password.breach.run')}
-            </Button>
+            <div className="flex items-center gap-2">
+              {breach.status === 'running' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="password-breach-cancel"
+                  onClick={cancelBreachCheck}
+                >
+                  {t('tools.password.breach.cancel')}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                data-testid="password-breach-run"
+                onClick={() => void runBreachCheck()}
+                loading={breach.status === 'running'}
+              >
+                {t('tools.password.breach.run')}
+              </Button>
+            </div>
           </div>
 
           <div className="p-3">
@@ -247,6 +300,18 @@ export function PasswordHealthView() {
                 ))}
               </ul>
             )}
+            {breach.status === 'done' && (
+              <p
+                data-testid="password-breach-coverage"
+                className="mt-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]"
+              >
+                {t('tools.password.breach.coverage', {
+                  checked: String(breach.checked),
+                  hits: String(breach.hits.length),
+                  remaining: String(breach.remaining),
+                })}
+              </p>
+            )}
             {breach.truncated && (
               <p className="mt-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 {t('tools.password.breach.truncated', { limit: String(BREACH_CHECK_LIMIT) })}
@@ -264,6 +329,9 @@ export function PasswordHealthView() {
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {SECTIONS.map((section) => {
             const items = health[section.key]
+            const expanded = expandedSections.has(section.key)
+            const shown = expanded ? items : items.slice(0, HEALTH_SECTION_PREVIEW)
+            const hiddenCount = items.length - shown.length
             return (
               <section
                 key={section.key}
@@ -294,7 +362,7 @@ export function PasswordHealthView() {
                       </p>
                     ) : null}
                     <ul className="max-h-56 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-                      {items.map((account) => (
+                      {shown.map((account) => (
                         <li key={`${section.key}-${account.id}`}>
                           <button
                             type="button"
@@ -311,6 +379,25 @@ export function PasswordHealthView() {
                         </li>
                       ))}
                     </ul>
+                    {items.length > HEALTH_SECTION_PREVIEW && (
+                      <button
+                        type="button"
+                        data-testid={`health-toggle-${section.key}`}
+                        onClick={() =>
+                          setExpandedSections((previous) => {
+                            const next = new Set(previous)
+                            if (next.has(section.key)) next.delete(section.key)
+                            else next.add(section.key)
+                            return next
+                          })
+                        }
+                        className="border-t border-[var(--border-subtle)] px-3 py-2 text-left text-[length:var(--text-11)] font-medium text-[var(--accent)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
+                      >
+                        {expanded
+                          ? t('tools.password.health.show_less')
+                          : t('tools.password.health.show_all', { count: String(hiddenCount) })}
+                      </button>
+                    )}
                   </>
                 )}
               </section>

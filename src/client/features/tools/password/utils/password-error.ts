@@ -11,6 +11,7 @@ const CODE_KEYS: Record<string, MessageKey> = {
   unauthenticated: 'tools.password.error.unauthenticated',
   reauth_required: 'tools.password.error.reauth_required',
   storage_unavailable: 'tools.password.error.storage_unavailable',
+  vault_version_conflict: 'tools.password.error.vault_version_conflict',
 }
 
 /**

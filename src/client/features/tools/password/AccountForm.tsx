@@ -30,7 +30,7 @@ import { FaviconAvatar } from './FaviconAvatar'
 import { AccountConflictDialog } from './AccountConflictDialog'
 import { passwordErrorMessage } from './utils/password-error'
 import { registerPendingSaveFlusher } from './utils/pending-save'
-import { flattenGroupOptions } from './utils/group-options'
+import { flattenGroupOptions } from '@shared/tools/password/group-tree'
 
 export interface AccountFormProps {
   onBack?: () => void
@@ -772,7 +772,10 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
               aria-label={t('tools.password.account.totp')}
               data-testid="input-totp"
             />
-            <TotpCodeLine secret={formData.totpSecret ?? ''} />
+            <TotpCodeLine
+              secret={formData.totpSecret ?? ''}
+              onAdvanceHotp={(nextSecret) => handleFieldChange('totpSecret', nextSecret)}
+            />
             {formData.totpUnreadable && !formData.totpSecret && (
               <p
                 data-testid="totp-unreadable-warning"

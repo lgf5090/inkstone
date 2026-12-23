@@ -57,17 +57,18 @@ export abstract class PasswordStoreAudit extends PasswordStoreSettings {
     return true
   }
 
-  async listAudit(limit = 30): Promise<PasswordAuditEntry[]> {
+  async listAudit(limit = 30, offset = 0): Promise<PasswordAuditEntry[]> {
     const capped = Math.min(Math.max(limit, 1), 100)
+    const safeOffset = Math.max(Math.trunc(offset), 0)
     const { results } = await this.db
       .prepare(
         `SELECT id, action, detail, created_at
          FROM tools_password_audit
          WHERE user_id = ?1 AND action != 'confirm_used'
          ORDER BY created_at DESC
-         LIMIT ?2`,
+         LIMIT ?2 OFFSET ?3`,
       )
-      .bind(this.userId, capped)
+      .bind(this.userId, capped, safeOffset)
       .all<{ id: string; action: string; detail: string; created_at: number }>()
 
     return (results ?? []).map((row) => {

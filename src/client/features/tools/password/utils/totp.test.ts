@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  advanceHotpCounter,
   decodeBase32,
   normalizeTotpSecret,
   parseTotpConfig,
@@ -83,6 +84,7 @@ describe('normalizeTotpSecret', () => {
       digits: 8,
       period: 60,
       algorithm: 'SHA256',
+      kind: 'totp',
     })
     expect(parseTotpConfig(stored)!.algorithm).toBe('SHA256')
   })
@@ -95,6 +97,7 @@ describe('parseTotpConfig', () => {
       digits: 6,
       period: 30,
       algorithm: 'SHA1',
+      kind: 'totp',
     })
     expect(parseTotpConfig('not base32!')).toBeNull()
   })
@@ -136,5 +139,30 @@ describe('totpSecondsRemaining', () => {
     expect(totpSecondsRemaining(0)).toBe(30)
     expect(totpSecondsRemaining(29_000)).toBe(1)
     expect(totpSecondsRemaining(30_000)).toBe(30)
+  })
+})
+
+describe('HOTP', () => {
+  it('keeps the URI kind and counter instead of treating it as time-based', () => {
+    const stored = normalizeTotpSecret(
+      `otpauth://hotp/Acme:me?secret=${RFC_SECRET}&counter=9&issuer=Acme`,
+    )
+    expect(stored).toContain('otpauth://hotp/')
+    const parsed = parseTotpConfig(stored)
+    expect(parsed?.kind).toBe('hotp')
+    expect(parsed?.counter).toBe(9)
+  })
+
+  it('matches RFC 4226 counter vectors', () => {
+    expect(totpCode(`otpauth://hotp/x?secret=${RFC_SECRET}&counter=0`, 0)).toBe('755224')
+    expect(totpCode(`otpauth://hotp/x?secret=${RFC_SECRET}&counter=1`, 0)).toBe('287082')
+    expect(totpCode(`otpauth://hotp/x?secret=${RFC_SECRET}&counter=9`, 0)).toBe('520489')
+  })
+
+  it('advances the persisted counter by one and rejects TOTP secrets', () => {
+    const current = normalizeTotpSecret(`otpauth://hotp/x?secret=${RFC_SECRET}&counter=3`)
+    const next = advanceHotpCounter(current)
+    expect(parseTotpConfig(next!)?.counter).toBe(4)
+    expect(advanceHotpCounter(RFC_SECRET)).toBeNull()
   })
 })

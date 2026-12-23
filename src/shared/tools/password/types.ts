@@ -20,6 +20,12 @@ export const MAX_BATCH_ACCOUNTS = 200
 /** Largest reorder payload the server accepts; larger vaults refuse drag persistence explicitly. */
 export const MAX_REORDER_ACCOUNTS = 2000
 
+/** Page size used when a whole-vault consumer walks the keyset cursor. */
+export const ACCOUNT_FETCH_PAGE_SIZE = 500
+
+/** Hard ceiling for one whole-vault load so a runaway cursor cannot exhaust Worker memory. */
+export const MAX_TOTAL_ACCOUNTS = 20000
+
 /** Maximum rows one import batch accepts; clients chunk larger CSV files by this size. */
 export const MAX_IMPORT_ACCOUNTS = 500
 

@@ -17,9 +17,9 @@ import { cn } from '../../../lib/cn'
 import { Badge, IconButton } from '../../../components/primitives'
 import { Menu, submenuFor, useContextMenu, Tooltip, type MenuItem } from '../../../components/overlay'
 import { groupIcon } from './groupIcons'
-import { flattenGroupOptions } from './utils/group-options'
+import { flattenGroupOptions, MAX_GROUP_DEPTH } from '@shared/tools/password/group-tree'
 
-export const MAX_GROUP_TREE_DEPTH = 7
+export const MAX_GROUP_TREE_DEPTH = MAX_GROUP_DEPTH
 
 export interface GroupTreeNodeProps {
   group: PasswordGroup
@@ -27,7 +27,7 @@ export interface GroupTreeNodeProps {
   selectedGroupId: string | null
   expandedIds: Set<string>
   accountCountMap: Record<string, number>
-  allGroups: PasswordGroup[]
+  allGroups?: PasswordGroup[]
   onSelect: (group: PasswordGroup) => void
   onToggleExpand: (groupId: string) => void
   onNewChild: (parent: PasswordGroup) => void
@@ -46,7 +46,7 @@ export function GroupTreeNode({
   selectedGroupId,
   expandedIds,
   accountCountMap,
-  allGroups,
+  allGroups = [],
   onSelect,
   onToggleExpand,
   onNewChild,
@@ -337,7 +337,7 @@ export function GroupTreeNode({
               selectedGroupId={selectedGroupId}
               expandedIds={expandedIds}
               accountCountMap={accountCountMap}
-              allGroups={allGroups}
+              allGroups={allGroups ?? []}
               onSelect={onSelect}
               onToggleExpand={onToggleExpand}
               onNewChild={onNewChild}

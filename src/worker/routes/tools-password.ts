@@ -127,6 +127,9 @@ toolsPasswordRoutes.post('/vault/reset', async (c) => {
   if (!vault) {
     throw ApiError.badRequest('Vault is not initialized')
   }
+  if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed in another tab; reload before resetting')
+  }
 
   // The old password is the authorisation for this write. Without it, a stolen session could
   // re-encrypt the whole vault under a key the attacker chose.
@@ -163,7 +166,11 @@ toolsPasswordRoutes.post('/vault/wipe', async (c) => {
 toolsPasswordRoutes.get('/audit', async (c) => {
   const store = getStore(c)
   const requested = Number(c.req.query('limit') ?? '30')
-  const entries = await store.listAudit(Number.isFinite(requested) ? requested : 30)
+  const requestedOffset = Number(c.req.query('offset') ?? '0')
+  const entries = await store.listAudit(
+    Number.isFinite(requested) ? requested : 30,
+    Number.isFinite(requestedOffset) ? requestedOffset : 0,
+  )
   return c.json({ ok: true, data: entries })
 })
 
@@ -538,6 +545,11 @@ toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
   assertBackupMetadata(parsed)
   const vault = await store.getVault()
   assertBackupMatchesVault(parsed, vault?.kdfSalt ?? '')
+  const rawVersion = c.req.query('expectedUpdatedAt')
+  const expectedVersion = rawVersion ? Number(rawVersion) : Number.NaN
+  if (Number.isFinite(expectedVersion) && vault && expectedVersion !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed while this backup was restoring')
+  }
   await store.restoreData(parsed.data)
   await audit(c, 'restore_ok', {
     source: 'local-file',
@@ -588,6 +600,11 @@ toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
   assertBackupMetadata(parsed)
   const vault = await store.getVault()
   assertBackupMatchesVault(parsed, vault?.kdfSalt ?? '')
+  const rawVersion = c.req.query('expectedUpdatedAt')
+  const expectedVersion = rawVersion ? Number(rawVersion) : Number.NaN
+  if (Number.isFinite(expectedVersion) && vault && expectedVersion !== vault.updatedAt) {
+    throw new ApiError(409, 'vault_version_conflict', 'The vault changed while this backup was restoring')
+  }
 
   await store.restoreData(parsed.data)
   await audit(c, 'restore_ok', {

@@ -7,6 +7,7 @@ import type {
   PasswordSettings,
   DecryptedAccount,
 } from '@shared/tools/password/types'
+import { sealedAad } from '@shared/tools/password/aad'
 import { passwordApi } from './api'
 import {
   createVaultSalt,
@@ -256,9 +257,6 @@ function buildTree(groups: PasswordGroup[]): PasswordGroup[] {
   return rootGroups
 }
 
-function sealedAad(accountId: string, field: string): string {
-  return `${field}:${accountId}`
-}
 
 function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
   let decryptUnreadable = false
@@ -386,7 +384,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
     const legacy = getKeyIv(password)
     const salt = createVaultSalt()
     const next = deriveVaultKey(password, salt)
-    const raw = await passwordApi.getAccounts()
+    const raw = await passwordApi.getAllAccounts()
     const { rows, failedIndex } = reencryptAccounts(raw, legacy, next)
     if (failedIndex >= 0) {
       throw new Error(t('tools.password.upgrade.blocked', { index: String(failedIndex + 1) }))
@@ -576,7 +574,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         if (!state.nextAccountsCursor) return
       }
 
-      const rows = await passwordApi.getAccounts()
+      const rows = await passwordApi.getAllAccounts()
       if (get().keyEpoch !== keyEpoch) return
 
       // The rows land at once so counts and search see the whole vault; decryption is chunked so a
@@ -703,7 +701,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   reloadAccount: async (id) => {
     const { keyIV, keyEpoch } = get()
     if (!keyIV) return null
-    const all = await passwordApi.getAccounts()
+    const all = await passwordApi.getAllAccounts()
     if (get().keyEpoch !== keyEpoch) return null
     const stored = all.find((account) => account.id === id)
     if (!stored) return null

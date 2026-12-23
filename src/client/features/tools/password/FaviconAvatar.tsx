@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { cn } from '../../../lib/cn'
+import { isFaviconEnabled, subscribeFaviconPreference } from './utils/favicon-preference'
+
+/**
+ * Domains whose favicon request already failed. The proxy is rate limited and a broken site would
+ * otherwise be re-requested by every scroll pass; one failure per domain per session is enough.
+ */
+const failedDomains = new Set<string>()
 
 export interface FaviconAvatarProps {
   url?: string
@@ -56,16 +63,22 @@ export function FaviconAvatar({
   className,
 }: FaviconAvatarProps) {
   const [loadFailed, setLoadFailed] = useState(false)
+  const faviconEnabled = useSyncExternalStore(
+    subscribeFaviconPreference,
+    isFaviconEnabled,
+    () => true,
+  )
   const domain = extractDomain(url)
   // The site's own icon, fetched by this deployment rather than by a third-party service — the old
   // Google URL handed that service the list of every site the vault holds.
-  const candidateSrc = domain
-    ? `/api/tools/password/favicon?domain=${encodeURIComponent(domain)}`
-    : ''
+  const candidateSrc =
+    domain && faviconEnabled && !failedDomains.has(domain) && !loadFailed
+      ? `/api/tools/password/favicon?domain=${encodeURIComponent(domain)}`
+      : ''
 
   useEffect(() => {
     setLoadFailed(false)
-  }, [candidateSrc])
+  }, [domain, faviconEnabled])
 
   const initial = getInitial(title, url)
   const colorClass = getAvatarColor(title || domain || initial)
@@ -87,7 +100,10 @@ export function FaviconAvatar({
           alt={title || domain || 'Favicon'}
           loading="lazy"
           className="size-full object-contain p-0.5"
-          onError={() => setLoadFailed(true)}
+          onError={() => {
+            if (domain) failedDomains.add(domain)
+            setLoadFailed(true)
+          }}
         />
       ) : (
         <span

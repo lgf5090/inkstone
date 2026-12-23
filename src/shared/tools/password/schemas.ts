@@ -59,10 +59,11 @@ export const ResetMasterPasswordSchema = z.object({
         password: z.string().max(CIPHER_MAX),
         link: z.string().max(CIPHER_MAX).default(''),
         remark: z.string().max(CIPHER_MAX).default(''),
-  totpSecret: z.string().max(CIPHER_MAX).default(''),
+        totpSecret: z.string().max(CIPHER_MAX).default(''),
       }),
     )
     .max(MAX_RESET_ACCOUNTS),
+  expectedUpdatedAt: z.number().int().optional(),
 })
 
 export const CreateGroupSchema = z.object({

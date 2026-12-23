@@ -7,35 +7,15 @@ import { IconButton } from '../../../components/primitives'
 import { confirm, prompt, Tooltip } from '../../../components/overlay'
 import { useToolsStore } from '../store'
 import { usePasswordVaultStore } from './store'
-import { GroupTreeNode, MAX_GROUP_TREE_DEPTH } from './GroupTreeNode'
+import { GroupTreeNode } from './GroupTreeNode'
 import { GroupIconPicker } from './GroupIconPicker'
 import { passwordErrorMessage } from './utils/password-error'
-
-function isDescendant(groups: PasswordGroup[], parentId: string, childId: string): boolean {
-  if (parentId === childId) return true
-  const groupMap = new Map<string, PasswordGroup>()
-  for (const g of groups) groupMap.set(g.id, g)
-
-  let current = groupMap.get(childId)
-  while (current && current.parentId) {
-    if (current.parentId === parentId) return true
-    current = groupMap.get(current.parentId)
-  }
-  return false
-}
-
-function getGroupDepth(groups: PasswordGroup[], groupId: string): number {
-  const groupMap = new Map<string, PasswordGroup>()
-  for (const g of groups) groupMap.set(g.id, g)
-
-  let depth = 1
-  let current = groupMap.get(groupId)
-  while (current && current.parentId) {
-    depth++
-    current = groupMap.get(current.parentId)
-  }
-  return depth
-}
+import {
+  MAX_GROUP_DEPTH,
+  groupDepth,
+  isDescendant,
+  subtreeHeight,
+} from '@shared/tools/password/group-tree'
 
 function findNode(nodes: PasswordGroup[], id: string): PasswordGroup | null {
   for (const node of nodes) {
@@ -48,10 +28,6 @@ function findNode(nodes: PasswordGroup[], id: string): PasswordGroup | null {
   return null
 }
 
-function getSubtreeHeight(node: PasswordGroup): number {
-  if (!node.childs || node.childs.length === 0) return 1
-  return 1 + Math.max(...node.childs.map(getSubtreeHeight))
-}
 
 export function GroupTree() {
   const groupTree = usePasswordVaultStore((s) => s.groupTree)
@@ -140,8 +116,8 @@ export function GroupTree() {
   }
 
   const handleNewChild = async (parent: PasswordGroup) => {
-    const depth = getGroupDepth(groups, parent.id)
-    if (depth >= MAX_GROUP_TREE_DEPTH) {
+    const depth = groupDepth(groups, parent.id)
+    if (depth >= MAX_GROUP_DEPTH) {
       useUi.getState().toast({
         title: t('tools.password.group.max_depth'),
         tone: 'warning',
@@ -242,11 +218,11 @@ export function GroupTree() {
       return
     }
 
-    const targetDepth = getGroupDepth(groups, targetParentId)
+    const targetDepth = groupDepth(groups, targetParentId)
     const draggedNode = findNode(groupTree, draggedGroupId)
-    const subtreeHeight = draggedNode ? getSubtreeHeight(draggedNode) : 1
+    const height = draggedNode ? subtreeHeight(groups, draggedGroupId) : 1
 
-    if (targetDepth + subtreeHeight > MAX_GROUP_TREE_DEPTH) {
+    if (targetDepth + height > MAX_GROUP_DEPTH) {
       useUi.getState().toast({
         title: t('tools.password.group.max_depth'),
         tone: 'warning',

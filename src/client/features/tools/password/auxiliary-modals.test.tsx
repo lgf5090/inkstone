@@ -26,7 +26,7 @@ vi.mock('./api', async (importOriginal) => {
       ...actual.passwordApi,
       getVaultState: vi.fn(),
       getGroups: vi.fn(),
-      getAccounts: vi.fn(),
+      getAllAccounts: vi.fn(),
       getAccountsPage: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       createAccount: vi.fn(),
       updateAccount: vi.fn(),
@@ -208,7 +208,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     // Set up store in unlocked state
-    vi.mocked(passwordApi.getAccounts).mockResolvedValue(sampleAccounts)
+    vi.mocked(passwordApi.getAllAccounts).mockResolvedValue(sampleAccounts)
     vi.mocked(passwordApi.exportLocalBackup).mockResolvedValue({
       _backup_info: {
         type: 'inkstone_password_backup',
@@ -983,7 +983,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       })
 
       expect(passwordApi.reauth).toHaveBeenCalledWith(MASTER_PASS, 'backup-restore', 'b-1')
-      expect(passwordApi.restoreBackup).toHaveBeenCalledWith('b-1', 'confirm-token')
+      expect(passwordApi.restoreBackup).toHaveBeenCalledWith('b-1', 'confirm-token', undefined)
       expect(onClose).toHaveBeenCalled()
       view.unmount()
     })

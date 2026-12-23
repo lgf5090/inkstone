@@ -11,6 +11,10 @@ import type {
   PasswordUnlockResult,
   BreachRangeEntry,
 } from '@shared/tools/password/types'
+import {
+  ACCOUNT_FETCH_PAGE_SIZE,
+  MAX_TOTAL_ACCOUNTS,
+} from '@shared/tools/password/types'
 
 const BASE_URL = '/api/tools/password'
 
@@ -131,6 +135,7 @@ export const passwordApi = {
       remark: string
       totpSecret: string
     }>
+    expectedUpdatedAt?: number
   }) =>
     request<{ ok: boolean }>('/vault/reset', {
       method: 'POST',
@@ -156,8 +161,28 @@ export const passwordApi = {
       method: 'DELETE',
     }),
 
-  getAccounts: (groupId?: string) =>
-    request<PasswordAccount[]>(groupId ? `/accounts?groupId=${encodeURIComponent(groupId)}` : '/accounts'),
+  /**
+   * Walks every page with a bounded page size so a large vault never asks the Worker for one
+   * unbounded response. Used by reset, whole-vault views and reordering.
+   */
+  getAllAccounts: async (groupId?: string) => {
+    const all: PasswordAccount[] = []
+    let cursor: string | undefined
+    for (let pageCount = 0; pageCount < 100; pageCount += 1) {
+      const page = await passwordApi.getAccountsPage({
+        limit: ACCOUNT_FETCH_PAGE_SIZE,
+        cursor,
+        groupId,
+      })
+      all.push(...page.items)
+      if (all.length > MAX_TOTAL_ACCOUNTS) {
+        throw new PasswordApiError('Too many accounts to load at once', 400, 'too_many')
+      }
+      if (!page.nextCursor) return all
+      cursor = page.nextCursor
+    }
+    throw new PasswordApiError('Account pagination did not terminate', 400, 'too_many')
+  },
 
   /**
    * One page, keyset-ordered by `(sort, id)`. `nextCursor` is null on the last page; the cursor is
@@ -252,18 +277,24 @@ export const passwordApi = {
       method: 'POST',
     }),
 
-  restoreBackup: (backupId: string, confirmToken: string) =>
-    request<PasswordRestoreResult>(`/backups/${backupId}/restore`, {
-      method: 'POST',
-      headers: { 'X-Inkstone-Confirm': confirmToken },
-    }),
+  restoreBackup: (backupId: string, confirmToken: string, expectedUpdatedAt?: number) =>
+    request<PasswordRestoreResult>(
+      `/backups/${backupId}/restore${expectedUpdatedAt !== undefined ? `?expectedUpdatedAt=${expectedUpdatedAt}` : ''}`,
+      {
+        method: 'POST',
+        headers: { 'X-Inkstone-Confirm': confirmToken },
+      },
+    ),
 
-  restoreLocalBackup: (data: unknown, confirmToken: string) =>
-    request<PasswordRestoreResult>('/backups/restore-local', {
-      method: 'POST',
-      headers: { 'X-Inkstone-Confirm': confirmToken },
-      body: JSON.stringify(data),
-    }),
+  restoreLocalBackup: (data: unknown, confirmToken: string, expectedUpdatedAt?: number) =>
+    request<PasswordRestoreResult>(
+      `/backups/restore-local${expectedUpdatedAt !== undefined ? `?expectedUpdatedAt=${expectedUpdatedAt}` : ''}`,
+      {
+        method: 'POST',
+        headers: { 'X-Inkstone-Confirm': confirmToken },
+        body: JSON.stringify(data),
+      },
+    ),
 
   deleteBackup: (backupId: string, confirmToken: string) =>
     request<{ ok: boolean }>(`/backups/${backupId}`, {
@@ -271,7 +302,8 @@ export const passwordApi = {
       headers: { 'X-Inkstone-Confirm': confirmToken },
     }),
 
-  getAudit: (limit = 30) => request<PasswordAuditEntry[]>(`/audit?limit=${limit}`),
+  getAudit: (limit = 30, offset = 0) =>
+    request<PasswordAuditEntry[]>(`/audit?limit=${limit}&offset=${offset}`),
 
   /** Only the five-character prefix leaves the browser; see `utils/breach.ts`. */
   checkBreach: (prefix: string) => request<BreachRangeEntry[]>(`/breach?prefix=${prefix}`),

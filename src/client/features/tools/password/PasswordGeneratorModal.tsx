@@ -8,7 +8,9 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { copySecret } from './utils/clipboard'
 import {
+  generatePassphrase,
   generateRandomPassword,
+  generateUsername,
   DEFAULT_CUSTOM_SYMBOLS,
 } from './utils/generator'
 import { evaluatePasswordStrength, type PasswordStrengthResult } from '../../../lib/password-strength'
@@ -25,6 +27,11 @@ export function PasswordGeneratorForm({
   showApply = false,
 }: PasswordGeneratorFormProps) {
   const toast = useUi((s) => s.toast)
+  const [mode, setMode] = useState<'charset' | 'passphrase' | 'username'>('charset')
+  const [wordCount, setWordCount] = useState<number>(6)
+  const [separator, setSeparator] = useState<string>('-')
+  const [capitalize, setCapitalize] = useState<boolean>(false)
+  const [includeNumber, setIncludeNumber] = useState<boolean>(true)
   const [length, setLength] = useState<number>(16)
   const [uppercase, setUppercase] = useState<boolean>(true)
   const [lowercase, setLowercase] = useState<boolean>(true)
@@ -45,6 +52,14 @@ export function PasswordGeneratorForm({
   const isCharsetValid = uppercase || lowercase || numbers || (symbols && customSymbols.length > 0)
 
   const handleGenerate = useCallback(() => {
+    if (mode === 'username') {
+      setPassword(generateUsername())
+      return
+    }
+    if (mode === 'passphrase') {
+      setPassword(generatePassphrase({ wordCount, separator, capitalize, includeNumber }))
+      return
+    }
     if (!isCharsetValid) {
       setPassword('')
       return
@@ -58,7 +73,20 @@ export function PasswordGeneratorForm({
       customSymbols,
     })
     setPassword(pwd)
-  }, [length, uppercase, lowercase, numbers, symbols, customSymbols, isCharsetValid])
+  }, [
+    mode,
+    wordCount,
+    separator,
+    capitalize,
+    includeNumber,
+    length,
+    uppercase,
+    lowercase,
+    numbers,
+    symbols,
+    customSymbols,
+    isCharsetValid,
+  ])
 
   useEffect(() => {
     handleGenerate()
@@ -170,15 +198,39 @@ export function PasswordGeneratorForm({
         ) : null}
       </div>
 
-      {!isCharsetValid && (
+      {mode === 'charset' && !isCharsetValid && (
         <div className="flex items-center gap-2 rounded-[var(--r-md)] bg-[var(--danger-soft)] p-2.5 text-[length:var(--text-12)] text-[var(--danger)]">
           <AlertTriangle size={16} />
           <span>{t('tools.password.generator.at_least_one_type')}</span>
         </div>
       )}
 
+      {/* Generator mode */}
+      <div role="group" aria-label={t('tools.password.generator.mode_label')} className="flex flex-wrap gap-2">
+        {(
+          [
+            ['charset', 'mode_charset'],
+            ['passphrase', 'mode_passphrase'],
+            ['username', 'mode_username'],
+          ] as const
+        ).map(([value, labelKey]) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            variant={mode === value ? 'primary' : 'secondary'}
+            aria-pressed={mode === value}
+            onClick={() => setMode(value)}
+          >
+            {t(`tools.password.generator.${labelKey}`)}
+          </Button>
+        ))}
+      </div>
+
+      {mode === 'charset' && (
+        <>
       {/* Password Length Control */}
-      <div className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5">
+      <div className="flex flex-col gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5" data-testid="generator-charset-options">
         <div className="flex items-center justify-between">
           <label
             htmlFor="password-length-slider"
@@ -268,6 +320,60 @@ export function PasswordGeneratorForm({
           )}
         </div>
       )}
+        </>
+      )}
+
+      {mode === 'passphrase' && (
+        <div className="flex flex-col gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5" data-testid="generator-passphrase-options">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="passphrase-word-count" className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+              {t('tools.password.generator.word_count')}
+            </label>
+            <Input
+              id="passphrase-word-count"
+              type="number"
+              min={3}
+              max={12}
+              value={wordCount}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10)
+                if (!Number.isNaN(val)) setWordCount(Math.max(3, Math.min(12, val)))
+              }}
+              className="h-7 w-16 text-center font-mono text-[length:var(--text-12)]"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="passphrase-separator" className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+              {t('tools.password.generator.separator')}
+            </label>
+            <Input
+              id="passphrase-separator"
+              value={separator}
+              maxLength={4}
+              onChange={(e) => setSeparator(e.target.value)}
+              className="h-7 w-24 text-center font-mono text-[length:var(--text-12)]"
+            />
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <Checkbox
+              checked={capitalize}
+              onChange={setCapitalize}
+              label={t('tools.password.generator.capitalize')}
+            />
+            <Checkbox
+              checked={includeNumber}
+              onChange={setIncludeNumber}
+              label={t('tools.password.generator.include_number')}
+            />
+          </div>
+        </div>
+      )}
+
+      {mode === 'username' && (
+        <p className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          {t('tools.password.generator.username_hint')}
+        </p>
+      )}
 
       {/* Actions */}
       <div className="flex items-center justify-end gap-2 pt-2">
@@ -284,7 +390,7 @@ export function PasswordGeneratorForm({
             type="button"
             variant="primary"
             onClick={handleApply}
-            disabled={!password || !isCharsetValid}
+            disabled={!password || (mode === 'charset' && !isCharsetValid)}
           >
             {t('tools.password.generator.apply')}
           </Button>

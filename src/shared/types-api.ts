@@ -84,6 +84,8 @@ export type ApiErrorCode =
   | 'vault_already_initialized'
   | 'unsupported_backup_version'
   | 'backup_key_mismatch'
+  | 'backup_salt_missing'
+  | 'vault_version_conflict'
   | 'hibp_unavailable'
   | 'restore_rollback_failed'
   | 'reset_rollback_failed'
