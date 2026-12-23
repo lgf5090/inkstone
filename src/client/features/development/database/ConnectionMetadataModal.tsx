@@ -5,7 +5,7 @@ import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
-import { CONNECTION_COLORS, CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, metadataFor, type ConnectionMetadataMap } from './connection-metadata'
+import { CONNECTION_COLORS, CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, metadataFor, readConnectionMetadata, type ConnectionMetadataMap } from './connection-metadata'
 import { CONNECTION_COLOR_LABEL, type ConnectionMetadataDraft } from './studio-sidebar-support'
 
 export function metadataDraftFor(connection: DatabaseConnectionView, map: ConnectionMetadataMap): ConnectionMetadataDraft {
@@ -19,6 +19,8 @@ export function ConnectionMetadataModal({ draft, onChange, onClose, onSave }: {
   onClose: () => void
   onSave: () => void
 }) {
+  const health = draft ? readConnectionMetadata()[draft.connection.id]?.health ?? null : null
+  const history = health?.history ?? []
   return (
     <Modal
       open={draft !== null}
@@ -68,6 +70,23 @@ export function ConnectionMetadataModal({ draft, onChange, onClose, onSave }: {
             />
           ))}
         </div>
+        {history.length > 0 && (
+          <div aria-label={t('development.database.connection.health_history')} className="border-t border-[var(--border-subtle)] pt-3">
+            <p className="mb-1.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('development.database.connection.health_history')} · {Math.round((history.filter((point) => point.ok).length / history.length) * 100)}%
+            </p>
+            <div className="flex items-end gap-0.5">
+              {history.map((point) => (
+                <span
+                  key={point.at}
+                  title={`${new Date(point.at).toLocaleTimeString()}${point.latencyMs === null ? '' : ` · ${point.latencyMs}${t('development.database.query.ms')}`}`}
+                  className="h-4 min-w-1 flex-1 rounded-[var(--r-xs)]"
+                  style={{ backgroundColor: point.ok ? 'var(--success)' : 'var(--danger)', opacity: point.ok ? 0.75 : 0.9 }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   )

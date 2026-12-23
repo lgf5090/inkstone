@@ -14,6 +14,7 @@ import { ExportPanel } from './ExportPanel'
 import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { StructurePeekDialog } from './StructurePeekDialog'
 import { ResultChart } from './ResultChart'
+import { QueryStatsPanel } from './QueryStatsPanel'
 import { AggregatePanel } from './AggregatePanel'
 import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './ExplainPlanView'
 import { type PlaceholderValues } from './placeholders'
@@ -479,6 +480,7 @@ export function QueryTabView({
                   {t('development.database.query.slow')}
                 </span>
               )}
+              <QueryStatsPanel history={history} />
               {active && (
                 <span data-query-metrics className="shrink-0 pl-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   {filteredRows.length.toLocaleString()} {t('development.database.query.rows')} · {active.durationMs}{t('development.database.query.ms')}
