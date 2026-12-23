@@ -40,9 +40,28 @@ export function PasswordHealthView() {
   const toast = useUi((s) => s.toast)
   const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
 
-  // Health is a statement about the whole vault, so the first page is not enough.
+  // Health is a statement about the whole vault, so the first page is not enough. Wait until every
+// decryption chunk has been published before presenting counts, otherwise a big vault shows
+// "healthy" just because the remaining rows were not decrypted yet.
+  const [loadingAll, setLoadingAll] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {
+    let cancelled = false
+    setLoadingAll(true)
+    setLoadFailed(false)
     void ensureAllAccounts()
+      .then(() => {
+        if (!cancelled) setLoadingAll(false)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadingAll(false)
+          setLoadFailed(true)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [ensureAllAccounts])
 
   const rows = useMemo(
@@ -139,6 +158,26 @@ export function PasswordHealthView() {
           </p>
         </div>
       </header>
+
+      {loadingAll && (
+        <p
+          data-testid="password-health-loading"
+          role="status"
+          className="mt-4 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]"
+        >
+          {t('tools.password.health.loading')}
+        </p>
+      )}
+
+      {loadFailed && (
+        <p
+          data-testid="password-health-load-failed"
+          role="alert"
+          className="mt-4 rounded-[var(--r-md)] bg-[var(--warning-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-primary)]"
+        >
+          {t('tools.password.health.load_failed')}
+        </p>
+      )}
 
       {health.total > 0 && (
         <section

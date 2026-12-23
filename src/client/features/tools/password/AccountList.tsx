@@ -148,7 +148,13 @@ export function AccountList({
     activePasswordView === 'favorites' ||
     (activePasswordView === 'groups' && Boolean(groupId !== undefined ? groupId : selectedGroupId))
   useEffect(() => {
-    if (needsWholeVault && nextAccountsCursor) void ensureAllAccounts()
+    if (!needsWholeVault || !nextAccountsCursor) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      useUi.getState().toast({
+        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
   }, [needsWholeVault, nextAccountsCursor, ensureAllAccounts])
 
   // The scroll container only exists once there is something to show.
@@ -216,7 +222,13 @@ export function AccountList({
   cursorRef.current = nextAccountsCursor
   const handleDragStart = useCallback(() => {
     // Reordering re-numbers every row, so it needs the whole vault loaded.
-    if (cursorRef.current) void ensureAllAccounts()
+    if (!cursorRef.current) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      useUi.getState().toast({
+        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
   }, [ensureAllAccounts])
 
   const handleQuickNew = async () => {

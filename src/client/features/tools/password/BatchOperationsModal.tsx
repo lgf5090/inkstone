@@ -37,8 +37,14 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
 
   // "Select all" must mean the vault, not the page the list happens to hold.
   useEffect(() => {
-    if (isVisible) void ensureAllAccounts()
-  }, [isVisible, ensureAllAccounts])
+    if (!isVisible) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      toast({
+        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+    })
+  }, [isVisible, ensureAllAccounts, toast])
 
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all')
   const [searchFilter, setSearchFilter] = useState<string>('')
@@ -57,24 +63,41 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
     return map
   }, [groups])
 
-  // Filtered account items
+  // Filtered account items. Rows whose plaintext is unavailable stay visible (so they can still be
+// moved or deleted), but their fields are blank instead of leaking ciphertext into the list/copy.
   const filteredAccounts = useMemo(() => {
     return accounts
-      .map((acc) => decryptedAccounts[acc.id] || acc)
+      .map((acc) => {
+        const dec = decryptedAccounts[acc.id]
+        const readable = Boolean(dec && !dec.decryptUnreadable)
+        return {
+          id: acc.id,
+          groupId: acc.groupId,
+          title: readable ? (dec?.title ?? '') : '',
+          username: readable ? (dec?.username ?? '') : '',
+          link: readable ? (dec?.link ?? '') : '',
+          readable,
+        }
+      })
       .filter((acc) => {
         if (selectedGroupFilter !== 'all' && acc.groupId !== selectedGroupFilter) {
           return false
         }
         if (searchFilter.trim()) {
           const q = searchFilter.toLowerCase()
-          const title = (acc.title || '').toLowerCase()
-          const username = (acc.username || '').toLowerCase()
-          const link = (acc.link || '').toLowerCase()
-          return title.includes(q) || username.includes(q) || link.includes(q)
+          return (
+            acc.title.toLowerCase().includes(q) ||
+            acc.username.toLowerCase().includes(q) ||
+            acc.link.toLowerCase().includes(q)
+          )
         }
         return true
       })
   }, [accounts, decryptedAccounts, selectedGroupFilter, searchFilter])
+  const undecodedInList = useMemo(
+    () => filteredAccounts.filter((acc) => !acc.readable).length,
+    [filteredAccounts],
+  )
 
   // Selection handlers
   const handleToggleSelect = (id: string) => {
@@ -138,17 +161,39 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   // Batch copy
   const handleBatchCopy = async () => {
     if (selectedIds.size === 0) return
-    const selectedAccs = accounts
-      .filter((a) => selectedIds.has(a.id))
-      .map((a) => decryptedAccounts[a.id] || a)
+    try {
+      await ensureAllAccounts()
+    } catch (err) {
+      toast({
+        title: err instanceof Error ? err.message : t('tools.password.common.load_all_failed'),
+        tone: 'danger',
+      })
+      return
+    }
+
+    const snapshot = usePasswordVaultStore.getState()
+    const selectedAccs = snapshot.accounts.filter((a) => selectedIds.has(a.id))
+    const unreadable = selectedAccs.filter((a) => {
+      const dec = snapshot.decryptedAccounts[a.id]
+      return !dec || dec.decryptUnreadable
+    })
+    if (unreadable.length > 0) {
+      // Copying a missing/partial row would paste ciphertext or empty fields as if they were the
+      // credential; cancel with a visible warning instead.
+      toast({
+        title: t('tools.password.batch.copy_unreadable', { count: String(unreadable.length) }),
+        tone: 'danger',
+      })
+      return
+    }
 
     const text = selectedAccs
-      .map(
-        (a) =>
-          `Title: ${a.title || ''}\nUsername: ${a.username || ''}\nPassword: ${a.password || ''}\nURL: ${
-            a.link || ''
-          }\nRemark: ${a.remark || ''}`
-      )
+      .map((a) => {
+        const dec = snapshot.decryptedAccounts[a.id]!
+        return `Title: ${dec.title || ''}\nUsername: ${dec.username || ''}\nPassword: ${dec.password || ''}\nURL: ${
+          dec.link || ''
+        }\nRemark: ${dec.remark || ''}`
+      })
       .join('\n\n-------------------------\n\n')
 
     try {
@@ -263,6 +308,9 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
             </div>
             <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
               {t('tools.password.batch.selected_summary', { selected: selectedIds.size, total: filteredAccounts.length })}
+              {undecodedInList > 0
+                ? ` · ${t('tools.password.batch.unreadable_suffix', { count: String(undecodedInList) })}`
+                : ''}
             </span>
           </div>
 
@@ -289,7 +337,7 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-[length:var(--text-13)] text-[var(--text-primary)] truncate">
-                            {acc.title || t('tools.password.common.no_title')}
+                            {acc.readable ? (acc.title || t('tools.password.common.no_title')) : t('tools.password.common.no_title')}
                           </span>
                           <span className="rounded bg-[var(--bg-sunken)] px-1.5 py-0.5 text-[length:var(--text-10)] text-[var(--text-tertiary)] flex items-center gap-1">
                             <Folder size={10} />

@@ -53,6 +53,8 @@ function resetStore(): void {
     selectedAccountId: null,
     selectedGroupId: null,
     isLoading: false,
+    nextAccountsCursor: null,
+    accountsLoaded: true,
   })
 }
 
@@ -267,5 +269,54 @@ describe('vault store locking and races', () => {
     const state = usePasswordVaultStore.getState()
     expect(state.accounts.map((row) => row.id)).toEqual(['a', 'b'])
     expect(state.nextAccountsCursor).toBeNull()
+  })
+
+  it('coalesces concurrent whole-vault loads and resolves only after every row is decrypted', async () => {
+    vi.mocked(passwordApi.getAccountsPage).mockResolvedValueOnce({
+      items: [account({ id: 'a', sort: 0 })],
+      nextCursor: 'cursor-1',
+    })
+    vi.mocked(passwordApi.getAccounts).mockResolvedValue([
+      account({ id: 'a', sort: 0 }),
+      account({ id: 'b', sort: 1 }),
+      account({ id: 'c', sort: 2 }),
+    ])
+    usePasswordVaultStore.setState({
+      keyIV: key,
+      isUnlocked: true,
+      accountsLoaded: false,
+      nextAccountsCursor: null,
+    })
+
+    // Open two whole-vault views together: one refetch, both wait for the final publish.
+    await Promise.all([
+      usePasswordVaultStore.getState().ensureAllAccounts(),
+      usePasswordVaultStore.getState().ensureAllAccounts(),
+    ])
+
+    expect(passwordApi.getAccounts).toHaveBeenCalledTimes(1)
+    const state = usePasswordVaultStore.getState()
+    expect(state.accounts.map((row) => row.id)).toEqual(['a', 'b', 'c'])
+    expect(Object.keys(state.decryptedAccounts).sort()).toEqual(['a', 'b', 'c'])
+    expect(state.decryptedAccounts['c']?.title).toBe('GitHub')
+  })
+
+  it('propagates a whole-vault load failure instead of silently leaving partial rows', async () => {
+    vi.mocked(passwordApi.getAccountsPage).mockResolvedValueOnce({
+      items: [account({ id: 'a', sort: 0 })],
+      nextCursor: 'cursor-1',
+    })
+    vi.mocked(passwordApi.getAccounts).mockRejectedValueOnce(new Error('offline'))
+    usePasswordVaultStore.setState({ keyIV: key, isUnlocked: true })
+
+    await usePasswordVaultStore.getState().refreshData()
+    await expect(usePasswordVaultStore.getState().ensureAllAccounts()).rejects.toThrow('offline')
+    expect(usePasswordVaultStore.getState().nextAccountsCursor).toBe('cursor-1')
+
+    // A retry after the failed call is allowed to run again.
+    vi.mocked(passwordApi.getAccounts).mockResolvedValueOnce([account({ id: 'a', sort: 0 })])
+    await usePasswordVaultStore.getState().ensureAllAccounts()
+    expect(usePasswordVaultStore.getState().nextAccountsCursor).toBeNull()
+    expect(passwordApi.getAccounts).toHaveBeenCalledTimes(2)
   })
 })

@@ -76,8 +76,12 @@ function yieldToEventLoop(): Promise<void> {
 
 let lockChannel: BroadcastChannel | null = null
 
-/** A whole-vault load is already running; a second caller waits for its result instead of refetching. */
-let ensureAllInFlight = false
+/**
+ * A whole-vault load is in flight for one key epoch. Concurrent callers await the same promise, so
+ * export, health, batch copy, and backup all observe the finished, fully decrypted vault instead of
+ * returning early while chunks are still being published.
+ */
+let ensureAllInFlight: { keyEpoch: number; promise: Promise<void> } | null = null
 
 function lockedState(state: PasswordVaultStore): Partial<PasswordVaultStore> {
   return {
@@ -93,6 +97,7 @@ function lockedState(state: PasswordVaultStore): Partial<PasswordVaultStore> {
     selectedGroupId: null,
     decryptedAccounts: {},
     nextAccountsCursor: null,
+    accountsLoaded: false,
   }
 }
 
@@ -139,6 +144,11 @@ export interface PasswordVaultStore {
   lastActiveTime: number
   /** Cursor for the next list page; null when every row the server has is loaded. */
   nextAccountsCursor: string | null
+  /**
+   * True once the first page (and therefore the account list) has been applied for the current key.
+   * Whole-vault callers must check this before trusting `nextAccountsCursor === null`.
+   */
+  accountsLoaded: boolean
   isLoadingMoreAccounts: boolean
   /**
    * Bumped by every unlock, lock and wipe. Async work captures it before awaiting and refuses to
@@ -295,6 +305,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
   isLoading: false,
   lastActiveTime: Date.now(),
   nextAccountsCursor: null,
+  accountsLoaded: false,
   isLoadingMoreAccounts: false,
   keyEpoch: 0,
 
@@ -397,6 +408,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedAccountId: null,
       selectedGroupId: null,
       nextAccountsCursor: null,
+      accountsLoaded: false,
     }))
   },
 
@@ -416,6 +428,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
       selectedAccountId: null,
       selectedGroupId: null,
       nextAccountsCursor: null,
+      accountsLoaded: false,
       isSettingOpen: false,
       isResetOpen: false,
       isRecoverOpen: false,
@@ -459,6 +472,7 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
         accounts: page.items,
         decryptedAccounts: decryptedMap,
         nextAccountsCursor: page.nextCursor,
+        accountsLoaded: true,
         selectedGroupId: get().selectedGroupId || (groups[0]?.id ?? null),
       })
 
@@ -512,20 +526,44 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
    * the whole vault; the list itself does not, which is why this is explicit rather than automatic.
    */
   ensureAllAccounts: async () => {
-    const { keyIV, keyEpoch, nextAccountsCursor } = get()
-    // Two lists (desktop and mobile) mount together and would otherwise both ask for the whole
-    // vault, doubling the fetch and the decryption.
-    if (!keyIV || !nextAccountsCursor || ensureAllInFlight) return
-    ensureAllInFlight = true
+    const initial = get()
+    const keyIV = initial.keyIV
+    if (!keyIV) throw new Error(t('tools.password.common.vault_locked'))
+    if (initial.accountsLoaded && !initial.nextAccountsCursor) return
+    if (ensureAllInFlight && ensureAllInFlight.keyEpoch === initial.keyEpoch) {
+      return ensureAllInFlight.promise
+    }
 
-    try {
+    const keyEpoch = initial.keyEpoch
+    const entry: { keyEpoch: number; promise: Promise<void> } = {
+      keyEpoch,
+      promise: Promise.resolve(),
+    }
+    entry.promise = (async () => {
+      let state = get()
+      if (state.keyEpoch !== keyEpoch || !state.keyIV) return
+
+      // Opening a whole-vault view before the first page has landed must not mistake "nothing
+      // loaded yet" for "empty vault".
+      if (!state.accountsLoaded) {
+        await get().refreshData()
+        state = get()
+        if (state.keyEpoch !== keyEpoch || !state.keyIV) return
+        if (!state.accountsLoaded) throw new Error(t('tools.password.common.load_all_failed'))
+        if (!state.nextAccountsCursor) return
+      }
+
       const rows = await passwordApi.getAccounts()
       if (get().keyEpoch !== keyEpoch) return
 
       // The rows land at once so counts and search see the whole vault; decryption is chunked so a
       // 10,000-row vault does not lock the main thread while the reader keeps scrolling.
-      set({ accounts: rows, nextAccountsCursor: null })
-      const decryptedMap: Record<string, DecryptedAccount> = { ...get().decryptedAccounts }
+      set({ accounts: rows, nextAccountsCursor: null, accountsLoaded: true })
+      if (rows.length === 0) {
+        set({ decryptedAccounts: {} })
+        return
+      }
+      const decryptedMap: Record<string, DecryptedAccount> = {}
       let published = 0
       for (let offset = 0; offset < rows.length; offset += DECRYPT_CHUNK) {
         for (const acc of rows.slice(offset, offset + DECRYPT_CHUNK)) {
@@ -541,13 +579,11 @@ export const usePasswordVaultStore = create<PasswordVaultStore>((set, get) => ({
           await yieldToEventLoop()
         }
       }
-      // Anything left unpublished (a vault smaller than the batch) lands here.
-      if (published < rows.length) set({ decryptedAccounts: { ...decryptedMap } })
-    } catch {
-      // The first page stays usable and the next call retries.
-    } finally {
-      ensureAllInFlight = false
-    }
+    })().finally(() => {
+      if (ensureAllInFlight === entry) ensureAllInFlight = null
+    })
+    ensureAllInFlight = entry
+    return entry.promise
   },
 
   setSelectedAccountId: (id) => set({ selectedAccountId: id }),

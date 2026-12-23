@@ -207,12 +207,15 @@ describe('WS-7: Auxiliary Feature Modules', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     // Set up store in unlocked state
+    vi.mocked(passwordApi.getAccounts).mockResolvedValue(sampleAccounts)
     usePasswordVaultStore.setState({
       isUnlocked: true,
       keyIV: keyiv,
       groups: sampleGroups,
       accounts: sampleAccounts,
       decryptedAccounts: sampleDecrypted,
+      accountsLoaded: true,
+      nextAccountsCursor: null,
       selectedGroupId: 'g-root',
       selectedAccountId: null,
       isGeneratorModalOpen: false,

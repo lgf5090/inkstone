@@ -39,15 +39,9 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
   const storeClose = usePasswordVaultStore((s) => s.closeExportModal)
   const storeTargetGroup = usePasswordVaultStore((s) => s.targetGroupForExportImport)
   const groups = usePasswordVaultStore((s) => s.groups)
-  const accounts = usePasswordVaultStore((s) => s.accounts)
-  const decryptedAccounts = usePasswordVaultStore((s) => s.decryptedAccounts)
   const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
 
   const isVisible = open !== undefined ? open : storeIsOpen
-  // Export writes every row of the chosen scope, which the paged list may not have fetched yet.
-  useEffect(() => {
-    if (isVisible) void ensureAllAccounts()
-  }, [isVisible, ensureAllAccounts])
   const handleClose = () => {
     // Closing without exporting must not leave the master password in a mounted component.
     setPasswordInput('')
@@ -62,6 +56,15 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
 
   const [isExporting, setIsExporting] = useState<boolean>(false)
   const [errorMsg, setErrorMsg] = useState<string>('')
+
+  // Export writes every row of the chosen scope, which the paged list may not have fetched yet.
+  // The await is repeated inside handleExport; this prefetch only warms the vault when it opens.
+  useEffect(() => {
+    if (!isVisible) return
+    void ensureAllAccounts().catch((err: unknown) => {
+      setErrorMsg(err instanceof Error ? err.message : t('tools.password.common.load_all_failed'))
+    })
+  }, [isVisible, ensureAllAccounts])
 
   // Verify master password against the server, which holds the verifier and the rate limit. The
   // previous check compared the input with a plaintext copy kept in the store — theatre that also
@@ -95,38 +98,51 @@ export function ExportModal({ open, onClose, group }: ExportModalProps) {
 
     setIsExporting(true)
     try {
+      // The whole vault must be fetched and decrypted before selecting rows; resolving only means the
+      // decryption chunks have all been published to the store.
+      await ensureAllAccounts()
+      const snapshot = usePasswordVaultStore.getState()
+      const currentGroups = snapshot.groups
+      const currentAccounts = snapshot.accounts
+      const currentDecrypted = snapshot.decryptedAccounts
+
       // 1. Determine accounts to export
       let targetIds: Set<string> | null = null
       if (selectedGroupId !== 'all') {
         if (includeSubgroups) {
-          targetIds = getGroupAndDescendantIds(selectedGroupId, groups)
+          targetIds = getGroupAndDescendantIds(selectedGroupId, currentGroups)
         } else {
           targetIds = new Set([selectedGroupId])
         }
       }
 
-      const rawAccounts = accounts.filter((a) => !targetIds || targetIds.has(a.groupId))
+      const rawAccounts = currentAccounts.filter((a) => !targetIds || targetIds.has(a.groupId))
       if (rawAccounts.length === 0) {
         setErrorMsg(t('tools.password.export.no_accounts'))
-        setIsExporting(false)
         return
       }
-      const resolvedAccounts = rawAccounts.flatMap((a) => {
-        const dec = decryptedAccounts[a.id]
-        // A row that never decrypted must not be exported as ciphertext, which would look like a
-        // credential and silently replace the real value on a round trip.
-        if (!dec) return []
-        return [{
+      const unreadable = rawAccounts.filter((a) => {
+        const dec = currentDecrypted[a.id]
+        return !dec || dec.decryptUnreadable
+      })
+      if (unreadable.length > 0) {
+        setErrorMsg(
+          t('tools.password.export.unreadable', { count: String(unreadable.length) }),
+        )
+        return
+      }
+      const resolvedAccounts = rawAccounts.map((a) => {
+        const dec = currentDecrypted[a.id]!
+        return {
           title: dec.title,
           username: dec.username,
           password: dec.password,
           link: dec.link,
           remark: dec.remark,
-        }]
+        }
       })
       if (resolvedAccounts.length === 0) {
         setErrorMsg(t('tools.password.export.no_accounts'))
-        setIsExporting(false)
         return
       }
 
