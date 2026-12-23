@@ -83,6 +83,7 @@ export function RowDetailPanel({
   const [editing, setEditing] = useState(false)
   const [values, setValues] = useState<Record<string, DetailValue>>({})
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [hexView, setHexView] = useState<{ column: string; bytes: Uint8Array } | null>(null)
   const fieldId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -138,9 +139,12 @@ export function RowDetailPanel({
   const save = async () => {
     if (!onSave || Object.keys(changes).length === 0) return
     setSaving(true)
+    setSaveError(null)
     try {
       await onSave(changes)
       setEditing(false)
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : t('development.database.table.transaction_failed', { message: String(cause) }))
     } finally {
       setSaving(false)
     }
@@ -191,9 +195,12 @@ export function RowDetailPanel({
                       id={inputId}
                       aria-label={column}
                       value={value === null ? '' : value}
-                      disabled={readOnly || value === null}
+                      disabled={readOnly}
                       placeholder={value === null ? t('development.database.table.null') : undefined}
-                      onChange={(event) => setValues((current) => ({ ...current, [column]: event.target.value }))}
+                      onChange={(event) => {
+                        setSaveError(null)
+                        setValues((current) => ({ ...current, [column]: event.target.value }))
+                      }}
                       className="h-8 text-[length:var(--text-12)]"
                     />
                     {!readOnly && (
@@ -225,6 +232,11 @@ export function RowDetailPanel({
               )
             })}
           </div>
+          {saveError && (
+            <p role="alert" className="mt-2 rounded-[var(--r-sm)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-2 py-1 text-[length:var(--text-11)] text-[var(--danger)]">
+              {saveError}
+            </p>
+          )}
           <div className="sticky bottom-0 mt-3 flex gap-1.5 bg-[var(--bg-base)] pt-1">
             <Button variant="secondary" size="sm" className="h-8 flex-1" onClick={() => setEditing(false)}>
               {t('development.database.detail.cancel')}

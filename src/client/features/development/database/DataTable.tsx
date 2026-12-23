@@ -696,6 +696,7 @@ export function DataTable({ driver, table, active = true, ensureWritable, onSche
       void loadAfterDiscard(page, pageSize, sort, where)
     } catch (cause) {
       reportMutationFailure(cause, 'development.database.table.transaction_failed')
+      throw cause
     }
   }
 

@@ -89,11 +89,25 @@ describe('RowDetailPanel values', () => {
     act(() => button(t('development.database.detail.edit')).click())
     act(() => button(`${t('development.database.table.set_null')} name`).click())
     act(() => button(`${t('development.database.table.set_empty_string')} nullable`).click())
-    expect(input('name').disabled).toBe(true)
+    expect(input('name').disabled).toBe(false)
     expect(input('nullable').value).toBe('')
     act(() => button(t('development.database.detail.save')).click())
     await settle()
 
     expect(onSave).toHaveBeenCalledWith({ name: null, nullable: '' })
+  })
+
+  it('edits a NULL field directly into text and keeps edits open when saving fails', async () => {
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('conflict'))
+    mount(onSave)
+    act(() => button(t('development.database.detail.edit')).click())
+    expect(input('nullable').value).toBe('')
+    typeInto(input('nullable'), 'filled')
+    act(() => button(t('development.database.detail.save')).click())
+    await settle()
+
+    expect(onSave).toHaveBeenCalledWith({ nullable: 'filled' })
+    expect(input('nullable').disabled).toBe(false)
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('conflict')
   })
 })
