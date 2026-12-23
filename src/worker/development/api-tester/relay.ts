@@ -9,6 +9,7 @@ import {
   MAX_RESPONSE_HEADERS,
   MAX_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
+  PROXY_HOST_RATE_LIMIT,
   PROXY_RATE_LIMIT,
 } from '@shared/development/api-tester/limits'
 import { PROXY_JSON_LIMIT, ProxyRequestSchema } from '@shared/development/api-tester/schemas'
@@ -537,6 +538,14 @@ relayRoutes.post('/proxy', async (c) => {
   )
 
   const input = parseProxyRequest(await readJson<unknown>(c, PROXY_JSON_LIMIT))
+  const targetHost = assertTargetUrl(input.url).hostname.toLowerCase()
+  await assertAttemptBudget(
+    () =>
+      consumeAttemptBudget(c.env.DB, [
+        { key: `apitester-proxy-host:${targetHost}`, ...PROXY_HOST_RATE_LIMIT },
+      ]),
+    'Too many proxy requests to this host',
+  )
   const body = await resolveRequestBody(c.env, userId, input)
   return c.json(await runProxy(input, body))
 })

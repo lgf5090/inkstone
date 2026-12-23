@@ -8,6 +8,7 @@ import {
   MAX_RESPONSE_COOKIES,
   MAX_RESPONSE_HEADER_BYTES,
   MAX_RESPONSE_HEADERS,
+  PROXY_HOST_RATE_LIMIT,
   PROXY_RATE_LIMIT,
 } from '../src/shared/development/api-tester/limits'
 import { newApiTesterId } from '../src/shared/development/api-tester/ids'
@@ -186,6 +187,27 @@ describe('relay target validation', () => {
     expect(response.status).toBe(429)
     const body = (await response.json()) as { error: { code: string } }
     expect(body.error.code).toBe('too_many_attempts')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('answers 429 once the target host budget is locked', async () => {
+    const now = Date.now()
+    db.prepare(
+      'INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, ?)',
+    )
+      .bind(
+        'apitester-proxy-host:api.example.com',
+        PROXY_HOST_RATE_LIMIT.maxAttempts,
+        now,
+        now + 60_000,
+      )
+      .run()
+
+    const response = await postProxy()
+    expect(response.status).toBe(429)
+    const body = (await response.json()) as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('too_many_attempts')
+    expect(body.error.message).toContain('this host')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

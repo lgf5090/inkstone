@@ -77,6 +77,8 @@ export const WS_IDLE_TIMEOUT_MS = 10 * 60 * 1_000
 export const MAX_WS_CONNECTIONS_PER_USER = 8
 
 export const PROXY_RATE_LIMIT = { maxAttempts: 120, windowMs: 60_000, lockMs: 60_000 } as const
+/** Cross-account ceiling per target host so one relayed service cannot be flooded by many callers. */
+export const PROXY_HOST_RATE_LIMIT = { maxAttempts: 600, windowMs: 60_000, lockMs: 60_000 } as const
 export const OAUTH_RATE_LIMIT = { maxAttempts: 20, windowMs: 60_000, lockMs: 60_000 } as const
 export const WS_TICKET_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 export const FILE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
