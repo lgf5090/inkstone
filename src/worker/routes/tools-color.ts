@@ -4,7 +4,7 @@
 
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { COLOR_ASSET_MAX_BYTES, COLOR_HISTORY_WINDOW } from '@shared/tools/color/contract'
+import { COLOR_ASSET_MAX_BYTES, COLOR_ASSET_MAX_ENCODED_CHARS, COLOR_HISTORY_WINDOW } from '@shared/tools/color/contract'
 import {
   AddColorHistorySchema,
   AiPaletteGenerateSchema,
@@ -19,13 +19,14 @@ import {
 } from '@shared/tools/color/schemas'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { generateAiPalette, interpretAiPoeticColors } from '../tools/color/ai'
 import {
   colorAssetLooksValid,
   deleteColorAssetFromR2,
   getColorContentType,
+  normalizeColorFormat,
   readColorAssetFromR2,
   uploadColorAssetToR2,
 } from '../tools/color/r2'
@@ -36,15 +37,21 @@ export const toolsColorRoutes = new Hono<AppBindings>()
 toolsColorRoutes.use('*', requireAuth)
 
 /**
- * Per-isolate brakes on the two endpoints that cost something to someone else.
+ * Per-account brakes on the two endpoints that cost something to someone else.
  *
  * The assistant's daily ceiling already meters the model itself; these keep one browser tab from holding
- * twenty-five-second streams or multi-megabyte poster writes open at once.
+ * twenty-five-second streams or multi-megabyte poster writes open at once. The counter lives in D1 so every
+ * isolate and PoP shares one window — an in-memory map let a caller multiply its budget by hitting
+ * different isolates.
  */
 const AI_CALLS_PER_MINUTE = 6
 const ASSET_UPLOADS_PER_MINUTE = 10
-const takeAiBudget = createMinuteBudget(AI_CALLS_PER_MINUTE, 'That is as many color requests as this account makes in a minute.')
-const takeUploadBudget = createMinuteBudget(ASSET_UPLOADS_PER_MINUTE, 'That is as many posters as this account uploads in a minute.')
+const AI_BUDGET_MESSAGE = 'That is as many color requests as this account makes in a minute.'
+const UPLOAD_BUDGET_MESSAGE = 'That is as many posters as this account uploads in a minute.'
+
+async function takeMinuteBudget(c: Context<AppBindings>, scope: string, limit: number, message: string): Promise<void> {
+  await consumeD1MinuteBudget(c.env.DB, scope, getUserId(c), limit, message)
+}
 
 function getUserId(c: Context<AppBindings>): string {
   const user = c.get('user')
@@ -82,18 +89,38 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
  * content type and echoed back on download, which let a caller with a session turn an application-origin
  * URL into any document type it liked.
  */
+const MAX_DATA_URL_LENGTH = COLOR_ASSET_MAX_ENCODED_CHARS
+
+function payloadTooLarge(): ApiError {
+  return ApiError.tooLarge(`Color assets are limited to ${Math.floor(COLOR_ASSET_MAX_BYTES / 1024 / 1024)} MB`)
+}
+
 function decodeBase64OrDataUrl(data: string): Uint8Array {
-  if (data.includes('<svg') && !data.startsWith('data:')) {
-    return new TextEncoder().encode(data)
+  // Refuse an oversized payload before decoding it into a second, larger string.
+  if (data.length > MAX_DATA_URL_LENGTH) {
+    throw payloadTooLarge()
   }
 
-  const match = /^data:[^;,]+;base64,(.*)$/s.exec(data)
-  const raw = match ? match[1] : data
+  if (data.includes('<svg') && !data.startsWith('data:')) {
+    const bytes = new TextEncoder().encode(data)
+    if (bytes.byteLength > COLOR_ASSET_MAX_BYTES) throw payloadTooLarge()
+    return bytes
+  }
+
+  let raw = data
+  if (data.startsWith('data:')) {
+    // Parameters before `;base64` (`;charset=utf-8`, for instance) are legal and must not hide the payload.
+    const comma = data.indexOf(',')
+    if (comma < 0) throw ApiError.badRequest('Invalid data URL payload')
+    const meta = data.slice('data:'.length, comma)
+    if (!/;base64$/i.test(meta)) throw ApiError.badRequest('Color assets must be a base64 data URL')
+    raw = data.slice(comma + 1)
+  }
 
   try {
     const binary = atob(raw.trim())
     if (binary.length > COLOR_ASSET_MAX_BYTES) {
-      throw ApiError.tooLarge(`Color assets are limited to ${Math.floor(COLOR_ASSET_MAX_BYTES / 1024 / 1024)} MB`)
+      throw payloadTooLarge()
     }
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
@@ -284,7 +311,7 @@ toolsColorRoutes.delete('/history', async (c) => {
 
 toolsColorRoutes.post('/ai/generate', async (c) => {
   const userId = getUserId(c)
-  takeAiBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-ai', AI_CALLS_PER_MINUTE, AI_BUDGET_MESSAGE)
   const body = await parseBody(c, AiPaletteGenerateSchema)
   const result = await generateAiPalette(c.env, userId, body)
   return c.json({ ok: true, data: result })
@@ -292,7 +319,7 @@ toolsColorRoutes.post('/ai/generate', async (c) => {
 
 toolsColorRoutes.post('/ai/interpret', async (c) => {
   const userId = getUserId(c)
-  takeAiBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-ai', AI_CALLS_PER_MINUTE, AI_BUDGET_MESSAGE)
   const body = await parseBody(c, AiPoeticInterpretSchema)
   const result = await interpretAiPoeticColors(c.env, userId, body.colors, body.theme)
   return c.json({ ok: true, data: result })
@@ -305,7 +332,7 @@ toolsColorRoutes.post('/ai/interpret', async (c) => {
 toolsColorRoutes.post('/assets/upload', async (c) => {
   const store = getStore(c)
   const userId = getUserId(c)
-  takeUploadBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-upload', ASSET_UPLOADS_PER_MINUTE, UPLOAD_BUDGET_MESSAGE)
   const body = await parseBody(c, UploadColorAssetSchema)
 
   const assetId = crypto.randomUUID()
@@ -357,18 +384,22 @@ toolsColorRoutes.get('/assets/:id', async (c) => {
   }
 
   const contentType = getColorContentType(asset.fileFormat)
-  return new Response(file.data, {
-    status: 200,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': String(file.data.byteLength),
-      // The rest of the API answers `no-store`; this one said `public, immutable` for a per-user object
-      // behind a session cookie, which let a shared cache hold a reader's poster for a year — and keep
-      // serving it after the delete that was supposed to take it away.
-      'Cache-Control': 'private, max-age=86400',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  })
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'Content-Length': String(file.data.byteLength),
+    // The rest of the API answers `no-store`; this one said `public, immutable` for a per-user object
+    // behind a session cookie, which let a shared cache hold a reader's poster for a year — and keep
+    // serving it after the delete that was supposed to take it away.
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+  }
+  // Posters are fetched through `<img>` or downloaded, never navigated to. An SVG is still a document if a
+  // browser opens it directly, so the response locks it down and turns direct navigation into a download.
+  if (normalizeColorFormat(asset.fileFormat) === 'svg') {
+    headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+    headers['Content-Disposition'] = 'attachment; filename="asset.svg"'
+  }
+  return new Response(file.data, { status: 200, headers })
 })
 
 toolsColorRoutes.delete('/assets/:id', async (c) => {

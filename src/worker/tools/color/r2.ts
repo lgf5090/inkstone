@@ -31,6 +31,32 @@ export function getColorContentType(format: string): string {
 }
 
 /**
+ * An SVG is a document, not just an image: it can carry scripts, event handlers and references that pull
+ * in other documents. A blocklist of quoted attributes missed handlers written without quotes (`onfocus=`)
+ * and remote references hidden in `<use>` or `<style>`; these checks look for the capability instead.
+ */
+const SVG_ACTIVE_ELEMENT = /<\s*(script|foreignobject|iframe|object|embed|audio|video)\b/i
+const SVG_EVENT_HANDLER = /(?:^|[\s/])on[a-z]+\s*=/i
+const SVG_DANGEROUS_REFERENCE = /@import|url\s*\(\s*['"]?(?!#)|javascript:|vbscript:/i
+
+/** Every `href` / `xlink:href` must stay inside the document; anything but a `#id` leaves it. */
+function svgHasExternalHref(text: string): boolean {
+  const href = /\b(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+  for (const match of text.matchAll(href)) {
+    const value = (match[1] ?? match[2] ?? match[3] ?? '').trim()
+    if (!value.startsWith('#')) return true
+  }
+  return false
+}
+
+function svgLooksSafe(text: string): boolean {
+  if (SVG_ACTIVE_ELEMENT.test(text)) return false
+  if (SVG_EVENT_HANDLER.test(text)) return false
+  if (SVG_DANGEROUS_REFERENCE.test(text)) return false
+  return !svgHasExternalHref(text)
+}
+
+/**
  * Does the payload actually contain what its format claims?
  *
  * The route used to trust the MIME the client put in its data URL, which meant the stored object — and the
@@ -52,9 +78,7 @@ export function colorAssetLooksValid(format: string, bytes: Uint8Array): boolean
     case 'svg': {
       const text = new TextDecoder().decode(bytes)
       if (!/^\s*<\?xml[\s\S]*?<svg/i.test(text) && !/^\s*<svg/i.test(text)) return false
-      // SVG is served as a document on this origin, so anything that could run there is refused even
-      // though the CSP would probably stop it.
-      return !/<\s*script|onload\s*=|on\w+\s*=\s*["']|javascript:|<\s*foreignobject/i.test(text)
+      return svgLooksSafe(text)
     }
   }
 }

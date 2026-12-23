@@ -100,6 +100,53 @@ describe('Color asset upload', () => {
     expect(plainSvg.status).toBe(200)
   })
 
+  it('refuses SVG payloads that reach outside the document or into event handlers', async () => {
+    const bypasses = [
+      '<svg xmlns="http://www.w3.org/2000/svg" onfocus="alert(1)"><rect/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect onfocus=alert(1)/></svg>',
+      '<svg/onload=alert(1)>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><use href="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="https://evil.example/x.svg#a"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/x.css);</style></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:url(https://evil.example/x.svg#g)}</style><rect/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><iframe src="https://evil.example"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body xmlns="http://www.w3.org/1999/xhtml"/></foreignObject></svg>',
+    ]
+    for (const data of bypasses) {
+      const res = await call('POST', '/api/tools/color/assets/upload', {
+        assetType: 'palette_poster',
+        fileFormat: 'svg',
+        data,
+      })
+      expect(res.status, data).toBe(400)
+    }
+
+    const internalReference = await call('POST', '/api/tools/color/assets/upload', {
+      assetType: 'palette_poster',
+      fileFormat: 'svg',
+      data: '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect fill="url(#g)"/><use href="#g"/></svg>',
+    })
+    expect(internalReference.status).toBe(200)
+  })
+
+  it('serves an SVG asset with a locked-down CSP and as an attachment', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect fill="#627486"/></svg>'
+    const upload = await call('POST', '/api/tools/color/assets/upload', {
+      assetType: 'palette_poster',
+      fileFormat: 'svg',
+      data: svg,
+    })
+    expect(upload.status).toBe(200)
+    const uploaded = await upload.json<{ data: { id: string } }>()
+
+    const get = await call('GET', `/api/tools/color/assets/${uploaded.data.id}`)
+    expect(get.status).toBe(200)
+    expect(get.headers.get('content-type')).toContain('image/svg+xml')
+    expect(get.headers.get('content-security-policy')).toContain("default-src 'none'")
+    expect(get.headers.get('content-security-policy')).toContain('sandbox')
+    expect(get.headers.get('content-disposition')).toMatch(/^attachment; filename="asset\.svg"$/)
+  })
+
   it('turns away a payload over the ceiling', async () => {
     const big = 'A'.repeat(Math.ceil((COLOR_ASSET_MAX_BYTES * 4) / 3) + 4096)
     const res = await call('POST', '/api/tools/color/assets/upload', {
@@ -109,6 +156,18 @@ describe('Color asset upload', () => {
     })
     // The schema ceiling answers 400 before the body is ever decoded.
     expect(res.status).toBe(400)
+  })
+
+  it('accepts a data URL that carries parameters before ;base64', async () => {
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect fill="#000000"/></svg>',
+    ).toString('base64')
+    const res = await call('POST', '/api/tools/color/assets/upload', {
+      assetType: 'palette_poster',
+      fileFormat: 'svg',
+      data: `data:image/svg+xml;charset=utf-8;base64,${svg}`,
+    })
+    expect(res.status).toBe(200)
   })
 
   it('rejects a metadata blob that is not a flat scalar map', async () => {
