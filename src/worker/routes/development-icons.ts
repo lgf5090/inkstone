@@ -26,6 +26,7 @@ import {
   IconIconifyPickSchema,
   IconTransformSchema,
   IconShareCreateSchema,
+  IconTokenCreateSchema,
 } from '@shared/development/icons/schemas'
 import {
   ICON_EXPORT_MAX_BYTES,
@@ -109,6 +110,9 @@ import { buildIcns, buildIconsPdf, svgToAndroidVector, xcodeContentsJson } from 
 import { encodeRaster, rasterizeSvgPixels } from '../development/icons/raster'
 import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
 import { createCollectionShare, deleteCollectionShare, listCollectionShares, renderShareHtml, renderSharePasswordHtml, resolveShare } from '../development/icons/shares'
+import { createIconToken, iconTokenFromAuthorization, listIconTokens, resolveIconToken, revokeIconToken } from '../development/icons/tokens'
+import { buildIconsOpenApi } from '@shared/development/icons/openapi'
+import { USER_COLUMNS, rowToUser, type UserRow } from '../lib/user-row'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -173,6 +177,23 @@ developmentIconsRoutes.get('/share/:token', async (c) => {
     }
     throw error
   }
+})
+
+developmentIconsRoutes.use('*', async (c, next) => {
+  if (!c.get('userId')) {
+    const token = iconTokenFromAuthorization(c.req.header('Authorization'))
+    if (token) {
+      const uid = await resolveIconToken(c.env.DB, token)
+      if (uid) {
+        const row = await c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?1`).bind(uid).first<UserRow>()
+        if (row) {
+          c.set('user', rowToUser(row))
+          c.set('userId', uid)
+        }
+      }
+    }
+  }
+  await next()
 })
 
 developmentIconsRoutes.use('*', requireAuth)
@@ -545,6 +566,28 @@ developmentIconsRoutes.delete('/shares/:id', async (c) => {
   writeBudget(userId(c))
   await deleteCollectionShare(c.env.DB, userId(c), c.req.param('id'))
   return c.json({ ok: true, data: { deleted: true } })
+})
+
+developmentIconsRoutes.get('/openapi.json', async (c) => {
+  readBudget(userId(c))
+  return c.json(buildIconsOpenApi(new URL(c.req.url).origin))
+})
+
+developmentIconsRoutes.get('/tokens', async (c) => {
+  readBudget(userId(c))
+  return c.json({ ok: true, data: await listIconTokens(c.env.DB, userId(c)) })
+})
+
+developmentIconsRoutes.post('/tokens', async (c) => {
+  writeBudget(userId(c))
+  const body = IconTokenCreateSchema.parse(await readJson<unknown>(c, 8 * 1024))
+  return c.json({ ok: true, data: await createIconToken(c.env.DB, userId(c), body.name) }, 201)
+})
+
+developmentIconsRoutes.delete('/tokens/:id', async (c) => {
+  writeBudget(userId(c))
+  await revokeIconToken(c.env.DB, userId(c), c.req.param('id'))
+  return c.json({ ok: true, data: { revoked: true } })
 })
 
 developmentIconsRoutes.get('/tags', async (c) => c.json({ ok: true, data: (await bootstrap(c.env.DB, userId(c))).tags }))
