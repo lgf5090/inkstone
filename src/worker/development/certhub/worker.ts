@@ -17,12 +17,14 @@ import {
   listRevokingOrders,
   pruneEvents,
   readConfig,
+  releaseJob,
   reapExpiredJobs,
   updateOrder,
   type JobRow,
   type OrderRow,
 } from './store'
 import { notifyCerthub, retryPendingNotifications } from './notify'
+import { assertCerthubTestOverridesAllowed } from './environment-guard'
 
 async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
   const heartbeat = setInterval(() => {
@@ -77,6 +79,37 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
   }
 }
 
+const JOB_CONCURRENCY = 4
+const TICK_JOB_BUDGET_MS = 25_000
+
+async function runBounded<T>(items: T[], concurrency: number, run: (item: T) => Promise<void>): Promise<void> {
+  let cursor = 0
+  const lane = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor]!
+      cursor += 1
+      try {
+        await run(item)
+      } catch (error) {
+        console.warn('[certhub] background item failed:', error instanceof Error ? error.name : 'unknown')
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, lane))
+}
+
+async function runClaimedJobs(env: Env, db: D1Database, jobs: JobRow[], startedAt: number): Promise<void> {
+  await runBounded(jobs, JOB_CONCURRENCY, async (job) => {
+    if (Date.now() - startedAt >= TICK_JOB_BUDGET_MS) {
+      // A tick that runs out of wall time hands its untouched jobs back instead of letting the lease
+      // expire and spending an attempt.
+      await releaseJob(db, job)
+      return
+    }
+    await runJob(env, db, job)
+  })
+}
+
 export async function kickOrder(env: Env, db: D1Database, userId: string, orderId: string): Promise<void> {
   const owner = `kick:${newId()}`
   const job = await claimJobForOrder(db, owner, userId, orderId)
@@ -89,7 +122,7 @@ async function expireCertificates(env: Env, db: D1Database): Promise<void> {
   const { results } = await db.prepare(`SELECT user_id, id, ca, cert_not_after FROM development_certhub_orders
     WHERE status = 'issued' AND cert_not_after IS NOT NULL AND cert_not_after <= ?1 AND deleted_at IS NULL
     LIMIT ?2`).bind(now, 100).all<{ user_id: string; id: string; ca: OrderRow['ca']; cert_not_after: number }>()
-  for (const row of results) {
+  await runBounded(results, JOB_CONCURRENCY, async (row) => {
     await updateOrder(db, row.user_id, row.id, { status: 'expired', updated_at: now })
     await cleanupOrderDnsRecords(env, db, row.user_id, row.id)
     await appendEvent(db, {
@@ -110,11 +143,11 @@ async function expireCertificates(env: Env, db: D1Database): Promise<void> {
       domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
       notAfter: row.cert_not_after,
     })
-  }
+  })
 }
 
 async function renewCertificates(env: Env, db: D1Database): Promise<void> {
-  for (const order of await listExpiring(db, CERTHUB_LIMITS.renewScanPerTick)) {
+  await runBounded(await listExpiring(db, CERTHUB_LIMITS.renewScanPerTick), JOB_CONCURRENCY, async (order) => {
     const domains = await listDomains(db, order.user_id, order.id)
     await notifyCerthub(env, db, {
       userId: order.user_id,
@@ -124,26 +157,21 @@ async function renewCertificates(env: Env, db: D1Database): Promise<void> {
       domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
       notAfter: order.cert_not_after,
     })
-  }
-  const due = await listDueRenewals(db, CERTHUB_LIMITS.renewScanPerTick)
-  for (const order of due) {
+  })
+  await runBounded(await listDueRenewals(db, CERTHUB_LIMITS.renewScanPerTick), 2, async (order) => {
     try {
       await renewOrder(env, db, order.user_id, order.id)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'renewal failed'
       await recordRenewalFailure(env, db, order.user_id, order.id, message)
     }
-  }
+  })
 }
 
 async function recoverRevokingOrders(env: Env, db: D1Database): Promise<void> {
-  for (const order of await listRevokingOrders(db, 10)) {
-    try {
-      await revokeOrder(env, db, order.user_id, order.id, order.revoke_reason ?? 0, 'system')
-    } catch (error) {
-      console.warn('[certhub] revoke recovery failed:', error instanceof Error ? error.name : 'unknown')
-    }
-  }
+  await runBounded(await listRevokingOrders(db, 10), JOB_CONCURRENCY, async (order) => {
+    await revokeOrder(env, db, order.user_id, order.id, order.revoke_reason ?? 0, 'system')
+  })
 }
 
 async function cleanup(db: D1Database): Promise<void> {
@@ -160,11 +188,13 @@ async function cleanup(db: D1Database): Promise<void> {
 
 export async function runCerthubTick(env: Env, scheduledTime: number): Promise<void> {
   void scheduledTime
+  assertCerthubTestOverridesAllowed(env)
   const config = await readConfig(env.DB)
   await reapExpiredJobs(env.DB)
   const owner = `cron:${newId()}`
+  const startedAt = Date.now()
   const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
-  for (const job of jobs) await runJob(env, env.DB, job)
+  await runClaimedJobs(env, env.DB, jobs, startedAt)
   await expireCertificates(env, env.DB)
   await recoverRevokingOrders(env, env.DB)
   await renewCertificates(env, env.DB)

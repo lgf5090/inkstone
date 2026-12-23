@@ -1,4 +1,5 @@
 import * as forge from 'node-forge'
+import { splitCertificateChain } from './pem'
 
 const asn1 = forge.asn1
 const pki = forge.pki
@@ -131,7 +132,7 @@ export function pemToPfx(
   friendlyName: string,
 ): Uint8Array {
   const pkcs8 = privateKeyPkcs8(privateKeyPem)
-  const certBlocks = fullchainPem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []
+  const { all: certBlocks } = splitCertificateChain(fullchainPem)
   const certDers = certBlocks.map(derFromPem)
   if (certDers.length === 0) throw new Error('certificate_chain_empty')
   const options = { friendlyName }

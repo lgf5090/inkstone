@@ -171,6 +171,16 @@ export async function claimJobForOrder(
     .first<JobRow>()
 }
 
+/** Put a claimed but never-started job back in the queue without spending an attempt. */
+export async function releaseJob(db: D1Database, job: JobRow): Promise<boolean> {
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET status = 'queued', lock_owner = NULL, locked_until = NULL,
+      attempts = MAX(attempts - 1, 0), updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+    .bind(Date.now(), job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
+}
+
 export async function heartbeatJob(db: D1Database, job: JobRow): Promise<boolean> {
   const now = Date.now()
   const result = await db.prepare(`UPDATE development_certhub_jobs

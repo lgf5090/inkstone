@@ -53,7 +53,7 @@ export interface ValidatedDomain {
   isIp: boolean
 }
 
-export function validateDomainRows(rows: CerthubDomainInput[], max = CERTHUB_LIMITS.maxDomainsPerOrder): ValidatedDomain[] {
+export function validateDomainRows(rows: CerthubDomainInput[], max: number = CERTHUB_LIMITS.maxDomainsPerOrder): ValidatedDomain[] {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error('domains_required')
   if (rows.length > max) throw new Error('domains_too_many')
   const result: ValidatedDomain[] = []

@@ -79,12 +79,6 @@ function pollingDelay(order: OrderRow, baseMs: number): number {
   return Math.min(baseMs * 2 ** Math.min(steps, 4), 30 * 60_000)
 }
 
-/** A waiting order may be re-checked often; its `updated_at` moves at most this slowly. */
-
-/** The missing-provider event repeats at most this slowly, so a stuck order cannot flood the log. */
-
-/** A retryable failure is reported at most this slowly; retries themselves are unaffected. */
-
 export function isTerminal(status: string): boolean {
   return TERMINAL.has(status as CerthubOrderStatus)
 }
@@ -103,40 +97,6 @@ function parseOrderSubject(raw: string): CerthubSubject | null {
 function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: string } {
   return { type: domain.isIp ? 'ip' : 'dns', value: certificateName(domain) }
 }
-
-/** The DNS-01 domains that still have no provider to write their TXT record. */
-
-/**
- * Moves `updated_at` so a waiting order does not look frozen in the list, without touching `version`.
- *
- * The heartbeat is throttled: the poller wakes every few minutes, and rewriting the row on every wake
- * would turn an idle order into constant D1 writes. No event is written here — the pending-DNS event
- * already explains the wait, and one such row per tick would bury the rest of the history.
- */
-
-/**
- * Records that this order cannot be written automatically, at most once an hour.
- *
- * The queue touches the same condition every five minutes; an event per wake would fill the ten-row
- * detail view with the same line and force older events out of the retention window.
- */
-
-/**
- * Binds every waiting DNS-01 domain that a stored provider's zone covers.
- *
- * The request form applies this rule to new orders; an order created before that rule existed still
- * carries an empty provider, and the queue is the only place that revisits it. Binding here also
- * forces the order back to `queued` so the next step re-reads the authorizations and writes the TXT
- * record through the provider it just chose. A domain no provider covers is left untouched, which
- * keeps the explicit "missing provider" block for the cases it describes.
- */
-
-/**
- * Reports a retryable failure at most twice an hour.
- *
- * The queue wakes every minute; writing one row per wake buried the real history under copies of
- * the same line, which is how "a transient DNS error" came to look like "this has failed forever".
- */
 
 async function dnsReady(env: Env, domain: DomainRow): Promise<boolean> {
   const override = env.CERTHUB_ALLOW_INSECURE_ACME === '1' ? env.CERTHUB_DOH_ENDPOINT : undefined
@@ -162,6 +122,7 @@ async function verifyChallenges(
 ): Promise<'awaiting_dns' | 'validating' | 'ready'> {
   let allValid = true
   let waitingForDns = false
+  let authorizationsPromise: ReturnType<typeof fetchAuthorizations> | null = null
   for (const domain of domains) {
     if (domain.status === 'valid') continue
     const ready = await dnsReady(env, domain)
@@ -191,7 +152,10 @@ async function verifyChallenges(
       continue
     }
     allValid = false
-    const authorizations = await fetchAuthorizations(bundle, order.acme_order_url)
+    // One authorization fetch per verification pass: every domain in the order shares the same
+    // ACME order URL, so refetching inside the loop multiplied external requests by domain count.
+    authorizationsPromise ??= fetchAuthorizations(bundle, order.acme_order_url)
+    const authorizations = await authorizationsPromise
     const authz = authorizations.find((entry) => entry.url === domain.authz_url)
     if (!authz) throw new ApiError(422, 'acme_error', 'The authorization is no longer available')
     if (authz.status === 'valid') {
@@ -251,7 +215,7 @@ async function issueCertificate(
   try {
     if (!privateKey) throw new Error('certificate_key_missing')
     await validateIssuedCertificate(fullchain, {
-      domains: domainRows.map(certificateName),
+      domains: domainRows.map((domain) => certificateName({ name: domain.name, wildcard: domain.wildcard === 1 })),
       privateKeyPem: privateKey,
     })
   } catch (error) {
@@ -880,20 +844,3 @@ export async function handleOrderAction(
   throw ApiError.badRequest('Unknown certificate action')
 }
 
-/** The order states in which a domain may still change its provider: everything before the CA decides. */
-
-/**
- * Binds (or changes, or clears) the DNS provider of one domain, then re-queues the order.
- *
- * The order goes back to `queued` so the next advance re-reads the authorizations and writes the
- * record through the newly bound provider; the domain's own record fields are cleared because the
- * record that was attached to the previous provider no longer describes where the value lives.
- *
- * Only the stored `dns_record_id` is deleted on the way out. Two orders for `example.com` and
- * `*.example.com` share `_acme-challenge.example.com` but hold different values, and deleting by id
- * removes this domain's value while leaving the other order's TXT in place.
- */
-
-export function orderRetryAfter(result: AdvanceResult): number {
-  return result.retryAfterMs
-}

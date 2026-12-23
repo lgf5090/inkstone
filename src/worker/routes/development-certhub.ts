@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import type { AppBindings } from '../env'
-import { requireAuth } from '../middleware/auth'
+import { requireAuth, requireOwner } from '../middleware/auth'
 import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson } from '../lib/request'
 import { newId } from '../lib/id'
@@ -21,12 +21,13 @@ import {
   tokenCreateSchema,
   tokenPatchSchema,
 } from '@shared/development/certhub/validation'
-import type { CerthubAction, CerthubActor, CerthubConfigView } from '@shared/development/certhub/types'
+import { CERTHUB_ORDER_STATUSES, type CerthubAction, type CerthubActor, type CerthubConfigView, type CerthubOrderStatus } from '@shared/development/certhub/types'
 import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { accountRegistrationApiError, ensureAccount, importAccountKey, rotateAccountKey } from '../development/certhub/accounts'
 import { quotaContext, verifyTurnstile } from '../development/certhub/quota'
 import { createOrderForUser } from '../development/certhub/orders'
-import { bindOrderDomainProvider, cleanupOrderDnsRecords, handleOrderAction } from '../development/certhub/state-machine'
+import { bindOrderDomainProvider, canRunAction, handleOrderAction } from '../development/certhub/state-machine'
+import { cleanupOrderDnsRecords } from '../development/certhub/state-machine-providers'
 import { runOrderAction } from '../development/certhub/action-result'
 import { kickOrder } from '../development/certhub/worker'
 import {
@@ -42,6 +43,7 @@ import {
   findProvider,
   insertProvider,
   insertToken,
+  keyReferencedElsewhere,
   listAccountsForUser,
   listAdminOrders,
   listDomains,
@@ -50,6 +52,7 @@ import {
   listProviders,
   listRecentEvents,
   listTokens,
+  orderObjectKeys,
   orderOwnerId,
   orderStatusCounts,
   orderWithDomains,
@@ -58,6 +61,7 @@ import {
   readSettings,
   replaceTokenAtomic,
   revokeToken,
+  updateConfig,
   updateProvider,
   updateSettings,
   updateToken,
@@ -70,7 +74,9 @@ import {
   readCerthubText,
 } from '../development/certhub/storage'
 import { assertCloudflareToken, normalizeCloudflareToken, verifyCloudflareConnection } from '../development/certhub/dns/cloudflare'
+import { assertCerthubTestOverridesAllowed } from '../development/certhub/environment-guard'
 import { pemToPfx } from '../development/certhub/crypto/pfx'
+import { splitCertificateChain } from '../development/certhub/crypto/pem'
 import { exportPassword } from '../development/certhub/export-password'
 import { buildCerthubZip } from '../development/certhub/export/zip'
 
@@ -78,11 +84,55 @@ export const developmentCerthubRoutes = new Hono<AppBindings>()
 
 developmentCerthubRoutes.use('*', async (c, next) => {
   if (c.req.path.startsWith('/api/development/certhub/v1/')) return next()
+  assertCerthubTestOverridesAllowed(c.env)
   return requireAuth(c, next)
 })
+developmentCerthubRoutes.use('/admin/*', requireOwner)
 
 function userIdOf(c: Context<AppBindings>): string {
   return c.get('userId')
+}
+
+async function assertUserExists(db: D1Database, userId: string): Promise<void> {
+  const row = await db.prepare('SELECT id FROM users WHERE id = ?1').bind(userId).first<{ id: string }>()
+  if (!row) throw ApiError.notFound('The user was not found')
+}
+
+async function deleteOrderAndAudit(
+  c: Context<AppBindings>,
+  userId: string,
+  order: NonNullable<Awaited<ReturnType<typeof findOrder>>>,
+  actor: CerthubActor,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  if (!canRunAction('delete', order.status)) {
+    throw new ApiError(409, 'order_state_conflict', 'Only a finished order can be deleted')
+  }
+  const domains = await listDomains(c.env.DB, userId, order.id)
+  await cancelJobsForOrder(c.env.DB, userId, order.id)
+  await cleanupOrderDnsRecords(c.env, c.env.DB, userId, order.id)
+  const keys = await orderObjectKeys(c.env.DB, userId, order.id)
+  const orphans: string[] = []
+  for (const key of keys) {
+    if (!(await keyReferencedElsewhere(c.env.DB, userId, order.id, key))) orphans.push(key)
+  }
+  await deleteOrderRows(c.env.DB, userId, order.id)
+  await deleteCerthubObjects(c.env, orphans)
+  await appendEvent(c.env.DB, {
+    userId,
+    orderId: order.id,
+    actor,
+    kind: 'order.deleted',
+    level: 'warn',
+    messageCode: 'order.deleted',
+    detail: {
+      ca: order.ca,
+      status: order.status,
+      createdAt: order.created_at,
+      domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
+      ...detail,
+    },
+  })
 }
 
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>, limit = JSON_BODY_LIMITS.medium): Promise<T> {
@@ -226,24 +276,12 @@ developmentCerthubRoutes.post('/orders/:id/actions', async (c) => {
   const order = await findOrder(c.env.DB, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
   if (body.action === 'delete') {
-    if (!['failed', 'canceled', 'revoked', 'expired'].includes(order.status)) {
-      throw new ApiError(409, 'order_state_conflict', 'Only a finished order can be deleted')
-    }
     if (body.confirm !== orderId) throw ApiError.badRequest('Type the order id to confirm deletion')
-    await cancelJobsForOrder(c.env.DB, userId, orderId)
-    await cleanupOrderDnsRecords(c.env, c.env.DB, userId, orderId)
-    const { orderObjectKeys, keyReferencedElsewhere } = await import('../development/certhub/store')
-    const keys = await orderObjectKeys(c.env.DB, userId, orderId)
-    const orphans: string[] = []
-    for (const key of keys) {
-      if (!(await keyReferencedElsewhere(c.env.DB, userId, orderId, key))) orphans.push(key)
-    }
-    await deleteOrderRows(c.env.DB, userId, orderId)
-    await deleteCerthubObjects(c.env, orphans)
-    await appendEvent(c.env.DB, {
-      userId, orderId, actor: actionActor(c), kind: 'order.deleted', level: 'warn', messageCode: 'order.deleted',
-    })
+    await deleteOrderAndAudit(c, userId, order, actionActor(c))
     return c.json({ ok: true, data: { deleted: true, orderId: order.id } })
+  }
+  if ((body.action === 'revoke' || body.action === 'purge_key') && body.confirm !== orderId) {
+    throw ApiError.badRequest('Type the order id to confirm this action')
   }
   const result = await runOrderAction(c.env, c.env.DB, userId, orderId, body.action as CerthubAction, actionActor(c), {
     domainId: body.domainId,
@@ -306,10 +344,10 @@ developmentCerthubRoutes.get('/orders/:id/download', async (c) => {
       userId, orderId: order.id, actor: actionActor(c), kind: 'key.downloaded', level: 'warn', messageCode: 'key.downloaded',
     })
   } else if (kind === 'csr') {
-    content = await readCerthubText(c.env, order.csr_object_key)
+    content = order.csr_object_key ? await readCerthubText(c.env, order.csr_object_key) : null
   } else if (kind === 'cert') {
     const fullchain = await readCerthubText(c.env, order.cert_object_key)
-    content = fullchain?.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0] ?? null
+    content = fullchain ? splitCertificateChain(fullchain).leaf || null : null
   } else if (kind === 'chain') {
     content = await readCerthubText(c.env, order.chain_object_key)
   } else {
@@ -374,7 +412,7 @@ developmentCerthubRoutes.get('/orders/:id/export', async (c) => {
       },
     })
   }
-  const { leaf, chain } = splitChain(fullchain)
+  const { leaf, chain } = splitCertificateChain(fullchain)
   const zip = buildCerthubZip([
     { path: 'fullchain.pem', content: fullchain },
     { path: 'cert.pem', content: leaf },
@@ -406,11 +444,6 @@ developmentCerthubRoutes.get('/orders/:id/export', async (c) => {
   })
 })
 
-function splitChain(fullchain: string): { leaf: string; chain: string } {
-  const blocks = fullchain.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []
-  return { leaf: blocks[0] ? `${blocks[0]}\n` : '', chain: blocks.slice(1).map((block) => `${block}\n`).join('') }
-}
-
 developmentCerthubRoutes.get('/accounts', async (c) => {
   return c.json({ ok: true, data: { items: await listAccountsForUser(c.env.DB, userIdOf(c)) } })
 })
@@ -418,6 +451,10 @@ developmentCerthubRoutes.get('/accounts', async (c) => {
 developmentCerthubRoutes.post('/accounts', async (c) => {
   const userId = userIdOf(c)
   const body = await parseBody(c, accountSchema)
+  const config = await readConfig(c.env.DB)
+  if (!config.enabledCas.includes(body.ca)) {
+    throw ApiError.badRequest('The selected certificate authority is disabled on this deployment')
+  }
   const settings = await readSettings(c.env.DB, userId)
   const environment = body.environment === 'staging' && c.env.CERTHUB_ALLOW_STAGING === '1' ? 'staging' : 'production'
   let account
@@ -458,6 +495,8 @@ developmentCerthubRoutes.get('/dns-providers', async (c) => {
 })
 
 developmentCerthubRoutes.post('/dns-providers/test', async (c) => {
+  const userId = userIdOf(c)
+  await consumeD1MinuteBudget(c.env.DB, 'certhub:dns-test', userId, CERTHUB_LIMITS.actionPerMinute, 'The DNS test budget is exhausted')
   const body = await parseBody(c, dnsProviderSchema)
   if (body.kind !== 'cloudflare') {
     const configured = Boolean(c.env.CERTHUB_DCV_ZONE && c.env.CERTHUB_DCV_TOKEN)
@@ -529,9 +568,28 @@ developmentCerthubRoutes.patch('/dns-providers/:id', async (c) => {
       email: body.accountEmail ?? provider.account_email,
     })
   }
-  // A disabled provider is skipped by auto-binding and refused on explicit binding; enabling it makes
-  // it selectable again without claiming the old health result still holds.
-  if (body.disabled !== undefined) patch.status = body.disabled ? 'disabled' : 'active'
+  if (body.disabled !== undefined) {
+    if (body.disabled) {
+      patch.status = 'disabled'
+    } else if (provider.kind === 'cloudflare') {
+      const credential = await decryptCerthubDnsCredential(c.env, provider.id, provider.credential_ciphertext)
+      if (!credential?.token) throw new ApiError(409, 'dns_credential_missing', 'Save a Cloudflare API token before enabling this provider')
+      const zoneId = await verifyCloudflareConnection(credential.token, provider.zone_id, provider.zone_name)
+      patch.status = 'active'
+      patch.zone_id = zoneId
+      patch.last_checked_at = Date.now()
+      patch.last_error_code = null
+      patch.last_error_message = null
+    } else {
+      if (!c.env.CERTHUB_DCV_ZONE || !c.env.CERTHUB_DCV_TOKEN) {
+        throw new ApiError(503, 'dns_auth', 'The deployment delegation credentials are not configured')
+      }
+      patch.status = 'active'
+      patch.last_checked_at = Date.now()
+      patch.last_error_code = null
+      patch.last_error_message = null
+    }
+  }
   await updateProvider(c.env.DB, userId, provider.id, patch)
   await appendEvent(c.env.DB, {
     userId, actor: actionActor(c), kind: 'provider.updated', messageCode: 'provider.updated',
@@ -720,19 +778,16 @@ developmentCerthubRoutes.get('/config', async (c) => {
 })
 
 developmentCerthubRoutes.get('/admin/overview', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
   const counts = await orderStatusCounts(c.env.DB)
   const failed = await failedOrderCountSince(c.env.DB, Date.now() - 86_400_000)
   return c.json({ ok: true, data: { counts, failures24h: failed, queue: await readConfig(c.env.DB) } })
 })
 
 developmentCerthubRoutes.get('/admin/config', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
   return c.json({ ok: true, data: { config: await readConfig(c.env.DB) } })
 })
 
 developmentCerthubRoutes.put('/admin/config', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
   const body = await parseBody(c, configPatchSchema)
   const mapping: Record<string, unknown> = {}
   if (body.enabledCas) mapping.enabledCas = body.enabledCas
@@ -743,84 +798,97 @@ developmentCerthubRoutes.put('/admin/config', async (c) => {
   if (body.maxDomainsPerOrder !== undefined) mapping.maxDomainsPerOrder = body.maxDomainsPerOrder
   if (body.acmeTimeoutMs !== undefined) mapping.acmeTimeoutMs = body.acmeTimeoutMs
   if (body.jobBatchSize !== undefined) mapping.jobBatchSize = body.jobBatchSize
-  const { updateConfig } = await import('../development/certhub/store')
   await updateConfig(c.env.DB, mapping)
   await appendEvent(c.env.DB, {
     userId: userIdOf(c), actor: 'owner', kind: 'config.updated', level: 'warn', messageCode: 'config.updated',
+    detail: { ownerUserId: userIdOf(c) },
   })
   return c.json({ ok: true, data: { config: await readConfig(c.env.DB) } })
 })
 
 developmentCerthubRoutes.get('/admin/orders', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
-  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 30)))
-  const rows = await listAdminOrders(c.env.DB, limit)
-  return c.json({ ok: true, data: { items: rows } })
+  const rawLimit = Number(c.req.query('limit') ?? 30)
+  const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 30))
+  const status = c.req.query('status')
+  if (status && !(CERTHUB_ORDER_STATUSES as readonly string[]).includes(status)) {
+    throw ApiError.badRequest('The order status filter is not valid')
+  }
+  const result = await listAdminOrders(c.env.DB, {
+    limit,
+    q: c.req.query('q') ?? undefined,
+    ...(status ? { status: status as CerthubOrderStatus } : {}),
+    ...(c.req.query('cursor') ? { cursor: c.req.query('cursor') } : {}),
+  })
+  return c.json({ ok: true, data: result })
 })
 
 developmentCerthubRoutes.get('/admin/orders/:id', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
   const owner = await orderOwnerId(c.env.DB, c.req.param('id'))
   if (!owner) throw ApiError.notFound('The certificate order was not found')
   const order = await findOrder(c.env.DB, owner, c.req.param('id'))
   if (!order) throw ApiError.notFound('The certificate order was not found')
   const domains = await listDomains(c.env.DB, owner, order.id)
   const events = await listEvents(c.env.DB, owner, order.id, null, 20)
+  await appendEvent(c.env.DB, {
+    userId: owner,
+    orderId: order.id,
+    actor: 'owner',
+    kind: 'order.admin_viewed',
+    messageCode: 'order.admin_viewed',
+    detail: { ownerUserId: userIdOf(c) },
+  })
   return c.json({ ok: true, data: { userId: owner, order: orderWithDomains(order, domains), events: events.items } })
 })
 
 developmentCerthubRoutes.post('/admin/orders/:id/actions', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
   const body = await parseBody(c, actionSchema)
   const owner = await orderOwnerId(c.env.DB, c.req.param('id'))
   if (!owner) throw ApiError.notFound('The certificate order was not found')
   const order = await findOrder(c.env.DB, owner, c.req.param('id'))
   if (!order) throw ApiError.notFound('The certificate order was not found')
   if (body.action === 'delete') {
-    if (!['failed', 'canceled', 'revoked', 'expired'].includes(order.status)) {
-      throw new ApiError(409, 'order_state_conflict', 'Only a finished order can be deleted')
-    }
     if (body.confirm !== order.id) throw ApiError.badRequest('Type the order id to confirm deletion')
-    await cancelJobsForOrder(c.env.DB, owner, order.id)
-    await cleanupOrderDnsRecords(c.env, c.env.DB, owner, order.id)
-    const { orderObjectKeys, keyReferencedElsewhere } = await import('../development/certhub/store')
-    const keys = await orderObjectKeys(c.env.DB, owner, order.id)
-    const orphans: string[] = []
-    for (const key of keys) {
-      if (!(await keyReferencedElsewhere(c.env.DB, owner, order.id, key))) orphans.push(key)
-    }
-    await deleteOrderRows(c.env.DB, owner, order.id)
-    await deleteCerthubObjects(c.env, orphans)
-    await appendEvent(c.env.DB, {
-      userId: owner, orderId: order.id, actor: 'owner', kind: 'order.deleted', level: 'warn', messageCode: 'order.deleted',
-    })
+    await deleteOrderAndAudit(c, owner, order, 'owner', { ownerUserId: userIdOf(c) })
     return c.json({ ok: true, data: { deleted: true, orderId: order.id } })
   }
   if (body.action === 'renew' || body.action === 'cancel') {
     throw ApiError.forbidden('Owner may retry, revoke, purge or delete only')
   }
+  if ((body.action === 'revoke' || body.action === 'purge_key') && body.confirm !== order.id) {
+    throw ApiError.badRequest('Type the order id to confirm this action')
+  }
   const result = await handleOrderAction(c.env, c.env.DB, owner, order.id, body.action, 'owner', {
     revokeReason: body.revokeReason,
+  })
+  await appendEvent(c.env.DB, {
+    userId: owner,
+    orderId: order.id,
+    actor: 'owner',
+    kind: 'order.admin_action',
+    messageCode: 'order.admin_action',
+    detail: { action: body.action, ownerUserId: userIdOf(c) },
   })
   const domains = await listDomains(c.env.DB, owner, order.id)
   return c.json({ ok: true, data: { order: orderWithDomains(result.order, domains) } })
 })
 
 developmentCerthubRoutes.get('/admin/users/:userId/limits', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
-  const settings = await readSettings(c.env.DB, c.req.param('userId'))
+  const targetUserId = c.req.param('userId')
+  await assertUserExists(c.env.DB, targetUserId)
+  const settings = await readSettings(c.env.DB, targetUserId)
   return c.json({ ok: true, data: { settings } })
 })
 
 developmentCerthubRoutes.put('/admin/users/:userId/limits', async (c) => {
-  if (c.get('user')?.role !== 'owner') throw ApiError.forbidden('Owner access required')
+  const targetUserId = c.req.param('userId')
+  await assertUserExists(c.env.DB, targetUserId)
   const body = await parseBody(c, z.object({ maxActiveCerts: z.number().int().min(0).max(CERTHUB_LIMITS.maxActiveCertsCeiling) }).strict())
-  await updateSettings(c.env.DB, c.req.param('userId'), { max_active_certs: body.maxActiveCerts, updated_at: Date.now() })
+  await updateSettings(c.env.DB, targetUserId, { max_active_certs: body.maxActiveCerts, updated_at: Date.now() })
   await appendEvent(c.env.DB, {
-    userId: c.req.param('userId'), actor: 'owner', kind: 'quota.updated', level: 'warn', messageCode: 'quota.updated',
-    detail: { maxActiveCerts: body.maxActiveCerts },
+    userId: targetUserId, actor: 'owner', kind: 'quota.updated', level: 'warn', messageCode: 'quota.updated',
+    detail: { maxActiveCerts: body.maxActiveCerts, ownerUserId: userIdOf(c) },
   })
-  return c.json({ ok: true, data: { settings: await readSettings(c.env.DB, c.req.param('userId')) } })
+  return c.json({ ok: true, data: { settings: await readSettings(c.env.DB, targetUserId) } })
 })
 
 

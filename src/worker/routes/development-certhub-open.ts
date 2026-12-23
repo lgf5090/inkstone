@@ -13,6 +13,7 @@ import { kickOrder } from '../development/certhub/worker'
 import { decryptCerthubOrderKey } from '../lib/crypto'
 import { exportPassword } from '../development/certhub/export-password'
 import { pemToPfx } from '../development/certhub/crypto/pfx'
+import { splitCertificateChain } from '../development/certhub/crypto/pem'
 import { buildCerthubZip } from '../development/certhub/export/zip'
 import {
   appendEvent,
@@ -29,6 +30,7 @@ import {
 } from '../development/certhub/store'
 import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { readCerthubText } from '../development/certhub/storage'
+import { assertCerthubTestOverridesAllowed } from '../development/certhub/environment-guard'
 
 export const developmentCerthubOpenRoutes = new Hono<AppBindings>()
 
@@ -40,6 +42,7 @@ interface ApiAuth {
 }
 
 async function authenticate(c: Context<AppBindings>): Promise<ApiAuth> {
+  assertCerthubTestOverridesAllowed(c.env)
   const header = c.req.header('Authorization') ?? ''
   const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
   const token = bearer || (c.req.header('X-Certhub-Token') ?? '').trim()
@@ -171,12 +174,8 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/download', async (c) => {
     content = await readCerthubText(c.env, order.csr_object_key) ?? ''
   } else {
     const fullchain = await readCerthubText(c.env, order.cert_object_key) ?? ''
-    const blocks = certificateBlocks(fullchain)
-    content = kind === 'chain'
-      ? blocks.slice(1).map((block) => `${block}\n`).join('')
-      : kind === 'cert'
-        ? (blocks[0] ? `${blocks[0]}\n` : '')
-        : fullchain
+    const { leaf, chain } = splitCertificateChain(fullchain)
+    content = kind === 'chain' ? chain : kind === 'cert' ? leaf : fullchain
   }
   if (!content) throw ApiError.notFound('The requested certificate file is missing')
   return new Response(content, {
@@ -191,10 +190,6 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/download', async (c) => {
 })
 
 const DOWNLOAD_KINDS = ['fullchain', 'cert', 'chain', 'key', 'csr'] as const
-
-function certificateBlocks(fullchain: string): string[] {
-  return fullchain.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []
-}
 
 developmentCerthubOpenRoutes.get('/v1/orders/:id/export', async (c) => {
   const auth = await authenticate(c)
@@ -231,11 +226,11 @@ developmentCerthubOpenRoutes.get('/v1/orders/:id/export', async (c) => {
       },
     })
   }
-  const blocks = fullchain.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []
+  const { leaf, chain } = splitCertificateChain(fullchain)
   const zip = buildCerthubZip([
     { path: 'fullchain.pem', content: fullchain },
-    { path: 'cert.pem', content: blocks[0] ? `${blocks[0]}\n` : '' },
-    { path: 'chain.pem', content: blocks.slice(1).map((block) => `${block}\n`).join('') },
+    { path: 'cert.pem', content: leaf },
+    { path: 'chain.pem', content: chain },
     { path: 'privkey.pem', content: privateKey },
   ])
   return new Response(zip, {

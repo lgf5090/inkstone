@@ -1,5 +1,6 @@
 import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
+import { readResponseTextLimited } from '../../lib/response-body'
 import type { CerthubCa, CerthubConfigView, CerthubQuotaView, CerthubSettingsView } from '@shared/development/certhub/types'
 import {
   countActiveOrders,
@@ -85,10 +86,12 @@ export async function verifyTurnstile(env: Env, token: string | undefined, remot
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
     })
-    const payload = await response.json() as { success?: boolean }
+    const text = await readResponseTextLimited(response, 16 * 1024, 'turnstile_response_too_large')
+    const payload = JSON.parse(text) as { success?: boolean }
     if (!payload.success) throw new ApiError(403, 'forbidden', 'The human verification did not pass')
   } catch (error) {
     if (error instanceof ApiError) throw error
+    console.warn('[certhub] turnstile verification failed:', error instanceof Error ? error.name : 'unknown')
     throw new ApiError(502, 'upstream_unavailable', 'The human verification service is unavailable')
   }
 }

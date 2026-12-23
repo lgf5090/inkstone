@@ -35,25 +35,31 @@ export async function listOrders(
     index += 1
   }
   if (options.q?.trim()) {
-    const like = `%${options.q.trim().toLowerCase()}%`
-    where.push(`(o.id LIKE ?${index} OR EXISTS (
-      SELECT 1 FROM development_certhub_order_domains d
-      WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.name LIKE ?${index}
-    ))`)
-    params.push(like)
-    index += 1
+    const query = options.q.trim().toLowerCase()
+    if (query.length >= 2) {
+      const idPrefix = `${query}%`
+      where.push(`(o.id LIKE ?${index} OR EXISTS (
+        SELECT 1 FROM development_certhub_order_domains d
+        WHERE d.user_id = o.user_id AND d.order_id = o.id AND (d.name = ?${index + 1} OR d.name LIKE ?${index + 2})
+      ))`)
+      params.push(idPrefix, query, `%.${query}`)
+      index += 3
+    } else {
+      where.push(`o.id LIKE ?${index}`)
+      params.push(`${query}%`)
+      index += 1
+    }
   }
   if (options.expiringWithinDays && options.expiringWithinDays > 0) {
     where.push(`o.cert_not_after IS NOT NULL AND o.cert_not_after <= ?${index}`)
     params.push(Date.now() + options.expiringWithinDays * 86_400_000)
     index += 1
   }
-  const primaryName = `(SELECT d.name FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.is_primary = 1 LIMIT 1)`
+  const primaryName = `COALESCE(d.primary_name, '')`
   const sortExpr = sort === 'expires'
     ? 'COALESCE(o.cert_not_after, 9e15)'
     : sort === 'name'
-      ? `COALESCE(${primaryName}, '')`
+      ? primaryName
       : 'o.updated_at'
   const direction = sort === 'updated' ? 'DESC' : 'ASC'
   const compare = direction === 'DESC' ? '<' : '>'
@@ -64,12 +70,18 @@ export async function listOrders(
   }
   const limit = Math.min(CERTHUB_LIMITS.listPageMax, Math.max(1, options.limit))
   const { results } = await db.prepare(`SELECT ${ORDER_SELECT},
-      ${primaryName} AS primary_name,
-      (SELECT d.wildcard FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id AND d.is_primary = 1 LIMIT 1) AS primary_wildcard,
-      (SELECT COUNT(*) FROM development_certhub_order_domains d
-       WHERE d.user_id = o.user_id AND d.order_id = o.id) AS domain_count
+      d.primary_name AS primary_name,
+      d.primary_wildcard AS primary_wildcard,
+      COALESCE(d.domain_count, 0) AS domain_count
     FROM development_certhub_orders o
+    LEFT JOIN (
+      SELECT user_id, order_id,
+        MIN(CASE WHEN is_primary = 1 THEN name END) AS primary_name,
+        MIN(CASE WHEN is_primary = 1 THEN wildcard END) AS primary_wildcard,
+        COUNT(*) AS domain_count
+      FROM development_certhub_order_domains
+      GROUP BY user_id, order_id
+    ) d ON d.user_id = o.user_id AND d.order_id = o.id
     WHERE ${where.join(' AND ')}
     ORDER BY ${sortExpr} ${direction}, o.id ${direction}
     LIMIT ?${index}`)
@@ -128,7 +140,7 @@ export async function listEvents(
 
 export async function listRecentEvents(db: D1Database, userId: string, limit: number): Promise<CerthubEventView[]> {
   const { results } = await db.prepare(`SELECT ${EVENT_SELECT} FROM development_certhub_events
-    WHERE user_id = ?1 ORDER BY created_at DESC LIMIT ?2`)
+    WHERE user_id = ?1 AND order_id <> '' ORDER BY created_at DESC, id DESC LIMIT ?2`)
     .bind(userId, Math.min(50, Math.max(1, limit))).all<EventRow>()
   return results.map(eventView)
 }

@@ -3,6 +3,7 @@ import { createPrivateKey, createPublicKey } from 'node:crypto'
 import { X509Certificate } from '@peculiar/x509'
 import { sha256Hex } from '../../../lib/encoding'
 import type { CerthubKeyAlgorithm, CerthubSubject } from '@shared/development/certhub/types'
+import { splitCertificateChain } from './pem'
 
 export interface CertificateFacts {
   notBefore: number
@@ -38,7 +39,7 @@ export async function createCsr(
 }
 
 export async function parseCertificate(fullchainPem: string): Promise<CertificateFacts> {
-  const leafPem = fullchainPem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/)?.[0]
+  const { leaf: leafPem } = splitCertificateChain(fullchainPem)
   if (!leafPem) throw new Error('certificate_pem_invalid')
   const cert = new X509Certificate(leafPem)
   const raw = new Uint8Array(cert.rawData)
@@ -77,8 +78,8 @@ export async function validateIssuedCertificate(
   for (const name of expected.domains) {
     if (!covered.has(normalizeIdentifier(name))) throw new Error('certificate_domain_mismatch')
   }
-  const blocks = fullchainPem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? []
-  const leaf = new X509Certificate(blocks[0])
+  const { all: blocks } = splitCertificateChain(fullchainPem)
+  const leaf = new X509Certificate(blocks[0]!)
   const certKeyPrint = await publicKeyFingerprint(leaf.publicKey.rawData)
   const localKeyPrint = await publicKeyFingerprint(
     createPublicKey(createPrivateKey(expected.privateKeyPem)).export({ type: 'spki', format: 'der' }),
