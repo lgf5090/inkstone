@@ -10,6 +10,7 @@ import { SelectMenu } from '../../../components/select-menu'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { Modal, confirm, prompt } from '../../../components/overlay'
 import { CopyButton } from '../../../components/copy-button'
+import { TagPill } from '../../../components/TagChip'
 import { Panel, StatusBadge, formatDate } from './CerthubShared'
 import type { CerthubAction, CerthubDnsProviderView, CerthubDomainView, CerthubEventView, CerthubOrderStatus, CerthubOrderSummary, CerthubOrderView } from '../../../../shared/development/certhub/types'
 import { BASE, ORDER_ACTIVE_STATUSES, ORDER_DNS_BINDABLE_STATUSES, ORDER_FINISHED_STATUSES, api, notifyActionResult, statusKey, toastActionError, toastError, toastResponseError, type CerthubActionResult } from './certhub-app-support'
@@ -49,6 +50,9 @@ export function inventoryCsv(items: CerthubOrderSummary[]): string {
     ['keyAlgorithm', (order) => order.keyAlgorithm],
     ['autoRenew', (order) => order.autoRenew],
     ['domainCount', (order) => order.domainCount],
+    ['source', (order) => order.source],
+    ['tags', (order) => order.tags.join(';')],
+    ['note', (order) => order.note],
     ['createdAt', (order) => (order.createdAt ? new Date(order.createdAt).toISOString() : '')],
     ['certNotAfter', (order) => (order.certNotAfter ? new Date(order.certNotAfter).toISOString() : '')],
     ['renewAt', (order) => (order.renewAt ? new Date(order.renewAt).toISOString() : '')],
@@ -74,6 +78,8 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
   const [items, setItems] = useState<CerthubOrderSummary[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
+  const [sourceFilter, setSourceFilter] = useState('')
   const [status, setStatus] = useState<string>(statusFromSearch)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -89,6 +95,8 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
     const params = new URLSearchParams({ limit: '30', sort })
     if (query.trim()) params.set('q', query.trim())
     if (status) params.set('status', status)
+    if (tagFilter.trim()) params.set('tag', tagFilter.trim())
+    if (sourceFilter) params.set('source', sourceFilter)
     if (expiringDays) params.set('expiring', expiringDays)
     if (cursor) params.set('cursor', cursor)
     api<{ items: CerthubOrderSummary[]; nextCursor: string | null }>(`/orders?${params.toString()}`)
@@ -108,7 +116,7 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
   }
   useEffect(() => () => { requestSeq.current += 1 }, [])
   useEffect(() => { setStatus(statusFromSearch) }, [statusFromSearch])
-  useEffect(() => { load() }, [status, sort, expiringDays])
+  useEffect(() => { load() }, [status, sort, expiringDays, sourceFilter])
   const exportInventory = async (format: 'csv' | 'json') => {
     if (exporting) return
     setExporting(format)
@@ -116,6 +124,8 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
       const base = new URLSearchParams({ limit: '100', sort })
       if (query.trim()) base.set('q', query.trim())
       if (status) base.set('status', status)
+      if (tagFilter.trim()) base.set('tag', tagFilter.trim())
+      if (sourceFilter) base.set('source', sourceFilter)
       if (expiringDays) base.set('expiring', expiringDays)
       const collected: CerthubOrderSummary[] = []
       let cursor: string | null = null
@@ -163,6 +173,10 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
     { value: 'expires', label: t('development.certhub.cert.sort.expires') },
     { value: 'name', label: t('development.certhub.cert.sort.name') },
   ]), [])
+  const sourceOptions = useMemo(() => [
+    { value: '', label: t('development.certhub.cert.source_all') },
+    ...(['web', 'api', 'renewal', 'import'] as const).map((value) => ({ value, label: t(`development.certhub.source.${value}` as never) })),
+  ], [])
   const runOrderAction = async (orderId: string, action: CerthubAction, extra: Record<string, unknown> = {}) => {
     if (actionBusy) return
     setActionBusy(orderId)
@@ -315,9 +329,11 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
   return (
     <Panel title={t('development.certhub.cert.title')} subtitle={t('development.certhub.cert.subtitle')}>
       <form className="mb-3 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); load() }}>
-        <Input type="search" aria-label={t('development.certhub.cert.search')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('development.certhub.cert.search')} className="min-w-[200px] flex-1" />
+        <Input type="search" aria-label={t('development.certhub.cert.search')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('development.certhub.cert.search')} className="min-w-[180px] flex-1" />
+        <Input aria-label={t('development.certhub.cert.tag_filter')} value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} placeholder={t('development.certhub.cert.tag_placeholder')} className="w-[140px]" />
         <Button type="submit" icon={<RefreshCw size={14} />} loading={loading}>{t('development.certhub.cert.refresh')}</Button>
         <SelectMenu label={t('development.certhub.cert.filter')} value={status} options={statusOptions} onChange={setStatus} size="sm" width={200} />
+        <SelectMenu label={t('development.certhub.cert.source_filter')} value={sourceFilter} options={sourceOptions} onChange={setSourceFilter} size="sm" width={180} />
         <SelectMenu label={t('development.certhub.cert.sort')} value={sort} options={sortOptions} onChange={(value) => replaceAddress('/development/certhub/certificates', `sort=${value}`)} size="sm" width={200} />
         <Button size="sm" variant="ghost" disabled={Boolean(exporting)} onClick={() => { void exportInventory('csv') }}>{t('development.certhub.cert.export_csv')}</Button>
         <Button size="sm" variant="ghost" disabled={Boolean(exporting)} onClick={() => { void exportInventory('json') }}>{t('development.certhub.cert.export_json')}</Button>
@@ -332,7 +348,11 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
             <div key={order.id} className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
               <button type="button" onClick={() => navigateToPath(`/development/certhub/certificates/${order.id}`)} className="flex w-full flex-col gap-1.5 text-left">
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-[length:var(--text-13)] font-medium">{order.primaryDomain || order.id}</span><StatusBadge status={order.status} /></div>
-                <div className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{formatDate(order.certNotAfter)}</div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
+                  <span>{formatDate(order.certNotAfter)}</span>
+                  <span>· {t(`development.certhub.source.${order.source}` as never)}</span>
+                  {order.tags.map((tag) => <TagPill key={tag} label={tag} />)}
+                </div>
               </button>
               <div className="mt-2">{renderRowActions(order)}</div>
             </div>
@@ -348,6 +368,7 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
                 <th className="border-b border-[var(--border-subtle)] px-2 py-2">{t('development.certhub.cert.status')}</th>
                 <th className="border-b border-[var(--border-subtle)] px-2 py-2">{t('development.certhub.cert.issued')}</th>
                 <th className="border-b border-[var(--border-subtle)] px-2 py-2">{t('development.certhub.cert.expires')}</th>
+                <th className="border-b border-[var(--border-subtle)] px-2 py-2">{t('development.certhub.cert.source_filter')}</th>
                 <th className="border-b border-[var(--border-subtle)] px-2 py-2">{t('development.certhub.cert.actions')}</th>
               </tr>
             </thead>
@@ -358,6 +379,12 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
                   <td className="border-b border-[var(--border-subtle)] px-2 py-2"><StatusBadge status={order.status} /></td>
                   <td className="border-b border-[var(--border-subtle)] px-2 py-2">{formatDate(order.createdAt)}</td>
                   <td className="border-b border-[var(--border-subtle)] px-2 py-2">{formatDate(order.certNotAfter)}</td>
+                  <td className="border-b border-[var(--border-subtle)] px-2 py-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span>{t(`development.certhub.source.${order.source}` as never)}</span>
+                      {order.tags.map((tag) => <TagPill key={tag} label={tag} />)}
+                    </div>
+                  </td>
                   <td className="border-b border-[var(--border-subtle)] px-2 py-2">{renderRowActions(order)}</td>
                 </tr>
               ))}

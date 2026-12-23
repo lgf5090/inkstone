@@ -60,6 +60,9 @@ describe('certificate inventory export', () => {
       ca: 'lets-encrypt',
       keyAlgorithm: 'eccp256',
       autoRenew: true,
+      tags: ['prod', 'edge'],
+      note: '',
+      source: 'web' as const,
       primaryDomain: 'example.com',
       domainCount: 1,
       createdAt: 1_700_000_000_000,
@@ -72,7 +75,8 @@ describe('certificate inventory export', () => {
       daysLeft: 30,
     }
     const [header, row] = inventoryCsv([order]).split('\r\n')
-    expect(header).toBe('id,primaryDomain,status,ca,keyAlgorithm,autoRenew,domainCount,createdAt,certNotAfter,renewAt,daysLeft,failureCode')
+    expect(header).toBe('id,primaryDomain,status,ca,keyAlgorithm,autoRenew,domainCount,source,tags,note,createdAt,certNotAfter,renewAt,daysLeft,failureCode')
+    expect(row).toContain('prod;edge')
     expect(row).toContain('"note,""quoted"""')
     expect(row).toContain(new Date(1_800_000_000_000).toISOString())
   })

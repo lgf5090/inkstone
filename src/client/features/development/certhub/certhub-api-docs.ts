@@ -17,6 +17,8 @@ const CREATE_BODY = JSON.stringify({
   ca: 'lets-encrypt',
   keyAlgorithm: 'eccp256',
   autoRenew: true,
+  tags: ['production', 'edge'],
+  note: 'Renew before the spring launch',
 }, null, 2)
 
 export const CERTHUB_API_ENDPOINTS: CerthubApiEndpointDoc[] = [
@@ -36,7 +38,7 @@ export const CERTHUB_API_ENDPOINTS: CerthubApiEndpointDoc[] = [
     path: '/v1/orders',
     scopes: ['read'],
     summaryKey: 'development.certhub.api.endpoint.orders_list',
-    query: 'q=&sort=updated|expires|name&cursor=&limit=30 (1-100)',
+    query: 'q=&status=&ca=&source=&tag=&expiring=&sort=updated|expires|name&cursor=&limit=30 (1-100)',
     successStatus: '200 OK',
   },
   {

@@ -5,6 +5,7 @@ import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { useUi } from '../../../store/ui'
 import { Button, SectionLabel } from '../../../components/primitives'
+import { Field, Input } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Modal, confirm, prompt } from '../../../components/overlay'
@@ -36,6 +37,10 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pfxPassword, setPfxPassword] = useState('')
+  const [metaOpen, setMetaOpen] = useState(false)
+  const [metaTags, setMetaTags] = useState('')
+  const [metaNote, setMetaNote] = useState('')
+  const [metaSaving, setMetaSaving] = useState(false)
   const requestSeq = useRef(0)
   const load = () => {
     const seq = ++requestSeq.current
@@ -107,6 +112,28 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
       toastActionError(reason)
     } finally {
       setBusy(false)
+    }
+  }
+  const openMeta = () => {
+    if (!order) return
+    setMetaTags(order.tags.join(', '))
+    setMetaNote(order.note)
+    setMetaOpen(true)
+  }
+  const saveMeta = async () => {
+    if (!order || metaSaving) return
+    const tags = Array.from(new Map(metaTags.split(/[,\uFF0C]/).map((tag) => tag.trim()).filter(Boolean).map((tag) => [tag.toLowerCase(), tag] as const)).values())
+    setMetaSaving(true)
+    try {
+      const result = await api<{ order: CerthubOrderView }>(`/orders/${id}`, { method: 'PATCH', body: { tags, note: metaNote.trim() } })
+      setOrder(result.order)
+      setMetaOpen(false)
+      useUi.getState().toast({ title: t('development.certhub.detail.meta_saved'), tone: 'success' })
+      load()
+    } catch (reason) {
+      toastError(reason)
+    } finally {
+      setMetaSaving(false)
     }
   }
   const askPassword = (): Promise<string | null> => prompt({
@@ -213,6 +240,20 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
           <Info label={t('development.certhub.accounts.fingerprint')} value={order.keyFingerprint || '-'} />
           <Info label={t('development.certhub.detail.progress')} value={t('development.certhub.detail.domain_count').replace('{count}', String(order.domains.length))} />
           <Info label={t('development.certhub.detail.last_checked')} value={relativeTime(order.updatedAt)} />
+          <Info label={t('development.certhub.detail.source')} value={t(`development.certhub.source.${order.source}` as never)} />
+        </div>
+        <div className="mt-4 rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionLabel>{t('development.certhub.detail.meta')}</SectionLabel>
+            <Button size="sm" variant="ghost" onClick={openMeta}>{t('development.certhub.detail.meta_edit')}</Button>
+          </div>
+          {order.tags.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {order.tags.map((tag) => <TagPill key={tag} label={tag} />)}
+            </div>
+          ) : null}
+          {order.note ? <p className="mt-2 whitespace-pre-wrap break-words text-[length:var(--text-12)] text-[var(--text-secondary)]">{order.note}</p> : null}
+          {order.tags.length === 0 && !order.note ? <p className="mt-2 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('development.certhub.detail.meta_empty')}</p> : null}
         </div>
         <div className="mt-4">
           <SectionLabel>{t('development.certhub.detail.download')}</SectionLabel>
@@ -268,6 +309,16 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
       <Panel title={t('development.certhub.detail.events')}>
         {events.length ? <EventList events={events} subject={order.primaryDomain} /> : <Empty art="search" title={t('development.certhub.detail.no_events')} compact />}
       </Panel>
+      <Modal open={metaOpen} onClose={() => { if (!metaSaving) setMetaOpen(false) }} title={t('development.certhub.detail.meta_edit')} width={440}>
+        <div className="space-y-3">
+          <Field label={t('development.certhub.detail.tags')}><Input value={metaTags} onChange={(event) => setMetaTags(event.target.value)} placeholder={t('development.certhub.detail.tags_placeholder')} aria-label={t('development.certhub.detail.tags')} /></Field>
+          <Field label={t('development.certhub.detail.note')}><Input value={metaNote} onChange={(event) => setMetaNote(event.target.value)} placeholder={t('development.certhub.detail.note_placeholder')} aria-label={t('development.certhub.detail.note')} maxLength={500} /></Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={metaSaving} onClick={() => setMetaOpen(false)}>{t('development.certhub.common.cancel')}</Button>
+            <Button variant="primary" loading={metaSaving} disabled={metaSaving} onClick={() => { void saveMeta() }}>{t('development.certhub.common.confirm')}</Button>
+          </div>
+        </div>
+      </Modal>
       <Modal open={Boolean(pfxPassword)} onClose={() => setPfxPassword('')} title={t('development.certhub.detail.pfx')} width={420}>
         <div className="space-y-2 text-[length:var(--text-12)]">
           <p>{t('development.certhub.settings.token_reveal')}</p>

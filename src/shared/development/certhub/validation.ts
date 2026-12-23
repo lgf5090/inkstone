@@ -5,6 +5,7 @@ import {
   CERTHUB_CAS,
   CERTHUB_CHALLENGE_MODES,
   CERTHUB_KEY_ALGORITHMS,
+  CERTHUB_ORDER_SOURCES,
   CERTHUB_TOKEN_SCOPES,
   type CerthubChallengeMode,
   type CerthubDomainInput,
@@ -120,6 +121,37 @@ export const domainInputSchema = z
   })
   .strict()
 
+export function normalizeOrderTags(values: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const tags: string[] = []
+  for (const raw of values) {
+    const tag = raw.trim()
+    if (!tag) continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    tags.push(tag)
+    if (tags.length >= CERTHUB_LIMITS.maxOrderTags) break
+  }
+  return tags
+}
+
+export const orderTagsSchema = z.array(
+  z.string().trim().min(1).max(CERTHUB_LIMITS.maxOrderTagLength),
+).max(CERTHUB_LIMITS.maxOrderTags).transform(normalizeOrderTags)
+
+export const orderNoteSchema = z.string().trim().max(CERTHUB_LIMITS.maxOrderNoteLength)
+
+export const orderMetaSchema = z
+  .object({
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
+  })
+  .strict()
+  .refine((value) => value.tags !== undefined || value.note !== undefined, { message: 'meta_required' })
+
+export const orderSourceSchema = z.enum(CERTHUB_ORDER_SOURCES)
+
 export const createOrderSchema = z
   .object({
     domains: z.array(domainInputSchema).min(1).max(CERTHUB_LIMITS.maxDomainsPerOrderCeiling),
@@ -127,6 +159,8 @@ export const createOrderSchema = z
     keyAlgorithm: z.enum(CERTHUB_KEY_ALGORITHMS).optional(),
     autoRenew: z.boolean().optional(),
     subject: subjectSchema,
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
     captchaToken: z.string().trim().max(4096).optional(),
   })
   .strict()

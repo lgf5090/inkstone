@@ -16,12 +16,13 @@ import {
   configPatchSchema,
   createOrderSchema,
   dnsProviderSchema,
+  orderMetaSchema,
   providerBindSchema,
   settingsSchema,
   tokenCreateSchema,
   tokenPatchSchema,
 } from '@shared/development/certhub/validation'
-import { CERTHUB_ORDER_STATUSES, type CerthubAction, type CerthubActor, type CerthubConfigView, type CerthubOrderStatus } from '@shared/development/certhub/types'
+import { CERTHUB_ORDER_SOURCES, CERTHUB_ORDER_STATUSES, type CerthubAction, type CerthubActor, type CerthubConfigView, type CerthubOrderSource, type CerthubOrderStatus } from '@shared/development/certhub/types'
 import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { accountRegistrationApiError, ensureAccount, importAccountKey, rotateAccountKey } from '../development/certhub/accounts'
 import { quotaContext, verifyTurnstile } from '../development/certhub/quota'
@@ -62,6 +63,7 @@ import {
   replaceTokenAtomic,
   revokeToken,
   updateConfig,
+  updateOrder,
   updateProvider,
   updateSettings,
   updateToken,
@@ -196,6 +198,8 @@ developmentCerthubRoutes.get('/orders', async (c) => {
   const limit = Math.min(CERTHUB_LIMITS.listPageMax, Math.max(1, Number(query.limit ?? CERTHUB_LIMITS.listPageDefault)))
   const status = query.status && /^[a-z_]+$/.test(query.status) ? query.status : undefined
   const ca = query.ca && /^[a-z-]+$/.test(query.ca) ? query.ca : undefined
+  const source = query.source && (CERTHUB_ORDER_SOURCES as readonly string[]).includes(query.source) ? query.source as CerthubOrderSource : undefined
+  const tag = query.tag?.trim().slice(0, CERTHUB_LIMITS.maxOrderTagLength)
   const expiring = query.expiring ? Number(query.expiring) : undefined
   const sort = parseOrderSort(query.sort)
   if (!sort) throw ApiError.badRequest('Unknown sort')
@@ -203,6 +207,8 @@ developmentCerthubRoutes.get('/orders', async (c) => {
     status: status as never,
     ca: ca as never,
     q: query.q,
+    tag: tag || undefined,
+    source,
     expiringWithinDays: Number.isFinite(expiring) ? expiring : undefined,
     sort,
     cursor,
@@ -248,6 +254,31 @@ developmentCerthubRoutes.get('/orders/:id', async (c) => {
   const domains = await listDomains(c.env.DB, userId, order.id)
   const events = await listEvents(c.env.DB, userId, order.id, null, 10)
   return c.json({ ok: true, data: { order: orderWithDomains(order, domains), events: events.items } })
+})
+
+developmentCerthubRoutes.patch('/orders/:id', async (c) => {
+  const userId = userIdOf(c)
+  const order = await findOrder(c.env.DB, userId, c.req.param('id'))
+  if (!order) throw ApiError.notFound('The certificate order was not found')
+  const body = await parseBody(c, orderMetaSchema)
+  const patch: Record<string, unknown> = { updated_at: Date.now() }
+  if (body.tags !== undefined) patch.tags_json = JSON.stringify(body.tags)
+  if (body.note !== undefined) patch.note = body.note
+  await updateOrder(c.env.DB, userId, order.id, patch)
+  await appendEvent(c.env.DB, {
+    userId,
+    orderId: order.id,
+    actor: actionActor(c),
+    kind: 'order.meta_updated',
+    messageCode: 'order.meta_updated',
+    detail: {
+      ...(body.tags !== undefined ? { tags: body.tags } : {}),
+      ...(body.note !== undefined ? { noteChanged: true } : {}),
+    },
+  })
+  const updated = await findOrder(c.env.DB, userId, order.id)
+  const domains = await listDomains(c.env.DB, userId, order.id)
+  return c.json({ ok: true, data: { order: orderWithDomains(updated ?? order, domains) } })
 })
 
 developmentCerthubRoutes.get('/orders/:id/events', async (c) => {

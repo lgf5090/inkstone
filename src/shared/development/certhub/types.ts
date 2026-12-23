@@ -47,6 +47,9 @@ export type CerthubTokenScope = (typeof CERTHUB_TOKEN_SCOPES)[number]
 export const CERTHUB_ORDER_SORTS = ['updated', 'expires', 'name'] as const
 export type CerthubOrderSort = (typeof CERTHUB_ORDER_SORTS)[number]
 
+export const CERTHUB_ORDER_SOURCES = ['web', 'api', 'renewal', 'import'] as const
+export type CerthubOrderSource = (typeof CERTHUB_ORDER_SOURCES)[number]
+
 export type CerthubActor = 'user' | 'api' | 'system' | 'owner'
 export type CerthubEventLevel = 'info' | 'warn' | 'error'
 export type CerthubDnsProviderKind = 'cloudflare' | 'dcv-delegate'
@@ -91,6 +94,9 @@ export interface CerthubOrderView {
   environment: 'production' | 'staging'
   keyAlgorithm: CerthubKeyAlgorithm
   autoRenew: boolean
+  tags: string[]
+  note: string
+  source: CerthubOrderSource
   subject: CerthubSubject
   primaryDomain: string
   domains: CerthubDomainView[]
@@ -118,6 +124,9 @@ export interface CerthubOrderSummary {
   ca: CerthubCa
   keyAlgorithm: CerthubKeyAlgorithm
   autoRenew: boolean
+  tags: string[]
+  note: string
+  source: CerthubOrderSource
   primaryDomain: string
   domainCount: number
   createdAt: number

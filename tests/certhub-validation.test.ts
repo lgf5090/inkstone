@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   certificateName,
   normalizeDomain,
+  normalizeOrderTags,
+  orderMetaSchema,
   validateDomainRows,
 } from '../src/shared/development/certhub/validation'
 
@@ -35,5 +37,15 @@ describe('certificate hub domain validation', () => {
       { name: 'a.example.com', primary: true },
       { name: 'b.example.com', primary: true },
     ])).toThrow('primary_ambiguous')
+  })
+
+  it('normalises order tags and rejects empty metadata patches', () => {
+    expect(normalizeOrderTags([' Prod ', 'prod', '', 'Edge', 'edge'])).toEqual(['Prod', 'Edge'])
+    expect(orderMetaSchema.parse({ tags: [' Prod ', 'prod'], note: '  renew early  ' })).toEqual({
+      tags: ['Prod'],
+      note: 'renew early',
+    })
+    expect(orderMetaSchema.safeParse({}).success).toBe(false)
+    expect(orderMetaSchema.safeParse({ tags: ['a'], extra: true }).success).toBe(false)
   })
 })

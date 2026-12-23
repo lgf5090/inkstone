@@ -547,6 +547,16 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
+    version: 613,
+    statements: [
+      "ALTER TABLE development_certhub_orders ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE development_certhub_orders ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE development_certhub_orders ADD COLUMN source TEXT NOT NULL DEFAULT 'web'",
+      `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_source
+         ON development_certhub_orders(user_id, source, updated_at DESC, id DESC)`,
+    ],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

@@ -28,6 +28,7 @@ import {
   tryReserveUsage,
   usageDay,
 } from '../development/certhub/store'
+import { CERTHUB_ORDER_SOURCES, type CerthubCa, type CerthubOrderSource, type CerthubOrderStatus } from '@shared/development/certhub/types'
 import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { readCerthubText } from '../development/certhub/storage'
 import { assertCerthubTestOverridesAllowed } from '../development/certhub/environment-guard'
@@ -123,7 +124,23 @@ developmentCerthubOpenRoutes.get('/v1/orders', async (c) => {
   if (!sort) throw ApiError.badRequest('Unknown sort')
   const cursor = c.req.query('cursor')
   const decoded = cursor ? decodeCursor(cursor) : null
-  const result = await listOrders(c.env.DB, auth.userId, { q: c.req.query('q'), sort, cursor: decoded, limit })
+  const query = c.req.query()
+  const expiring = query.expiring ? Number(query.expiring) : undefined
+  const status = query.status && /^[a-z_]+$/.test(query.status) ? query.status as CerthubOrderStatus : undefined
+  const ca = query.ca && /^[a-z-]+$/.test(query.ca) ? query.ca as CerthubCa : undefined
+  const source = query.source && (CERTHUB_ORDER_SOURCES as readonly string[]).includes(query.source) ? query.source as CerthubOrderSource : undefined
+  const tag = query.tag?.trim().slice(0, CERTHUB_LIMITS.maxOrderTagLength)
+  const result = await listOrders(c.env.DB, auth.userId, {
+    q: query.q,
+    sort,
+    cursor: decoded,
+    limit,
+    status,
+    ca,
+    source,
+    tag: tag || undefined,
+    expiringWithinDays: Number.isFinite(expiring) ? expiring : undefined,
+  })
   return c.json({ ok: true, data: result })
 })
 

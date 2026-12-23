@@ -2,7 +2,7 @@
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
-import type { CerthubCa, CerthubChallengeMode, CerthubConfigView, CerthubEventLevel, CerthubEventView, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderStatus, CerthubOrderSummary, CerthubSettingsView } from '@shared/development/certhub/types'
+import type { CerthubCa, CerthubChallengeMode, CerthubConfigView, CerthubEventLevel, CerthubEventView, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderSource, CerthubOrderStatus, CerthubOrderSummary, CerthubSettingsView } from '@shared/development/certhub/types'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { EVENT_SELECT, ORDER_SELECT, encodeCursor, summaryFromRow } from './certhub-store-support'
 import type { EventRow, OrderCursor, OrderRow } from './certhub-store-support'
@@ -13,6 +13,8 @@ export async function listOrders(
     status?: CerthubOrderStatus
     ca?: CerthubCa
     q?: string
+    tag?: string
+    source?: CerthubOrderSource
     expiringWithinDays?: number
     sort?: CerthubOrderSort
     cursor?: OrderCursor | null
@@ -49,6 +51,16 @@ export async function listOrders(
       params.push(`${query}%`)
       index += 1
     }
+  }
+  if (options.source) {
+    where.push(`o.source = ?${index}`)
+    params.push(options.source)
+    index += 1
+  }
+  if (options.tag?.trim()) {
+    where.push(`EXISTS (SELECT 1 FROM json_each(o.tags_json) WHERE lower(json_each.value) = lower(?${index}))`)
+    params.push(options.tag.trim())
+    index += 1
   }
   if (options.expiringWithinDays && options.expiringWithinDays > 0) {
     where.push(`o.cert_not_after IS NOT NULL AND o.cert_not_after <= ?${index}`)

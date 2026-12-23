@@ -2,7 +2,7 @@ import type { Env } from '../../env'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { subjectFromInput, validateDomainRows, type ValidatedDomain } from '@shared/development/certhub/validation'
+import { normalizeOrderTags, subjectFromInput, validateDomainRows, type ValidatedDomain } from '@shared/development/certhub/validation'
 import type { CerthubActor, CerthubOrderView } from '@shared/development/certhub/types'
 import { ensureAccount } from './accounts'
 import { assertCanCreateOrder } from './quota'
@@ -33,6 +33,8 @@ export interface CreateOrderInput {
   keyAlgorithm?: CerthubKeyAlgorithm
   autoRenew?: boolean
   subject?: CerthubSubject
+  tags?: string[]
+  note?: string
 }
 
 export interface CreatedOrder {
@@ -57,6 +59,9 @@ export async function createOrderForUser(
   const keyAlgorithm = body.keyAlgorithm ?? settings.defaultKeyAlgorithm
   const subjectInput = subjectFromInput(body.subject)
   const autoRenew = body.autoRenew !== false
+  const tags = normalizeOrderTags(body.tags ?? [])
+  const note = (body.note ?? '').trim()
+  const source = actor === 'api' ? 'api' as const : 'web' as const
   const requestHash = await sha256Hex(JSON.stringify({
     domains: domains.map((domain) => ({
       name: domain.name,
@@ -69,6 +74,8 @@ export async function createOrderForUser(
     keyAlgorithm,
     autoRenew,
     subject: subjectInput,
+    tags,
+    note,
     environment,
   }))
   if (idempotencyKey) {
@@ -112,6 +119,9 @@ export async function createOrderForUser(
     status: 'queued' as const,
     subject_json: JSON.stringify(subjectInput),
     auto_renew: autoRenew ? 1 : 0,
+    tags_json: JSON.stringify(tags),
+    note,
+    source,
     renew_at: null,
     renew_attempts: 0,
     order_expires_at: null,

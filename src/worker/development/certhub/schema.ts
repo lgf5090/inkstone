@@ -33,6 +33,9 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     status TEXT NOT NULL DEFAULT 'queued',
     subject_json TEXT NOT NULL DEFAULT '{}',
     auto_renew INTEGER NOT NULL DEFAULT 1,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'web',
     renew_at INTEGER,
     renew_attempts INTEGER NOT NULL DEFAULT 0,
     order_expires_at INTEGER,
@@ -84,6 +87,8 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_certhub_orders_idempotency
      ON development_certhub_orders(user_id, idempotency_key)
      WHERE idempotency_key <> ''`,
+  `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_source
+     ON development_certhub_orders(user_id, source)`,
 
   `CREATE TABLE IF NOT EXISTS development_certhub_order_domains (
     user_id TEXT NOT NULL,
@@ -295,6 +300,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_INDEXES: readonly string[] = [
   'idx_certhub_orders_user_created',
   'idx_certhub_orders_renew_from',
   'idx_certhub_orders_idempotency',
+  'idx_certhub_orders_user_source',
   'idx_certhub_domains_user_order_name',
   'idx_certhub_domains_user_order',
   'idx_certhub_domains_user_name',
@@ -320,6 +326,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
   ],
   development_certhub_orders: [
     'user_id', 'id', 'account_id', 'ca', 'environment', 'key_algorithm', 'status', 'subject_json',
+    'tags_json', 'note', 'source',
     'auto_renew', 'renew_at', 'renew_attempts', 'order_expires_at', 'acme_order_url', 'finalize_url', 'csr_object_key',
     'cert_object_key', 'chain_object_key', 'key_object_key', 'key_fingerprint', 'serial_number',
     'issuer', 'cert_not_before', 'cert_not_after', 'issued_at', 'revoked_at', 'revoke_reason',
