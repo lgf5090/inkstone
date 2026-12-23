@@ -10,6 +10,8 @@ import { cn } from '../../../../lib/cn'
 import { useApiTesterStore } from '../store'
 
 const GLOBAL = '__global__'
+const VARIABLE_GRID =
+  'grid grid-cols-[15px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_96px] items-center gap-1.5'
 
 function VariableRow({
   variable,
@@ -24,8 +26,9 @@ function VariableRow({
   position: number
 }) {
   const [revealed, setRevealed] = useState(false)
+  const name = variable.key || String(position)
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={VARIABLE_GRID}>
       <Checkbox checked={variable.enabled} onChange={(next) => onChange({ enabled: next })} ariaLabel={`${t('development.apitester.enabled')} ${position}`} className="shrink-0" />
       <Input
         value={variable.key}
@@ -52,22 +55,34 @@ function VariableRow({
         density="sm"
         className="min-w-0 flex-1 font-mono text-[length:var(--text-11-5)]"
       />
-      <IconButton
-        label={variable.secret ? t('development.apitester.show_sensitive') : t('development.apitester.hide_sensitive')}
-        size="sm"
-        onClick={() => onChange({ secret: variable.secret ? undefined : true })}
-        className={cn(variable.secret && 'text-[var(--warning)]')}
-      >
-        {variable.secret ? <EyeOff size={13} /> : <Eye size={13} />}
-      </IconButton>
-      {variable.secret && (
-        <IconButton label={t('development.apitester.show_sensitive')} size="sm" onClick={() => setRevealed((value) => !value)}>
-          {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
+      <div className="flex w-[96px] items-center justify-end gap-1">
+        <IconButton
+          label={t(
+            variable.secret ? 'development.apitester.unmark_sensitive' : 'development.apitester.mark_sensitive',
+            { name },
+          )}
+          size="sm"
+          onClick={() => onChange({ secret: variable.secret ? undefined : true })}
+          className={cn(variable.secret && 'text-[var(--warning)]')}
+        >
+          {variable.secret ? <EyeOff size={13} /> : <Eye size={13} />}
         </IconButton>
-      )}
-      <IconButton label={t('development.apitester.delete')} size="sm" onClick={onRemove} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]">
-        <Trash2 size={13} />
-      </IconButton>
+        {variable.secret && (
+          <IconButton
+            label={t(
+              revealed ? 'development.apitester.hide_value' : 'development.apitester.reveal_value',
+              { name },
+            )}
+            size="sm"
+            onClick={() => setRevealed((value) => !value)}
+          >
+            {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
+          </IconButton>
+        )}
+        <IconButton label={t('development.apitester.delete')} size="sm" onClick={onRemove} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]">
+          <Trash2 size={13} />
+        </IconButton>
+      </div>
     </div>
   )
 }
@@ -81,12 +96,12 @@ function VariableEditor({
 }) {
   return (
     <div className="space-y-1 p-2">
-      <div className="flex items-center gap-1.5 px-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
-        <span className="w-[15px]" />
-        <span className="flex-1">{t('development.apitester.variable_name')}</span>
-        <span className="flex-1">{t('development.apitester.variable_initial_value')}</span>
-        <span className="flex-1">{t('development.apitester.variable_value')}</span>
-        <span className="w-[72px]" />
+      <div className={`${VARIABLE_GRID} text-[length:var(--text-10-5)] text-[var(--text-quaternary)]`}>
+        <span aria-hidden="true" />
+        <span className="min-w-0 truncate">{t('development.apitester.variable_name')}</span>
+        <span className="min-w-0 truncate">{t('development.apitester.variable_initial_value')}</span>
+        <span className="min-w-0 truncate">{t('development.apitester.variable_value')}</span>
+        <span aria-hidden="true" />
       </div>
       {variables.map((variable, index) => (
         <VariableRow
