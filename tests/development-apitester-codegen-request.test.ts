@@ -18,7 +18,7 @@ describe('codegen request shaping', () => {
     const request = {
       ...defaultRequest(),
       method: 'POST' as const,
-      url: '{{baseUrl}}/users',
+      url: '{{baseUrl}}/users?page={{page}}',
       bodyType: 'json' as const,
       body: '{"t":"{{token}}"}',
       headers: [{ id: 'h', key: 'X-Token', value: '{{token}}', enabled: true }],
@@ -29,9 +29,24 @@ describe('codegen request shaping', () => {
 
     expect(shaped.url).toBe('https://api.example.com/users')
     expect(shaped.headers[0]).toMatchObject({ key: 'X-Token', value: 'abc' })
-    expect(shaped.queryParams[0]).toMatchObject({ value: '2' })
+    expect(shaped.queryParams[0]).toMatchObject({ key: 'page', value: '2' })
     expect(shaped.body).toBe('{"t":"abc"}')
-    expect(generateCode('curl', shaped)).not.toContain('{{')
+    const curl = generateCode('curl', shaped)
+    expect(curl).not.toContain('{{')
+    expect(curl).toContain('https://api.example.com/users?page=2')
+    expect(curl.match(/page=2/g)).toHaveLength(1)
+  })
+
+  it('takes codegen query parameters from the URL instead of a stale params table', () => {
+    const request = {
+      ...defaultRequest(),
+      url: 'https://api.example.com/users?from=url&keep=a%20b',
+      params: [{ id: 'p', key: 'stale', value: '1', enabled: true }],
+    }
+    const shaped = toCodegenRequest(request, 'rest', [])
+    expect(shaped.url).toBe('https://api.example.com/users')
+    expect(shaped.queryParams.map((param) => [param.key, param.value])).toEqual([['from', 'url'], ['keep', 'a b']])
+    expect(generateCode('curl', shaped)).toContain('from=url&keep=a%20b')
   })
 
   it('leaves an unknown placeholder alone rather than dropping it', () => {
@@ -62,7 +77,11 @@ describe('codegen request shaping', () => {
     expect(shaped.body).toContain('name="name"')
     expect(shaped.body).toContain('filename="a.png"')
     expect(shaped.body.endsWith(`--${MULTIPART_BOUNDARY}--\r\n`)).toBe(true)
-    expect(generateCode('curl', shaped)).toContain(`boundary=${MULTIPART_BOUNDARY}`)
+    const curl = generateCode('curl', shaped)
+    expect(curl).toContain("--form 'name=Ada'")
+    expect(curl).toContain("--form 'avatar=@a.png'")
+    expect(curl).not.toContain('multipart/form-data')
+    expect(generateCode('javascript-fetch', shaped)).toContain('// Attach the multipart file field(s): avatar <- a.png')
   })
 
   it('leaves OAuth2 without a token unauthenticated instead of inventing an API key', () => {
@@ -78,6 +97,28 @@ describe('codegen request shaping', () => {
       },
     }
     const shape = toCodegenRequest(withToken, 'rest', [])
-    expect(shape.auth).toEqual({ type: 'bearer', token: 'live-token' })
+    expect(shape.auth).toEqual({ type: 'bearer', token: 'live-token', tokenType: 'Bearer' })
+
+    const templated = {
+      ...defaultRequest(),
+      auth: {
+        ...defaultRequest().auth,
+        type: 'oauth2' as const,
+        oauth2: { ...defaultRequest().auth.oauth2!, accessToken: '{{token}}', tokenType: 'Token' },
+      },
+    }
+    expect(toCodegenRequest(templated, 'rest', VARIABLES).auth).toEqual({ type: 'bearer', token: 'abc', tokenType: 'Token' })
+    expect(generateCode('curl', toCodegenRequest(templated, 'rest', VARIABLES))).toContain('Authorization: Token abc')
+  })
+
+  it('appends an API key query parameter once to the generated URL', () => {
+    const request = {
+      ...defaultRequest(),
+      url: 'https://api.example.com/users?a=1#frag',
+      auth: { ...defaultRequest().auth, type: 'apikey-query' as const, keyName: 'api_key', keyValue: '{{token}}' },
+    }
+    const curl = generateCode('curl', toCodegenRequest(request, 'rest', VARIABLES))
+    expect(curl).toContain('https://api.example.com/users?a=1&api_key=abc#frag')
+    expect(curl.match(/api_key=abc/g)).toHaveLength(1)
   })
 })

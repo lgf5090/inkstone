@@ -1,5 +1,6 @@
 import type { HttpRequestConfig, RequestKind } from '@shared/development/api-tester/types'
 import type { CodegenRequest } from './codegen'
+import { paramsFromUrl, urlWithoutQuery } from './url-params'
 import { resolveVariable, type Variable } from './variables'
 
 /** A fixed boundary so the generated code is stable across renders and can be pasted verbatim. */
@@ -29,15 +30,19 @@ export function toCodegenRequest(
   variables: readonly Variable[] = [],
 ): CodegenRequest {
   const resolve = (text: string) => resolveVariable(text, variables)
+  const resolvedUrl = resolve(request.url)
   const headers = request.headers
     .filter((header) => header.enabled && header.key)
     .map((header) => ({ key: resolve(header.key), value: resolve(header.value), enabled: true }))
-  const queryParams = request.params
+  // The URL owns the query string, exactly like the request pipeline; reading `request.params`
+  // directly produced stale or duplicate parameters when the reader edited or pasted a URL.
+  const queryParams = paramsFromUrl(resolvedUrl, request.params)
     .filter((param) => param.enabled && param.key)
     .map((param) => ({ key: resolve(param.key), value: resolve(param.value), enabled: true }))
 
   let body = ''
   let bodyType: CodegenRequest['bodyType'] = 'none'
+  let formFields: CodegenRequest['formFields']
 
   if (kind === 'graphql') {
     let graphqlVariables: unknown = null
@@ -80,7 +85,15 @@ export function toCodegenRequest(
       case 'form-data': {
         // A real multipart body: the previous `k=v` text with a `multipart/form-data` header and no
         // boundary was not a multipart request at all, and every server rejected it.
-        body = multipartBody(request.formFields.filter((field) => field.enabled && field.key))
+        const fields = request.formFields
+          .filter((field) => field.enabled && field.key)
+          .map((field) => ({
+            key: resolve(field.key),
+            value: resolve(field.value),
+            ...(field.isFile ? { isFile: true, fileName: resolve(field.fileName ?? field.fileId ?? 'file') } : {}),
+          }))
+        formFields = fields
+        body = multipartBody(fields)
         bodyType = 'raw'
         if (!headers.some((header) => header.key.toLowerCase() === 'content-type')) {
           headers.push({
@@ -104,20 +117,27 @@ export function toCodegenRequest(
         : request.auth.type === 'basic'
           ? { type: 'basic', username: resolve(request.auth.username), password: resolve(request.auth.password) }
           : request.auth.type === 'oauth2'
-            ? request.auth.oauth2?.accessToken
-              ? { type: 'bearer', token: request.auth.oauth2.accessToken }
-              : undefined
+            ? (() => {
+                const token = resolve(request.auth.oauth2?.accessToken ?? '')
+                if (!token) return undefined
+                return {
+                  type: 'bearer' as const,
+                  token,
+                  tokenType: resolve(request.auth.oauth2?.tokenType || 'Bearer') || 'Bearer',
+                }
+              })()
             : request.auth.type === 'apikey-header'
               ? { type: 'apikey_header', keyName: resolve(request.auth.keyName), keyValue: resolve(request.auth.keyValue) }
               : { type: 'apikey_query', keyName: resolve(request.auth.keyName), keyValue: resolve(request.auth.keyValue) }
 
   return {
     method: kind === 'graphql' ? 'POST' : request.method,
-    url: resolve(request.url),
+    url: urlWithoutQuery(resolvedUrl),
     headers,
     queryParams,
     body,
     bodyType,
     auth,
+    ...(formFields ? { formFields } : {}),
   }
 }

@@ -52,7 +52,7 @@ export function buildHeaders(req: CodegenRequest): Array<{ key: string; value: s
   }
   if (req.auth) {
     if (req.auth.type === "bearer" && req.auth.token) {
-      map.set("authorization", { key: "Authorization", value: "Bearer " + req.auth.token });
+      map.set("authorization", { key: "Authorization", value: (req.auth.tokenType || "Bearer") + " " + req.auth.token });
     } else if (req.auth.type === "basic" && req.auth.username !== undefined) {
       const encoded = base64Encode(req.auth.username + ":" + (req.auth.password || ""));
       map.set("authorization", { key: "Authorization", value: "Basic " + encoded });
@@ -150,6 +150,29 @@ export function resolveContentType(
 
 export function hasBody(req: CodegenRequest): boolean {
   return req.bodyType !== "none" && req.bodyType !== "binary" && !!req.body;
+}
+
+export function commentPrefix(langId: string): string {
+  return langId === "clojure-cljhttp"
+    ? ";;"
+    : langId === "curl" ||
+        langId === "httpie" ||
+        langId === "wget" ||
+        langId === "python-requests" ||
+        langId === "python-httpx" ||
+        langId === "ruby-nethttp" ||
+        langId === "php-curl" ||
+        langId === "php-guzzle"
+      ? "#"
+      : "//";
+}
+
+/** Names the file parts a generated snippet still has to attach by hand. */
+export function multipartNotice(req: CodegenRequest, langId: string): string {
+  const files = (req.formFields ?? []).filter((field) => field.isFile);
+  if (files.length === 0) return "";
+  const list = files.map((field) => `${field.key} <- ${field.fileName ?? "file"}`).join(", ");
+  return commentPrefix(langId) + " Attach the multipart file field(s): " + list;
 }
 
 export function binaryNotice(langId: string): string {

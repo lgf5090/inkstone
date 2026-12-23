@@ -10,7 +10,10 @@ export const SHELL_JS_LANGUAGES: CodegenLanguage[] = [
     category: "Shell",
     generate: (req) => {
       const url = buildUrl(req);
-      const headers = buildHeaders(req);
+      const formFields = req.formFields && req.formFields.length > 0 ? req.formFields : null;
+      const headers = buildHeaders(req).filter((header) =>
+        !(formFields && header.key.toLowerCase() === "content-type" && /multipart\/form-data/i.test(header.value))
+      );
       const method = req.method.toUpperCase();
       const lines: string[] = [];
       lines.push("curl --location " + escapeString(url, "curl"));
@@ -20,7 +23,12 @@ export const SHELL_JS_LANGUAGES: CodegenLanguage[] = [
       for (const h of headers) {
         lines.push("  --header " + escapeString(h.key + ": " + h.value, "curl"));
       }
-      if (hasBody(req)) {
+      if (formFields) {
+        for (const field of formFields) {
+          const value = field.isFile ? `${field.key}=@${field.fileName ?? "file"}` : `${field.key}=${field.value}`;
+          lines.push("  --form " + escapeString(value, "curl"));
+        }
+      } else if (hasBody(req)) {
         lines.push("  --data " + escapeString(req.body, "curl"));
       }
       return lines.join(" \\\n");
@@ -34,14 +42,21 @@ export const SHELL_JS_LANGUAGES: CodegenLanguage[] = [
     category: "Shell",
     generate: (req) => {
       const url = buildUrl(req);
-      const headers = buildHeaders(req);
+      const formFields = req.formFields && req.formFields.length > 0 ? req.formFields : null;
+      const headers = buildHeaders(req).filter((header) =>
+        !(formFields && header.key.toLowerCase() === "content-type" && /multipart\/form-data/i.test(header.value))
+      );
       const method = req.method.toUpperCase();
       const lines: string[] = [];
-      lines.push("http --follow " + method + " " + escapeString(url, "httpie"));
+      lines.push("http --follow " + (formFields ? "--form " : "") + method + " " + escapeString(url, "httpie"));
       for (const h of headers) {
         lines.push("  " + escapeString(h.key + ":" + h.value, "httpie"));
       }
-      if (hasBody(req)) {
+      if (formFields) {
+        for (const field of formFields) {
+          lines.push("  " + escapeString(field.isFile ? `${field.key}@${field.fileName ?? "file"}` : `${field.key}=${field.value}`, "httpie"));
+        }
+      } else if (hasBody(req)) {
         lines.push("  --raw " + escapeString(req.body, "httpie"));
       }
       return lines.join(" \\\n");
