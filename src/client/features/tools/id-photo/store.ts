@@ -511,6 +511,10 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         adjustOptions: {
           ...s.adjustOptions,
           rotation: next,
+          cropX: undefined,
+          cropY: undefined,
+          cropWidth: undefined,
+          cropHeight: undefined,
         },
       }
     }),

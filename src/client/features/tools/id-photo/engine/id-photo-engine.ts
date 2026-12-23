@@ -1,8 +1,9 @@
 import { ATTIRE_PRESETS } from '@shared/tools/id-photo/presets'
 import type { IdPhotoAdjustOptions, IdPhotoExportFormat, IdPhotoSpec } from '@shared/tools/id-photo/types'
 import { applyBackdropMatte, applyImageFilters, renderBackground } from './background-matting'
-import { calculateOptimalCrop } from './face-align'
+import { calculateOptimalCrop, type FaceBoundingBox } from './face-align'
 import { clampCrop, rotatedBounds } from './framing'
+import { estimateHeadBox } from './head-estimate'
 import { applySharpening, applySkinSmoothing } from './retouch-pipeline'
 
 export interface ExportedPhoto {
@@ -48,12 +49,92 @@ const ATTIRE_FALLBACK_ASPECT = 4 / 3
 const MIN_JPEG_QUALITY = 0.3
 const MAX_JPEG_QUALITY = 0.95
 const QUALITY_SEARCH_STEPS = 4
+const FACE_DETECT_MAX_EDGE = 480
+
+const faceBoxCache = new WeakMap<object, Map<number, FaceBoundingBox | null>>()
+const attireImageCache = new Map<string, Promise<HTMLImageElement | null>>()
+
+function detectFaceBox(
+  sourceKey: object,
+  layer: HTMLImageElement | HTMLCanvasElement,
+  layerWidth: number,
+  layerHeight: number,
+  rotation: number,
+): FaceBoundingBox | undefined {
+  let byRotation = faceBoxCache.get(sourceKey)
+  if (!byRotation) {
+    byRotation = new Map()
+    faceBoxCache.set(sourceKey, byRotation)
+  }
+  const cached = byRotation.get(rotation)
+  if (cached !== undefined) return cached ?? undefined
+
+  let detected: FaceBoundingBox | null = null
+  try {
+    const scale = Math.min(1, FACE_DETECT_MAX_EDGE / Math.max(layerWidth, layerHeight))
+    const sampleWidth = Math.max(1, Math.round(layerWidth * scale))
+    const sampleHeight = Math.max(1, Math.round(layerHeight * scale))
+    const sampleCanvas = document.createElement('canvas')
+    sampleCanvas.width = sampleWidth
+    sampleCanvas.height = sampleHeight
+    const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true })
+    if (ctx) {
+      ctx.drawImage(layer, 0, 0, sampleWidth, sampleHeight)
+      const data = ctx.getImageData(0, 0, sampleWidth, sampleHeight).data
+      const box = estimateHeadBox(data, sampleWidth, sampleHeight)
+      if (box) {
+        detected = {
+          x: box.x / scale,
+          y: box.y / scale,
+          width: box.width / scale,
+          height: box.height / scale,
+        }
+      }
+    }
+  } catch {
+    // Head detection is a best-effort auto-framing hint; an unavailable 2D read falls back to centre crop.
+    detected = null
+  }
+  byRotation.set(rotation, detected)
+  return detected ?? undefined
+}
+
+function loadAttireImage(id: string, previewSvg: string): Promise<HTMLImageElement | null> {
+  const cached = attireImageCache.get(id)
+  if (cached) return cached
+  const pending = new Promise<HTMLImageElement | null>((resolve) => {
+    const img = new Image()
+    const svgBlob = new Blob([previewSvg], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(svgBlob)
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      resolve(img)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      resolve(null)
+    }
+    img.src = url
+  })
+  attireImageCache.set(id, pending)
+  void pending.then((img) => {
+    if (!img) attireImageCache.delete(id)
+  })
+  return pending
+}
 
 export class IdPhotoEngine {
+  private lastMatteApplied = true
+
   constructor(
     private readonly spec: IdPhotoSpec,
     private readonly options: IdPhotoAdjustOptions,
   ) {}
+
+  /** False when automatic backdrop matting refused the frame and kept the original background. */
+  get matteApplied(): boolean {
+    return this.lastMatteApplied
+  }
 
   private requireContext(canvas: HTMLCanvasElement, what: string): CanvasRenderingContext2D {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -107,12 +188,19 @@ export class IdPhotoEngine {
     let cropH = this.options.cropHeight
 
     if (cropX === undefined || cropY === undefined || !cropW || !cropH) {
+      const faceBox = detectFaceBox(
+        sourceImage,
+        layer,
+        layerWidth,
+        layerHeight,
+        this.options.rotation ?? 0,
+      )
       const optimal = calculateOptimalCrop(
         layerWidth,
         layerHeight,
         targetWidth,
         targetHeight,
-        undefined,
+        faceBox,
         (this.spec.faceRatioMin + this.spec.faceRatioMax) / 2,
       )
       cropX = optimal.cropX
@@ -146,7 +234,7 @@ export class IdPhotoEngine {
     const matte = portraitCtx.getImageData(0, 0, targetWidth, targetHeight)
     applySkinSmoothing(matte.data, targetWidth, targetHeight, this.options.smoothness)
     applySharpening(matte.data, targetWidth, targetHeight, this.options.sharpness)
-    applyBackdropMatte({
+    this.lastMatteApplied = applyBackdropMatte({
       data: matte.data,
       width: targetWidth,
       height: targetHeight,
@@ -187,32 +275,17 @@ export class IdPhotoEngine {
   ): Promise<void> {
     const attire = ATTIRE_PRESETS.find((a) => a.id === this.options.attireId)
     if (!attire) return
-
-    const img = new Image()
-    const svgBlob = new Blob([attire.previewSvg], { type: 'image/svg+xml;charset=utf-8' })
-    const url = URL.createObjectURL(svgBlob)
-
-    await new Promise<void>((resolve) => {
-      img.onload = () => {
-        const rect = attireRect(
-          width,
-          height,
-          this.options.attireScale ?? 1,
-          this.options.attireOffsetX ?? 0,
-          this.options.attireOffsetY ?? 0,
-          svgViewBoxAspect(attire.previewSvg),
-        )
-
-        ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height)
-        URL.revokeObjectURL(url)
-        resolve()
-      }
-      img.onerror = () => {
-        URL.revokeObjectURL(url)
-        resolve()
-      }
-      img.src = url
-    })
+    const img = await loadAttireImage(attire.id, attire.previewSvg)
+    if (!img) return
+    const rect = attireRect(
+      width,
+      height,
+      this.options.attireScale ?? 1,
+      this.options.attireOffsetX ?? 0,
+      this.options.attireOffsetY ?? 0,
+      svgViewBoxAspect(attire.previewSvg),
+    )
+    ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height)
   }
 
   async exportDataUrl(

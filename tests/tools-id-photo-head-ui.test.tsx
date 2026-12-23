@@ -65,7 +65,10 @@ describe('ID photo estimated head box wiring', () => {
 
   it('scores the head checks from the estimate instead of giving up', async () => {
     useToolsStore.setState({ activeIdPhotoView: 'compliance' })
-    useIdPhotoStore.setState({ headBox: ESTIMATE })
+    useIdPhotoStore.setState({
+      headBox: ESTIMATE,
+      imageElement: { width: 295, height: 413 } as unknown as HTMLCanvasElement,
+    })
     const view = await renderElement(<IdPhotoApp />)
 
     // 0.4 of the frame height times the crown factor is exactly 50% for a 413px tall spec.
@@ -78,6 +81,9 @@ describe('ID photo estimated head box wiring', () => {
 
   it('leaves the head checks unknown until the preview reports a box', async () => {
     useToolsStore.setState({ activeIdPhotoView: 'compliance' })
+    useIdPhotoStore.setState({
+      imageElement: { width: 295, height: 413 } as unknown as HTMLCanvasElement,
+    })
     const view = await renderElement(<IdPhotoApp />)
 
     expect(view.container.textContent).not.toContain(t('tools.id_photo.compliance.head_estimate'))

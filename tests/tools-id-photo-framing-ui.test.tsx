@@ -172,6 +172,20 @@ describe('ID photo manual framing', () => {
     expect(useIdPhotoStore.getState().cropPercents()).toEqual({ zoom: 0, x: 50, y: 50 })
   })
 
+  it('drops a manual crop that was measured before a rotation', () => {
+    seedPhoto({ cropX: 100, cropY: 200, cropWidth: 600, cropHeight: 840 })
+    useIdPhotoStore.getState().rotateImage(90)
+    const options = useIdPhotoStore.getState().adjustOptions
+    expect(options.rotation).toBe(90)
+    expect(options.cropX).toBeUndefined()
+    expect(options.cropWidth).toBeUndefined()
+    const rotated = framing()!
+    expect(rotated.cropX).toBeGreaterThanOrEqual(0)
+    expect(rotated.cropY).toBeGreaterThanOrEqual(0)
+    expect(rotated.cropX + rotated.cropWidth).toBeLessThanOrEqual(LAYER.height + 1)
+    expect(rotated.cropY + rotated.cropHeight).toBeLessThanOrEqual(LAYER.width + 1)
+  })
+
   it('re-centres the frame when the specification aspect changes', () => {
     seedPhoto({ cropX: 0, cropY: 0, cropWidth: 400, cropHeight: 560 })
     useIdPhotoStore.getState().setSelectedSpecId('us_passport')
@@ -257,9 +271,11 @@ describe('ID photo manual framing', () => {
     expect(readouts[0].textContent).toBe('100%')
 
     await moveSlider(zoom!, '280')
-    expect(useIdPhotoStore.getState().cropPercents()?.zoom).toBe(60)
+    expect(useIdPhotoStore.getState().cropPercents()?.zoom).toBeCloseTo(86, 0)
     expect(readouts[0].textContent).toBe('280%')
     expect(insideLayer(framing())).toBe(true)
+    // 280% means the crop really is 2.8x narrower than the uncropped frame.
+    expect(framing()!.cropWidth).toBeCloseTo(framing()!.cropHeight * (295 / 413), 0)
 
     const vertical = labelled(t('tools.id_photo.framing.vertical'))
     expect(vertical).not.toBeNull()
