@@ -25,7 +25,7 @@ export async function createBackup(input: {
   const key = `${PROMPT_OPTIMIZER_R2_PREFIX}/backup/${input.userId}/${id}.json`
   const filename = `prompt-optimizer-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`
   await input.env.FILES.put(key, body, { httpMetadata: { contentType: 'application/json' } })
-  return input.store.insertBackup({ id, filename, r2Key: key, bytes: body.length, kind: input.kind })
+  return input.store.insertBackup({ id, filename, r2Key: key, bytes: new TextEncoder().encode(body).length, kind: input.kind })
 }
 
 export async function readBackup(input: {
@@ -52,29 +52,24 @@ export async function deleteBackup(input: {
   store: PromptOptimizerStore
   id: string
 }): Promise<boolean> {
-  const backup = await input.store.deleteBackup(input.id)
+  const backup = await input.store.getBackup(input.id)
   if (!backup) return false
   if (input.env.FILES) await input.env.FILES.delete(backup.r2Key)
+  await input.store.deleteBackup(input.id)
   return true
 }
 
-export async function exportText(input: {
-  env: Env
-  store: PromptOptimizerStore
-  userId: string
+export function exportText(input: {
   format: 'json' | 'txt'
   document: unknown
-}): Promise<{ key: string; filename: string; body: string; contentType: string }> {
-  if (!input.env.FILES) throw new ApiError(503, 'internal', 'This deployment has no file bucket')
+}): { filename: string; body: string; contentType: string } {
   const id = newId()
   const filename = `prompt-optimizer-${id}.${input.format}`
-  const key = `${PROMPT_OPTIMIZER_R2_PREFIX}/${input.format}/${input.userId}/${id}.${input.format}`
   const body = input.format === 'json'
     ? JSON.stringify(input.document, null, 2)
     : renderText(input.document)
   const contentType = input.format === 'json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8'
-  await input.env.FILES.put(key, body, { httpMetadata: { contentType } })
-  return { key, filename, body, contentType }
+  return { filename, body, contentType }
 }
 
 function renderText(document: unknown): string {

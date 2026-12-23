@@ -395,7 +395,7 @@ export const PROMPT_OPTIMIZER_LIMITS = {
   variableValueMaxChars: 20_000,
   sessionStateMaxBytes: 1_000_000,
   arenaResultsMaxBytes: 512_000,
-  importMaxBytes: 2 * 1024 * 1024,
+  importMaxBytes: 8 * 1024 * 1024,
   imagePromptMaxVariables: 5,
   selectedContentTooLongChars: 200,
 } as const

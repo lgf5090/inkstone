@@ -178,4 +178,26 @@ describe('Prompt Optimizer history', () => {
     expect(imported.data.imported.records).toBe(1)
     expect((await call('DELETE', '/api/tools/prompt-optimizer/history/chain-1')).status).toBe(200)
   })
+
+  it('rejects malformed import documents and reserved variable rows', async () => {
+    const badWorkspace = await call('POST', '/api/tools/prompt-optimizer/import', {
+      body: { records: [{ workspace: 'not-a-workspace' }] },
+    })
+    expect(badWorkspace.status).toBe(400)
+    const reserved = await call('POST', '/api/tools/prompt-optimizer/import', {
+      body: { variables: [{ name: '__proto__', value: 'x' }] },
+    })
+    expect(reserved.status).toBe(400)
+  })
+
+  it('validates backups before restoring them', async () => {
+    const created = await json<{ data: { id: string } }>(await call('POST', '/api/tools/prompt-optimizer/backups'))
+    const key = `tools/PromptOptimizer/backup/${USER_A}/${created.data.id}.json`
+    await env.FILES!.put(key, JSON.stringify({ format: 'inkstone-prompt-optimizer', version: 1, records: [{ workspace: 'bad' }] }))
+    const restored = await call('POST', `/api/tools/prompt-optimizer/backups/${created.data.id}/restore`)
+    expect(restored.status).toBe(422)
+    await env.FILES!.put(key, JSON.stringify({ format: 'inkstone-prompt-optimizer', version: 1, records: [] }))
+    const ok = await call('POST', `/api/tools/prompt-optimizer/backups/${created.data.id}/restore`)
+    expect(ok.status).toBe(200)
+  })
 })

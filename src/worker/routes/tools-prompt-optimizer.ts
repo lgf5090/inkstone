@@ -640,9 +640,10 @@ toolsPromptOptimizerRoutes.post('/backups', async (c) => {
   writeBudget(getUserId(c))
   const store = getStore(c)
   const backups = await store.listBackups()
-  if (backups.length >= PROMPT_OPTIMIZER_LIMITS.backupsMax) {
-    const oldest = backups[backups.length - 1]
-    if (oldest) await deleteBackup({ env: c.env, store, id: oldest.id })
+  while (backups.length >= PROMPT_OPTIMIZER_LIMITS.backupsMax) {
+    const oldest = backups.pop()
+    if (!oldest) break
+    await deleteBackup({ env: c.env, store, id: oldest.id })
   }
   return c.json({ data: await createBackup({ env: c.env, store, userId: getUserId(c), kind: 'manual' }) }, 201)
 })
@@ -651,7 +652,12 @@ toolsPromptOptimizerRoutes.post('/backups/:id/restore', async (c) => {
   writeBudget(getUserId(c))
   const store = getStore(c)
   const { payload } = await readBackup({ env: c.env, store, id: c.req.param('id') })
-  return c.json({ data: await store.importAll(payload) })
+  const parsed = ImportDocumentSchema.safeParse(payload)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new ApiError(422, 'bad_request', `Backup document failed validation: ${issue ? `${issue.path.join('.') || 'shape'} — ${issue.message}` : 'shape'}`)
+  }
+  return c.json({ data: await store.importAll(parsed.data as unknown as Record<string, unknown>) })
 })
 
 toolsPromptOptimizerRoutes.delete('/backups/:id', async (c) => {
@@ -662,7 +668,7 @@ toolsPromptOptimizerRoutes.delete('/backups/:id', async (c) => {
 })
 
 toolsPromptOptimizerRoutes.post('/export', async (c) => {
-  writeBudget(getUserId(c))
+  readBudget(getUserId(c))
   const store = getStore(c)
   const format = c.req.query('format') === 'txt' ? 'txt' : 'json'
   const scopeParam = c.req.query('scope')
@@ -671,26 +677,30 @@ toolsPromptOptimizerRoutes.post('/export', async (c) => {
     search: c.req.query('search') ?? '',
     workspace: c.req.query('workspace') ?? '',
   })
-  const file = await exportText({ env: c.env, store, userId: getUserId(c), format, document })
+  const file = exportText({ format, document })
   return c.json({ data: { filename: file.filename, contentType: file.contentType, text: file.body } })
 })
 
 toolsPromptOptimizerRoutes.post('/import', async (c) => {
   writeBudget(getUserId(c))
+  const rawText = await c.req.text()
+  if (new TextEncoder().encode(rawText).length > PROMPT_OPTIMIZER_LIMITS.importMaxBytes) {
+    throw new ApiError(413, 'payload_too_large', 'The import document is too large')
+  }
   let raw: unknown
   try {
-    raw = await c.req.json()
+    raw = JSON.parse(rawText)
   } catch {
     throw ApiError.badRequest('Invalid JSON body')
   }
-  const payload = (raw as { document?: unknown }).document ?? raw
+  const payload = (raw as { document?: unknown } | null)?.document ?? raw
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw ApiError.badRequest('Import must be a JSON object')
   const parsed = ImportDocumentSchema.safeParse(payload)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     throw ApiError.badRequest(`Import document failed validation: ${issue ? `${issue.path.join('.') || 'shape'} — ${issue.message}` : 'shape'}`)
   }
-  return c.json({ data: await getStore(c).importAll(parsed.data as Record<string, unknown>) })
+  return c.json({ data: await getStore(c).importAll(parsed.data as unknown as Record<string, unknown>) })
 })
 
 toolsPromptOptimizerRoutes.post('/clear', async (c) => {

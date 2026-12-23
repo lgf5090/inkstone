@@ -1,5 +1,7 @@
 /** Statistics, export, cleanup, and import methods. */
 import { type PromptOptimizerSettings, type PromptOptimizerStats } from '@shared/tools/prompt-optimizer/types'
+import { validateVariableName } from '@shared/tools/prompt-optimizer/variables'
+import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import type { RecordRow, TemplateRow, CategoryRow, FavoriteRow, FavoriteVersionRow, VariableRow, ContextRow, SessionRow, AssetRow, EvaluationRow, BackupRow, TagRow } from './prompt-optimizer-store-support'
 import { PromptOptimizerStoreWorkspace } from './prompt-optimizer-store-workspace'
@@ -129,7 +131,17 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
     }
     const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
     const number = (value: unknown, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
-    const json = (value: unknown, fallback = '{}') => (typeof value === 'string' ? value : JSON.stringify(value ?? JSON.parse(fallback)))
+    const json = (value: unknown, fallback = '{}') => {
+      if (typeof value === 'string') {
+        try {
+          JSON.parse(value)
+        } catch {
+          throw ApiError.badRequest('An imported JSON field is malformed')
+        }
+        return value
+      }
+      return JSON.stringify(value ?? JSON.parse(fallback))
+    }
 
     const settings = payload.settings as Record<string, unknown> | undefined
     if (settings && typeof settings === 'object') {
@@ -310,6 +322,8 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
     }
 
     for (const row of rowsOf('variables')) {
+      const name = text(row.name)
+      if (validateVariableName(name) !== null) throw ApiError.badRequest('An imported variable name is invalid or reserved')
       statements.push(this.db
         .prepare(
           `INSERT OR REPLACE INTO tools_PromptOptimizer_variables (user_id, name, value, description, created_at, updated_at)
@@ -317,7 +331,7 @@ export abstract class PromptOptimizerStoreTransfer extends PromptOptimizerStoreW
         )
         .bind(
           this.userId,
-          text(row.name),
+          name,
           text(row.value),
           text(row.description),
           number(row.created_at) || Date.now(),

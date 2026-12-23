@@ -151,48 +151,181 @@ export const SettingsPatchSchema = z.object({
   testGroupDefault: z.number().int().min(1).max(PROMPT_OPTIMIZER_LIMITS.testGroupsMax).optional(),
 })
 
-const ImportRowsSchema = z.array(z.record(z.string(), z.unknown())).max(20_000)
+const IMPORT_TOTAL_ROWS_MAX = 20_000
+export { IMPORT_TOTAL_ROWS_MAX }
 
-const IMPORT_ROW_ARRAYS = [
-  'records',
-  'templates',
-  'categories',
-  'favorites',
-  'favoriteTags',
-  'favoriteVersions',
-  'variables',
-  'contexts',
-  'sessions',
-  'evaluations',
-] as const
+const optionalJsonString = z.union([z.string().max(200_000), z.record(z.string(), z.unknown())]).optional()
 
-/** One document cannot exceed this many rows across every collection it carries. */
-export const IMPORT_TOTAL_ROWS_MAX = 20_000
+const ImportRecordRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  chain_id: z.string().max(120).optional(),
+  chainId: z.string().max(120).optional(),
+  version: z.number().int().optional(),
+  previous_id: z.string().max(120).nullable().optional(),
+  previousId: z.string().max(120).nullable().optional(),
+  record_type: z.string().max(40).optional(),
+  recordType: z.string().max(40).optional(),
+  workspace: WorkspaceSchema.optional(),
+  original_prompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  originalPrompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  optimized_prompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  optimizedPrompt: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  reasoning: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  model_id: z.string().max(200).optional(),
+  modelId: z.string().max(200).optional(),
+  model_label: z.string().max(200).optional(),
+  modelLabel: z.string().max(200).optional(),
+  template_id: z.string().max(200).optional(),
+  templateId: z.string().max(200).optional(),
+  iteration_note: z.string().max(4000).optional(),
+  iterationNote: z.string().max(4000).optional(),
+  metadata: optionalJsonString,
+  created_at: z.number().optional(),
+  createdAt: z.number().optional(),
+}).strip()
+
+const ImportTemplateRowSchema = z.object({
+  id: z.string().max(200).optional(),
+  name: z.string().max(200).optional(),
+  content: z.union([z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars * 2), z.array(z.unknown()).max(20)]).optional(),
+  template_type: z.string().max(80).optional(),
+  language: z.string().max(20).optional(),
+  description: z.string().max(4000).optional(),
+  version: z.string().max(40).optional(),
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+}).strip()
+
+const ImportCategoryRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  name: z.string().max(120).optional(),
+  description: z.string().max(1000).optional(),
+  parent_id: z.string().max(120).nullable().optional(),
+  color: z.string().max(120).optional(),
+  sort_order: z.number().optional(),
+  created_at: z.number().optional(),
+}).strip()
+
+const ImportFavoriteRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  title: z.string().max(200).optional(),
+  content: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  description: z.string().max(4000).optional(),
+  function_mode: z.string().max(40).optional(),
+  optimization_mode: z.string().max(40).optional(),
+  image_sub_mode: z.string().max(40).optional(),
+  category_id: z.string().max(120).nullable().optional(),
+  use_count: z.number().optional(),
+  metadata: optionalJsonString,
+  examples: optionalJsonString,
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+}).strip()
+
+const ImportFavoriteTagRowSchema = z.object({
+  favorite_id: z.string().max(120).optional(),
+  tag: z.string().max(40).optional(),
+  created_at: z.number().optional(),
+}).strip()
+
+const ImportFavoriteVersionRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  favorite_id: z.string().max(120).optional(),
+  version: z.number().int().optional(),
+  title: z.string().max(200).optional(),
+  content: z.string().max(PROMPT_OPTIMIZER_LIMITS.promptMaxChars).optional(),
+  description: z.string().max(4000).optional(),
+  metadata: optionalJsonString,
+  created_at: z.number().optional(),
+}).strip()
+
+const ImportVariableRowSchema = z.object({
+  name: z.string().min(1).max(80),
+  value: z.string().max(PROMPT_OPTIMIZER_LIMITS.variableValueMaxChars).optional(),
+  description: z.string().max(1000).optional(),
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+}).strip().refine((row) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(row.name) && !isReservedVariableName(row.name), {
+  message: 'Variable names must be valid and not reserved',
+  path: ['name'],
+})
+
+const ImportContextRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  title: z.string().max(200).optional(),
+  mode: z.string().max(20).optional(),
+  messages: optionalJsonString,
+  variables: optionalJsonString,
+  tools: optionalJsonString,
+  tags: optionalJsonString,
+  description: z.string().max(4000).optional(),
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+}).strip()
+
+const ImportSessionRowSchema = z.object({
+  workspace: WorkspaceSchema,
+  rev: z.number().int().optional(),
+  state: z.union([z.string().max(PROMPT_OPTIMIZER_LIMITS.sessionStateMaxBytes), z.record(z.string(), z.unknown())]).optional(),
+  updated_at: z.number().optional(),
+}).strip()
+
+const ImportEvaluationRowSchema = z.object({
+  id: z.string().max(120).optional(),
+  workspace: WorkspaceSchema.optional(),
+  evaluation_type: z.string().max(40).optional(),
+  score: z.number().nullable().optional(),
+  verdict: z.string().max(4000).optional(),
+  payload: optionalJsonString,
+  record_id: z.string().max(120).optional(),
+  created_at: z.number().optional(),
+}).strip()
+
+const IMPORT_ROW_ARRAYS = ['records', 'templates', 'categories', 'favorites', 'favoriteTags', 'favoriteVersions', 'variables', 'contexts', 'sessions', 'evaluations'] as const
 
 export const ImportDocumentSchema = z.object({
   format: z.string().max(120).optional(),
   version: z.number().optional(),
   exportedAt: z.number().optional(),
-  settings: z.record(z.string(), z.unknown()).optional(),
-  records: ImportRowsSchema.optional(),
-  templates: ImportRowsSchema.optional(),
-  categories: ImportRowsSchema.optional(),
-  favorites: ImportRowsSchema.optional(),
-  favoriteTags: ImportRowsSchema.optional(),
-  favoriteVersions: ImportRowsSchema.optional(),
-  variables: ImportRowsSchema.optional(),
-  contexts: ImportRowsSchema.optional(),
-  sessions: ImportRowsSchema.optional(),
-  evaluations: ImportRowsSchema.optional(),
-}).passthrough().superRefine((document, context) => {
-  // Each array is capped on its own, but eleven of them could sum to a batch no D1 request can take.
-  // The budget is checked on the whole document so an import fails before any statement is built.
+  settings: z.object({
+    defaultTextModelId: z.string().max(200).optional(),
+    evaluationModelId: z.string().max(200).optional(),
+    imageRecognitionModelId: z.string().max(200).optional(),
+    imageModelId: z.string().max(200).optional(),
+    builtinTemplateLanguage: z.enum(['zh', 'en']).optional(),
+    templateSelection: z.record(z.string().max(120), z.string().max(200)).optional(),
+    workspaceModelSelection: z.record(z.string().max(120), z.string().max(200)).optional(),
+    historyRetentionDays: z.number().int().min(0).max(3650).optional(),
+    autosaveDrafts: z.boolean().optional(),
+    testGroupDefault: z.number().int().min(1).max(PROMPT_OPTIMIZER_LIMITS.testGroupsMax).optional(),
+    updatedAt: z.number().optional(),
+  }).strip().optional(),
+  records: z.array(ImportRecordRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  templates: z.array(ImportTemplateRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  categories: z.array(ImportCategoryRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  favorites: z.array(ImportFavoriteRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  favoriteTags: z.array(ImportFavoriteTagRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  favoriteVersions: z.array(ImportFavoriteVersionRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  variables: z.array(ImportVariableRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  contexts: z.array(ImportContextRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+  sessions: z.array(ImportSessionRowSchema).max(60).optional(),
+  evaluations: z.array(ImportEvaluationRowSchema).max(IMPORT_TOTAL_ROWS_MAX).optional(),
+}).strip().superRefine((document, context) => {
+  // Each array is capped on its own, but every collection counts against one budget so the whole
+  // document fails before any statement is built.
   const total = IMPORT_ROW_ARRAYS.reduce((sum, key) => sum + (Array.isArray(document[key]) ? document[key].length : 0), 0)
   if (total > IMPORT_TOTAL_ROWS_MAX) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['records'],
       message: `The document carries ${total} rows; one import can carry at most ${IMPORT_TOTAL_ROWS_MAX}`,
+    })
+  }
+  if (jsonBytes(document) > PROMPT_OPTIMIZER_LIMITS.importMaxBytes) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [],
+      message: `The document is larger than ${PROMPT_OPTIMIZER_LIMITS.importMaxBytes} bytes`,
     })
   }
 })
