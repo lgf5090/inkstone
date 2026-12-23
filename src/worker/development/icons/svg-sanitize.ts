@@ -35,7 +35,7 @@ interface ParsedDocument {
   hrefReferences: string[]
 }
 
-function reject(message: string, status = 400, code = 'icons_invalid_svg'): never {
+function reject(message: string, status: 400 | 413 = 400, code: 'icons_svg_rejected' | 'icons_file_too_large' = 'icons_svg_rejected'): never {
   throw new ApiError(status, code, message)
 }
 

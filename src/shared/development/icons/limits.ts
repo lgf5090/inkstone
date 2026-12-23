@@ -4,11 +4,14 @@ export const DEVELOPMENT_ICONS_SETTINGS_SCHEMA_VERSION = 321
 export const DEVELOPMENT_ICONS_OUTPUTS_SCHEMA_VERSION = 327
 /** Records whether a job is meant to run in a queue consumer or in the browser. */
 export const DEVELOPMENT_ICONS_JOB_EXECUTION_SCHEMA_VERSION = 328
+/** Adds the job lease so a stopped worker or closed tab can be reclaimed. */
+export const DEVELOPMENT_ICONS_JOB_LEASE_SCHEMA_VERSION = 610
 export const DEVELOPMENT_ICONS_SCHEMA_VERSIONS = [
   DEVELOPMENT_ICONS_CORE_SCHEMA_VERSION,
   DEVELOPMENT_ICONS_SETTINGS_SCHEMA_VERSION,
   DEVELOPMENT_ICONS_OUTPUTS_SCHEMA_VERSION,
   DEVELOPMENT_ICONS_JOB_EXECUTION_SCHEMA_VERSION,
+  DEVELOPMENT_ICONS_JOB_LEASE_SCHEMA_VERSION,
 ] as const
 
 export const ICON_FORMATS = ['svg', 'png', 'jpg', 'webp'] as const
@@ -45,6 +48,9 @@ export const ICON_SPRITE_MAX_CANVAS = 4096
 export const ICON_SPRITE_CELL = 24
 /** A per-user ceiling on conversion jobs created in one minute. */
 export const ICON_JOB_RATE_LIMIT = 12
+export const ICON_JOB_LEASE_MS = 120_000
+export const ICON_JOB_LEGACY_TIMEOUT_MS = 10 * 60_000
+export const ICON_JOB_HEARTBEAT_MS = 30_000
 
 export const ICON_PAGE_SIZE_DEFAULT = 60
 export const ICON_PAGE_SIZE_MAX = 120

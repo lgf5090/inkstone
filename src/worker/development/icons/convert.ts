@@ -12,6 +12,7 @@ import {
   recordJobOutput,
   setJobItemOutcome,
   syncJobProgress,
+  touchJobLease,
   usageFor,
 } from './store'
 import { encodeIco, icoSizesToken } from './ico'
@@ -214,6 +215,7 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
 async function processItems(env: Env, userId: string, job: IconJob, assets: readonly JobAssetRow[], budget: Budget): Promise<void> {
   const shard = await userShard(userId)
   for (const asset of assets) {
+    await touchJobLease(env.DB, userId, job.id)
     try {
       if (job.options.kind === 'png') {
         const result = await convertPng(env, shard, asset, job.options, budget)
@@ -252,6 +254,7 @@ export async function processJob(env: Env, userId: string, jobId: string): Promi
     return { status: job.status, pending: 0 }
   }
   await markJobRunning(env.DB, userId, jobId)
+  await touchJobLease(env.DB, userId, jobId)
   const usage = await usageFor(env.DB, userId)
   const budget = new Budget(usage.quotaBytes, usage.usedBytes)
   const pending = await getJobAssets(env.DB, userId, jobId, true)
@@ -290,6 +293,7 @@ export async function finalizeBrowserJob(env: Env, userId: string, jobId: string
   const counts = await syncJobProgress(env.DB, userId, jobId)
   if (counts.pending > 0) {
     await markJobRunning(env.DB, userId, jobId)
+    await touchJobLease(env.DB, userId, jobId)
     return 'running'
   }
   const assets = await getJobAssets(env.DB, userId, jobId, false)

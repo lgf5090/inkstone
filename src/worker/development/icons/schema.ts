@@ -188,6 +188,7 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at       INTEGER NOT NULL,
     started_at       INTEGER,
     finished_at      INTEGER,
+    lease_expires_at INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_development_icons_jobs_recent
@@ -307,6 +308,10 @@ export const DEVELOPMENT_ICONS_JOB_EXECUTION_STATEMENTS: readonly string[] = [
   `ALTER TABLE development_icons_jobs ADD COLUMN execution TEXT NOT NULL DEFAULT 'browser'`,
 ]
 
+export const DEVELOPMENT_ICONS_JOB_LEASE_STATEMENTS: readonly string[] = [
+  `ALTER TABLE development_icons_jobs ADD COLUMN lease_expires_at INTEGER`,
+]
+
 export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_collections',
   'development_icons_assets',
@@ -362,7 +367,7 @@ export const DEVELOPMENT_ICONS_REQUIRED_COLUMNS: Readonly<Record<string, readonl
   development_icons_imports: ['user_id', 'id', 'kind', 'status', 'prefix', 'total_items', 'processed_items', 'failed_items', 'skipped_items', 'bytes_total', 'error', 'created_at', 'updated_at', 'finished_at'],
   development_icons_import_items: ['user_id', 'import_id', 'item_key', 'filename', 'status', 'asset_id', 'error', 'created_at', 'updated_at'],
   development_icons_exports: ['user_id', 'id', 'format', 'filename', 'r2_key', 'bytes', 'asset_count', 'status', 'error', 'created_at', 'expires_at'],
-  development_icons_jobs: ['user_id', 'id', 'kind', 'status', 'execution', 'options_json', 'total_items', 'processed_items', 'failed_items', 'output_prefix', 'manifest_key', 'cancel_requested', 'error', 'created_at', 'updated_at', 'started_at', 'finished_at'],
+  development_icons_jobs: ['user_id', 'id', 'kind', 'status', 'execution', 'options_json', 'total_items', 'processed_items', 'failed_items', 'output_prefix', 'manifest_key', 'cancel_requested', 'error', 'created_at', 'updated_at', 'started_at', 'finished_at', 'lease_expires_at'],
   development_icons_job_items: ['user_id', 'job_id', 'asset_id', 'status', 'outputs_json', 'attempts', 'error', 'updated_at'],
   development_icons_job_outputs: ['user_id', 'job_id', 'asset_id', 'name', 'r2_key', 'bytes', 'sha256', 'created_at'],
   development_icons_settings: ['user_id', 'quota_bytes', 'max_svg_bytes', 'max_raster_bytes', 'max_dimension', 'batch_limit', 'zip_limit_bytes', 'zip_limit_entries', 'updated_at'],

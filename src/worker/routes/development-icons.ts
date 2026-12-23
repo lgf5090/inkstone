@@ -51,6 +51,7 @@ import {
   getAssetsByIds,
   getJob,
   getJobItems,
+  heartbeatJob,
   insertAsset,
   jobOutputRows,
   listAssets,
@@ -422,6 +423,12 @@ developmentIconsRoutes.post('/jobs', async (c) => {
 developmentIconsRoutes.get('/jobs/:id', async (c) => c.json({ ok: true, data: await getJob(c.env.DB, userId(c), c.req.param('id')) }))
 
 developmentIconsRoutes.get('/jobs/:id/items', async (c) => c.json({ ok: true, data: await getJobItems(c.env.DB, userId(c), c.req.param('id')) }))
+
+developmentIconsRoutes.post('/jobs/:id/heartbeat', async (c) => {
+  writeBudget(userId(c))
+  const status = await heartbeatJob(c.env.DB, userId(c), c.req.param('id'))
+  return c.json({ ok: true, data: { status } })
+})
 
 developmentIconsRoutes.post('/jobs/:id/cancel', async (c) => {
   writeBudget(userId(c))

@@ -7,7 +7,10 @@ import {
   createJob,
   deleteAsset,
   getAsset,
+  heartbeatJob,
   recordJobOutput,
+  requestJobCancel,
+  resetJobForRetry,
   usageFor,
 } from '../src/worker/development/icons/store'
 import { createMinuteBudget } from '../src/worker/lib/rate-limit'
@@ -89,6 +92,33 @@ describe('icon rate limit', () => {
     spend('user-a')
     expect(() => spend('user-a')).toThrowError(/too many/)
     expect(() => spend('user-b')).not.toThrow()
+  })
+})
+
+describe('icon job lifecycle', () => {
+  it('reclaims a task whose lease expired instead of blocking forever', async () => {
+    const stale = await createJob(db, 'user-a', ['asset-a'], { kind: 'png', sizes: [24] }, 'browser')
+    await db.prepare(`UPDATE development_icons_jobs SET lease_expires_at = ?3 WHERE user_id = ?1 AND id = ?2`)
+      .bind('user-a', stale.id, Date.now() - 60_000).run()
+    const fresh = await createJob(db, 'user-a', ['asset-a'], { kind: 'png', sizes: [24] }, 'browser')
+    expect(fresh.id).not.toBe(stale.id)
+    const oldRow = await db.prepare(`SELECT status FROM development_icons_jobs WHERE id = ?1`).bind(stale.id).first<{ status: string }>()
+    expect(oldRow?.status).toBe('failed')
+    const oldItem = await db.prepare(`SELECT status FROM development_icons_job_items WHERE job_id = ?1`).bind(stale.id).first<{ status: string }>()
+    expect(oldItem?.status).toBe('failed')
+    await expect(createJob(db, 'user-a', ['asset-a'], { kind: 'png', sizes: [24] }, 'browser')).rejects.toThrow()
+  })
+
+  it('refuses invalid retries and cancels a finished task only once', async () => {
+    const job = await createJob(db, 'user-a', ['asset-a'], { kind: 'png', sizes: [24] }, 'browser')
+    await expect(resetJobForRetry(db, 'user-a', job.id)).rejects.toThrow()
+    expect(await heartbeatJob(db, 'user-a', job.id)).toBe('queued')
+    await requestJobCancel(db, 'user-a', job.id)
+    await expect(requestJobCancel(db, 'user-a', job.id)).rejects.toThrow()
+    await resetJobForRetry(db, 'user-a', job.id)
+    const row = await db.prepare(`SELECT status, lease_expires_at FROM development_icons_jobs WHERE id = ?1`).bind(job.id).first<{ status: string; lease_expires_at: number | null }>()
+    expect(row?.status).toBe('queued')
+    expect(row?.lease_expires_at ?? 0).toBeGreaterThan(Date.now())
   })
 })
 

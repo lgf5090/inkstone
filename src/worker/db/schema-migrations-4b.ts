@@ -3,7 +3,7 @@ import { BLOG_FAVORITE_SCHEMA_STATEMENTS, BLOG_LIKE_SCHEMA_STATEMENTS, BLOG_NEWS
 import { DEVELOPMENT_CERTHUB_ASYNC_SCHEMA_STATEMENTS, DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS, DEVELOPMENT_CERTHUB_DNS_SCHEMA_STATEMENTS } from '../development/certhub/schema'
 import { DEVELOPMENT_DATABASE_GUARD_SCHEMA_STATEMENTS } from '../development/database/schema'
 import { DEVELOPMENT_GITHUB_APPS_SCHEMA_STATEMENTS, DEVELOPMENT_GITHUB_APPS_UPDATE_CHECK_MIGRATION, DEVELOPMENT_GITHUB_APPS_SKIPPED_TAG_MIGRATION, DEVELOPMENT_GITHUB_COLLECTION_PARENT_MIGRATION } from '../development/github/schema'
-import { DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS, DEVELOPMENT_ICONS_JOB_EXECUTION_STATEMENTS, DEVELOPMENT_ICONS_OUTPUTS_STATEMENTS, DEVELOPMENT_ICONS_SETTINGS_STATEMENTS } from '../development/icons/schema'
+import { DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS, DEVELOPMENT_ICONS_JOB_EXECUTION_STATEMENTS, DEVELOPMENT_ICONS_JOB_LEASE_STATEMENTS, DEVELOPMENT_ICONS_OUTPUTS_STATEMENTS, DEVELOPMENT_ICONS_SETTINGS_STATEMENTS } from '../development/icons/schema'
 import { DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { PROJECT_AUX_SCHEMA_STATEMENTS, PROJECT_CONTENT_SCHEMA_STATEMENTS, PROJECT_CORE_SCHEMA_STATEMENTS, PROJECT_ENHANCE_SCHEMA_STATEMENTS, PROJECT_TIME_SCHEMA_STATEMENTS } from '../project/schema'
 
@@ -484,5 +484,12 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
       `UPDATE tools_shortlinks_slugs SET disabled_at = NULL
        WHERE link_id IN (SELECT id FROM tools_shortlinks_links WHERE lifecycle_state != 'active')`,
     ],
+  },
+  {
+    // A job lease lets a closed tab or a stopped queue worker be reclaimed instead of blocking the
+    // account's single active conversion slot forever.
+    version: 610,
+    skipIfColumnExists: { table: 'development_icons_jobs', column: 'lease_expires_at' },
+    statements: DEVELOPMENT_ICONS_JOB_LEASE_STATEMENTS,
   }
 ]

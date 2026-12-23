@@ -1,6 +1,6 @@
 /** Icon library storage row mapping, settings, and quota helpers. */
 import type { IconAssetDetail, IconAssetSummary, IconBootstrap, IconCollection, IconLimits, IconSettings, IconTag, IconTagSummary, IconUsageSummary } from '@shared/development/icons/types'
-import { ICON_DEFAULT_BATCH_LIMIT, ICON_DEFAULT_MAX_DIMENSION, ICON_DEFAULT_MAX_RASTER_BYTES, ICON_DEFAULT_MAX_SVG_BYTES, ICON_DEFAULT_QUOTA_BYTES, ICON_DEFAULT_ZIP_LIMIT_BYTES, ICON_DEFAULT_ZIP_LIMIT_ENTRIES, ICON_HARD_BATCH_LIMIT, ICON_HARD_MAX_DIMENSION, ICON_HARD_MAX_RASTER_BYTES, ICON_HARD_MAX_SVG_BYTES, ICON_HARD_QUOTA_BYTES, ICON_HARD_ZIP_LIMIT_BYTES, ICON_HARD_ZIP_LIMIT_ENTRIES } from '@shared/development/icons/limits'
+import { ICON_DEFAULT_BATCH_LIMIT, ICON_DEFAULT_MAX_DIMENSION, ICON_DEFAULT_MAX_RASTER_BYTES, ICON_DEFAULT_MAX_SVG_BYTES, ICON_DEFAULT_QUOTA_BYTES, ICON_DEFAULT_ZIP_LIMIT_BYTES, ICON_DEFAULT_ZIP_LIMIT_ENTRIES, ICON_HARD_BATCH_LIMIT, ICON_HARD_MAX_DIMENSION, ICON_HARD_MAX_RASTER_BYTES, ICON_HARD_MAX_SVG_BYTES, ICON_HARD_QUOTA_BYTES, ICON_HARD_ZIP_LIMIT_BYTES, ICON_HARD_ZIP_LIMIT_ENTRIES, DEVELOPMENT_ICONS_SCHEMA_VERSIONS } from '@shared/development/icons/limits'
 import { iconObjectUrl, iconPublicUrl, userShard } from './r2'
 import { countsFor } from './icons-store-listing'
 export type Row = Record<string, unknown>
@@ -194,6 +194,6 @@ export async function bootstrap(db: D1Database, userId: string, isOwner = false)
     limits,
     usage,
     isOwner,
-    schemaVersions: [320, 321, 327, 328],
+    schemaVersions: DEVELOPMENT_ICONS_SCHEMA_VERSIONS,
   }
 }
