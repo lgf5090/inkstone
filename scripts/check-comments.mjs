@@ -9785,6 +9785,7 @@ const allowed = new Map([
     "/** Epoch milliseconds, or null when no deadline is set. */",
     "/** Start a countdown of `minutes`. Values outside the offered range are ignored. */",
     "/** Pause when the current queue reaches its natural end. */",
+    "/** Pause when the current track ends or another track takes its place. */",
   ]],
   ["src/client/features/music/components/SongList.tsx", [
     "/** One flat list. Ignored when `groups` is passed. */",
@@ -10089,6 +10090,9 @@ const allowed = new Map([
   ["src/client/features/music/pages/parts/playback.ts", [
     "/**\n * One playback entry point for every page.\n *\n * Pages never touch the audio element or the queue arithmetic; they hand the list they rendered and\n * the row the reader pressed to the player store. Keeping that call here means \"play this row in this\n * list\" means the same thing on a home shelf, a search result and a detail page.\n */",
   ]],
+  ["src/client/features/music/player/batch-run.ts", [
+    "/**\n * Bounded, de-duplicated batch work for downloads and drive transfers.\n *\n * The helper is deliberately small: it owns queueing, cancellation and progress, while each caller\n * keeps its own request and eligibility rules.\n */",
+  ]],
   ["src/client/features/music/player/engine-bindings.ts", [
     "/**\n * Audio-engine and Media Session bindings for the player store.\n *\n * The store supplies its live getters and transition commands; this module owns the listener\n * closures, the throttled media-position update clock and the pagehide partial-listen flush.\n */",
     "// pagehide is the last reliable chance to record a partial listen without prompting.",
@@ -10214,7 +10218,6 @@ const allowed = new Map([
     "/** Bounded so browsing hundreds of covers cannot grow a per-tab map without limit. */",
     "/** The cover route is same-origin by design; anything else cannot be sampled and is refused early. */",
     "// An unparseable address has no origin to compare; the caller keeps the fallback accent.",
-    "/** The average of the opaque pixels, or null when the sample holds none. */",
     "/**\n * Turn an average cover colour into the accent trio.\n *\n * The raw average is usually too grey or too bright to read as an accent, so saturation and\n * lightness are pulled into a deliberate band. `onAccent` is then the readable candidate for that\n * accent, which is the one contrast pair this module can decide without knowing the page theme.\n */",
     "// An alpha tint composes over paper and ink alike; an opaque mix would have to know the theme.",
     "// A canvas becomes unreadable when the image is not actually same-origin (a redirect to a CDN,",
@@ -10223,6 +10226,8 @@ const allowed = new Map([
     "// The promise chain only fails on an unexpected engine fault; the fallback accent is still a",
     "// complete answer, and the reason is worth a low-level note rather than a user-facing error.",
     "/** Write the trio onto a music surface. A null answer removes the overrides, restoring the tokens. */",
+    "/** Pixels close to paper-white are usually cover borders and say nothing about the artwork's mood. */",
+    "/** The average of the opaque pixels, preferring non-white artwork pixels over the border. */",
   ]],
   ["src/client/features/music/player/types.ts", [
     "/**\n * Shared player state and option shapes consumed by the store, its helpers and UI panels.\n *\n * Keeping the public shapes here lets the persistence, listen-tracking and radio helpers depend on\n * the same state contract without importing the store implementation.\n */",
@@ -45616,6 +45621,7 @@ const allowed = new Map([
     "/** The cross-isolate limiter counter for public playlist links and music write budgets; optional so a small deployment falls back to isolate budgets. */",
     "/**\n   * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or\n   * `silent`. Unset or unknown values keep warnings and errors.\n   */",
     "/** Set only when the request authenticated with a navigation API token. */",
+    "/** Opt-in switches for unofficial content sources; unset keeps them disabled. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -46584,13 +46590,31 @@ const allowed = new Map([
     "/** Leave an accepted playlist, or withdraw an invitation before answering it. */",
   ]],
   ["src/worker/music/providers/account.ts", [
-    "/**\n * The provider a reader's account reads through.\n *\n * The stored Netease cookie is a ciphertext, so it is decrypted only for this call. A vault that\n * cannot open it degrades to anonymous reads (public tracks still play) and says so in the log rather\n * than pretending the account is connected. A deployment that points `MUSIC_UPSTREAM_API` at a\n * self-hosted NCM server uses the same cookie through that adapter.\n */",
+    "/**\n * Resolves the content source a reader request should use.\n *\n * Netease keeps its existing account-cookie path; QQ, KuGou and Bilibili reuse the same encrypted\n * account cookie slot; Subsonic reads the first active Subsonic mount and decrypts its credential\n * only for the duration of the call.\n */",
+  ]],
+  ["src/worker/music/providers/adapter.ts", [
+    "/**\n * Builds a full MusicProvider from the subset a content source actually implements.\n *\n * Unsupported methods reject with a typed provider error; the capability table keeps UI and discovery\n * routes from calling them in normal operation.\n */",
+  ]],
+  ["src/worker/music/providers/bilibili/client.ts", [
+    "/**\n * Bilibili video audio source.\n *\n * Identity is `BV...-cid` so expired CDN URLs are never persisted. Playback resolves DASH audio from\n * `playurl` and asks the Worker proxy to forward the required Referer header.\n */",
   ]],
   ["src/worker/music/providers/budget.ts", [
     "/**\n * One per-account budget for every path that makes the worker call the music provider.\n *\n * Discovery, lyrics, account status, online playback and download slices each build a provider and\n * spend an upstream request; keeping the counter beside the provider factory is what stops a client\n * from bypassing discovery's old route-local limit through one of the other doors.\n */",
   ]],
+  ["src/worker/music/providers/capabilities.ts", [
+    "/**\n * Capability matrix and deployment switches for music content sources.\n *\n * UI and routes read this table instead of assuming every source supports Netease's full surface.\n */",
+  ]],
   ["src/worker/music/providers/custom/resolver.ts", [
     "/**\n * The custom HTTP resolver: a user-configured endpoint that turns one track id into an audio URL.\n *\n * It is deliberately not a script host. The reference project let readers import JavaScript music\n * sources; executing that code inside the worker would turn a personal library into an arbitrary\n * code runner. This resolver only performs one guarded HTTP request and reads one JSON field.\n */",
+  ]],
+  ["src/worker/music/providers/http.ts", [
+    "/**\n * Small bounded fetch helper shared by source providers.\n *\n * Every call uses an explicit timeout, reads a bounded body and turns transport/status failures into\n * `MusicProviderError` so the route layer can translate them consistently.\n */",
+  ]],
+  ["src/worker/music/providers/kugou/client.ts", [
+    "/**\n * KuGou public catalogue and playback source.\n *\n * Search uses the mobile gateway, playback resolves a fresh play URL, and lyrics prefer encrypted KRC\n * with a plain LRC fallback.\n */",
+  ]],
+  ["src/worker/music/providers/md5.ts", [
+    "/**\n * Small synchronous MD5 used by Subsonic token auth and KuGou request signing.\n */",
   ]],
   ["src/worker/music/providers/netease/client.ts", [
     "/**\n * The native Netease provider. Methods are thin: build an endpoint call, insist on a successful\n * envelope, hand the payload to `normalize.ts`. Pagination and composition (artist detail, radio\n * detail, home) live here because they span more than one endpoint.\n */",
@@ -46649,8 +46673,14 @@ const allowed = new Map([
     "/**\n * Every `name=value` segment in a Cookie header or a Set-Cookie line, with Set-Cookie attributes\n * dropped. A Cookie header carries many pairs; a Set-Cookie line carries one pair plus attributes.\n */",
     "/** The in-memory jar as a raw Cookie header; the wire encoding happens once in `cookieToString`. */",
   ]],
+  ["src/worker/music/providers/qq/client.ts", [
+    "/**\n * QQ Music source backed by the public web endpoints.\n *\n * Search and lyrics use the public catalogue; playback asks for a vkey and falls back through the\n * standard, high and lossless filenames without attempting to bypass paid entitlements.\n */",
+  ]],
   ["src/worker/music/providers/source.ts", [
     "/**\n * Choose between the official provider and the account's configured HTTP resolver.\n *\n * The priority array is authoritative: a custom-first account tries the resolver before the official\n * provider, while an official-first account only sends the resolver a request after the official\n * provider fails. A disabled resolver always leaves the official path available.\n */",
+  ]],
+  ["src/worker/music/providers/subsonic/client.ts", [
+    "/**\n * Subsonic-compatible server source (Navidrome, Gonic, Airsonic).\n *\n * Credentials stay inside the Worker: only a salted MD5 token is placed on upstream query strings,\n * and private/loopback mount hosts are rejected before any request is made.\n */",
   ]],
   ["src/worker/music/providers/types.ts", [
     "/** A page whose next request is addressed by the upstream's own cursor rather than an offset. */",
@@ -46668,6 +46698,7 @@ const allowed = new Map([
     "/** ReplayGain in dB; 0 when the provider did not measure it. */",
     "/** The loudest sample, 1 at full scale; 0 when unknown. */",
     "/** The listener's liked-songs playlist id, or an empty string when it is not visible. */",
+    "/** Extra upstream headers a CDN requires (for example a Referer on a video site). */",
   ]],
   ["src/worker/music/queue.ts", [
     "/** A deployment without the queue cannot download, and says so instead of queueing a task forever. */",
