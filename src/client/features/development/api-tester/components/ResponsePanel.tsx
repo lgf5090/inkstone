@@ -104,9 +104,9 @@ export function ResponsePanel({
     const streamingUpdate = lastResult.current?.streaming === true && result.streaming === true
     lastResult.current = result
     if (streamingUpdate) return
-    setBodyMode(autoPrettify && bodyShape.isJson ? 'pretty' : 'raw')
+    setBodyMode(autoPrettify && bodyShape.isJson && !bodyShape.jsonDeferred ? 'pretty' : 'raw')
     setTab('body')
-  }, [autoPrettify, bodyShape.isJson, result])
+  }, [autoPrettify, bodyShape.isJson, bodyShape.jsonDeferred, result])
 
   const canDownload = Boolean(result && (result.body || result.bodyB64))
   const redirectLocation = result?.error === 'cross_origin_redirect'

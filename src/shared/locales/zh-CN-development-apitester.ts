@@ -254,6 +254,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.json_filter_invalid": "这个路径无法解析。支持点号键、[0]、[\"key\"] 与 [*]。",
   "development.apitester.json_filter_no_match": "响应中没有与该路径匹配的内容。",
   "development.apitester.json_filter_placeholder": "$.data.items[0].id",
+  "development.apitester.json_parsing": "正在解析大 JSON…",
   "development.apitester.key_name": "参数名",
   "development.apitester.key_name_label": "Key 名",
   "development.apitester.key_value": "参数值",

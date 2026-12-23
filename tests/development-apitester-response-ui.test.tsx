@@ -200,6 +200,28 @@ describe('ResponsePanel', () => {
     expect(container.textContent).not.toContain(t('development.apitester.json_filter_invalid'))
   })
 
+  it('opens oversized JSON in RAW and parses it only after Pretty is requested', async () => {
+    const body = JSON.stringify({
+      items: Array.from({ length: 20000 }, (_, index) => ({ id: index, note: 'large-response-entry' })),
+    })
+    expect(body.length).toBeGreaterThan(512 * 1024)
+    const container = renderPanel(response({ body, contentType: 'application/json', sizeBytes: body.length }))
+
+    expect(container.querySelector('[data-mode="raw"]')).not.toBeNull()
+    expect(container.querySelector('[data-mode="pretty"]')).toBeNull()
+
+    click(buttonByText(container, t('development.apitester.pretty')))
+    expect(container.textContent).toContain(t('development.apitester.json_parsing'))
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(container.querySelector('[data-mode="pretty"]')).not.toBeNull()
+    expect(container.textContent).toContain('$')
+    expect(container.textContent).toContain('items')
+    expect(container.textContent).not.toContain(t('development.apitester.json_parsing'))
+  })
+
   it('falls back to RAW for JSON when autoPrettify is off', () => {
     const container = renderPanel(response({ body: '{"alpha":1}' }), { autoPrettify: false })
 

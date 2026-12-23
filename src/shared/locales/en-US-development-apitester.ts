@@ -254,6 +254,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.json_filter_invalid": "That path cannot be read. Use dotted keys, [0], [\"key\"] or [*].",
   "development.apitester.json_filter_no_match": "Nothing in this response matches that path.",
   "development.apitester.json_filter_placeholder": "$.data.items[0].id",
+  "development.apitester.json_parsing": "Parsing large JSON…",
   "development.apitester.key_name": "Key",
   "development.apitester.key_name_label": "Key name",
   "development.apitester.key_value": "Value",
