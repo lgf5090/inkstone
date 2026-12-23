@@ -5,7 +5,7 @@ import { t } from '../../../lib/i18n'
 import { useBreakpoint, useDebounced } from '../../../lib/hooks'
 import { copyText } from '../../../lib/clipboard'
 import { Button } from '../../../components/primitives'
-import { Drawer, confirm } from '../../../components/overlay'
+import { Drawer, Modal, confirm } from '../../../components/overlay'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { useUi } from '../../../store/ui'
 import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, recordUsage, retryJob, updateAsset } from './api'
@@ -63,6 +63,8 @@ export function IconsApp() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const requestId = useRef(0)
   const detailRequest = useRef(0)
@@ -80,6 +82,12 @@ export function IconsApp() {
   const marqueeStart = useRef<{ x: number; y: number; moved: boolean } | null>(null)
 
   const debouncedQuery = useDebounced(browse.q, 260)
+  const closeDetail = useCallback(() => {
+    detailRequest.current += 1
+    setDetail(null)
+    setDetailSource(null)
+    setDetailBusy('')
+  }, [])
   const applyBootstrap = useCallback((next: IconBootstrap) => {
     setBootstrap(next)
     setSettings(next.settings)
@@ -90,6 +98,10 @@ export function IconsApp() {
   useEffect(() => {
     writeBrowseState(browse)
   }, [browse])
+
+  useEffect(() => {
+    setActiveIndex((current) => items.length ? Math.min(Math.max(current, 0), items.length - 1) : -1)
+  }, [items.length])
 
   const load = useCallback(async (reset: boolean) => {
     const id = ++requestId.current
@@ -422,6 +434,50 @@ export function IconsApp() {
               ? t('development.icons.sidebar.recent')
               : t('development.icons.sidebar.uncategorized')
 
+  useEffect(() => {
+    const handler = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT' || target?.isContentEditable) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.key === 'Escape') {
+        if (helpOpen) { setHelpOpen(false); return }
+        if (detail || detailBusy) { closeDetail(); event.preventDefault() }
+        return
+      }
+      if (event.key === '?') { event.preventDefault(); setHelpOpen(true); return }
+      if (detail || uploadOpen || settingsOpen || tagOpen || collectionOpen || convertOpen || importOpen || exportOpen || statsOpen || filterOpen || batchDialog || helpOpen) return
+      const activeItem = activeIndex >= 0 ? items[activeIndex] : undefined
+      const focusAt = (index: number): void => {
+        const next = Math.max(0, Math.min(items.length - 1, index))
+        setActiveIndex(next)
+        const item = items[next]
+        if (!item) return
+        const row = browse.view === 'grid' ? Math.floor(next / cols) : next
+        const element = document.querySelector<HTMLElement>(`[data-icon-card="${item.id}"] button, [data-icon-row="${item.id}"] button`)
+        if (element) {
+          element.focus({ preventScroll: true })
+          element.scrollIntoView({ block: 'nearest' })
+        } else if (scrollRef.current) {
+          scrollRef.current.scrollTop = Math.max(0, row * rowStride - viewportHeight / 2)
+        }
+      }
+      if (event.key === 'j' || event.key === 'ArrowDown') { event.preventDefault(); focusAt(activeIndex < 0 ? 0 : activeIndex + (browse.view === 'grid' ? cols : 1)); return }
+      if (event.key === 'k' || event.key === 'ArrowUp') { event.preventDefault(); focusAt(activeIndex < 0 ? 0 : activeIndex - (browse.view === 'grid' ? cols : 1)); return }
+      if (event.key === 'ArrowRight' && browse.view === 'grid') { event.preventDefault(); focusAt(activeIndex < 0 ? 0 : activeIndex + 1); return }
+      if (event.key === 'ArrowLeft' && browse.view === 'grid') { event.preventDefault(); focusAt(activeIndex < 0 ? 0 : activeIndex - 1); return }
+      if (!activeItem) return
+      if (event.key === 'Enter') { event.preventDefault(); void openDetail(activeItem); return }
+      if (event.key === ' ') { event.preventDefault(); toggleSelect(activeItem.id, !selection.has(activeItem.id)); return }
+      if (event.key.toLowerCase() === 'c') { event.preventDefault(); void copyIcon(activeItem); return }
+      if (event.key.toLowerCase() === 'd') { event.preventDefault(); triggerDownload(activeItem.rawUrl, `${activeItem.name}.${activeItem.format}`); void markUsed(activeItem.id, 'download'); return }
+      if (event.key.toLowerCase() === 'f') { event.preventDefault(); void toggleFavorite(activeItem); return }
+      if (event.key.toLowerCase() === 'p') { event.preventDefault(); void togglePinned(activeItem); return }
+      if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); if (selection.size) void batch('delete'); else void batch('delete', {}, [activeItem.id]) }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [activeIndex, batch, browse.view, closeDetail, collectionOpen, cols, convertOpen, copyIcon, detail, detailBusy, exportOpen, filterOpen, helpOpen, importOpen, items, markUsed, openDetail, rowStride, selection, settingsOpen, statsOpen, tagOpen, toggleFavorite, togglePinned, toggleSelect, uploadOpen, viewportHeight, batchDialog])
+
   const startMarquee = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0 || event.target !== event.currentTarget || browse.view !== 'grid') return
     const rect = gridRef.current?.getBoundingClientRect()
@@ -436,12 +492,13 @@ export function IconsApp() {
 
   useEffect(() => {
     if (!marqueeActive) return
-    const onMove = (event: PointerEvent): void => {
+    let pointer: { clientX: number; clientY: number } | null = null
+    const apply = (): void => {
       const start = marqueeStart.current
       const rect = gridRef.current?.getBoundingClientRect()
-      if (!start || !rect) return
-      const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
-      const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+      if (!start || !rect || !pointer) return
+      const x = Math.max(0, Math.min(rect.width, pointer.clientX - rect.left))
+      const y = Math.max(0, Math.min(rect.height, pointer.clientY - rect.top))
       if (Math.abs(x - start.x) > 4 || Math.abs(y - start.y) > 4) start.moved = true
       setMarquee({ x1: start.x, y1: start.y, x2: x, y2: y })
       if (!start.moved) return
@@ -464,6 +521,26 @@ export function IconsApp() {
       }
       setSelection(next)
     }
+    const onMove = (event: PointerEvent): void => {
+      pointer = { clientX: event.clientX, clientY: event.clientY }
+      apply()
+    }
+    const scroller = scrollRef.current
+    let frame = 0
+    const tick = (): void => {
+      if (scroller && pointer && marqueeStart.current) {
+        const bounds = scroller.getBoundingClientRect()
+        const margin = 36
+        let delta = 0
+        if (pointer.clientY < bounds.top + margin) delta = -Math.min(20, Math.max(4, Math.ceil((bounds.top + margin - pointer.clientY) / 3)))
+        else if (pointer.clientY > bounds.bottom - margin) delta = Math.min(20, Math.max(4, Math.ceil((pointer.clientY - (bounds.bottom - margin)) / 3)))
+        if (delta) {
+          scroller.scrollTop += delta
+          apply()
+        }
+      }
+      frame = window.requestAnimationFrame(tick)
+    }
     const onUp = (): void => {
       if (!marqueeStart.current?.moved) setSelection(new Set())
       marqueeStart.current = null
@@ -472,7 +549,9 @@ export function IconsApp() {
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    frame = window.requestAnimationFrame(tick)
     return () => {
+      window.cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
@@ -524,6 +603,7 @@ export function IconsApp() {
           onBatchMove={() => setBatchDialog('move')}
           onBatchTag={() => setBatchDialog('tag')}
           onStats={() => setStatsOpen(true)}
+          onHelp={() => setHelpOpen(true)}
         />
 
         {overQuota && usage && (
@@ -757,7 +837,7 @@ export function IconsApp() {
         source={detailSource}
         collections={bootstrap?.collections ?? []}
         tags={bootstrap?.tags ?? []}
-        onClose={() => { detailRequest.current += 1; setDetail(null); setDetailSource(null) }}
+        onClose={closeDetail}
         onFavorite={(entry) => void toggleFavorite(entry)}
         onPin={(entry) => void togglePinned(entry)}
         onDelete={(entry) => void remove(entry)}
@@ -805,6 +885,27 @@ export function IconsApp() {
         assetIds={selection.size ? [...selection] : items.slice(0, 20).map((item) => item.id)}
         usingSelection={selection.size > 0}
       />
+      <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title={t('development.icons.shortcut.title')} width={460}>
+        <div className="space-y-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          {[
+            ['/', 'development.icons.shortcut.search'],
+            ['J / K · ↑ / ↓', 'development.icons.shortcut.move'],
+            ['Enter', 'development.icons.shortcut.open'],
+            ['Space', 'development.icons.shortcut.select'],
+            ['C', 'development.icons.shortcut.copy'],
+            ['D', 'development.icons.shortcut.download'],
+            ['F', 'development.icons.shortcut.favorite'],
+            ['P', 'development.icons.shortcut.pin'],
+            ['Delete', 'development.icons.shortcut.delete'],
+            ['Esc', 'development.icons.shortcut.close'],
+          ].map(([keys, label]) => (
+            <div key={keys} className="flex items-center justify-between gap-3">
+              <span>{t(label as never)}</span>
+              <kbd className="rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[length:var(--text-11)] text-[var(--text-primary)]">{keys}</kbd>
+            </div>
+          ))}
+        </div>
+      </Modal>
       <JobStrip jobs={jobs} onCancel={async (id) => { browserAbort.current?.abort(); await cancelJob(id); await refreshJobs() }} onRetry={async (id) => {
         try {
           const job = jobs.find((entry) => entry.id === id)

@@ -8,6 +8,7 @@ import {
   FolderInput,
   Grid3x3,
   Images,
+  Keyboard,
   List,
   Menu,
   Pin,
@@ -74,6 +75,7 @@ export interface ToolbarProps {
   onBatchMove: () => void
   onBatchTag: () => void
   onStats: () => void
+  onHelp: () => void
 }
 
 /**
@@ -108,6 +110,7 @@ export function Toolbar({
   onBatchMove,
   onBatchTag,
   onStats,
+  onHelp,
 }: ToolbarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
   const activeCount = activeFilterCount(state)
@@ -297,6 +300,9 @@ export function Toolbar({
             <IconButton label={t('development.icons.toolbar.refresh')} size="sm" className="h-7 w-7" onClick={onRefresh}>
               <RefreshCw size={13} className={cn(loading && 'animate-spin motion-reduce:animate-none')} />
             </IconButton>
+          </Tooltip>
+          <Tooltip label={t('development.icons.toolbar.shortcuts')}>
+            <IconButton label={t('development.icons.toolbar.shortcuts')} size="sm" className="h-7 w-7" onClick={onHelp}><Keyboard size={13} /></IconButton>
           </Tooltip>
           <Tooltip label={t('development.icons.toolbar.settings')}>
             <IconButton label={t('development.icons.toolbar.settings')} size="sm" className="h-7 w-7" onClick={onSettings}><Settings2 size={13} /></IconButton>

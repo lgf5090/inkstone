@@ -275,8 +275,8 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
     }
   }, [runBrowser, toast])
 
-  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin' | 'move' | 'tag', extra: { collectionId?: string | null; tagIds?: string[] } = {}) => {
-    const ids = [...selection]
+  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin' | 'move' | 'tag', extra: { collectionId?: string | null; tagIds?: string[] } = {}, idsOverride?: string[]) => {
+    const ids = idsOverride ?? [...selection]
     if (!ids.length) return
     if (action === 'delete' && !(await confirm({ title: t('development.icons.common.delete_title'), description: t('development.icons.common.delete_description'), tone: 'danger' }))) return
     try {
