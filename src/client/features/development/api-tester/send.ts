@@ -104,8 +104,74 @@ export function applyEnvironmentChanges(
 /** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */
 let historyFailureNotified = false
 
-/** Header names whose value is a credential, so a history row keeps the name and drops the secret. */
-const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'x-api-key', 'x-auth-token', 'proxy-authorization'])
+/**
+ * Name fragments that mark a header, query parameter or form field as carrying a credential.
+ *
+ * A fixed list only catches the spellings the author thought of: `X-Token`, `x-access-token`,
+ * `x-session-id` or `x-amz-security-token` carry secrets just as much as `Authorization` does. The
+ * boundaries keep ordinary names such as `monkey` or `design` out of the match.
+ */
+const SENSITIVE_NAME_PATTERN = /(^|[-_])(auth|authorization|token|secret|password|passwd|pwd|session|signature|sig|credential|key|apikey|api[-_]key|cookie)([-_]|$)/i
+
+/** What a redacted query value is replaced with; the key stays so a restored request says what to fill in. */
+const REDACTED_VALUE = '••••'
+
+/** Names that match the pattern but describe a credential's shape rather than its value. */
+const NON_SECRET_NAMES = new Set(['token_type'])
+
+function isSensitiveName(name: string): boolean {
+  const normalized = name.trim().toLowerCase()
+  return !NON_SECRET_NAMES.has(normalized) && SENSITIVE_NAME_PATTERN.test(normalized)
+}
+
+/** Blanks credential-looking values in an `a=1&b=2` list without touching the pairs around them. */
+function redactPairs(query: string): { value: string; changed: boolean } {
+  let changed = false
+  const parts = query.split('&').map((part) => {
+    const separator = part.indexOf('=')
+    if (separator <= 0) return part
+    const rawKey = part.slice(0, separator)
+    let key = rawKey
+    try {
+      key = decodeURIComponent(rawKey.replace(/\+/g, ' '))
+    } catch {
+      // A key that is not valid percent-encoding is compared as written.
+    }
+    if (!isSensitiveName(key)) return part
+    changed = true
+    return `${rawKey}=${REDACTED_VALUE}`
+  })
+  return { value: parts.join('&'), changed }
+}
+
+/**
+ * Blanks credential-looking query values in a URL while keeping the rest of it byte for byte.
+ *
+ * Leaving the query to `URLSearchParams` would re-encode the pairs nobody asked to change, so the
+ * pairs are walked in place: `?token=abc&page=2` becomes `?token=••••&page=2`, and a fragment that
+ * carries its own `k=v` list (implicit-flow tokens land there) is redacted the same way.
+ */
+export function redactUrl(raw: string): string {
+  if (!raw) return raw
+  const hashIndex = raw.indexOf('#')
+  const beforeHash = hashIndex >= 0 ? raw.slice(0, hashIndex) : raw
+  let hash = hashIndex >= 0 ? raw.slice(hashIndex) : ''
+  const queryIndex = beforeHash.indexOf('?')
+  let base = beforeHash
+  if (queryIndex >= 0) {
+    const result = redactPairs(beforeHash.slice(queryIndex + 1))
+    if (result.changed) base = `${beforeHash.slice(0, queryIndex)}?${result.value}`
+  }
+  if (hash.length > 1 && hash.includes('=')) {
+    const fragment = hash.slice(1)
+    const separator = fragment.indexOf('?')
+    const prefix = separator >= 0 ? fragment.slice(0, separator + 1) : ''
+    const rest = separator >= 0 ? fragment.slice(separator + 1) : fragment
+    const result = redactPairs(rest)
+    if (result.changed) hash = `#${prefix}${result.value}`
+  }
+  return `${base}${hash}`
+}
 
 /**
  * Strips every credential out of a request before it becomes a history row.
@@ -119,11 +185,16 @@ function redactRequest(request: HttpRequestConfig): HttpRequestConfig {
   const auth = request.auth
   return {
     ...request,
+    url: redactUrl(request.url),
     headers: request.headers.map((header) => (
-      CREDENTIAL_HEADERS.has(header.key.trim().toLowerCase()) ? { ...header, value: '' } : { ...header }
+      isSensitiveName(header.key) ? { ...header, value: '' } : { ...header }
     )),
-    params: request.params.map((param) => ({ ...param })),
-    formFields: request.formFields.map((field) => ({ ...field })),
+    params: request.params.map((param) => (
+      isSensitiveName(param.key) ? { ...param, value: '' } : { ...param }
+    )),
+    formFields: request.formFields.map((field) => (
+      isSensitiveName(field.key) ? { ...field, value: '' } : { ...field }
+    )),
     auth: {
       ...auth,
       token: '',
@@ -147,7 +218,7 @@ function historyEntry(
     ts: Date.now(),
     kind,
     method: request.method,
-    url: request.url,
+    url: redactUrl(request.url),
     name: node.name,
     status: result.status,
     durationMs: result.durationMs,
