@@ -3,7 +3,7 @@ import { Camera, ChevronLeft, ChevronRight, Code2, Columns3, Filter, Loader2, Pl
 import type { ParsedTable, TableSortRule } from '@shared/development/database/types'
 import { MAX_QUERY_BYTES, MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
-import { t, type MessageKey } from '../../../lib/i18n'
+import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input } from '../../../components/form'
 import { Drawer, Menu, Modal } from '../../../components/overlay'
@@ -18,11 +18,11 @@ import { ExportPanel } from './ExportPanel'
 import { AggregatePanel } from './AggregatePanel'
 import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver } from './drivers'
-import { buildWhere } from './filter-ops'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import type { FilterCondition } from './types'
+import type { CellEditControl } from './grid-enhancements'
 import { FilterDialog, ReferenceRowsDialog, TooltipIcon } from './DataTableDialogs'
-import { OPERATORS, type ReferenceRequest } from './DataTableDialogs'
+import { operatorLabelKey, type ReferenceRequest } from './DataTableDialogs'
 
 import type { Dispatch, SetStateAction, RefObject, JSX } from 'react'
 import type { StreamTableRowsResult } from './table-export'
@@ -61,13 +61,19 @@ export interface DataTableViewProps {
   hiddenColumns: Set<number>;
   refreshSeconds: number;
   lastRefreshAt: Date | null;
-  String: StringConstructor;
   setRefreshSeconds: Dispatch<SetStateAction<number>>;
-  Number: NumberConstructor;
   total: number | null;
+  countError: string | null;
+  countLoading: boolean;
+  retryCount: () => Promise<void>;
+  submitSearch: () => Promise<void>;
+  applyPageSize: (nextSize: number) => Promise<void>;
   goPage: (next: number) => void;
   totalPages: number;
   hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreCursor: () => Promise<void>;
+  canLoadMoreCursor: boolean;
   search: string;
   setSearch: Dispatch<SetStateAction<string>>;
   searchTimer: RefObject<ReturnType<typeof setTimeout> | null>;
@@ -76,6 +82,8 @@ export interface DataTableViewProps {
   loadAfterDiscard: (targetPage: number, targetPageSize: number, targetSort: TableSortRule[], targetWhere?: { sql: string; params: unknown[]; } | null, skipCount?: boolean) => Promise<void>;
   textSearchColumns: string[];
   applyFilters: (next: FilterCondition[]) => Promise<void>;
+  setQuickFilter: (column: string, value: string) => void;
+  quickFilters: Record<string, string>;
   loadError: string | null;
   mutationConflict: string | null;
   setMutationConflict: Dispatch<SetStateAction<string | null>>;
@@ -88,11 +96,14 @@ export interface DataTableViewProps {
   openProfile: (columnIndex: number) => void;
   openColumnReferences: (columnIndex: number) => void;
   setHiddenColumns: Dispatch<SetStateAction<Set<number>>>;
-  Set: SetConstructor;
   setSelectedRows: Dispatch<SetStateAction<Set<number>>>;
   detailRow: number | null;
   setDetailRow: Dispatch<SetStateAction<number | null>>;
   editInputType: (column: number) => "date" | "time" | "datetime-local" | undefined;
+  editControl: CellEditControl | null;
+  fkOptions: string[];
+  onEditCommitValue: (value: string) => void;
+  onPasteMatrix: (row: number, col: number, matrix: string[][]) => void;
   editing: { row: number; col: number; } | null;
   startEdit: (row: number, column: number) => void;
   editValue: string;
@@ -170,21 +181,24 @@ export function DataTableView({
   hiddenColumns,
   refreshSeconds,
   lastRefreshAt,
-  String,
   setRefreshSeconds,
-  Number,
   total,
+  countError,
+  countLoading,
+  retryCount,
+  submitSearch,
+  applyPageSize,
   goPage,
   totalPages,
   hasMore,
+  loadingMore,
+  loadMoreCursor,
+  canLoadMoreCursor,
   search,
   setSearch,
-  searchTimer,
-  discardEditsIfConfirmed,
-  setDebouncedSearch,
-  loadAfterDiscard,
-  textSearchColumns,
   applyFilters,
+  setQuickFilter,
+  quickFilters,
   loadError,
   mutationConflict,
   setMutationConflict,
@@ -197,11 +211,14 @@ export function DataTableView({
   openProfile,
   openColumnReferences,
   setHiddenColumns,
-  Set,
   setSelectedRows,
   detailRow,
   setDetailRow,
   editInputType,
+  editControl,
+  fkOptions,
+  onEditCommitValue,
+  onPasteMatrix,
   editing,
   startEdit,
   editValue,
@@ -245,113 +262,80 @@ export function DataTableView({
   PAGE_SIZES,
 }: DataTableViewProps) {
   return (<div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
-        <TooltipIcon
-          label={t('development.database.table.refresh')}
-          onClick={() => void reload(page, pageSize, sort, where)}
-        >
-          {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-        </TooltipIcon>
-        <Button variant="secondary" size="sm" onClick={() => setFilterOpen(true)}>
-          <Filter size={14} className={filters.length > 0 ? 'text-[var(--accent)]' : undefined} />
-          {t('development.database.table.filter')}
-          {filters.length > 0 && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] text-[var(--accent)]">{filters.length}</span>}
-        </Button>
-        {editable && (
-          <>
-            <Button size="sm" onClick={() => openInsert()}><Plus size={14} />{t('development.database.table.insert_row')}</Button>
-            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
-              <Upload size={14} />
-              {t('development.database.import.button')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => setGenerateOpen(true)}>
-              <Wand2 size={14} />
-              {t('development.database.generate.button')}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void deleteSelected()} disabled={selectedRows.size === 0}>
-              <Trash2 size={14} />
-              {t('development.database.table.delete')}
-              {selectedRows.size > 0 ? ` ${selectedRows.size}` : ''}
-            </Button>
-            {dirtyCount > 0 && (
-              <>
-                <Button size="sm" onClick={() => void commitChanges()}>
-                  <Save size={14} />
-                  {t('development.database.table.commit', { count: dirtyCount })}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => { clearDirty(); setEditing(null) }}>
-                  <Undo2 size={14} />
-                  {t('development.database.table.discard')}
-                </Button>
-              </>
-            )}
-          </>
-        )}
-        <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} maskSensitive={maskSensitive} streamTable={streamTable} />
-        <AggregatePanel columns={visibleColumns} rows={visible.rows} selectedRows={selectedRows} />
-        <Button variant="secondary" size="sm" aria-label={t('development.database.snapshot.grid')} onClick={() => void snapshotGrid()}>
-          <Camera size={14} />
-          <span className="hidden xl:inline">{t('development.database.snapshot.grid')}</span>
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setSqlOpen((value) => !value)} aria-pressed={sqlOpen} aria-label={t('development.database.grid.show_sql')}>
-          <Code2 size={14} />
-          <span className="hidden xl:inline">{t('development.database.grid.show_sql')}</span>
-        </Button>
-        <Button ref={columnsAnchor} variant="secondary" size="sm" onClick={() => setColumnsOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={columnsOpen} aria-label={t('development.database.table.columns')}>
-          <Columns3 size={14} />
-          <span className="hidden xl:inline">{t('development.database.table.columns')}</span>
-          {hiddenColumns.size > 0 && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] text-[var(--accent)]">{hiddenColumns.size}</span>}
-        </Button>
-        {refreshSeconds > 0 && lastRefreshAt && (
-          <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-            {t('development.database.table.refreshed_at', { time: lastRefreshAt.toLocaleTimeString(undefined, { hour12: false }) })}
-          </span>
-        )}
-        <SelectMenu
-          label={t('development.database.table.auto_refresh')}
-          value={String(refreshSeconds)}
-          options={[0, 5, 15, 30, 60].map((seconds) => ({ value: String(seconds), label: seconds === 0 ? t('development.database.table.auto_refresh_off') : t('development.database.table.refresh_every', { seconds }) }))}
-          onChange={(value) => setRefreshSeconds(Number(value))}
-          className="w-28"
-          size="sm"
-        />
-        <div className="flex-1" />
-        <div className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          {truncated && (
-            <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
-              {t('development.database.query.truncated', { rows: MAX_QUERY_ROWS, size: MAX_QUERY_BYTES / (1024 * 1024) })}
+      <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1.5">
+        <div role="group" aria-label={t('development.database.table.toolbar_data')} className="flex shrink-0 items-center gap-1">
+          <TooltipIcon
+            label={t('development.database.table.refresh')}
+            onClick={() => void reload(page, pageSize, sort, where)}
+          >
+            {loading ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          </TooltipIcon>
+          <Button variant="secondary" size="sm" onClick={() => setFilterOpen(true)}>
+            <Filter size={14} className={filters.length > 0 ? 'text-[var(--accent)]' : undefined} />
+            {t('development.database.table.filter')}
+            {filters.length > 0 && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] text-[var(--accent)]">{filters.length}</span>}
+          </Button>
+          {editable && (
+            <>
+              <Button size="sm" onClick={() => openInsert()}><Plus size={14} />{t('development.database.table.insert_row')}</Button>
+              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload size={14} />
+                {t('development.database.import.button')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setGenerateOpen(true)}>
+                <Wand2 size={14} />
+                {t('development.database.generate.button')}
+              </Button>
+              <Button variant="ghost" size="sm" className="text-[var(--danger)] hover:text-[var(--danger)]" onClick={() => void deleteSelected()} disabled={selectedRows.size === 0}>
+                <Trash2 size={14} />
+                {t('development.database.table.delete')}
+                {selectedRows.size > 0 ? ` ${selectedRows.size}` : ''}
+              </Button>
+              {dirtyCount > 0 && (
+                <>
+                  <Button size="sm" onClick={() => void commitChanges()}>
+                    <Save size={14} />
+                    {t('development.database.table.commit', { count: dirtyCount })}
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => { clearDirty(); setEditing(null) }}>
+                    <Undo2 size={14} />
+                    {t('development.database.table.discard')}
+                  </Button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" />
+        <div role="group" aria-label={t('development.database.table.toolbar_view')} className="flex shrink-0 items-center gap-1">
+          <ExportPanel columns={visibleColumns} rows={visible.rows} tableName={table.name} selectedRows={selectedRows} truncated={truncated} maskSensitive={maskSensitive} streamTable={streamTable} />
+          <AggregatePanel columns={visibleColumns} rows={visible.rows} selectedRows={selectedRows} />
+          <Button variant="ghost" size="sm" aria-label={t('development.database.snapshot.grid')} onClick={() => void snapshotGrid()}>
+            <Camera size={14} />
+            <span className="hidden xl:inline">{t('development.database.snapshot.grid')}</span>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setSqlOpen((value) => !value)} aria-pressed={sqlOpen} aria-label={t('development.database.grid.show_sql')}>
+            <Code2 size={14} />
+            <span className="hidden xl:inline">{t('development.database.grid.show_sql')}</span>
+          </Button>
+          <Button ref={columnsAnchor} variant="ghost" size="sm" onClick={() => setColumnsOpen((value) => !value)} aria-haspopup="dialog" aria-expanded={columnsOpen} aria-label={t('development.database.table.columns')}>
+            <Columns3 size={14} />
+            <span className="hidden xl:inline">{t('development.database.table.columns')}</span>
+            {hiddenColumns.size > 0 && <span className="rounded bg-[var(--accent-soft)] px-1 text-[length:var(--text-11)] text-[var(--accent)]">{hiddenColumns.size}</span>}
+          </Button>
+          {refreshSeconds > 0 && lastRefreshAt && (
+            <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('development.database.table.refreshed_at', { time: lastRefreshAt.toLocaleTimeString(undefined, { hour12: false }) })}
             </span>
           )}
-          <span className="hidden sm:inline">{total === null ? t('development.database.table.total_unknown') : t('development.database.table.total_rows', { count: total })}</span>
           <SelectMenu
-            label={t('development.database.table.page_size')}
-            value={String(pageSize)}
-            options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}/${t('development.database.table.page')}` }))}
-            onChange={(value) => void reload(0, Number(value), sort, where)}
-            className="w-24"
+            label={t('development.database.table.auto_refresh')}
+            value={String(refreshSeconds)}
+            options={[0, 5, 15, 30, 60].map((seconds) => ({ value: String(seconds), label: seconds === 0 ? t('development.database.table.auto_refresh_off') : t('development.database.table.refresh_every', { seconds }) }))}
+            onChange={(value) => setRefreshSeconds(Number(value))}
+            className="w-28"
             size="sm"
           />
-          <IconButton label={t('development.database.table.prev_page')} size="sm" disabled={page <= 0 || loading} onClick={() => goPage(page - 1)}>
-            <ChevronLeft size={14} />
-          </IconButton>
-          <span className="tabular-nums">
-            {totalPages > 0
-              ? `${page + 1}/${totalPages}`
-              : hasMore ? `${page + 1}/?` : `${page + 1}/${page + 1}`}
-          </span>
-          {page >= 100 && (
-            <span className="shrink-0 text-[var(--warning)]" title={t('development.database.table.deep_page_hint', { page: page + 1 })}>
-              {'OFFSET'}
-            </span>
-          )}
-          <IconButton
-            label={t('development.database.table.next_page')}
-            size="sm"
-            disabled={loading || (total !== null ? page >= totalPages - 1 : !hasMore)}
-            onClick={() => goPage(page + 1)}
-          >
-            <ChevronRight size={14} />
-          </IconButton>
         </div>
       </div>
 
@@ -364,12 +348,7 @@ export function DataTableView({
             onKeyDown={(event) => {
               if (isImeComposing(event)) return
               if (isEnterKey(event)) {
-                if (searchTimer.current) clearTimeout(searchTimer.current)
-                void (async () => {
-                  if (!(await discardEditsIfConfirmed())) return
-                  setDebouncedSearch(search)
-                  await loadAfterDiscard(0, pageSize, sort, buildWhere(filters, search, textSearchColumns))
-                })()
+                void submitSearch()
               }
               if (event.key === 'Escape') setSearch('')
             }}
@@ -389,7 +368,7 @@ export function DataTableView({
           {filters.map((filter) => (
             <span key={filter.id} className="flex items-center gap-1 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)]">
               <span className="font-medium">{filter.column}</span>
-              <span className="opacity-70">{t(OPERATORS.find((entry) => entry.value === filter.op)?.labelKey as MessageKey)}</span>
+              <span className="opacity-70">{t(operatorLabelKey(filter.op))}</span>
               <span className="text-[var(--text-tertiary)]">{filter.op === 'isNull' || filter.op === 'notNull' ? '' : filter.value}</span>
               <button type="button" onClick={() => {
                 const next = filters.filter((entry) => entry.id !== filter.id)
@@ -399,6 +378,17 @@ export function DataTableView({
               </button>
             </span>
           ))}
+        </div>
+      )}
+
+      {total === null && (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)]/30 bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-11)] text-[var(--warning)]">
+          <span className="min-w-0 flex-1 truncate" title={countError ?? undefined}>
+            {countError ? t('development.database.table.count_failed', { message: countError }) : t('development.database.table.total_unknown')}
+          </span>
+          <Button variant="secondary" size="sm" loading={countLoading} onClick={() => void retryCount()}>
+            {t('development.database.table.retry_count')}
+          </Button>
         </div>
       )}
 
@@ -449,6 +439,11 @@ export function DataTableView({
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.double_click_edit')}
             editInputType={editInputType}
+            editControl={editControl}
+            fkOptions={fkOptions}
+            onEditCommitValue={onEditCommitValue}
+            quickFilters={quickFilters}
+            onQuickFilterChange={setQuickFilter}
             editable
             editing={editing}
             onEdit={startEdit}
@@ -457,6 +452,7 @@ export function DataTableView({
             onEditCommit={commitEdit}
             onEditCancel={() => setEditing(null)}
             onCellContextMenu={(row, col, x, y) => setContextMenu({ row, col, x, y })}
+            onPasteMatrix={onPasteMatrix}
             maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
@@ -481,6 +477,8 @@ export function DataTableView({
             selectedRow={detailRow}
             onRowClick={(index) => setDetailRow(index)}
             rowKeyHint={t('development.database.table.readonly_hint')}
+            quickFilters={quickFilters}
+            onQuickFilterChange={setQuickFilter}
             maskSensitive={maskSensitive}
             {...(gridKey ? { layoutKey: gridKey } : {})}
           />
@@ -505,6 +503,56 @@ export function DataTableView({
             />
           </Drawer>
         )}
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+        {truncated && (
+          <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[length:var(--text-11)] text-[var(--warning)]">
+            {t('development.database.query.truncated', { rows: MAX_QUERY_ROWS, size: MAX_QUERY_BYTES / (1024 * 1024) })}
+          </span>
+        )}
+        <span className="mr-auto">{total === null ? t('development.database.table.total_unknown') : t('development.database.table.total_rows', { count: total })}</span>
+        {hasMore && (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={loadingMore}
+            disabled={!canLoadMoreCursor && !loadingMore}
+            title={!canLoadMoreCursor ? t('development.database.table.load_more_hint') : undefined}
+            onClick={() => void loadMoreCursor()}
+          >
+            {t('development.database.table.load_more')}
+          </Button>
+        )}
+        <SelectMenu
+          label={t('development.database.table.page_size')}
+          value={String(pageSize)}
+          options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}/${t('development.database.table.page')}` }))}
+          onChange={(value) => void applyPageSize(Number(value))}
+          className="w-24"
+          size="sm"
+        />
+        <IconButton label={t('development.database.table.prev_page')} size="sm" disabled={page <= 0 || loading} onClick={() => goPage(page - 1)}>
+          <ChevronLeft size={14} />
+        </IconButton>
+        <span className="tabular-nums">
+          {totalPages > 0
+            ? `${page + 1}/${totalPages}`
+            : hasMore ? `${page + 1}/?` : `${page + 1}/${page + 1}`}
+        </span>
+        {page >= 100 && (
+          <span className="shrink-0 text-[var(--warning)]" title={t('development.database.table.deep_page_hint', { page: page + 1 })}>
+            {'OFFSET'}
+          </span>
+        )}
+        <IconButton
+          label={t('development.database.table.next_page')}
+          size="sm"
+          disabled={loading || (total !== null ? page >= totalPages - 1 : !hasMore)}
+          onClick={() => goPage(page + 1)}
+        >
+          <ChevronRight size={14} />
+        </IconButton>
       </div>
 
       <ToolbarPanel open={columnsOpen} onClose={() => setColumnsOpen(false)} anchor={columnsAnchor} label={t('development.database.table.columns')} width={260}>

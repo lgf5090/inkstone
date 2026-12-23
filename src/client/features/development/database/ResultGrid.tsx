@@ -1,15 +1,17 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, ChevronsUpDown, EyeOff, Link2, ListFilter, Pin, PinOff, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY, type TableSortRule } from '@shared/development/database/types'
 import { cn } from '../../../lib/cn'
-import { isImeComposing, isEnterKey } from '../../../lib/ime'
+import { isImeComposing } from '../../../lib/ime'
 import { t } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
-import { Input } from '../../../components/form'
 import { Menu } from '../../../components/overlay'
 import { toMarkdown } from './export-utils'
+import { estimateColumnWidth, parseClipboardMatrix, type CellEditControl } from './grid-enhancements'
+import { GridEditCell } from './GridEditCell'
+import { GridQuickFilterCell } from './GridQuickFilterCell'
 import { isSensitiveColumn, maskValue } from './sensitive-columns'
 import {
   GRID_DEFAULT_COLUMN_WIDTH,
@@ -40,6 +42,11 @@ export interface ResultGridProps {
   onProfileColumn?: (columnIndex: number) => void
   onViewReferences?: (columnIndex: number) => void
   editInputType?: (columnIndex: number) => 'date' | 'time' | 'datetime-local' | undefined
+  editControl?: CellEditControl | null
+  fkOptions?: string[]
+  onEditCommitValue?: (value: string) => void
+  quickFilters?: Record<string, string>
+  onQuickFilterChange?: (column: string, value: string) => void
   hiddenColumns?: Set<number>
   onToggleColumn?: (columnIndex: number) => void
   selectedRows?: Set<number>
@@ -56,6 +63,7 @@ export interface ResultGridProps {
   onEditCommit?: () => void
   onEditCancel?: () => void
   onCellContextMenu?: (row: number, col: number, x: number, y: number) => void
+  onPasteMatrix?: (row: number, col: number, matrix: string[][]) => void
   /** Stable key (connection + table) used to persist column widths and pinned columns. */
   layoutKey?: string
   /** Masks password/token style columns; editing still works on the real value. */
@@ -67,12 +75,14 @@ interface BlobValue {
   [INKSTONE_BLOB_KEY]: string
 }
 
-function blobSize(value: BlobValue): number {
-  try {
-    return Math.floor((value[INKSTONE_BLOB_KEY].length * 3) / 4)
-  } catch {
-    return 0
-  }
+function blobSize(encoded: unknown): number | null {
+  if (typeof encoded !== 'string') return null
+  if (encoded.length === 0) return 0
+  if (encoded.length % 4 === 1) return null
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return null
+  if (encoded.includes('=') && encoded.length % 4 !== 0) return null
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding)
 }
 
 export function renderCellValue(value: unknown): { text: string; className?: string; title?: string } {
@@ -85,7 +95,9 @@ export function renderCellValue(value: unknown): { text: string; className?: str
     return { text: `[BLOB ${value.byteLength} bytes]`, className: 'text-[var(--text-tertiary)]' }
   }
   if (value && typeof value === 'object' && INKSTONE_BLOB_KEY in value) {
-    return { text: `[BLOB ${blobSize(value as BlobValue)} bytes]`, className: 'text-[var(--text-tertiary)]' }
+    const size = blobSize((value as BlobValue)[INKSTONE_BLOB_KEY])
+    const text = size === null ? '[BLOB]' : `[BLOB ${size} bytes]`
+    return { text, className: 'text-[var(--text-tertiary)]' }
   }
   if (typeof value === 'object') {
     const text = JSON.stringify(value)
@@ -105,6 +117,11 @@ export const ResultGrid = memo(function ResultGrid({
   onProfileColumn,
   onViewReferences,
   editInputType,
+  editControl,
+  fkOptions,
+  onEditCommitValue,
+  quickFilters,
+  onQuickFilterChange,
   hiddenColumns,
   onToggleColumn,
   selectedRows,
@@ -121,12 +138,13 @@ export const ResultGrid = memo(function ResultGrid({
   onEditCommit,
   onEditCancel,
   onCellContextMenu,
+  onPasteMatrix,
   layoutKey,
   maskSensitive = false,
   className,
 }: ResultGridProps) {
   const viewport = useRef<HTMLDivElement>(null)
-  const editInput = useRef<HTMLInputElement>(null)
+  const editInput = useRef<HTMLInputElement | HTMLSelectElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(600)
@@ -332,6 +350,21 @@ export const ResultGrid = memo(function ResultGrid({
     }
   }
 
+  const handlePaste = (event: ReactClipboardEvent<HTMLTableElement>) => {
+    if (!editable || !onPasteMatrix || !focusTarget) return
+    if ((event.target as HTMLElement).closest('input, textarea')) return
+    const text = event.clipboardData.getData('text/plain')
+    if (!text) return
+    event.preventDefault()
+    onPasteMatrix(focusTarget.row, visibleColumns[focusTarget.vcol]!, parseClipboardMatrix(text))
+  }
+
+  const autoFitColumn = (column: number) => {
+    const values = rows.map((row) => row[column])
+    const next = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, estimateColumnWidth(columns[column] ?? '', values)))
+    setWidths((previous) => ({ ...previous, [column]: next }))
+  }
+
   const toggleRow = (index: number, event: MouseEvent) => {
     if (!onSelectionChange) return
     const next = new Set(selectedRows ?? [])
@@ -499,6 +532,8 @@ export const ResultGrid = memo(function ResultGrid({
   ] : []
 
   const tableColumns = visibleColumns.length + 1
+  const showQuickFilter = Boolean(onQuickFilterChange)
+  const filterRowOffset = showQuickFilter ? 1 : 0
 
   return (
     <div className={cn('relative h-full min-h-0', className)}>
@@ -513,13 +548,14 @@ export const ResultGrid = memo(function ResultGrid({
         <table
           role="grid"
           aria-label={t('development.database.grid.label')}
-          aria-rowcount={rows.length + 1}
+          aria-rowcount={rows.length + 1 + filterRowOffset}
           aria-colcount={tableColumns}
           data-result-column-count={columns.length}
           data-column-virtualization-recommended={columns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
           data-column-virtualization={visibleColumns.length > RESULT_GRID_COLUMN_BUDGET ? 'true' : undefined}
           aria-multiselectable={onSelectionChange ? true : undefined}
           onKeyDown={onGridKeyDown}
+          onPaste={handlePaste}
           className="table-fixed border-collapse text-[length:var(--text-12)]"
           style={{ width: columnLayout.totalWidth, minWidth: columnLayout.totalWidth }}
         >
@@ -604,12 +640,39 @@ export const ResultGrid = memo(function ResultGrid({
                       aria-valuetext={`${width}px`}
                       className="absolute right-0 top-0 z-30 h-full w-1.5 cursor-col-resize hover:bg-[var(--accent)]/40 focus-visible:bg-[var(--accent)] focus-visible:outline-none"
                       onPointerDown={(event) => resize(event, column)}
+                      onDoubleClick={(event) => { event.stopPropagation(); autoFitColumn(column) }}
                       onKeyDown={(event) => resizeWithKeyboard(event, column)}
                     />
                   </th>
                 )
               })}
             </tr>
+            {showQuickFilter && (
+              <tr role="row" data-quick-filter-row="true">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-30 border-b border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-1"
+                  style={{ width: ROW_NUMBER_WIDTH, minWidth: ROW_NUMBER_WIDTH, maxWidth: ROW_NUMBER_WIDTH }}
+                >
+                  <ListFilter size={11} className="mx-auto text-[var(--text-quaternary)]" aria-hidden="true" />
+                </th>
+                {renderedColumns.map((entry) => {
+                  if (entry.kind === 'spacer') {
+                    return <th key={`filter-${entry.key}`} aria-hidden="true" style={{ width: entry.width, minWidth: entry.width, maxWidth: entry.width }} />
+                  }
+                  const name = columns[entry.column]!
+                  return (
+                    <GridQuickFilterCell
+                      key={`filter-${name}-${entry.column}`}
+                      column={name}
+                      value={quickFilters?.[name] ?? ''}
+                      pinnedLeft={pinned.has(entry.column) ? pinnedLeft.get(entry.column) ?? null : null}
+                      onApply={onQuickFilterChange!}
+                    />
+                  )
+                })}
+              </tr>
+            )}
           </thead>
           <tbody>
             <tr aria-hidden="true" style={{ height: start * ROW_HEIGHT }}>
@@ -623,7 +686,7 @@ export const ResultGrid = memo(function ResultGrid({
                 <tr
                   key={index}
                   role="row"
-                  aria-rowindex={index + 2}
+                  aria-rowindex={index + 2 + filterRowOffset}
                   aria-selected={selected}
                   onClick={(event) => {
                     if (event.shiftKey || event.ctrlKey || event.metaKey) {
@@ -673,23 +736,19 @@ export const ResultGrid = memo(function ResultGrid({
                           className={cn('p-0', isPinned && 'sticky z-[var(--z-sticky)]')}
                           style={isPinned ? { left: pinnedLeft.get(column), background: 'var(--bg-base)' } : undefined}
                         >
-                          <Input
-                            ref={editInput}
-                            type={editInputType?.(column) ?? 'text'}
+                          <GridEditCell
+                            inputRef={editInput}
+                            column={columns[column] ?? ''}
                             value={editValue ?? ''}
-                            onChange={(event) => onEditValueChange?.(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (isImeComposing(event)) return
-                              if (isEnterKey(event)) {
-                                event.stopPropagation()
-                                onEditCommit?.()
-                              } else if (event.key === 'Escape') {
-                                event.stopPropagation()
-                                onEditCancel?.()
-                              }
+                            inputType={editInputType?.(column)}
+                            control={editControl ?? null}
+                            fkOptions={fkOptions ?? []}
+                            onChange={(value) => onEditValueChange?.(value)}
+                            onCommit={(value) => {
+                              if (value !== undefined && onEditCommitValue) onEditCommitValue(value)
+                              else onEditCommit?.()
                             }}
-                            onClick={(event) => event.stopPropagation()}
-                            className="h-[32px] rounded-none border-2 border-[var(--accent)] px-1.5 text-[length:var(--text-12)]"
+                            onCancel={() => onEditCancel?.()}
                           />
                         </td>
                       )
@@ -727,7 +786,7 @@ export const ResultGrid = memo(function ResultGrid({
           </tbody>
         </table>
         {rows.length === 0 && (
-          <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-1 py-8 text-[var(--text-tertiary)]">
+          <div className={cn('pointer-events-none absolute inset-x-0 flex flex-col items-center gap-1 py-8 text-[var(--text-tertiary)]', showQuickFilter ? 'top-16' : 'top-10')}>
             <span className="text-[length:var(--text-13)]">{t('development.database.grid.no_data')}</span>
             {rowKeyHint && <span className="text-[length:var(--text-11)] opacity-70">{rowKeyHint}</span>}
           </div>

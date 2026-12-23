@@ -3,7 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS } from '../src/worker/development/database/schema'
 import {
+  cleanupAllExpiredExports,
   cleanupExpiredExports,
+  clearExports,
   deleteExportObject,
   exportContentDisposition,
   exportKey,
@@ -171,6 +173,38 @@ describe('export cleanup', () => {
     expect(await findExport(db, USER, 'expired-0')).toBeNull()
     expect(await findExport(db, USER, 'expired-99')).toBeNull()
     expect(bucket.objects.has(firstKey)).toBe(false)
+  })
+
+  it('sweeps expired exports for every owner in a scheduled pass', async () => {
+    const now = Date.now()
+    const expiredAt = now - EXPORT_TTL_MS - 1_000
+    for (const [userId, id, createdAt] of [['user-a', 'old-a', expiredAt], ['user-b', 'old-b', expiredAt], ['user-b', 'fresh-b', now]] as const) {
+      const key = exportKey('txt', userId, id)
+      await bucket.put(key, id)
+      await insertExport(db, userId, { id, filename: `${id}.txt`, format: 'txt', r2Key: key, size: id.length, createdAt })
+    }
+
+    expect(await cleanupAllExpiredExports(env)).toBe(2)
+    expect(await findExport(db, 'user-a', 'old-a')).toBeNull()
+    expect(await findExport(db, 'user-b', 'old-b')).toBeNull()
+    expect(await findExport(db, 'user-b', 'fresh-b')).not.toBeNull()
+    expect(bucket.objects.has(exportKey('txt', 'user-b', 'fresh-b'))).toBe(true)
+  })
+
+  it('clears every export of one owner without touching another owner', async () => {
+    for (const [userId, id] of [['user-a', 'a-1'], ['user-a', 'a-2'], ['user-b', 'b-1']] as const) {
+      const key = exportKey('csv', userId, id)
+      await bucket.put(key, id)
+      await insertExport(db, userId, { id, filename: `${id}.csv`, format: 'csv', r2Key: key, size: id.length, createdAt: Date.now() })
+    }
+
+    expect(await clearExports(env, db, 'user-a')).toBe(2)
+
+    expect(await findExport(db, 'user-a', 'a-1')).toBeNull()
+    expect(await findExport(db, 'user-a', 'a-2')).toBeNull()
+    expect(bucket.objects.has(exportKey('csv', 'user-a', 'a-1'))).toBe(false)
+    expect(await findExport(db, 'user-b', 'b-1')).not.toBeNull()
+    expect(bucket.objects.has(exportKey('csv', 'user-b', 'b-1'))).toBe(true)
   })
 })
 

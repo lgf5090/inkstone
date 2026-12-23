@@ -202,22 +202,50 @@ describe('SchemaEditor tabs', () => {
   })
 
   it('previews table deletion and blocks it when a view depends on the table', async () => {
-    const independent = mount()
+    const independent = mount(ORDERS)
     click(t('development.database.schema.drop_table'), independent.container)
     await settle()
-    expect(document.body.textContent).toContain('DROP TABLE "users";')
+    expect(document.body.textContent).toContain('DROP TABLE "orders";')
     expect(independent.query).not.toHaveBeenCalled()
     expect(independent.transaction).not.toHaveBeenCalled()
     click(t('development.database.common.cancel'), document.body.querySelector<HTMLElement>('[role="dialog"]')!)
 
     const model = schema()
-    model.views = [{ name: 'user_view', sql: 'CREATE VIEW user_view AS SELECT id FROM users' }]
-    const dependent = mount(USERS, 'sqlite', model)
+    model.views = [{ name: 'order_view', sql: 'CREATE VIEW order_view AS SELECT id FROM orders' }]
+    const dependent = mount(ORDERS, 'sqlite', model)
     click(t('development.database.schema.drop_table'), dependent.container)
     await settle()
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
     expect(dependent.query).not.toHaveBeenCalled()
     expect(dependent.transaction).not.toHaveBeenCalled()
+  })
+
+  it('blocks deleting a table referenced by another table foreign key', async () => {
+    const referenced = mount(USERS)
+    click(t('development.database.schema.drop_table'), referenced.container)
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('DROP TABLE "users";')
+    expect(referenced.query).not.toHaveBeenCalled()
+    expect(referenced.transaction).not.toHaveBeenCalled()
+  })
+
+  it('saves a view renamed with only a letter case change without reporting a duplicate', async () => {
+    const model = schema()
+    model.views = [{ name: 'OrderView', sql: 'CREATE VIEW OrderView AS SELECT id FROM orders' }]
+    const { container } = mount(ORDERS, 'sqlite', model)
+    click(t('development.database.app.sql_definition'), container)
+    click(t('development.database.editor.edit_named', { name: 'OrderView' }), container)
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    const textarea = dialog.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t('development.database.app.sql_definition')}"]`)!
+    typeIntoTextarea(textarea, 'CREATE VIEW orderview AS SELECT id FROM orders')
+    click(t('development.database.common.save'), dialog)
+    await settle()
+
+    const preview = document.body.querySelector<HTMLElement>('[role="dialog"]')
+    expect(document.body.textContent).not.toContain(t('development.database.diagram.name_exists'))
+    expect(preview?.textContent ?? '').toContain('DROP VIEW "OrderView";')
+    expect(preview?.textContent ?? '').toContain('CREATE VIEW orderview')
   })
 
   it('adds a unique constraint and rebuilds the table', async () => {

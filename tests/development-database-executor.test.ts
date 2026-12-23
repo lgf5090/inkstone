@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   queries: [] as Array<{ sql: string; params: unknown[] }>,
   fail: false,
   truncated: false,
+  production: false,
 }))
 
 vi.mock('../src/worker/development/database/query', async (importOriginal) => {
@@ -21,6 +22,14 @@ vi.mock('../src/worker/development/database/query', async (importOriginal) => {
 
 vi.mock('../src/worker/development/database/store', () => ({
   listConnections: async () => [{ id: '0123456789abcdefghjkmnpqrs', name: 'One', type: 'd1', d1DatabaseName: 'db' }],
+  findConnection: async () => ({
+    id: '0123456789abcdefghjkmnpqrs',
+    name: 'One',
+    type: 'd1',
+    production: state.production,
+    readOnly: false,
+    unlockedUntil: 0,
+  }),
 }))
 
 vi.mock('../src/worker/assistant/tools', () => ({
@@ -38,6 +47,7 @@ beforeEach(() => {
   state.queries = []
   state.fail = false
   state.truncated = false
+  state.production = false
 })
 
 describe('database tool executor', () => {
@@ -109,6 +119,38 @@ describe('database tool executor', () => {
     await executeDatabaseTool(env, 'u1', 'run_query', {
       connectionId: '0123456789abcdefghjkmnpqrs',
       sql: 'select * from t',
+    })
+    expect(state.queries).toHaveLength(2)
+  })
+
+  it('refuses agent writes to production connections with a localized terminal error while allowing reads', async () => {
+    state.production = true
+    const connectionId = '0123456789abcdefghjkmnpqrs'
+
+    const zh = await executeDatabaseTool(env, 'u1', 'run_query', {
+      connectionId,
+      sql: 'update t set v = 1 where id = 1',
+      confirm: true,
+    }).catch((error: unknown) => error)
+    expect(zh).toMatchObject({ name: 'DatabaseToolTerminalError', code: 'database_production_readonly_for_agent' })
+    expect((zh as Error).message).toMatch(/生产连接不允许/)
+    expect(state.queries).toHaveLength(0)
+
+    const en = await executeDatabaseTool(env, 'u1', 'run_query', {
+      connectionId,
+      sql: 'update t set v = 1 where id = 1',
+      confirm: true,
+    }, 'en-US').catch((error: unknown) => error)
+    expect((en as Error).message).toMatch(/cannot write to a production connection/)
+
+    await executeDatabaseTool(env, 'u1', 'run_query', { connectionId, sql: 'select * from t' })
+    expect(state.queries).toHaveLength(1)
+
+    state.production = false
+    await executeDatabaseTool(env, 'u1', 'run_query', {
+      connectionId,
+      sql: 'update t set v = 1 where id = 1',
+      confirm: true,
     })
     expect(state.queries).toHaveLength(2)
   })

@@ -5,7 +5,7 @@ import { MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { Button } from '../../../components/primitives'
-import { Segmented } from '../../../components/form'
+import { Checkbox, Segmented } from '../../../components/form'
 import { Modal, confirm } from '../../../components/overlay'
 import { SelectMenu } from '../../../components/select-menu'
 import { useUi } from '../../../store/ui'
@@ -15,6 +15,7 @@ import { loadSchema } from './schema-utils'
 import { parseCreateTableDefinitions } from './schema-parse'
 import { diffSchemas, objectDiffStatements, schemaStatements, type TableShape } from './schema-diff'
 import { diffRows, type DataDiffResult } from './data-diff'
+import { objectDiffEntries, type SchemaObjectShapes } from './schema-diff'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { downloadTextFile } from './export-utils'
 
@@ -25,6 +26,7 @@ interface CompareContext {
   target: CompareTarget
   mode: Mode
   table: string | null
+  extraTables: string[]
   keys: string[]
 }
 
@@ -38,6 +40,8 @@ function matchesContext(result: CompareResult, context: CompareContext): boolean
   return sameTarget(result.target, context.target)
     && result.mode === context.mode
     && result.table === context.table
+    && result.extraTables.length === context.extraTables.length
+    && result.extraTables.every((name, index) => name === context.extraTables[index])
     && result.keys.length === context.keys.length
     && result.keys.every((key, index) => key === context.keys[index])
 }
@@ -59,6 +63,10 @@ function shapesOf(schema: SchemaModel): TableShape[] {
   })
 }
 
+function emptyDiff(): DataDiffResult {
+  return { inserts: [], updates: [], deletes: [], unchanged: 0 }
+}
+
 async function readDataDiff(
   sourceDriver: StudioDriver,
   targetDriver: StudioDriver,
@@ -72,21 +80,75 @@ async function readDataDiff(
   if (!isCurrent()) return null
   const targetRows = await targetDriver.query(rowSql)
   if (!isCurrent()) return null
-  const truncated = Boolean(
-    sourceRows.truncated
-    || targetRows.truncated
-    || sourceRows.rows.length > MAX_QUERY_ROWS
-    || targetRows.rows.length > MAX_QUERY_ROWS,
-  )
-  const diff = diffRows({
+  const sourceOverflow = Boolean(sourceRows.truncated || sourceRows.rows.length > MAX_QUERY_ROWS)
+  const targetOverflow = Boolean(targetRows.truncated || targetRows.rows.length > MAX_QUERY_ROWS)
+  if (!sourceOverflow && !targetOverflow) {
+    const diff = diffRows({
+      table,
+      keyColumns: keys,
+      sourceColumns: sourceRows.columns,
+      sourceRows: sourceRows.rows,
+      targetColumns: targetRows.columns,
+      targetRows: targetRows.rows,
+    })
+    return { diff, truncated: false }
+  }
+  const probeDiff = diffRows({
     table,
     keyColumns: keys,
     sourceColumns: sourceRows.columns,
-    sourceRows: sourceRows.rows,
+    sourceRows: sourceRows.rows.slice(0, MAX_QUERY_ROWS),
     targetColumns: targetRows.columns,
-    targetRows: targetRows.rows,
-  }, { allowDeletes: !truncated })
-  return { diff, truncated }
+    targetRows: targetRows.rows.slice(0, MAX_QUERY_ROWS),
+  }, { allowDeletes: false })
+  const chunkEligible = sourceRows.rows.length > MAX_QUERY_ROWS
+    || targetRows.rows.length > MAX_QUERY_ROWS
+    || (sourceRows.truncated && sourceRows.rows.length >= MAX_QUERY_ROWS)
+    || (targetRows.truncated && targetRows.rows.length >= MAX_QUERY_ROWS)
+  if (!chunkEligible) return { diff: probeDiff, truncated: true }
+  const chunkPage = MAX_QUERY_ROWS
+  const maxPages = 50
+  const combined = emptyDiff()
+  try {
+    let offset = 0
+    for (let page = 0; page < maxPages; page += 1) {
+      const sql = `SELECT * FROM ${quoteIdent(table)} ORDER BY ${orderBy} LIMIT ${chunkPage} OFFSET ${offset}`
+      const sourcePage = await sourceDriver.query(sql)
+      if (!isCurrent()) return null
+      const targetPage = await targetDriver.query(sql)
+      if (!isCurrent()) return null
+      if (sourcePage.rows.length > chunkPage || targetPage.rows.length > chunkPage) throw new Error('Page exceeds requested limit')
+      if (sourcePage.rows.length === 0 && targetPage.rows.length === 0) return { diff: combined, truncated: false }
+      const chunk = diffRows({
+        table,
+        keyColumns: keys,
+        sourceColumns: sourcePage.columns,
+        sourceRows: sourcePage.rows,
+        targetColumns: targetPage.columns,
+        targetRows: targetPage.rows,
+      })
+      combined.inserts.push(...chunk.inserts)
+      combined.updates.push(...chunk.updates)
+      combined.deletes.push(...chunk.deletes)
+      combined.unchanged = (combined.unchanged ?? 0) + (chunk.unchanged ?? 0)
+      const sourceDone = sourcePage.rows.length < chunkPage && !sourcePage.truncated
+      const targetDone = targetPage.rows.length < chunkPage && !targetPage.truncated
+      if (sourcePage.truncated || targetPage.truncated) {
+        return { diff: { ...combined, deletes: [] }, truncated: true }
+      }
+      if (sourceDone && targetDone) return { diff: combined, truncated: false }
+      offset += chunkPage
+    }
+    return { diff: { ...combined, deletes: [] }, truncated: true }
+  } catch {
+    // Chunked reads can fail against inconsistent snapshots; keep the safe capped probe instead.
+    return { diff: probeDiff, truncated: true }
+  }
+}
+
+function compareReportHtml(summary: string, statements: string[]): string {
+  const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Compare report</title>\n<style>body{font-family:system-ui,sans-serif;margin:16px}pre{background:#f2f4f7;padding:12px;overflow:auto;font-size:12px}</style>\n</head>\n<body>\n<h1>Database compare report</h1>\n<p>${escape(summary)}</p>\n<pre>${escape(statements.join('\n'))}</pre>\n</body>\n</html>\n`
 }
 
 function sameStatements(left: string[], right: string[]): boolean {
@@ -116,6 +178,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
   const [mode, setMode] = useState<Mode>('schema')
   const [targetId, setTargetId] = useState('')
   const [tableName, setTableName] = useState('')
+  const [extraTables, setExtraTables] = useState<string[]>([])
   const [keys, setKeys] = useState<string[]>([])
   const [running, setRunning] = useState(false)
   const [applying, setApplying] = useState(false)
@@ -140,6 +203,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
     target: targetIdentity,
     mode,
     table: mode === 'data' ? table?.name ?? null : null,
+    extraTables: mode === 'data' ? extraTables : [],
     keys: mode === 'data' ? [...effectiveKeys] : [],
   } : null
   const currentContextRef = useRef(currentContext)
@@ -192,6 +256,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
       target: targetIdentity,
       mode,
       table: mode === 'data' ? table?.name ?? null : null,
+      extraTables: mode === 'data' ? extraTables : [],
       keys: mode === 'data' ? [...effectiveKeys] : [],
     }
     operationRef.current = 'compare'
@@ -209,6 +274,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
         const diffs = diffSchemas(shapesOf(sourceSchema), shapesOf(targetSchema))
         const statements = schemaStatements(diffs, shapesOf(sourceSchema))
         statements.push(...objectDiffStatements(sourceSchema, targetSchema))
+        const objectChanges = objectDiffEntries(sourceSchema as SchemaObjectShapes, targetSchema as SchemaObjectShapes)
         const missing = diffs.filter((diff) => diff.missingInTarget).length
         const added = diffs.reduce((total, diff) => total + diff.addedColumns.length, 0)
         const changed = diffs.filter((diff) => diff.typeChanges.length > 0 || diff.removedColumns.length > 0 || diff.constraintChanges.length > 0).length
@@ -217,7 +283,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
           ...context,
           keys: [...context.keys],
           statements,
-          summary: t('development.database.compare.schema_summary', { missing, added, changed }),
+          summary: t('development.database.compare.schema_summary', { missing, added, changed, objects: objectChanges.length }),
           ...(manual ? { manual: true } : {}),
         })
       } else {
@@ -225,14 +291,36 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
           onError(t('development.database.compare.need_key'))
           return
         }
-        const data = await readDataDiff(sourceDriver, targetDriver, table.name, context.keys, () => requestSequenceRef.current === sequence)
-        if (!data || requestSequenceRef.current !== sequence) return
+        const total: DataDiffResult = emptyDiff()
+        let truncated = false
+        let compared = 0
+        for (const name of [table.name, ...context.extraTables]) {
+          const tableKeys = context.keys.length > 0 ? context.keys : sourceSchema.tables.find((entry) => entry.name === name)?.columns.filter((column) => column.pk).map((column) => column.name) ?? []
+          if (tableKeys.length === 0) {
+            onError(t('development.database.compare.need_key'))
+            return
+          }
+          const data = await readDataDiff(sourceDriver, targetDriver, name, tableKeys, () => requestSequenceRef.current === sequence)
+          if (!data || requestSequenceRef.current !== sequence) return
+          compared += 1
+          truncated = truncated || data.truncated
+          total.inserts.push(...data.diff.inserts)
+          total.updates.push(...data.diff.updates)
+          total.deletes.push(...data.diff.deletes)
+          total.unchanged = (total.unchanged ?? 0) + (data.diff.unchanged ?? 0)
+        }
         setResult({
           ...context,
           keys: [...context.keys],
-          statements: [...data.diff.inserts, ...data.diff.updates, ...data.diff.deletes],
-          summary: t('development.database.compare.data_summary', { inserts: data.diff.inserts.length, updates: data.diff.updates.length, deletes: data.diff.deletes.length }),
-          ...(data.truncated ? { truncated: true } : {}),
+          statements: [...total.inserts, ...total.updates, ...total.deletes],
+          summary: t('development.database.compare.data_summary', {
+            inserts: total.inserts.length,
+            updates: total.updates.length,
+            deletes: total.deletes.length,
+            unchanged: total.unchanged ?? 0,
+            tables: compared,
+          }),
+          ...(truncated ? { truncated: true } : {}),
         })
       }
     } catch (error) {
@@ -313,13 +401,21 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
           requireRecompare()
           return
         }
-        const fresh = await readDataDiff(sourceDriver, targetDriver, currentResult.table, currentResult.keys, isCurrent)
-        if (!fresh) {
-          requireRecompare()
-          return
+        const freshTotal = emptyDiff()
+        let freshTruncated = false
+        for (const name of [currentResult.table, ...currentResult.extraTables]) {
+          const fresh = await readDataDiff(sourceDriver, targetDriver, name, currentResult.keys, isCurrent)
+          if (!fresh) {
+            requireRecompare()
+            return
+          }
+          freshTruncated = freshTruncated || fresh.truncated
+          freshTotal.inserts.push(...fresh.diff.inserts)
+          freshTotal.updates.push(...fresh.diff.updates)
+          freshTotal.deletes.push(...fresh.diff.deletes)
         }
-        const statements = [...fresh.diff.inserts, ...fresh.diff.updates, ...fresh.diff.deletes]
-        if (fresh.truncated || !sameStatements(statements, currentResult.statements)) {
+        const statements = [...freshTotal.inserts, ...freshTotal.updates, ...freshTotal.deletes]
+        if (freshTruncated || !sameStatements(statements, currentResult.statements)) {
           requireRecompare()
           return
         }
@@ -366,6 +462,10 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
               <Button variant="ghost" size="sm" onClick={() => downloadTextFile('compare.sql', `${result.statements.join('\n')}\n`, 'application/sql')} disabled={result.statements.length === 0}>
                 <Download size={13} />
                 {t('development.database.compare.download')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => downloadTextFile('compare-report.html', compareReportHtml(result.summary, result.statements), 'text/html')} disabled={result.statements.length === 0 && !result.summary}>
+                <Download size={13} />
+                {t('development.database.compare.download_html')}
               </Button>
               <Button size="sm" onClick={() => void apply()} disabled={busy || !resultMatchesCurrent || result.truncated || result.statements.length === 0}>
                 {applying ? <Loader2 size={13} className="animate-spin" /> : <GitCompare size={13} />}
@@ -443,6 +543,7 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
                 onChange={(value) => {
                   if (busy) return
                   setTableName(value)
+                  setExtraTables([])
                   setKeys([])
                   clearResult()
                 }}
@@ -472,6 +573,26 @@ export function CompareDialog({ open, sourceDriver, sourceLabel, sourceConnectio
                 ))}
               </div>
             </div>
+          </div>
+        )}
+        {mode === 'data' && sourceSchema.tables.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('development.database.compare.extra_tables')}>
+            <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.compare.extra_tables')}</span>
+            {sourceSchema.tables.filter((entry) => entry.name !== table?.name).map((entry) => (
+              <label key={entry.name} className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-secondary)]">
+                <Checkbox
+                  checked={extraTables.includes(entry.name)}
+                  disabled={busy}
+                  ariaLabel={entry.name}
+                  onChange={(checked) => {
+                    if (busy) return
+                    setExtraTables((current) => checked ? [...current, entry.name] : current.filter((name) => name !== entry.name))
+                    clearResult()
+                  }}
+                />
+                {entry.name}
+              </label>
+            ))}
           </div>
         )}
 

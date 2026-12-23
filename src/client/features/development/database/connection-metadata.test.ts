@@ -47,6 +47,15 @@ describe('connection metadata', () => {
     expect(readConnectionMetadata().c2).toBeUndefined()
   })
 
+  it('keeps a bounded health history for trend display', () => {
+    recordConnectionHealth('c4', { ok: true, latencyMs: 40 })
+    recordConnectionHealth('c4', { ok: false, latencyMs: null })
+    recordConnectionHealth('c4', { ok: true, latencyMs: 55 })
+    const history = readConnectionMetadata().c4?.health?.history ?? []
+    expect(history).toHaveLength(3)
+    expect(history.map((point) => point.ok)).toEqual([true, false, true])
+  })
+
   it('ignores malformed health entries', () => {
     localStorage.setItem('inkstone.development.database.connection-metadata.v1', JSON.stringify({
       c3: { group: 'prod', health: { ok: 'yes', at: 1 } },

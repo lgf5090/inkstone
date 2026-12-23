@@ -9,6 +9,7 @@ import { ApiError, errorLogContext } from '../../lib/errors'
 import {
   deleteExports,
   listExpiredExports,
+  listExports,
 } from './store'
 
 export const EXPORT_CONTENT_TYPES: Record<ExportFormat, string> = {
@@ -153,6 +154,37 @@ export async function cleanupExpiredExports(
     }
   }
   return result
+}
+
+export async function cleanupAllExpiredExports(env: Env): Promise<number> {
+  if (!env.FILES) return 0
+  const cutoff = Date.now() - EXPORT_TTL_MS
+  const result = await env.DB
+    .prepare('SELECT DISTINCT user_id FROM development_database_exports WHERE created_at < ?1 LIMIT 100')
+    .bind(cutoff)
+    .all<{ user_id: string }>()
+  let deleted = 0
+  for (const row of result.results ?? []) {
+    const cleaned = await cleanupExpiredExports(env, env.DB, row.user_id)
+    deleted += cleaned.deleted
+  }
+  return deleted
+}
+
+export async function clearExports(env: Env, db: D1Database, userId: string): Promise<number> {
+  const bucket = fileBucket(env)
+  const records = await listExports(db, userId, 200)
+  let deleted = 0
+  for (let offset = 0; offset < records.length; offset += EXPORT_DELETE_BATCH_SIZE) {
+    const batch = records.slice(offset, offset + EXPORT_DELETE_BATCH_SIZE)
+    await bucket.delete(batch.map((record) => record.r2Key))
+    deleted += await deleteExports(
+      db,
+      userId,
+      batch.map((record) => record.id),
+    )
+  }
+  return deleted
 }
 
 function sanitizeFilename(filename: string): string {

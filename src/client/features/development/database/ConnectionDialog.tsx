@@ -15,6 +15,7 @@ import { TursoPlatformPanel } from './TursoPlatformPanel'
 import { ConnectionD1PlatformPanel } from './ConnectionD1PlatformPanel'
 import type { ConnectionDialogProps, ConnectionType } from './connection-dialog-types'
 import { ConnectionSqliteSection } from './ConnectionSqliteSection'
+import { ConnectionImportDialog } from './ConnectionImportDialog'
 export function ConnectionDialog({
   open,
   onOpenChange,
@@ -778,6 +779,7 @@ export function ConnectionDialog({
             openFilePicker={openFilePicker}
           />
         )}
+        {!isEdit && <ConnectionImportDialog onSaved={onSaved} onError={onError} />}
         {type !== 'sqlite' && testResult && (
           <p
             role={testResult.ok ? 'status' : 'alert'}

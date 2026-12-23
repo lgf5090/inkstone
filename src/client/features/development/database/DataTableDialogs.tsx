@@ -11,7 +11,7 @@ import { ResultGrid } from './ResultGrid'
 import type { StudioDriver } from './drivers'
 import { loadForeignKeyReferenceRows, type ForeignKeyReferenceRows } from './row-ops'
 import type { FilterCondition, FilterOperator } from './types'
-export const OPERATORS: Array<{ value: FilterOperator; labelKey: string }> = [
+export const OPERATORS: Array<{ value: FilterOperator; labelKey: MessageKey }> = [
   { value: 'equals', labelKey: 'development.database.table.op_equals' },
   { value: 'notEquals', labelKey: 'development.database.table.op_not_equals' },
   { value: 'contains', labelKey: 'development.database.table.op_contains' },
@@ -24,6 +24,9 @@ export const OPERATORS: Array<{ value: FilterOperator; labelKey: string }> = [
   { value: 'isNull', labelKey: 'development.database.table.op_is_null' },
   { value: 'notNull', labelKey: 'development.database.table.op_not_null' },
 ]
+export function operatorLabelKey(op: FilterOperator): MessageKey {
+  return OPERATORS.find((entry) => entry.value === op)?.labelKey ?? 'development.database.table.op_equals'
+}
 export interface ReferenceRequest {
   column: string
   row: number | null
@@ -165,7 +168,7 @@ export function FilterDialog({
             <SelectMenu label={t('development.database.table.column')} value={column} options={columns.map((name) => ({ value: name, label: name }))} onChange={setColumn} />
           </Field>
           <Field label={t('development.database.table.condition')}>
-            <SelectMenu label={t('development.database.table.condition')} value={op} options={OPERATORS.map((entry) => ({ value: entry.value, label: t(entry.labelKey as MessageKey) }))} onChange={setOp} />
+            <SelectMenu label={t('development.database.table.condition')} value={op} options={OPERATORS.map((entry) => ({ value: entry.value, label: t(entry.labelKey) }))} onChange={setOp} />
           </Field>
         </div>
         {op !== 'isNull' && op !== 'notNull' && (
@@ -177,7 +180,7 @@ export function FilterDialog({
           <div className="flex flex-wrap gap-1">
             {filters.map((filter) => (
               <span key={filter.id} className="flex items-center gap-1 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)]">
-                {filter.column} {t(OPERATORS.find((entry) => entry.value === filter.op)?.labelKey as MessageKey)} {filter.value}
+                {filter.column} {t(operatorLabelKey(filter.op))} {filter.value}
                 <button type="button" onClick={() => onChange(filters.filter((entry) => entry.id !== filter.id))} aria-label={t('development.database.table.remove_filter')}>
                   <X size={10} />
                 </button>

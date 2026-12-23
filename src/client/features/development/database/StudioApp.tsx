@@ -30,10 +30,12 @@ import { useStudioDiscardConfirm } from './useStudioDiscardConfirm'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { downloadTextFile, toSchemaSql } from './export-utils'
 import { schemaToMarkdown } from './export-doc'
+import { schemaToHtml } from './export-doc-html'
 import { documentLabels } from './export-doc-labels'
 import { loadStudioLayout, saveStudioLayout, STUDIO_SIDEBAR_WIDTH } from './layout'
 import { clearStudioSession, loadStudioSession } from './session'
 import { readMaskPreference } from './sensitive-columns'
+import { useCloudPreferencesSync } from './cloud-preferences'
 import { saveGuards } from './guards'
 import type { StudioSelection, StudioTab } from './types'
 import { EMPTY_SCHEMA, ErdView, nextTabId, queryTab, sortConnections } from './studio-app-support'
@@ -41,6 +43,7 @@ import type { StudioTabState } from './studio-app-support'
 import { StudioAppView } from './StudioAppView'
 import { StudioMainRegion } from './StudioMainRegion'
 export function StudioApp() {
+  useCloudPreferencesSync()
   const studioId = useId()
   const breakpoint = useBreakpoint()
   const isSmall = breakpoint === 'mobile' || breakpoint === 'tablet'
@@ -52,7 +55,6 @@ export function StudioApp() {
   const [schema, setSchema] = useState<SchemaModel | null>(null)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   const [schemaLoading, setSchemaLoading] = useState(false)
-  const [diagramDirty, setDiagramDirty] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -137,7 +139,7 @@ export function StudioApp() {
     draftHandlerFor,
     queryStateHandlerFor,
     visitedTabIds,
-  } = useStudioDrafts({ selection, localDirty, sessionKeyRef, sessionRestoredRef })
+  } = useStudioDrafts({ selection, sessionKeyRef, sessionRestoredRef })
   const [editingConnection, setEditingConnection] = useState<DatabaseConnectionView | null>(null)
   const [sqlViewOpen, setSqlViewOpen] = useState<{ kind: 'view' | 'trigger'; name: string; sql: string } | null>(null)
   const [sqlDraft, setSqlDraft] = useState('')
@@ -358,8 +360,7 @@ export function StudioApp() {
   }, [selectionKey, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
 
 
-  const { confirmDiagramDiscard, confirmDiscardTab, confirmDiscardLocal } = useStudioDiscardConfirm({
-    diagramDirty,
+  const { confirmDiscardTab, confirmDiscardLocal } = useStudioDiscardConfirm({
     tabs,
     dirtyTabs,
     queryDraftsRef,
@@ -440,6 +441,11 @@ export function StudioApp() {
       `${base}.md`,
       schemaToMarkdown(schema, documentLabels(), { title: base }),
       'text/markdown',
+    )
+    downloadTextFile(
+      `${base}.html`,
+      schemaToHtml(schema, base),
+      'text/html',
     )
     notify(t('development.database.doc.export_done'), undefined, 'success')
   }
@@ -551,7 +557,6 @@ export function StudioApp() {
     cancelPendingDraft,
     clearQueryDraft,
     setTabDirty,
-    confirmDiagramDiscard,
     confirmDiscardTab,
   })
 
@@ -652,10 +657,7 @@ export function StudioApp() {
             connectionKey={connectionId}
             ensureWritable={ensureWritable}
             onApplyDdl={applyDiagramDdl}
-            onDirtyChange={(dirty) => {
-              setDiagramDirty(dirty)
-              setTabDirty(tab.id, dirty)
-            }}
+            onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
             remote={driver?.type !== 'sqlite'}
             onOpenData={openDataTab}
             onOpenSchema={openSchemaTab}
@@ -763,8 +765,8 @@ export function StudioApp() {
   }, [tabs])
 
   const main = (
-    <StudioMainRegion tabs={tabs} activeTabId={activeTabId} Boolean={Boolean} dirtyTabs={dirtyTabs} queryDrafts={queryDrafts} queryTabNumbers={queryTabNumbers} tabTitle={tabTitle} studioId={studioId} setActiveTabId={setActiveTabId} focusTab={focusTab} closeTab={closeTab} menuAnchor={menuAnchor} setMenuOpen={setMenuOpen} menuOpen={menuOpen} assistantDockOpen={assistantDockOpen} selection={selection} maskSensitive={maskSensitive} setMaskSensitive={setMaskSensitive} sessionReadOnly={sessionReadOnly} setSessionReadOnly={setSessionReadOnly} setShortcutsOpen={setShortcutsOpen} isSmall={isSmall} activeSaved={activeSaved} openQueryTab={openQueryTab} schema={schema} openTab={openTab} openToolsTab={openToolsTab} openErdTab={openErdTab} driver={driver} connections={connections} setTransferOpen={setTransferOpen} setCompareOpen={setCompareOpen} setEditingConnection={setEditingConnection} setDialogOpen={setDialogOpen} activeTab={activeTab} visitedTabIds={visitedTabIds} renderTabContent={renderTabContent} />
+    <StudioMainRegion tabs={tabs} activeTabId={activeTabId} dirtyTabs={dirtyTabs} queryDrafts={queryDrafts} queryTabNumbers={queryTabNumbers} tabTitle={tabTitle} studioId={studioId} setActiveTabId={setActiveTabId} focusTab={focusTab} closeTab={closeTab} menuAnchor={menuAnchor} setMenuOpen={setMenuOpen} menuOpen={menuOpen} assistantDockOpen={assistantDockOpen} selection={selection} maskSensitive={maskSensitive} setMaskSensitive={setMaskSensitive} sessionReadOnly={sessionReadOnly} setSessionReadOnly={setSessionReadOnly} setShortcutsOpen={setShortcutsOpen} isSmall={isSmall} activeSaved={activeSaved} openQueryTab={openQueryTab} schema={schema} openTab={openTab} openToolsTab={openToolsTab} openErdTab={openErdTab} driver={driver} connections={connections} setTransferOpen={setTransferOpen} setCompareOpen={setCompareOpen} setEditingConnection={setEditingConnection} setDialogOpen={setDialogOpen} activeTab={activeTab} visitedTabIds={visitedTabIds} renderTabContent={renderTabContent} />
   )
 
-  return <StudioAppView isSmall={isSmall} setMobileSidebarOpen={setMobileSidebarOpen} selection={selection} activeSaved={activeSaved} setEditingConnection={setEditingConnection} setDialogOpen={setDialogOpen} main={main} assistantDockOpen={assistantDockOpen} databaseContext={databaseContext} mobileSidebarOpen={mobileSidebarOpen} Math={Math} sidebarWidth={sidebarWidth} sidebar={sidebar} sidebarCollapsed={sidebarCollapsed} autoWidth={autoWidth} setSidebarWidth={setSidebarWidth} driver={driver} dumpOpen={dumpOpen} schema={schema} localFile={localFile} setDumpOpen={setDumpOpen} notifyError={notifyError} compareOpen={compareOpen} connections={connections} setCompareOpen={setCompareOpen} transferOpen={transferOpen} setTransferOpen={setTransferOpen} searchOpen={searchOpen} setSearchOpen={setSearchOpen} openDataTab={openDataTab} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} Boolean={Boolean} confirmDiscardLocal={confirmDiscardLocal} setSelection={setSelection} openSchemaTab={openSchemaTab} setSqlViewOpen={setSqlViewOpen} setSqlDraft={setSqlDraft} openQueryTab={openQueryTab} handleExportSchema={handleExportSchema} reloadSchema={reloadSchema} setShortcutsOpen={setShortcutsOpen} shortcutsOpen={shortcutsOpen} dialogOpen={dialogOpen} editingConnection={editingConnection} handleSaved={handleSaved} handleLocalFile={handleLocalFile} recentLocalFiles={recentLocalFiles} handleRecentLocal={handleRecentLocal} sqlViewOpen={sqlViewOpen} sqlDraft={sqlDraft} notify={notify} definitionSaving={definitionSaving} saveDefinition={saveDefinition} unlockAsk={unlockAsk} finishUnlock={finishUnlock} />;
+  return <StudioAppView isSmall={isSmall} setMobileSidebarOpen={setMobileSidebarOpen} selection={selection} activeSaved={activeSaved} setEditingConnection={setEditingConnection} setDialogOpen={setDialogOpen} main={main} assistantDockOpen={assistantDockOpen} databaseContext={databaseContext} mobileSidebarOpen={mobileSidebarOpen} sidebarWidth={sidebarWidth} sidebar={sidebar} sidebarCollapsed={sidebarCollapsed} autoWidth={autoWidth} setSidebarWidth={setSidebarWidth} driver={driver} dumpOpen={dumpOpen} schema={schema} localFile={localFile} setDumpOpen={setDumpOpen} notifyError={notifyError} compareOpen={compareOpen} connections={connections} setCompareOpen={setCompareOpen} transferOpen={transferOpen} setTransferOpen={setTransferOpen} searchOpen={searchOpen} setSearchOpen={setSearchOpen} openDataTab={openDataTab} paletteOpen={paletteOpen} setPaletteOpen={setPaletteOpen} confirmDiscardLocal={confirmDiscardLocal} setSelection={setSelection} openSchemaTab={openSchemaTab} setSqlViewOpen={setSqlViewOpen} setSqlDraft={setSqlDraft} openQueryTab={openQueryTab} handleExportSchema={handleExportSchema} reloadSchema={reloadSchema} setShortcutsOpen={setShortcutsOpen} shortcutsOpen={shortcutsOpen} dialogOpen={dialogOpen} editingConnection={editingConnection} handleSaved={handleSaved} handleLocalFile={handleLocalFile} recentLocalFiles={recentLocalFiles} handleRecentLocal={handleRecentLocal} sqlViewOpen={sqlViewOpen} sqlDraft={sqlDraft} notify={notify} definitionSaving={definitionSaving} saveDefinition={saveDefinition} unlockAsk={unlockAsk} finishUnlock={finishUnlock} />;
 }

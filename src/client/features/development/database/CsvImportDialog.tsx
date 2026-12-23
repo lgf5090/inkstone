@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Upload } from 'lucide-react'
 import { MAX_TRANSACTION_STATEMENTS, type ParsedTable } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
@@ -14,10 +14,9 @@ import {
   CsvParseError,
   MAX_CSV_ROWS,
   inferColumnType,
-  parseCsv,
-  readCsvFile,
   type ParsedCsv,
 } from './csv-parse'
+import { readImportFile, type ImportEncoding } from './import-formats'
 import { buildInsertStatements } from './transfer-ops'
 
 const MAX_IMPORT_ROWS = MAX_CSV_ROWS
@@ -51,12 +50,14 @@ export interface CsvImportDialogProps {
 }
 
 export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, onImported, onSchemaChanged, onError }: CsvImportDialogProps) {
-  const [text, setText] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [fileName, setFileName] = useState('')
-  const [fileSelected, setFileSelected] = useState(false)
+  const [parsed, setParsed] = useState<ParsedCsv | null>(null)
   const [fileFailure, setFileFailure] = useState<CsvFileIssue | null>(null)
   const [loadingFile, setLoadingFile] = useState(false)
   const [hasHeader, setHasHeader] = useState(true)
+  const [encoding, setEncoding] = useState<ImportEncoding>('auto')
+  const [delimiterChoice, setDelimiterChoice] = useState<'auto' | ',' | ';' | '\t'>('auto')
   const [nullText, setNullText] = useState('')
   const [mode, setMode] = useState<'existing' | 'new'>('existing')
   const [newName, setNewName] = useState('')
@@ -67,52 +68,59 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
   const fileInput = useRef<HTMLInputElement>(null)
   const cancelRef = useRef<AbortController | null>(null)
 
-  const parseState = useMemo<CsvParseState | null>(() => {
-    if (!fileSelected || fileFailure || loadingFile) return null
-    try {
-      const parsed = parseCsv(text, { hasHeader })
-      return parsed.headers.length === 0 || parsed.rows.length === 0
-        ? { state: 'empty' }
-        : { state: 'ready', parsed }
-    } catch (error) {
-      const issue = fileIssue(error)
-      return { state: issue.kind, message: issue.message }
-    }
-  }, [fileFailure, fileSelected, hasHeader, loadingFile, text])
-  const parsed = parseState?.state === 'ready' ? parseState.parsed : null
+  useEffect(() => {
+    if (!selectedFile) return
+    let active = true
+    setLoadingFile(true)
+    setFileFailure(null)
+    setParsed(null)
+    void readImportFile(selectedFile, {
+      hasHeader,
+      encoding,
+      ...(delimiterChoice === 'auto' ? {} : { delimiter: delimiterChoice }),
+    }).then((next) => {
+      if (!active) return
+      if (next.headers.length === 0 || next.rows.length === 0) setParsed(null)
+      else setParsed(next)
+    }).catch((error: unknown) => {
+      if (active) setFileFailure(fileIssue(error))
+    }).finally(() => {
+      if (active) setLoadingFile(false)
+    })
+    return () => { active = false }
+  }, [delimiterChoice, encoding, hasHeader, selectedFile])
+  const parseState = parsed
+    ? ({ state: 'ready', parsed } as CsvParseState)
+    : selectedFile && !loadingFile && !fileFailure
+      ? ({ state: 'empty' } as CsvParseState)
+      : null
 
   const targetColumns = table.columns.map((column) => column.name)
 
   const reset = () => {
-    setText('')
+    setSelectedFile(null)
+    setParsed(null)
     setFileName('')
-    setFileSelected(false)
     setFileFailure(null)
     setLoadingFile(false)
     setMapping([])
     setProgress(null)
     setCancelledMessage(null)
     setHasHeader(true)
+    setEncoding('auto')
+    setDelimiterChoice('auto')
     setNullText('')
     setMode('existing')
     setNewName('')
   }
 
-  const chooseFile = async (file: File | null) => {
+  const chooseFile = (file: File | null) => {
     if (!file) return
     setFileName(file.name)
-    setFileSelected(true)
     setFileFailure(null)
-    setLoadingFile(true)
-    setText('')
+    setParsed(null)
     setMapping([])
-    try {
-      setText(await readCsvFile(file))
-    } catch (error) {
-      setFileFailure(fileIssue(error))
-    } finally {
-      setLoadingFile(false)
-    }
+    setSelectedFile(file)
   }
 
   const effectiveMapping = useMemo(() => {
@@ -216,7 +224,7 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
             {t('development.database.import.choose_file')}
           </Button>
           <span className="min-w-0 flex-1 truncate text-[length:var(--text-11)] text-[var(--text-secondary)]">{fileName || t('development.database.import.no_file')}</span>
-          <input ref={fileInput} type="file" accept=".csv,.tsv,.txt" className="hidden" disabled={running || loadingFile} onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)} />
+          <input ref={fileInput} type="file" accept=".csv,.tsv,.txt,.json,.xlsx" className="hidden" disabled={running || loadingFile} onChange={(event) => chooseFile(event.target.files?.[0] ?? null)} />
         </div>
 
         {loadingFile && (
@@ -236,14 +244,40 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
         )}
 
         {!loadingFile && !fileFailure && parseState && parseState.state !== 'ready' && parseState.state !== 'empty' && (
-          <p role="alert" data-csv-state={parseState.state} className={`rounded-[var(--r-md)] border p-2 text-[length:var(--text-11)] leading-relaxed ${parseState.state === 'too-large' ? 'border-[var(--warning)]/30 bg-[var(--warning-soft)] text-[var(--warning)]' : 'border-[var(--danger)]/30 bg-[var(--danger-soft)] text-[var(--danger)]'}`}>
-            {parseState.message}
+          <p role="alert" data-csv-state={parseState.state} className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">
+            {'message' in parseState ? parseState.message : ''}
           </p>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
           <Checkbox checked={hasHeader} onChange={setHasHeader} ariaLabel={t('development.database.import.has_header')} />
           <span className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('development.database.import.has_header')}</span>
+          <SelectMenu
+            label={t('development.database.import.encoding')}
+            value={encoding}
+            options={[
+              { value: 'auto', label: t('development.database.import.encoding_auto') },
+              { value: 'utf-8', label: 'UTF-8' },
+              { value: 'utf-16le', label: 'UTF-16 LE' },
+              { value: 'gbk', label: 'GBK' },
+            ]}
+            onChange={(value) => setEncoding(value as ImportEncoding)}
+            width={130}
+            size="sm"
+          />
+          <SelectMenu
+            label={t('development.database.import.delimiter_choice')}
+            value={delimiterChoice}
+            options={[
+              { value: 'auto', label: t('development.database.import.delimiter_auto') },
+              { value: ',', label: ',' },
+              { value: ';', label: ';' },
+              { value: '\t', label: 'TAB' },
+            ]}
+            onChange={(value) => setDelimiterChoice(value as ',' | ';' | '\t' | 'auto')}
+            width={100}
+            size="sm"
+          />
           <span className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('development.database.import.null_text')}</span>
           <Input value={nullText} onChange={(event) => setNullText(event.target.value)} className="h-7 w-24 text-[length:var(--text-11)]" />
           <Segmented

@@ -2,8 +2,10 @@ import type { Env } from '../../env'
 import { INKSTONE_BLOB_KEY, MAX_TOOL_CELL_CHARS, MAX_TOOL_ROWS, type QueryResult } from '@shared/development/database/types'
 import { databaseToolDef } from '@shared/development/database/tools'
 import { isDestructiveSql, isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
+import { EN_US_DEVELOPMENT_DATABASE_NOTIFY } from '../../../shared/locales/en-US-development-database-notify'
+import { ZH_CN_DEVELOPMENT_DATABASE_NOTIFY } from '../../../shared/locales/zh-CN-development-database-notify'
 import { ApiError } from '../../lib/errors'
-import { listConnections } from './store'
+import { findConnection, listConnections } from './store'
 import { executeQuery, failureToApiError, QueryFailure } from './query'
 import {
   assertReadOnlyStatement,
@@ -63,11 +65,31 @@ async function query(env: Env, userId: string, connectionId: string, sql: string
   }
 }
 
+export type DatabaseToolLocale = 'zh-CN' | 'en-US'
+
+export const AGENT_PRODUCTION_WRITE_CODE = 'database_production_readonly_for_agent'
+
+const AGENT_PRODUCTION_WRITE_MESSAGES: Record<DatabaseToolLocale, string> = {
+  'zh-CN': ZH_CN_DEVELOPMENT_DATABASE_NOTIFY['development.database.agent.production_write_blocked'],
+  'en-US': EN_US_DEVELOPMENT_DATABASE_NOTIFY['development.database.agent.production_write_blocked'],
+}
+
+export class DatabaseToolTerminalError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'DatabaseToolTerminalError'
+  }
+}
+
 export async function executeDatabaseTool(
   env: Env,
   userId: string,
   name: string,
   args: Record<string, unknown>,
+  locale: DatabaseToolLocale = 'zh-CN',
 ): Promise<unknown> {
   const definition = databaseToolDef(name)
   if (!definition) throw ApiError.badRequest(`Unknown database tool: ${name}`)
@@ -136,11 +158,19 @@ export async function executeDatabaseTool(
       if (splitSqlStatements(sql).length !== 1) {
         throw ApiError.badRequest('Run one statement at a time.')
       }
+      const write = isWriteSql(sql)
       if (isDestructiveSql(sql)) {
         throw ApiError.badRequest('The agent refuses destructive statements. Run this one from the query editor, which asks for confirmation.')
       }
-      if (isWriteSql(sql) && input.confirm !== true) {
+      if (write && input.confirm !== true) {
         throw ApiError.badRequest('Writing requires confirm: true after the user agrees')
+      }
+      if (write) {
+        const connection = await findConnection(env.DB, userId, connectionId)
+        if (!connection) throw ApiError.notFound('Database connection not found')
+        if (connection.production) {
+          throw new DatabaseToolTerminalError(AGENT_PRODUCTION_WRITE_CODE, AGENT_PRODUCTION_WRITE_MESSAGES[locale])
+        }
       }
       const params = Array.isArray(input.params) ? input.params : []
       const result = await query(env, userId, connectionId, sql, params)

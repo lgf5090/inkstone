@@ -21,6 +21,7 @@ import { getDatabaseCapabilities, isAbortError } from './drivers'
 import { databaseCapabilityReason } from './capability-text'
 import { useQueryExecution } from './use-query-execution'
 import { buildQueryInsights } from './query-insights'
+import { measureQueryResults } from './query-stats'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
@@ -228,13 +229,15 @@ export function QueryTab({
     onSqlChange?.(sql)
   }, [sql, tabActive, onDraftChange, onSqlChange])
 
-  const pushHistory = useCallback((text: string, durationMs: number, failure: string | null) => {
+  const pushHistory = useCallback((text: string, durationMs: number, failure: string | null, metrics?: { rows: number; bytes: number }) => {
     const entry: QueryHistoryEntry = {
       id: `local-${Date.now()}`,
       connectionId,
       query: text,
       executedAt: Date.now(),
       durationMs,
+      rows: metrics?.rows ?? null,
+      bytes: metrics?.bytes ?? null,
       error: failure,
     }
     setHistory((current) => {
@@ -341,7 +344,7 @@ export function QueryTab({
       }
       controller.signal.throwIfAborted()
       showResults(next, target)
-      pushHistory(target, Date.now() - startedAt, null)
+      pushHistory(target, Date.now() - startedAt, null, measureQueryResults(next))
       if (statements.some((statement) => isSchemaChangeSql(statement.sql))) onSchemaChanged?.()
       if (!isLocal) {
         void listHistory(connectionId).then(setHistory).catch((cause) => console.warn('[inkstone] Development database history could not be re-read:', cause))
@@ -775,5 +778,5 @@ export function QueryTab({
     </div>
   )
 
-  return <QueryTabView execute={execute} running={running} sql={sql} Boolean={Boolean} capabilityLimitReason={capabilityLimitReason} capabilityReasonId={capabilityReasonId} statementCount={statementCount} explain={explain} queryAbort={queryAbort} canCancelQuery={canCancelQuery} cancelReasonId={cancelReasonId} cancelUnavailableReason={cancelUnavailableReason} setSidePanel={setSidePanel} sidePanel={sidePanel} setRestoreOpen={setRestoreOpen} moreAnchor={moreAnchor} setMoreOpen={setMoreOpen} moreOpen={moreOpen} sqlIsWrite={sqlIsWrite} openSaveQuery={openSaveQuery} snapshotCode={snapshotCode} results={results} setChartOpen={setChartOpen} setPeekOpen={setPeekOpen} format={format} setSnippetsOpen={setSnippetsOpen} clearResults={clearResults} setHistoryOpen={setHistoryOpen} setSavedOpen={setSavedOpen} setSql={setSql} namespace={namespace} setCursor={setCursor} insertRequest={insertRequest} cursor={cursor} diagnostics={diagnostics} placeholders={placeholders} String={String} placeholderValues={placeholderValues} setPlaceholderValues={setPlaceholderValues} progress={progress} error={error} activeResult={activeResult} selectResult={selectResult} active={active} setSqlOpen={setSqlOpen} sqlOpen={sqlOpen} filteredRows={filteredRows} executedSql={executedSql} selectedRows={selectedRows} maskSensitive={maskSensitive} capabilities={capabilities} queryInsights={queryInsights} rowsRead={rowsRead} rowsWritten={rowsWritten} changes={changes} chartOpen={chartOpen} resultSearch={resultSearch} setResultSearch={setResultSearch} setSelectedRows={setSelectedRows} Set={Set} setDetailRow={setDetailRow} detailRow={detailRow} selectDetailRow={selectDetailRow} connectionId={connectionId} snippetsOpen={snippetsOpen} snippetSeq={snippetSeq} setInsertRequest={setInsertRequest} peekOpen={peekOpen} schemaModel={schemaModel} onOpenSql={onOpenSql} detail={detail} isMobile={isMobile} anyPanelMounted={anyPanelMounted} sidePanelControls={sidePanelControls} sidePanelContent={sidePanelContent} historyOpen={historyOpen} settingsOpen={settingsOpen} historySearch={historySearch} setHistorySearch={setHistorySearch} history={history} filteredHistory={filteredHistory} isLocal={isLocal} onError={onError} setHistory={setHistory} setSettingsOpen={setSettingsOpen} savedOpen={savedOpen} saveOpen={saveOpen} renameNamespace={renameNamespace} groupConfirm={groupConfirm} groups={groups} saved={saved} libraryInput={libraryInput} setRenameNamespace={setRenameNamespace} deleteGroup={deleteGroup} openSavedQuery={openSavedQuery} toggleSavedFavorite={toggleSavedFavorite} removeSaved={removeSaved} exportLibrary={exportLibrary} importLibrary={importLibrary} setSaveOpen={setSaveOpen} editingSaved={editingSaved} saveName={saveName} setSaveName={setSaveName} saveNamespace={saveNamespace} setSaveNamespace={setSaveNamespace} saveParameters={saveParameters} setSaveParameters={setSaveParameters} saveQuery={saveQuery} renameGroup={renameGroup} historyLimited={historyLimited} setHistoryLimited={setHistoryLimited} saveHistoryLimit={saveHistoryLimit} restoreOpen={restoreOpen} driver={driver} ensureWritable={ensureWritable} onSchemaChanged={onSchemaChanged} />;
+  return <QueryTabView execute={execute} running={running} sql={sql} capabilityLimitReason={capabilityLimitReason} capabilityReasonId={capabilityReasonId} statementCount={statementCount} explain={explain} queryAbort={queryAbort} canCancelQuery={canCancelQuery} cancelReasonId={cancelReasonId} cancelUnavailableReason={cancelUnavailableReason} setSidePanel={setSidePanel} sidePanel={sidePanel} setRestoreOpen={setRestoreOpen} moreAnchor={moreAnchor} setMoreOpen={setMoreOpen} moreOpen={moreOpen} sqlIsWrite={sqlIsWrite} openSaveQuery={openSaveQuery} snapshotCode={snapshotCode} results={results} setChartOpen={setChartOpen} setPeekOpen={setPeekOpen} format={format} setSnippetsOpen={setSnippetsOpen} clearResults={clearResults} setHistoryOpen={setHistoryOpen} setSavedOpen={setSavedOpen} setSql={setSql} namespace={namespace} setCursor={setCursor} insertRequest={insertRequest} cursor={cursor} diagnostics={diagnostics} placeholders={placeholders} placeholderValues={placeholderValues} setPlaceholderValues={setPlaceholderValues} progress={progress} error={error} activeResult={activeResult} selectResult={selectResult} active={active} setSqlOpen={setSqlOpen} sqlOpen={sqlOpen} filteredRows={filteredRows} executedSql={executedSql} selectedRows={selectedRows} maskSensitive={maskSensitive} capabilities={capabilities} queryInsights={queryInsights} rowsRead={rowsRead} rowsWritten={rowsWritten} changes={changes} chartOpen={chartOpen} resultSearch={resultSearch} setResultSearch={setResultSearch} setSelectedRows={setSelectedRows} setDetailRow={setDetailRow} detailRow={detailRow} selectDetailRow={selectDetailRow} connectionId={connectionId} snippetsOpen={snippetsOpen} snippetSeq={snippetSeq} setInsertRequest={setInsertRequest} peekOpen={peekOpen} schemaModel={schemaModel} onOpenSql={onOpenSql} detail={detail} isMobile={isMobile} anyPanelMounted={anyPanelMounted} sidePanelControls={sidePanelControls} sidePanelContent={sidePanelContent} historyOpen={historyOpen} settingsOpen={settingsOpen} historySearch={historySearch} setHistorySearch={setHistorySearch} history={history} filteredHistory={filteredHistory} isLocal={isLocal} onError={onError} setHistory={setHistory} setSettingsOpen={setSettingsOpen} savedOpen={savedOpen} saveOpen={saveOpen} renameNamespace={renameNamespace} groupConfirm={groupConfirm} groups={groups} saved={saved} libraryInput={libraryInput} setRenameNamespace={setRenameNamespace} deleteGroup={deleteGroup} openSavedQuery={openSavedQuery} toggleSavedFavorite={toggleSavedFavorite} removeSaved={removeSaved} exportLibrary={exportLibrary} importLibrary={importLibrary} setSaveOpen={setSaveOpen} editingSaved={editingSaved} saveName={saveName} setSaveName={setSaveName} saveNamespace={saveNamespace} setSaveNamespace={setSaveNamespace} saveParameters={saveParameters} setSaveParameters={setSaveParameters} saveQuery={saveQuery} renameGroup={renameGroup} historyLimited={historyLimited} setHistoryLimited={setHistoryLimited} saveHistoryLimit={saveHistoryLimit} restoreOpen={restoreOpen} driver={driver} ensureWritable={ensureWritable} onSchemaChanged={onSchemaChanged} />;
 }

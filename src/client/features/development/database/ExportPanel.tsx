@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type { DatabaseExportFile, ExportFormat } from '@shared/development/database/types'
+import { MAX_EXPORT_BYTES } from '@shared/development/database/types'
+import { utf8ByteLength } from '@shared/text-utils'
 import { t } from '../../../lib/i18n'
 import { copyText } from '../../../lib/clipboard'
 import { useUi } from '../../../store/ui'
@@ -8,14 +10,16 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Input, Segmented } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
-import { createExport, deleteExport, fetchExportBlob, listExports } from './api'
-import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toInsertSql, toJson, type ExportRowScope } from './export-utils'
+import { clearExports, createExport, deleteExport, fetchExportBlob, listExports } from './api'
+import { downloadBlob, exportFilename, exportMimeType, selectExportRows, toCsv, toDelimited, toHtmlTable, toInsertSql, toJson, toJsonLines, toMarkdown, toXml, toXlsxBytes, type ExportRowScope } from './export-utils'
+import { createExportSink, JsonStreamEncoder, type ExportSink } from './export-stream'
 import { maskRows } from './sensitive-columns'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import type { StreamTableRowsResult } from './table-export'
 import { TABLE_EXPORT_MAX_ROWS } from './table-export'
 
-type UiFormat = 'csv' | 'delimited' | 'json' | 'sql'
+type UiFormat = 'csv' | 'delimited' | 'tsv' | 'json' | 'jsonl' | 'sql' | 'xlsx' | 'xml' | 'html' | 'markdown'
+const UI_FORMATS: readonly UiFormat[] = ['csv', 'delimited', 'tsv', 'json', 'jsonl', 'sql', 'xlsx', 'xml', 'html', 'markdown']
 type Target = 'clipboard' | 'file'
 type Scope = ExportRowScope | 'table'
 
@@ -42,15 +46,29 @@ const DEFAULTS: ExportSettings = {
 }
 
 function loadSettings(): ExportSettings {
-  const parsed = readJsonPreference<Partial<ExportSettings>>(STORAGE_KEY, {})
+  const parsed = readJsonPreference<Partial<Record<keyof ExportSettings, unknown>>>(STORAGE_KEY, {})
+  const format = UI_FORMATS.includes(parsed.format as UiFormat) ? (parsed.format as UiFormat) : DEFAULTS.format
+  const target = parsed.target === 'clipboard' || parsed.target === 'file' ? parsed.target : DEFAULTS.target
   const scope = parsed.scope === 'page' || parsed.scope === 'selected' || parsed.scope === 'visible' || parsed.scope === 'table'
     ? parsed.scope
     : DEFAULTS.scope
-  return { ...DEFAULTS, ...parsed, scope }
+  return {
+    format,
+    target,
+    scope,
+    delimiter: typeof parsed.delimiter === 'string' ? parsed.delimiter : DEFAULTS.delimiter,
+    lineTerminator: typeof parsed.lineTerminator === 'string' ? parsed.lineTerminator : DEFAULTS.lineTerminator,
+    encloser: typeof parsed.encloser === 'string' ? parsed.encloser : DEFAULTS.encloser,
+    nullText: typeof parsed.nullText === 'string' ? parsed.nullText : DEFAULTS.nullText,
+  }
 }
 
 function parseEscapes(value: string): string {
   return value.replace(/\\r/g, '\r').replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+}
+
+function escapeXmlText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function formatSize(size: number): string {
@@ -79,6 +97,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
   const [busy, setBusy] = useState(false)
   const [recent, setRecent] = useState<DatabaseExportFile[]>([])
   const [recentLoading, setRecentLoading] = useState(false)
+  const [clearing, setClearing] = useState(false)
   const [recentError, setRecentError] = useState<string | null>(null)
 
   const refreshRecent = useCallback(async () => {
@@ -131,6 +150,30 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
     }
   }
 
+  const clearRecent = async () => {
+    const ok = await confirm({
+      title: t('development.database.export.clear_title'),
+      description: t('development.database.export.clear_description'),
+      confirmLabel: t('development.database.export.clear_confirm'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setClearing(true)
+    try {
+      const count = await clearExports()
+      setRecent([])
+      useUi.getState().toast({ title: t('development.database.export.cleared', { count }), tone: 'success' })
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('development.database.export.clear_failed'),
+        description: error instanceof Error ? error.message : String(error),
+        tone: 'danger',
+      })
+    } finally {
+      setClearing(false)
+    }
+  }
+
   useEffect(() => {
     writeJsonPreference(STORAGE_KEY, settings)
   }, [settings])
@@ -146,7 +189,14 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
 
   const content = (): string => {
     if (settings.format === 'json') return toJson(columns, selected)
+    if (settings.format === 'jsonl') return toJsonLines(columns, selected)
     if (settings.format === 'sql') return toInsertSql(tableName || 'data', columns, selected)
+    if (settings.format === 'xml') return toXml(tableName, columns, selected)
+    if (settings.format === 'html') return toHtmlTable(tableName, columns, selected)
+    if (settings.format === 'markdown') return toMarkdown(columns, selected)
+    if (settings.format === 'tsv') {
+      return toDelimited(columns, selected, { delimiter: '\t', lineTerminator: '\r\n', encloser: settings.encloser, nullText: settings.nullText, bom: false })
+    }
     if (settings.format === 'delimited') {
       return toDelimited(columns, selected, {
         delimiter: parseEscapes(settings.delimiter),
@@ -164,7 +214,11 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
 
   const extension = settings.format === 'delimited' ? 'csv' : settings.format
   const filename = exportFilename(tableName, extension, truncated)
-  const formatForServer: ExportFormat = settings.format === 'delimited' ? 'csv' : settings.format
+  const formatForServer: ExportFormat | null = settings.format === 'delimited' || settings.format === 'tsv'
+    ? 'csv'
+    : settings.format === 'csv' || settings.format === 'json' || settings.format === 'sql'
+      ? settings.format
+      : null
 
   const invalidSettings = (settings.format === 'csv' || settings.format === 'delimited')
     && (!parseEscapes(settings.delimiter) || !parseEscapes(settings.lineTerminator) || settings.encloser.length !== 1)
@@ -180,42 +234,88 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
       return
     }
     setBusy(true)
+    let sink: ExportSink | null = null
     try {
       const lineTerminator = parseEscapes(settings.lineTerminator)
-      const parts: string[] = []
-      const collected: unknown[][] = []
-      let streamColumns = columns
-      let header = true
+      if (settings.format !== 'xlsx') {
+        sink = await createExportSink(
+          exportFilename(tableName, extension, truncated),
+          `${exportMimeType(settings.format)};charset=utf-8`,
+        )
+        if (!sink) return
+      }
+      const activeSink = sink as ExportSink
+      const jsonEncoder = new JsonStreamEncoder()
+      let firstChunk = true
+      const htmlRows: unknown[][] = []
+      let xlsxColumns: string[] = []
       const outcome = await streamTable(async (chunkColumns, chunkRows) => {
-        streamColumns = chunkColumns
         const masked = maskSensitive ? maskRows(chunkColumns, chunkRows) : chunkRows
         if (settings.format === 'json') {
-          collected.push(...masked)
-          header = false
+          await activeSink.write(jsonEncoder.write(chunkColumns, masked))
           return
         }
         if (settings.format === 'sql') {
           const text = toInsertSql(tableName || 'data', chunkColumns, masked)
-          if (text) parts.push(text)
-          header = false
+          if (text) {
+            if (!firstChunk) await activeSink.write('\n')
+            await activeSink.write(text)
+            firstChunk = false
+          }
           return
         }
-        parts.push(toDelimited(chunkColumns, masked, {
-          ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : {}),
+        if (settings.format === 'jsonl') {
+          await activeSink.write(toJsonLines(chunkColumns, masked))
+          return
+        }
+        if (settings.format === 'xml') {
+          for (const row of masked) {
+            const cells = chunkColumns.map((column, index) => `<column name="${escapeXmlText(column)}"><value>${escapeXmlText(row[index] === null || row[index] === undefined ? '' : String(row[index]))}</value></column>`).join('')
+            await activeSink.write(`${firstChunk ? '<?xml version="1.0" encoding="UTF-8"?>\n<table>\n' : ''}  <row>${cells}</row>\n`)
+            firstChunk = false
+          }
+          return
+        }
+        if (settings.format === 'html') {
+          for (const row of masked) {
+            htmlRows.push(row)
+          }
+          xlsxColumns = chunkColumns
+          return
+        }
+        if (settings.format === 'xlsx') {
+          xlsxColumns = chunkColumns
+          for (const row of masked) htmlRows.push(row)
+          return
+        }
+        if (settings.format === 'markdown') {
+          const text = toMarkdown(chunkColumns, firstChunk ? masked : masked)
+          const lines = text.split('\n')
+          await activeSink.write(`${lines.slice(firstChunk ? 0 : 2).join('\n')}\n`)
+          firstChunk = false
+          return
+        }
+        const text = toDelimited(chunkColumns, masked, {
+          ...(settings.format === 'delimited' ? { delimiter: parseEscapes(settings.delimiter) } : settings.format === 'tsv' ? { delimiter: '\t' } : {}),
           lineTerminator,
           encloser: settings.encloser,
           nullText: settings.nullText,
-          includeHeader: header,
-          bom: header,
-        }))
-        header = false
+          includeHeader: firstChunk,
+          bom: firstChunk && settings.format !== 'tsv',
+        })
+        if (text) {
+          if (!firstChunk) await activeSink.write(lineTerminator)
+          await activeSink.write(text)
+          firstChunk = false
+        }
       })
-      const separator = settings.format === 'sql' ? '\n' : lineTerminator
-      const text = settings.format === 'json' ? toJson(streamColumns, collected) : parts.join(separator)
-      downloadBlob(
-        exportFilename(tableName, extension, truncated || outcome.truncated),
-        new Blob([text], { type: `${exportMimeType(formatForServer)};charset=utf-8` }),
-      )
+      if (settings.format === 'xlsx') {
+        const bytes = toXlsxBytes(xlsxColumns, htmlRows)
+        downloadBlob(exportFilename(tableName, 'xlsx', truncated || outcome.truncated), new Blob([bytes], { type: exportMimeType('xlsx') }))
+      } else if (settings.format === 'json') await activeSink.write(jsonEncoder.finish())
+      if (settings.format === 'xml') await activeSink.write(firstChunk ? '<?xml version="1.0" encoding="UTF-8"?>\n<table>\n</table>\n' : '</table>\n')
+      if (settings.format === 'html') await activeSink.write(toHtmlTable(tableName, xlsxColumns, htmlRows))
+      if (settings.format !== 'xlsx') await activeSink.close(exportFilename(tableName, extension, truncated || outcome.truncated))
       useUi.getState().toast({
         title: t('development.database.export.downloaded', { count: outcome.rows }),
         ...(outcome.truncated ? { description: t('development.database.export.table_truncated', { rows: TABLE_EXPORT_MAX_ROWS }) } : {}),
@@ -223,6 +323,7 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
       })
       setOpen(false)
     } catch (error) {
+      if (sink) await sink.abort()
       useUi.getState().toast({
         title: t('development.database.export.failed'),
         description: error instanceof Error ? error.message : String(error),
@@ -257,6 +358,22 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           tone: ok ? 'success' : 'danger',
         })
       } else {
+        const localMime = `${exportMimeType(settings.format)};charset=utf-8`
+        if (settings.format === 'xlsx') {
+          downloadBlob(filename, new Blob([toXlsxBytes(columns, selected)], { type: exportMimeType('xlsx') }))
+          useUi.getState().toast({ title: t('development.database.export.downloaded', { count: selected.length }), tone: 'success' })
+          setOpen(false)
+          return
+        }
+        if (formatForServer === null || utf8ByteLength(text) > MAX_EXPORT_BYTES) {
+          downloadBlob(filename, new Blob([text], { type: localMime }))
+          useUi.getState().toast({
+            title: t('development.database.export.server_too_large_local', { mb: MAX_EXPORT_BYTES / (1024 * 1024) }),
+            ...(formatForServer === null ? { tone: 'success' as const } : { tone: 'warning' as const }),
+          })
+          setOpen(false)
+          return
+        }
         try {
           const created = await createExport({ format: formatForServer, filename, content: text })
           const blob = await fetchExportBlob(created.id)
@@ -310,9 +427,15 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
               label={t('development.database.export.format')}
               options={[
                 { value: 'csv', label: 'CSV' },
+                { value: 'tsv', label: 'TSV' },
                 { value: 'delimited', label: t('development.database.export.delimited') },
                 { value: 'json', label: 'JSON' },
+                { value: 'jsonl', label: 'JSONL' },
                 { value: 'sql', label: 'SQL' },
+                { value: 'xlsx', label: 'XLSX' },
+                { value: 'xml', label: 'XML' },
+                { value: 'html', label: 'HTML' },
+                { value: 'markdown', label: 'Markdown' },
               ]}
             />
           </div>
@@ -379,9 +502,15 @@ export function ExportPanel({ columns, rows, tableName, selectedRows, pageRows =
           <div className="border-t border-[var(--border-subtle)] pt-2">
             <div className="mb-1 flex items-center justify-between">
               <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.database.export.recent')}</span>
-              <IconButton label={t('development.database.export.refresh')} size="xs" onClick={() => void refreshRecent()} disabled={recentLoading}>
-                <RefreshCw size={12} />
-              </IconButton>
+              <span className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => void clearRecent()} disabled={recent.length === 0 || recentLoading || clearing}>
+                  <Trash2 size={11} />
+                  {t('development.database.export.clear_all')}
+                </Button>
+                <IconButton label={t('development.database.export.refresh')} size="xs" onClick={() => void refreshRecent()} disabled={recentLoading}>
+                  <RefreshCw size={12} />
+                </IconButton>
+              </span>
             </div>
             {recentError ? (
               <p role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-2 text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">

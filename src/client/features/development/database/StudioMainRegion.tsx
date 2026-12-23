@@ -19,7 +19,6 @@ import type { Dispatch, SetStateAction, RefObject, JSX } from 'react'
 export interface StudioMainRegionProps {
   tabs: StudioTabState[];
   activeTabId: string;
-  Boolean: BooleanConstructor;
   dirtyTabs: Record<string, boolean>;
   queryDrafts: Record<string, QueryDraftState>;
   queryTabNumbers: Map<string, number>;
@@ -59,7 +58,6 @@ export interface StudioMainRegionProps {
 export function StudioMainRegion({
   tabs,
   activeTabId,
-  Boolean,
   dirtyTabs,
   queryDrafts,
   queryTabNumbers,
@@ -164,7 +162,7 @@ export function StudioMainRegion({
                   onClick={() => closeTab(tab.id)}
                   className={cn(
                     'shrink-0 rounded p-0.5 text-[var(--text-quaternary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-                    active ? 'opacity-70 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',
+                    active ? 'opacity-70 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-70',
                   )}
                 >
                   <X size={12} />

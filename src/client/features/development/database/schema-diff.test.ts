@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseCreateTable, parseCreateTableDefinitions } from './schema-parse'
-import { diffSchemas, schemaStatements, type ShapeColumn, type TableShape } from './schema-diff'
+import { diffSchemas, objectDiffEntries, objectDiffStatements, schemaStatements, type ShapeColumn, type TableShape } from './schema-diff'
 
 function tableShape(sql: string): TableShape {
   const parsed = parseCreateTable(sql)
@@ -114,6 +114,24 @@ describe('schema diff added columns', () => {
 
     expect(schemaStatements([diff], [source])).toEqual([
       'ALTER TABLE "items" ADD COLUMN "parent_id" INTEGER REFERENCES "parent" ("id") ON UPDATE CASCADE ON DELETE SET NULL;',
+    ])
+  })
+
+  it('ignores whitespace differences when comparing views, triggers and indexes', () => {
+    const source = {
+      views: [{ name: 'v', sql: 'CREATE VIEW v AS SELECT 1' }],
+      triggers: [{ name: 't', sql: 'CREATE TRIGGER t AFTER INSERT ON items BEGIN SELECT 1; END' }],
+      indexes: [{ name: 'idx', sql: 'CREATE INDEX idx ON items(id)' }],
+    }
+    const target = {
+      views: [{ name: 'v', sql: 'CREATE   VIEW   v\nAS SELECT 1;' }],
+      triggers: [{ name: 't', sql: 'CREATE TRIGGER t AFTER INSERT ON items BEGIN SELECT 1; END' }],
+      indexes: [{ name: 'idx', sql: 'CREATE UNIQUE INDEX idx ON items(id)' }],
+    }
+    expect(objectDiffEntries(source, target)).toEqual([{ kind: 'INDEX', name: 'idx', change: 'changed' }])
+    expect(objectDiffStatements(source, target)).toEqual([
+      'DROP INDEX IF EXISTS "idx";',
+      'CREATE INDEX idx ON items(id);',
     ])
   })
 })

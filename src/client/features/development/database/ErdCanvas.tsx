@@ -3,6 +3,7 @@ import { GitBranch, Pencil } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { SvgFlow, type SvgFlowProps, type Viewport } from './SvgFlow'
+import type { DiagramGroup } from './diagram-layout'
 import type { RelationDrag } from './erd-view-support'
 import { notify } from './erd-view-support'
 
@@ -31,7 +32,10 @@ type ErdCanvasProps = {
   renderNode: (id: string) => ReactNode
   tableCount: number
   edgeCount: number
+  edgeRouting?: SvgFlowProps['edgeRouting']
   isEmpty: boolean
+  groups?: DiagramGroup[]
+  onRemoveGroup?: (id: string) => void
 }
 
 export function ErdCanvas(props: ErdCanvasProps) {
@@ -39,7 +43,7 @@ export function ErdCanvas(props: ErdCanvasProps) {
     wrapperRef, mode, canEdit, onEnterEdit, nodes, edges, selectedIds, onSelectionChange,
     onNodesChange, onNodeContextMenu, onDeleteSelection, onNodeDoubleClick, selectedEdgeId,
     onEdgeSelect, tableById, onEdgeEdit, onEdgeDelete, viewport, onViewportChange, exportNode,
-    relationDrag, renderNode, tableCount, edgeCount, isEmpty,
+    relationDrag, renderNode, tableCount, edgeCount, edgeRouting, isEmpty, groups = [], onRemoveGroup,
   } = props
   return (
     <div ref={wrapperRef} className="relative min-h-0 flex-1">
@@ -59,6 +63,7 @@ export function ErdCanvas(props: ErdCanvasProps) {
         onSelectionChange={onSelectionChange}
         selectionMode={mode === 'edit' ? 'marquee' : 'pan'}
         snapGrid={mode === 'edit' ? 24 : undefined}
+        edgeRouting={edgeRouting}
         onNodesChange={onNodesChange}
         onNodeContextMenu={onNodeContextMenu}
         onDeleteSelection={mode === 'edit' ? onDeleteSelection : undefined}
@@ -78,19 +83,64 @@ export function ErdCanvas(props: ErdCanvasProps) {
         exportNode={exportNode}
         exportName="inkstone-erd"
         onError={(message) => notify(message, 'danger')}
-        renderOverlay={() => {
-          if (!relationDrag) return null
+        renderOverlay={(currentViewport) => {
+          const nodeMap = new Map(nodes.map((node) => [node.id, node]))
+          const boxes = groups.flatMap((group) => {
+            const members = group.nodeIds
+              .map((id) => nodeMap.get(id))
+              .filter((node): node is NonNullable<typeof node> => node !== undefined)
+            if (members.length === 0) return []
+            const padding = 18
+            const minX = Math.min(...members.map((node) => node.x)) - padding
+            const minY = Math.min(...members.map((node) => node.y)) - padding - 16
+            const maxX = Math.max(...members.map((node) => node.x + node.width)) + padding
+            const maxY = Math.max(...members.map((node) => node.y + node.height)) + padding
+            return [{ group, x: minX, y: minY, width: maxX - minX, height: maxY - minY + 16 }]
+          })
+          if (boxes.length === 0 && !relationDrag) return null
           return (
             <svg className="absolute inset-0 size-full" aria-hidden="true">
-              <line
-                x1={relationDrag.screenX}
-                y1={relationDrag.screenY}
-                x2={relationDrag.currentX}
-                y2={relationDrag.currentY}
-                stroke="var(--accent)"
-                strokeWidth={1.5}
-                strokeDasharray="4 3"
-              />
+              <g transform={`translate(${currentViewport.x} ${currentViewport.y}) scale(${currentViewport.zoom})`}>
+                {boxes.map(({ group, x, y, width, height }) => (
+                  <g key={group.id} data-erd-group={group.id}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width={width}
+                      height={height}
+                      rx={14}
+                      fill="var(--accent)"
+                      fillOpacity={0.06}
+                      stroke="var(--accent)"
+                      strokeOpacity={0.45}
+                      strokeWidth={1.5}
+                      strokeDasharray="6 4"
+                    />
+                    <text
+                      x={x + 12}
+                      y={y + 18}
+                      fill="var(--accent)"
+                      fontSize={12}
+                      fontWeight={600}
+                      style={{ pointerEvents: 'auto', cursor: onRemoveGroup ? 'pointer' : 'default' }}
+                      onClick={() => onRemoveGroup?.(group.id)}
+                    >
+                      {group.name}
+                    </text>
+                  </g>
+                ))}
+              </g>
+              {relationDrag && (
+                <line
+                  x1={relationDrag.screenX}
+                  y1={relationDrag.screenY}
+                  x2={relationDrag.currentX}
+                  y2={relationDrag.currentY}
+                  stroke="var(--accent)"
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                />
+              )}
             </svg>
           )
         }}

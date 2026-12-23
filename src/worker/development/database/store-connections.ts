@@ -81,6 +81,8 @@ export interface HistoryInsert {
   query: string
   executedAt: number
   durationMs: number
+  rows?: number | null
+  bytes?: number | null
   error: string | null
 }
 
@@ -137,6 +139,8 @@ export interface HistoryRow {
   query: string
   executed_at: number
   duration_ms: number
+  rows: number | null
+  bytes: number | null
   error: string | null
 }
 
@@ -162,7 +166,7 @@ export const CONNECTION_FROM = `development_database_connections c
 
 export const SAVED_QUERY_COLUMNS = `id, connection_id, name, sql, namespace, created_at, updated_at`
 
-export const HISTORY_COLUMNS = `id, connection_id, query, executed_at, duration_ms, error`
+export const HISTORY_COLUMNS = `id, connection_id, query, executed_at, duration_ms, rows, bytes, error`
 
 export const EXPORT_COLUMNS = `id, filename, format, r2_key, size, created_at`
 
@@ -214,6 +218,8 @@ export function rowToHistory(row: HistoryRow): QueryHistoryEntry {
     query: row.query,
     executedAt: row.executed_at,
     durationMs: row.duration_ms,
+    rows: row.rows == null ? null : Number(row.rows),
+    bytes: row.bytes == null ? null : Number(row.bytes),
     error: row.error,
   }
 }
@@ -458,23 +464,28 @@ export async function findMissingConnectionIds(
   return ids.filter((id) => !found.has(id))
 }
 
+const UPDATE_CONNECTION_ORDER_BATCH_SIZE = 50
+
 export async function updateConnectionOrder(
   db: D1Database,
   userId: string,
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return
-  await db.batch(
-    ids.map((id, index) =>
-      db
-        .prepare(
-          `UPDATE development_database_connections
-              SET sort = ?1
-            WHERE user_id = ?2 AND id = ?3`,
-        )
-        .bind(index, userId, id),
-    ),
-  )
+  for (let offset = 0; offset < ids.length; offset += UPDATE_CONNECTION_ORDER_BATCH_SIZE) {
+    const chunk = ids.slice(offset, offset + UPDATE_CONNECTION_ORDER_BATCH_SIZE)
+    await db.batch(
+      chunk.map((id, index) =>
+        db
+          .prepare(
+            `UPDATE development_database_connections
+                SET sort = ?1
+              WHERE user_id = ?2 AND id = ?3`,
+          )
+          .bind(offset + index, userId, id),
+      ),
+    )
+  }
 }
 
 export async function deleteConnection(db: D1Database, userId: string, id: string): Promise<boolean> {

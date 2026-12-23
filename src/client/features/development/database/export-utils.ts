@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate'
 import type { ExportFormat } from '@shared/development/database/types'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { blobBytes } from './blob-view'
@@ -112,18 +113,91 @@ function jsonCell(value: unknown): unknown {
   return value
 }
 
+export function jsonRowObject(columns: string[], row: unknown[]): Record<string, unknown> {
+  const object = Object.create(null) as Record<string, unknown>
+  columns.forEach((column, index) => {
+    object[column] = jsonCell(row[index])
+  })
+  return object
+}
+
+export function toJsonLines(columns: string[], rows: unknown[][]): string {
+  return rows.map((row) => JSON.stringify(jsonRowObject(columns, row))).join('\n') + (rows.length ? '\n' : '')
+}
+
 export function toJson(columns: string[], rows: unknown[][]): string {
-  return JSON.stringify(
-    rows.map((row) => {
-      const object = Object.create(null) as Record<string, unknown>
-      columns.forEach((column, index) => {
-        object[column] = jsonCell(row[index])
-      })
-      return object
-    }),
-    null,
-    2,
-  )
+  return JSON.stringify(rows.map((row) => jsonRowObject(columns, row)), null, 2)
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+export function toXml(tableName: string, columns: string[], rows: unknown[][]): string {
+  const root = tableName && /^[A-Za-z_][\w.-]*$/.test(tableName) ? tableName : 'table'
+  const renderCell = (value: unknown): string => {
+    if (value === null || value === undefined) return '<NULL/>'
+    return `<value>${escapeXml(cellText(value, ''))}</value>`
+  }
+  const lines = ['<?xml version="1.0" encoding="UTF-8"?>', `<${root}>`]
+  for (const row of rows) {
+    lines.push('  <row>')
+    columns.forEach((column, index) => {
+      lines.push(`    <${root === 'column' ? 'field' : 'column'} name="${escapeXml(column)}">${renderCell(row[index])}</${root === 'column' ? 'field' : 'column'}>`)
+    })
+    lines.push('  </row>')
+  }
+  lines.push(`</${root}>`)
+  return `${lines.join('\n')}\n`
+}
+
+export function toHtmlTable(tableName: string, columns: string[], rows: unknown[][]): string {
+  const escape = (value: string) => escapeXml(value)
+  const header = columns.map((column) => `<th>${escape(column)}</th>`).join('')
+  const body = rows.map((row) => `<tr>${columns.map((_, index) => `<td>${escape(cellText(row[index], 'NULL'))}</td>`).join('')}</tr>`).join('\n')
+  return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escape(tableName || 'table')}</title>\n<style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d5dd;padding:4px 8px;text-align:left;font-size:12px}th{background:#f2f4f7}td{white-space:pre-wrap;word-break:break-word}</style>\n</head>\n<body>\n<table>\n<thead><tr>${header}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table>\n</body>\n</html>\n`
+}
+
+export function toXlsxBytes(columns: string[], rows: unknown[][]): Uint8Array<ArrayBuffer> {
+  const columnName = (index: number): string => {
+    let name = ''
+    let value = index + 1
+    while (value > 0) {
+      const remainder = (value - 1) % 26
+      name = String.fromCharCode(65 + remainder) + name
+      value = Math.floor((value - 1) / 26)
+    }
+    return name
+  }
+  const cellXml = (value: unknown, ref: string): string => {
+    if (value === null || value === undefined) return ''
+    if (typeof value === 'number' && Number.isFinite(value)) return `<c r="${ref}"><v>${value}</v></c>`
+    if (typeof value === 'bigint') return `<c r="${ref}"><v>${value.toString()}</v></c>`
+    const text = escapeXml(cellText(value, ''))
+    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`
+  }
+  const sheetRows = [`<row r="1">${columns.map((column, index) => cellXml(column, `${columnName(index)}1`)).join('')}</row>`]
+  rows.forEach((row, rowIndex) => {
+    const r = rowIndex + 2
+    sheetRows.push(`<row r="${r}">${columns.map((_, index) => cellXml(row[index], `${columnName(index)}${r}`)).join('')}</row>`)
+  })
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows.join('')}</sheetData></worksheet>`
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+  return new Uint8Array(zipSync({
+    '[Content_Types].xml': strToU8(contentTypes),
+    '_rels/.rels': strToU8(rels),
+    'xl/workbook.xml': strToU8(workbook),
+    'xl/_rels/workbook.xml.rels': strToU8(workbookRels),
+    'xl/worksheets/sheet1.xml': strToU8(sheet),
+  }))
 }
 
 export type ExportRowScope = 'page' | 'selected' | 'visible'
@@ -218,14 +292,26 @@ export function toSchemaSql(model: {
   return statements.length ? `${statements.join(';\n\n')};\n` : ''
 }
 
-export function exportMimeType(format: ExportFormat): string {
+export function exportMimeType(format: ExportFormat | 'delimited' | 'xlsx' | 'xml' | 'html' | 'jsonl' | 'markdown' | 'tsv'): string {
   switch (format) {
     case 'csv':
+    case 'delimited':
       return 'text/csv'
+    case 'tsv':
+      return 'text/tab-separated-values'
     case 'json':
+    case 'jsonl':
       return 'application/json'
     case 'sql':
       return 'application/sql'
+    case 'xml':
+      return 'application/xml'
+    case 'html':
+      return 'text/html'
+    case 'markdown':
+      return 'text/markdown'
+    case 'xlsx':
+      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     default:
       return 'text/plain'
   }

@@ -24,6 +24,8 @@ import { Menu, Tooltip, type MenuItem } from '../../../components/overlay'
 import { ToolbarPanel } from './ToolbarPanel'
 import type { DiagramIssue } from './diagram-issues'
 
+export type ErdExportFormat = 'png' | 'svg' | 'png-light' | 'png-dark' | 'svg-light' | 'svg-dark' | 'mermaid' | 'markdown'
+
 export interface ErdToolbarProps {
   dirty: boolean
   canUndo: boolean
@@ -42,7 +44,7 @@ export interface ErdToolbarProps {
   onResetLayout: () => void
   onSave: () => void
   onSelectIssue: (issue: DiagramIssue) => void
-  onExport: (format: 'png' | 'svg' | 'mermaid' | 'markdown') => void
+  onExport: (format: ErdExportFormat) => void
 }
 
 export function diagramIssueText(issue: DiagramIssue): string {
@@ -218,7 +220,11 @@ export function ErdToolbar({
         width={220}
         items={[
           { id: 'png', label: t('development.database.doc.export_png'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('png') } },
+          { id: 'png-light', label: t('development.database.doc.export_png_light'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('png-light') } },
+          { id: 'png-dark', label: t('development.database.doc.export_png_dark'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('png-dark') } },
           { id: 'svg', label: t('development.database.doc.export_svg'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('svg') } },
+          { id: 'svg-light', label: t('development.database.doc.export_svg_light'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('svg-light') } },
+          { id: 'svg-dark', label: t('development.database.doc.export_svg_dark'), icon: <FileCode2 size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('svg-dark') } },
           { id: 'mermaid', label: t('development.database.doc.export_mermaid'), icon: <FileText size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('mermaid') } },
           { id: 'markdown', label: t('development.database.doc.export_markdown'), icon: <FileText size={13} aria-hidden="true" />, onSelect: () => { setExportOpen(false); onExport('markdown') } },
         ] satisfies MenuItem[]}

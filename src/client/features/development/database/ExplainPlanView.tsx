@@ -62,6 +62,34 @@ function planCost(kind: NodeKind): PlanCost {
   return 'low'
 }
 
+export function estimatePlanRows(detail: string): number | null {
+  const match = detail.match(/~\s*([\d,]+)\s*rows?/i)
+  if (!match?.[1]) return null
+  const parsed = Number(match[1].replace(/,/g, ''))
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
+function PlanRowEstimate({ detail }: { detail: string }) {
+  const rows = estimatePlanRows(detail)
+  if (rows === null) return null
+  const heavy = rows >= 10_000
+  const moderate = rows >= 1_000
+  return (
+    <span
+      className={cn(
+        'shrink-0 rounded px-1 py-0.5 font-mono text-[length:var(--text-10)]',
+        heavy
+          ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+          : moderate
+            ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+            : 'bg-[var(--bg-inset)] text-[var(--text-tertiary)]',
+      )}
+    >
+      {t('development.database.explain.estimated_rows', { count: rows })}
+    </span>
+  )
+}
+
 export function isExplainPlanResult(columns: string[]): boolean {
   const lower = columns.map((column) => column.toLowerCase())
   return lower.includes('id') && lower.includes('parent') && lower.includes('notused') && lower.includes('detail')
@@ -137,6 +165,7 @@ export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow
                   {KIND_LABEL[kind]}
                 </span>
                 <span className="min-w-0 flex-1 font-mono text-[length:var(--text-11)] leading-relaxed break-words text-[var(--text-secondary)]">{row.detail}</span>
+                <PlanRowEstimate detail={row.detail} />
                 <span className={cn('mt-0.5 shrink-0 rounded px-1 py-0.5 text-[length:var(--text-10)]', COST_CLASS[cost])}>
                   {t(COST_LABEL[cost])}
                 </span>
@@ -163,6 +192,7 @@ export function ExplainPlanView({ rows, sql, className }: { rows: ExplainPlanRow
                   {t(COST_LABEL[cost])}
                 </span>
                 <div className="font-mono text-[length:var(--text-11)] leading-snug break-words">{row.detail}</div>
+                <div className="mt-1"><PlanRowEstimate detail={row.detail} /></div>
               </div>
             )
           }}

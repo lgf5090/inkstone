@@ -1,6 +1,7 @@
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { normalizeDatabaseParam } from '@shared/development/database/schemas'
 import { MAX_QUERY_ROWS, type QueryResult } from '@shared/development/database/types'
+import { t } from '../../../lib/i18n'
 import type { StudioDriver } from './drivers'
 import type { RowKeyNone, RowKeyPk, RowKeyRowid, SqlStatement } from './types'
 
@@ -25,7 +26,7 @@ export type RowSnapshot = ReadonlyArray<readonly [string, unknown]>
 
 export class RowMutationConflictError extends Error {
   constructor() {
-    super('Expected 1 affected row(s), received 0. The row changed since it was loaded. Reload before retrying; pending edits will be discarded.')
+    super(t('development.database.error.row_conflict'))
     this.name = 'RowMutationConflictError'
   }
 }
@@ -40,12 +41,28 @@ function rowidValue(value: unknown): number | bigint | string | null {
   return null
 }
 
-function sameSqlValue(left: unknown, right: unknown): boolean {
-  if (left instanceof Uint8Array && right instanceof Uint8Array) {
-    if (left.byteLength !== right.byteLength) return false
-    return left.every((value, index) => value === right[index])
+function primaryKeyValueKey(value: unknown, identities: Map<unknown, number>): string {
+  if (value === null) return 'null'
+  if (value === undefined) return 'undefined'
+  if (value instanceof Uint8Array) return `bytes:${Array.from(value).join('.')}`
+  switch (typeof value) {
+    case 'string':
+      return `string:${value}`
+    case 'number':
+      return `number:${Object.is(value, -0) ? '-0' : String(value)}`
+    case 'bigint':
+      return `bigint:${value}`
+    case 'boolean':
+      return `boolean:${value}`
+    default: {
+      let identity = identities.get(value)
+      if (identity === undefined) {
+        identity = identities.size
+        identities.set(value, identity)
+      }
+      return `identity:${identity}`
+    }
   }
-  return Object.is(left, right)
 }
 
 export function duplicatePrimaryKeyRows(
@@ -63,13 +80,17 @@ export function duplicatePrimaryKeyRows(
   if (indexes.some((index) => index === undefined)) return new Set()
 
   const duplicates = new Set<number>()
-  for (let left = 0; left < rows.length; left++) {
-    for (let right = left + 1; right < rows.length; right++) {
-      const matches = indexes.every((index) => sameSqlValue(rows[left]?.[index!], rows[right]?.[index!]))
-      if (!matches) continue
-      duplicates.add(left)
-      duplicates.add(right)
+  const firstRows = new Map<string, number>()
+  const identities = new Map<unknown, number>()
+  for (let row = 0; row < rows.length; row++) {
+    const key = JSON.stringify(indexes.map((index) => primaryKeyValueKey(rows[row]?.[index!], identities)))
+    const first = firstRows.get(key)
+    if (first === undefined) {
+      firstRows.set(key, row)
+      continue
     }
+    duplicates.add(first)
+    duplicates.add(row)
   }
   return duplicates
 }
@@ -204,7 +225,8 @@ export function buildDelete(table: string, key: RowKey, snapshot: RowSnapshot = 
 export function assertRowsAffected(actual: number | undefined, expected = 1): void {
   if (actual === expected) return
   if (actual === 0) throw new RowMutationConflictError()
-  throw new Error(`Expected ${expected} affected row(s), received ${actual ?? 'unknown'}.`)
+  if (actual === undefined) throw new Error(t('development.database.error.row_count_unknown', { expected }))
+  throw new Error(t('development.database.error.row_count_mismatch', { expected, actual }))
 }
 
 export function asRowMutationConflict(error: unknown): RowMutationConflictError | null {
@@ -283,14 +305,14 @@ function groupForeignKeys(entries: ForeignKeyMetadata[], keyOf: (entry: ForeignK
 function referencedColumns(group: ForeignKeyMetadata[], primaryKey: readonly string[]): string[] {
   return group.map((entry) => {
     const column = entry.to ?? primaryKey[entry.seq]
-    if (!column) throw new Error(`Foreign key ${entry.childTable}.${entry.from} has no referenced primary key column.`)
+    if (!column) throw new Error(t('development.database.error.fk_missing_primary', { table: entry.childTable, column: entry.from }))
     return column
   })
 }
 
 function valueAt(row: readonly unknown[], columns: readonly string[], column: string): unknown {
   const index = columns.findIndex((entry) => entry.toLowerCase() === column.toLowerCase())
-  if (index < 0) throw new Error(`Foreign key column ${column} is missing from the loaded row.`)
+  if (index < 0) throw new Error(t('development.database.error.fk_missing_column', { column }))
   return row[index]
 }
 
@@ -309,7 +331,7 @@ export async function loadForeignKeyReferenceRows(
     try {
       return await driver.query(sql, params)
     } catch (cause) {
-      throw new Error(`${context}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+      throw new Error(t('development.database.error.query_context', { context, detail: cause instanceof Error ? cause.message : String(cause) }), { cause })
     }
   }
   const primaryKeyCache = new Map<string, string[]>()
@@ -317,15 +339,15 @@ export async function loadForeignKeyReferenceRows(
     const cacheKey = table.toLowerCase()
     const cached = primaryKeyCache.get(cacheKey)
     if (cached) return cached
-    const result = await query(TABLE_PRIMARY_KEY_SQL, [table], `Could not read the primary key of ${table}`)
+    const result = await query(TABLE_PRIMARY_KEY_SQL, [table], t('development.database.error.primary_key_read_failed', { table }))
     const columns = result.rows.map((row) => String(row[0] ?? '')).filter(Boolean)
     primaryKeyCache.set(cacheKey, columns)
     return columns
   }
 
-  const outgoing = parseForeignKeys(await query(FOREIGN_KEY_LIST_SQL, [request.table], `Could not read foreign keys of ${request.table}`), false, request.table)
+  const outgoing = parseForeignKeys(await query(FOREIGN_KEY_LIST_SQL, [request.table], t('development.database.error.foreign_keys_read_failed', { table: request.table })), false, request.table)
     .filter((entry) => entry.from.toLowerCase() === request.column.toLowerCase())
-  const incoming = parseForeignKeys(await query(FOREIGN_KEYS_REFERENCING_SQL, [request.table], `Could not read references to ${request.table}`), true, request.table)
+  const incoming = parseForeignKeys(await query(FOREIGN_KEYS_REFERENCING_SQL, [request.table], t('development.database.error.references_read_failed', { table: request.table })), true, request.table)
   const references: ForeignKeyReferenceRows[] = []
 
   for (const group of groupForeignKeys(outgoing, (entry) => String(entry.id))) {
@@ -334,7 +356,7 @@ export async function loadForeignKeyReferenceRows(
     const targets = referencedColumns(group, primaryKey)
     const pairs = request.row == null ? null : targets.map((target, index) => [target, valueAt(request.row!, request.columns, group[index]!.from)] as const)
     const statement = buildReferenceRowsSql(parentTable, pairs)
-    const result = await query(statement.sql, statement.params, `Could not load parent rows from ${parentTable}`)
+    const result = await query(statement.sql, statement.params, t('development.database.error.parent_rows_read_failed', { table: parentTable }))
     references.push({ direction: 'parent', table: parentTable, columns: result.columns, rows: result.rows })
   }
 
@@ -346,7 +368,7 @@ export async function loadForeignKeyReferenceRows(
     const sources = group.map((entry) => entry.from)
     const pairs = request.row == null ? null : sources.map((source, index) => [source, valueAt(request.row!, request.columns, targets[index]!)] as const)
     const statement = buildReferenceRowsSql(childTable, pairs)
-    const result = await query(statement.sql, statement.params, `Could not load child rows from ${childTable}`)
+    const result = await query(statement.sql, statement.params, t('development.database.error.child_rows_read_failed', { table: childTable }))
     references.push({ direction: 'child', table: childTable, columns: result.columns, rows: result.rows })
   }
 

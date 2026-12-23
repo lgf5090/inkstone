@@ -8,6 +8,81 @@ export interface DiagramLayoutStore {
 
 const STORAGE_PREFIX = 'inkstone.development.database.diagram.v1'
 
+const GROUPS_STORAGE_PREFIX = `${STORAGE_PREFIX}.groups`
+
+export interface DiagramGroup {
+  id: string
+  name: string
+  nodeIds: string[]
+}
+
+const MAX_DIAGRAM_GROUPS = 50
+const MAX_DIAGRAM_GROUP_NAME = 80
+const MAX_DIAGRAM_GROUP_NODES = 200
+
+function sanitizeGroup(raw: unknown): DiagramGroup | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const { id, name, nodeIds } = raw as { id?: unknown; name?: unknown; nodeIds?: unknown }
+  if (typeof id !== 'string' || !id.trim() || typeof name !== 'string' || !name.trim()) return null
+  if (!Array.isArray(nodeIds)) return null
+  const unique = [...new Set(nodeIds.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0))]
+    .slice(0, MAX_DIAGRAM_GROUP_NODES)
+  if (unique.length === 0) return null
+  return {
+    id: id.trim().slice(0, 120),
+    name: name.trim().slice(0, MAX_DIAGRAM_GROUP_NAME),
+    nodeIds: unique,
+  }
+}
+
+export function groupsLayoutStorageKey(connectionKey: string): string {
+  return `${GROUPS_STORAGE_PREFIX}.${sanitizeConnectionKey(connectionKey)}`
+}
+
+export function loadDiagramGroups(
+  connectionKey: string,
+  storage?: DiagramLayoutStore,
+): DiagramGroup[] {
+  const target = storage ?? defaultStorage()
+  if (!target) return []
+  try {
+    const raw = target.getItem(groupsLayoutStorageKey(connectionKey))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const groups: DiagramGroup[] = []
+    for (const entry of parsed) {
+      if (groups.length >= MAX_DIAGRAM_GROUPS) break
+      const group = sanitizeGroup(entry)
+      if (group && !groups.some((existing) => existing.id === group.id)) groups.push(group)
+    }
+    return groups
+  } catch (error) {
+    console.warn('[inkstone] Development database diagram groups could not be read:', error)
+    return []
+  }
+}
+
+export function saveDiagramGroups(
+  connectionKey: string,
+  groups: readonly DiagramGroup[],
+  storage?: DiagramLayoutStore,
+): void {
+  const target = storage ?? defaultStorage()
+  if (!target) return
+  try {
+    const cleaned: DiagramGroup[] = []
+    for (const entry of groups) {
+      if (cleaned.length >= MAX_DIAGRAM_GROUPS) break
+      const group = sanitizeGroup(entry)
+      if (group && !cleaned.some((existing) => existing.id === group.id)) cleaned.push(group)
+    }
+    target.setItem(groupsLayoutStorageKey(connectionKey), JSON.stringify(cleaned))
+  } catch (error) {
+    console.warn('[inkstone] Development database diagram groups could not be saved:', error)
+  }
+}
+
 const CONNECTION_KEY_MAX_LENGTH = 120
 
 const FALLBACK_CONNECTION_KEY = 'default'

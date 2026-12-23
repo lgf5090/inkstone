@@ -1,12 +1,13 @@
 
-import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X, ListTodo } from 'lucide-react'
 import type { QueryHistoryEntry, QueryResult, SavedQuery } from '@shared/development/database/types'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
-import { Drawer, Menu } from '../../../components/overlay'
+import { confirm, Drawer, Menu } from '../../../components/overlay'
 import { SqlEditor } from './SqlEditor'
 import { ResultGrid } from './ResultGrid'
 import { RowDetailPanel } from './RowDetailPanel'
@@ -14,12 +15,15 @@ import { ExportPanel } from './ExportPanel'
 import { DatabaseDumpDialog } from './DatabaseDumpDialog'
 import { StructurePeekDialog } from './StructurePeekDialog'
 import { ResultChart } from './ResultChart'
+import { QueryStatsPanel } from './QueryStatsPanel'
+import { TaskTemplatesDialog } from './TaskTemplatesDialog'
 import { AggregatePanel } from './AggregatePanel'
 import { ExplainPlanView, isExplainPlanResult, toExplainPlanRows } from './ExplainPlanView'
 import { type PlaceholderValues } from './placeholders'
 import { resultTableName } from './query-tab-support'
 import { QueryHistoryPanel, QueryLibraryDialogs, QuerySavedQueriesPanel, QuerySnippetsDialog } from './QueryTabPanels'
 import type { SavedParameterTemplate } from './query-tab-support'
+import { readSqlFile, useSqlFileDrop } from './use-sql-file-drop'
 
 import type { RefObject, Dispatch, SetStateAction, JSX } from 'react'
 import type { SqlDiagnostic } from './sql-diagnostics'
@@ -31,7 +35,6 @@ export interface QueryTabViewProps {
   execute: (text?: string) => Promise<void>;
   running: boolean;
   sql: string;
-  Boolean: BooleanConstructor;
   capabilityLimitReason: string | null;
   capabilityReasonId: string;
   statementCount: number;
@@ -64,7 +67,6 @@ export interface QueryTabViewProps {
   cursor: { line: number; column: number; };
   diagnostics: SqlDiagnostic[];
   placeholders: string[];
-  String: StringConstructor;
   placeholderValues: PlaceholderValues;
   setPlaceholderValues: Dispatch<SetStateAction<PlaceholderValues>>;
   progress: QueryExecutionProgress | null;
@@ -87,7 +89,6 @@ export interface QueryTabViewProps {
   resultSearch: string;
   setResultSearch: Dispatch<SetStateAction<string>>;
   setSelectedRows: (rows: Set<number>) => void;
-  Set: SetConstructor;
   setDetailRow: (row: number | null) => void;
   detailRow: number | null;
   selectDetailRow: (index: number) => void;
@@ -150,7 +151,6 @@ export function QueryTabView({
   execute,
   running,
   sql,
-  Boolean,
   capabilityLimitReason,
   capabilityReasonId,
   statementCount,
@@ -183,7 +183,6 @@ export function QueryTabView({
   cursor,
   diagnostics,
   placeholders,
-  String,
   placeholderValues,
   setPlaceholderValues,
   progress,
@@ -206,7 +205,6 @@ export function QueryTabView({
   resultSearch,
   setResultSearch,
   setSelectedRows,
-  Set,
   setDetailRow,
   detailRow,
   selectDetailRow,
@@ -264,7 +262,49 @@ export function QueryTabView({
   ensureWritable,
   onSchemaChanged,
 }: QueryTabViewProps) {
-  return (<div className="flex h-full min-h-0">
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const sqlFileInput = useRef<HTMLInputElement>(null)
+  const { dragging: sqlDragging, dropProps } = useSqlFileDrop({
+    onSql: (text) => setSql(text),
+    onError,
+    tooLargeMessage: t('development.database.query.drop_sql_too_large'),
+    unreadableMessage: t('development.database.query.drop_sql_unreadable'),
+  })
+  const openAndRunSqlFile = async (file: File): Promise<void> => {
+    const result = await readSqlFile(file)
+    if (!result.ok) {
+      onError(t(result.reason === 'too_large'
+        ? 'development.database.query.drop_sql_too_large'
+        : result.reason === 'type'
+          ? 'development.database.query.drop_sql_invalid_type'
+          : 'development.database.query.drop_sql_unreadable'))
+      return
+    }
+    setSql(result.text)
+    if (!capabilityLimitReason) await execute(result.text)
+  }
+  const handleCancelQuery = () => {
+    const controller = queryAbort.current
+    if (!controller) return
+    if (driver.type !== 'sqlite' || !driver.isDirty()) {
+      controller.abort()
+      return
+    }
+    void confirm({
+      title: t('development.database.query.cancel_dirty_title'),
+      description: t('development.database.query.cancel_dirty_description'),
+      confirmLabel: t('development.database.query.file_stop'),
+      tone: 'danger',
+    }).then((accepted) => {
+      if (accepted && queryAbort.current === controller) controller.abort()
+    })
+  }
+  return (<div className="relative flex h-full min-h-0" {...dropProps}>
+      {sqlDragging && (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-[var(--r-lg)] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-overlay)]/90 text-[length:var(--text-12)] font-medium text-[var(--accent)]">
+          {t('development.database.query.drop_sql_hint')}
+        </div>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex min-h-40 shrink-0 flex-col border-b border-[var(--border-subtle)]">
           <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-1">
@@ -293,7 +333,7 @@ export function QueryTabView({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => queryAbort.current?.abort()}
+                  onClick={handleCancelQuery}
                   disabled={!canCancelQuery}
                   aria-describedby={canCancelQuery ? undefined : cancelReasonId}
                   title={canCancelQuery ? undefined : cancelUnavailableReason}
@@ -348,15 +388,30 @@ export function QueryTabView({
             onClose={() => setMoreOpen(false)}
             label={t('development.database.query.more')}
             items={[
+              { id: 'open-sql-run', label: t('development.database.query.open_sql_execute'), icon: <FileUp size={13} />, disabled: running || Boolean(capabilityLimitReason), onSelect: () => { setMoreOpen(false); sqlFileInput.current?.click() } },
               { id: 'snapshot', label: t('development.database.snapshot.code'), icon: <Camera size={13} />, disabled: !sql.trim(), onSelect: () => { setMoreOpen(false); void snapshotCode() } },
               { id: 'chart', label: t('development.database.chart.title'), icon: <BarChart3 size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); setChartOpen((value) => !value) } },
               { id: 'peek', label: t('development.database.query.peek_title'), icon: <Table2 size={13} />, onSelect: () => { setMoreOpen(false); setPeekOpen(true) } },
               { id: 'format', label: t('development.database.query.format'), icon: <Wand2 size={13} />, onSelect: () => { setMoreOpen(false); void format() } },
               { id: 'snippets', label: t('development.database.snippets.title'), icon: <Blocks size={13} />, onSelect: () => { setMoreOpen(false); setSnippetsOpen(true) } },
+              { id: 'tasks', label: t('development.database.tasks.title'), icon: <ListTodo size={13} />, onSelect: () => { setMoreOpen(false); setTemplatesOpen(true) } },
               { id: 'clear', label: t('development.database.query.clear_results'), icon: <Eraser size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); clearResults() } },
               { id: 'history', label: t('development.database.query.history'), icon: <History size={13} />, separatorBefore: true, onSelect: () => { setMoreOpen(false); setHistoryOpen(true) } },
               { id: 'saved', label: t('development.database.query.saved_queries'), icon: <Bookmark size={13} />, onSelect: () => { setMoreOpen(false); setSavedOpen(true) } },
             ]}
+          />
+          <input
+            ref={sqlFileInput}
+            type="file"
+            accept=".sql,text/plain"
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void openAndRunSqlFile(file)
+            }}
           />
           <div className="min-h-28 flex-1">
             <SqlEditor
@@ -457,6 +512,7 @@ export function QueryTabView({
                   {t('development.database.query.slow')}
                 </span>
               )}
+              <QueryStatsPanel history={history} />
               {active && (
                 <span data-query-metrics className="shrink-0 pl-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                   {filteredRows.length.toLocaleString()} {t('development.database.query.rows')} · {active.durationMs}{t('development.database.query.ms')}
@@ -626,6 +682,16 @@ export function QueryTabView({
         historyLimited={historyLimited}
         setHistoryLimited={setHistoryLimited}
         saveHistoryLimit={saveHistoryLimit}
+      />
+
+      <TaskTemplatesDialog
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        sql={sql}
+        connectionId={connectionId}
+        canSchedule={!isLocal}
+        onLoad={setSql}
+        onRun={async (nextSql) => { setSql(nextSql); await execute(nextSql) }}
       />
 
       <DatabaseDumpDialog

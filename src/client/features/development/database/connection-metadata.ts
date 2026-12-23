@@ -9,10 +9,16 @@ export const CONNECTION_HEALTH_EVENT = 'inkstone:development-database:connection
 
 export type ConnectionColor = (typeof CONNECTION_COLORS)[number]
 
-export interface ConnectionHealth {
+export const CONNECTION_HEALTH_HISTORY = 20
+
+export interface ConnectionHealthPoint {
   ok: boolean
   latencyMs: number | null
   at: number
+}
+
+export interface ConnectionHealth extends ConnectionHealthPoint {
+  history?: ConnectionHealthPoint[]
 }
 
 export interface ConnectionMetadata {
@@ -33,7 +39,7 @@ function metadataText(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : ''
 }
 
-function readHealth(value: unknown): ConnectionHealth | null {
+function readHealthPoint(value: unknown): ConnectionHealthPoint | null {
   if (!isRecord(value)) return null
   const at = typeof value.at === 'number' && Number.isFinite(value.at) ? Math.max(0, Math.floor(value.at)) : 0
   if (at === 0 || typeof value.ok !== 'boolean') return null
@@ -43,8 +49,16 @@ function readHealth(value: unknown): ConnectionHealth | null {
   return { ok: value.ok, latencyMs, at }
 }
 
-export function readConnectionMetadata(): ConnectionMetadataMap {
-  const parsed = readJsonPreference<unknown>(STORAGE_KEY, {})
+function readHealth(value: unknown): ConnectionHealth | null {
+  const point = readHealthPoint(value)
+  if (!point || !isRecord(value)) return null
+  const history = Array.isArray(value.history)
+    ? value.history.map(readHealthPoint).filter((entry): entry is ConnectionHealthPoint => entry !== null).slice(-CONNECTION_HEALTH_HISTORY)
+    : []
+  return { ...point, history }
+}
+
+export function sanitizeConnectionMetadata(parsed: unknown): ConnectionMetadataMap {
   if (!isRecord(parsed)) return {}
   const next: ConnectionMetadataMap = Object.create(null) as ConnectionMetadataMap
   for (const [id, value] of Object.entries(parsed)) {
@@ -62,6 +76,10 @@ export function readConnectionMetadata(): ConnectionMetadataMap {
     }
   }
   return next
+}
+
+export function readConnectionMetadata(): ConnectionMetadataMap {
+  return sanitizeConnectionMetadata(readJsonPreference<unknown>(STORAGE_KEY, {}))
 }
 
 export function writeConnectionMetadata(metadata: ConnectionMetadataMap): void {
@@ -91,12 +109,16 @@ export function metadataFor(connection: DatabaseConnectionView, metadata: Connec
 export function recordConnectionHealth(id: string, health: Omit<ConnectionHealth, 'at'>): void {
   const metadata = readConnectionMetadata()
   const current = metadata[id]
+  const point: ConnectionHealthPoint = { ...health, at: Date.now() }
+  const history = [...(current?.health?.history ?? [])]
+  if (history.length === 0 && current?.health) history.push({ ok: current.health.ok, latencyMs: current.health.latencyMs, at: current.health.at })
+  history.push(point)
   metadata[id] = {
     group: current?.group ?? '',
     color: current?.color ?? 'accent',
     environment: current?.environment ?? '',
     lastUsedAt: current?.lastUsedAt ?? 0,
-    health: { ...health, at: Date.now() },
+    health: { ...point, history: history.slice(-CONNECTION_HEALTH_HISTORY) },
   }
   writeConnectionMetadata(metadata)
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(CONNECTION_HEALTH_EVENT))

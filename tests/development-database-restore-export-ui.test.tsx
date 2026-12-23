@@ -5,7 +5,8 @@ import type { QueryResult, SchemaModel } from '../src/shared/development/databas
 import { initI18n, t } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { parseCreateTable } from '../src/client/features/development/database/schema-parse'
-import { getDatabaseCapabilities, type StudioDriver } from '../src/client/features/development/database/drivers'
+import { isAbortError, type StudioDriver } from '../src/client/features/development/database/drivers'
+import { databaseCapabilitySummary } from '../src/client/features/development/database/capability-text'
 import { DatabaseDumpDialog } from '../src/client/features/development/database/DatabaseDumpDialog'
 import { QueryTab } from '../src/client/features/development/database/QueryTab'
 import { ExportPanel } from '../src/client/features/development/database/ExportPanel'
@@ -29,6 +30,7 @@ vi.mock('../src/client/features/development/database/api', async (importOriginal
   createExport: mocks.createExport,
   fetchExportBlob: mocks.fetchExportBlob,
   deleteExport: vi.fn(async () => undefined),
+  clearExports: vi.fn(async () => 0),
 }))
 vi.mock('../src/client/features/development/database/export-utils', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/client/features/development/database/export-utils')>(),
@@ -174,7 +176,7 @@ describe('SQL restore wizard', () => {
     mountRestore(driverWith(query, transaction))
     await chooseFile('BEGIN; DROP TABLE old_items; CREATE TABLE target (id INTEGER); COMMIT;', 'backup.sql')
     expect(document.body.textContent).toContain('DROP TABLE old_items')
-    expect(document.body.textContent).toContain(getDatabaseCapabilities('sqlite').summary)
+    expect(document.body.textContent).toContain(databaseCapabilitySummary('sqlite'))
     expect(query).not.toHaveBeenCalled()
     await click(t('development.database.import.run'))
     expect(transaction).toHaveBeenCalledWith([
@@ -307,6 +309,46 @@ describe('explicit export scope', () => {
     act(() => radio(t('development.database.export.all_rows', { count: 3 })).click())
     await click(t('development.database.export.export'), exportPanel())
     expect(mocks.copyText).toHaveBeenLastCalledWith('\uFEFFid\r\n1\r\n2\r\n3')
+  })
+
+  it('falls back to defaults when stored export settings contain invalid field types', async () => {
+    localStorage.setItem('inkstone.development.database.export', JSON.stringify({
+      format: 'evil',
+      target: 'evil',
+      scope: 'bad',
+      delimiter: 5,
+      lineTerminator: null,
+      encloser: 7,
+      nullText: [],
+    }))
+    rendered = renderElement(
+      <ExportPanel columns={['id']} rows={[[1]]} tableName="target" selectedRows={new Set()} />,
+    )
+    await click(t('development.database.export.button'), rendered.container)
+    expect(JSON.parse(localStorage.getItem('inkstone.development.database.export')!)).toEqual({
+      format: 'csv',
+      target: 'clipboard',
+      scope: 'visible',
+      delimiter: ',',
+      lineTerminator: '\\r\\n',
+      encloser: '"',
+      nullText: 'NULL',
+    })
+  })
+
+  it('saves oversized selected exports locally without uploading to the server', async () => {
+    const big = 'x'.repeat(8 * 1024 * 1024 + 1)
+    rendered = renderElement(
+      <ExportPanel columns={['id']} rows={[[big]]} tableName="target" selectedRows={new Set()} />,
+    )
+    await click(t('development.database.export.button'), rendered.container)
+    act(() => radio(t('development.database.export.file')).click())
+    await click(t('development.database.export.export'), exportPanel())
+    expect(mocks.createExport).not.toHaveBeenCalled()
+    expect(mocks.downloadBlob).toHaveBeenCalledWith('target.csv', expect.any(Blob))
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: t('development.database.export.server_too_large_local', { mb: 8 }),
+    }))
   })
 
   it('marks truncated files as partial and includes the truncation warning in the result', async () => {

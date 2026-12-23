@@ -27,7 +27,7 @@ export function databaseCapabilityReason(
   type: DatabaseDriverType,
   reason: 'canCancelQuery' | 'supportsForeignKeyToggle' | 'supportsSchemaRebuild',
 ): string | undefined {
-  if (!getDatabaseCapabilities(type).unavailableReasons[reason]) return undefined
+  if (!getDatabaseCapabilities(type).unavailableCapabilities.includes(reason)) return undefined
   if (reason === 'canCancelQuery') {
     if (type === 'd1') return t('development.database.capability.cancel_d1')
     if (type === 'turso') return t('development.database.capability.cancel_turso')

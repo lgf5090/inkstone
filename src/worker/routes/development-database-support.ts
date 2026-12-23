@@ -1,7 +1,7 @@
 /** Development database route constants, budgets, locks, and request parsing helpers. */
 import { type Context } from 'hono'
 import { z } from 'zod'
-import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_AI_MESSAGE_CHARS, MAX_AI_MESSAGES, MAX_EXPORT_BYTES, MAX_HISTORY_SQL_LENGTH, MAX_QUERY_BYTES, MAX_SAVED_SQL_LENGTH, MAX_SQL_LENGTH } from '@shared/development/database/types'
+import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_AI_MESSAGE_CHARS, MAX_AI_MESSAGES, MAX_DATABASE_PREFERENCES_BYTES, MAX_EXPORT_BYTES, MAX_HISTORY_SQL_LENGTH, MAX_QUERY_BYTES, MAX_SAVED_SQL_LENGTH, MAX_SQL_LENGTH } from '@shared/development/database/types'
 import { maskSqlForHistory } from '@shared/development/database/sql-utils'
 import type { AppBindings } from '../env'
 import { newId, isValidId } from '../lib/id'
@@ -23,6 +23,8 @@ export const SAVED_QUERY_BODY_LIMIT = MAX_SAVED_SQL_LENGTH * 2 + 64 * 1024
 export const EXPORT_BODY_LIMIT = MAX_EXPORT_BYTES * 2
 
 export const SETTINGS_BODY_LIMIT = JSON_BODY_LIMITS.small
+
+export const PREFERENCES_BODY_LIMIT = MAX_DATABASE_PREFERENCES_BYTES * 2 + 64 * 1024
 
 export const MAX_JSON_ESCAPED_BYTES_PER_CHAR = 6
 
@@ -65,6 +67,8 @@ export const WORK_BUDGETS = {
   'd1-transfer': { maxAttempts: 90, windowMs: MINUTE_MS },
   'turso-platform': { maxAttempts: 30, windowMs: MINUTE_MS },
   exports: { maxAttempts: 60, windowMs: MINUTE_MS },
+  preferences: { maxAttempts: 120, windowMs: MINUTE_MS },
+  tasks: { maxAttempts: 60, windowMs: MINUTE_MS },
 } as const
 
 export type WorkBudgetKind = keyof typeof WORK_BUDGETS
@@ -179,12 +183,18 @@ export async function requireConnection(
   return connection
 }
 
+export interface QueryHistoryMetrics {
+  rows?: number | null
+  bytes?: number | null
+}
+
 export async function recordQueryRun(
   c: Context<AppBindings>,
   connectionId: string,
   sql: string,
   durationMs: number,
   error: string | null,
+  metrics?: QueryHistoryMetrics,
 ): Promise<void> {
   const userId = userIdOf(c)
   try {
@@ -200,6 +210,8 @@ export async function recordQueryRun(
         executedAt: now,
         durationMs,
         error,
+        rows: metrics?.rows ?? null,
+        bytes: metrics?.bytes ?? null,
       },
       settings.historyLimit,
       now,
@@ -219,8 +231,9 @@ export async function queueQueryHistory(
   sql: string,
   durationMs: number,
   error: string | null,
+  metrics?: QueryHistoryMetrics,
 ): Promise<void> {
-  const task = recordQueryRun(c, connectionId, sql, durationMs, error)
+  const task = recordQueryRun(c, connectionId, sql, durationMs, error, metrics)
   try {
     c.executionCtx.waitUntil(task)
   } catch {

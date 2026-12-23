@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CRON_EXPRESSION_MAX_LENGTH, isValidCronExpression } from './cron'
 import {
   EXPORT_FORMATS,
   INKSTONE_BLOB_KEY,
@@ -9,6 +10,9 @@ import {
   HISTORY_LIMIT_MIN,
   MAX_AI_MESSAGE_CHARS,
   MAX_AI_MESSAGES,
+  MAX_DATABASE_PREFERENCES,
+  MAX_DATABASE_PREFERENCES_BYTES,
+  MAX_DATABASE_PREFERENCE_VALUE_BYTES,
   MAX_EXPORT_BYTES,
   MAX_HISTORY_SQL_LENGTH,
   MAX_QUERY_ROWS,
@@ -329,3 +333,44 @@ export const HistoryQuerySchema = z.object({
 })
 
 export const HistorySqlSchema = z.string().min(1).max(MAX_HISTORY_SQL_LENGTH)
+
+const PREFERENCE_KEY_RE = /^inkstone\.development\.database\.[A-Za-z0-9._-]{1,180}$/
+const textEncoder = new TextEncoder()
+
+function utf8Bytes(value: string): number {
+  return textEncoder.encode(value).byteLength
+}
+
+export const DatabasePreferencesSchema = z
+  .object({
+    preferences: z
+      .record(
+        z.string().regex(PREFERENCE_KEY_RE, 'Invalid preference key'),
+        z.string().refine((value) => utf8Bytes(value) <= MAX_DATABASE_PREFERENCE_VALUE_BYTES, 'Preference value is too large'),
+      )
+      .refine((value) => Object.keys(value).length <= MAX_DATABASE_PREFERENCES, 'Too many preferences'),
+  })
+  .refine(
+    (value) => utf8Bytes(JSON.stringify(value.preferences)) <= MAX_DATABASE_PREFERENCES_BYTES,
+    'Preferences payload is too large',
+  )
+
+export const ScheduledTaskScheduleSchema = z.string().trim().min(1).max(CRON_EXPRESSION_MAX_LENGTH)
+
+export const ScheduledTaskCreateSchema = z.object({
+  connectionId: ConnectionIdSchema,
+  name: ConnectionNameSchema,
+  sql: z.string().min(1).max(MAX_SAVED_SQL_LENGTH),
+  schedule: ScheduledTaskScheduleSchema.refine(isValidCronExpression, 'Invalid cron expression'),
+  enabled: z.boolean().optional(),
+  allowWrite: z.boolean().optional(),
+})
+
+export const ScheduledTaskUpdateSchema = z.object({
+  connectionId: ConnectionIdSchema.optional(),
+  name: ConnectionNameSchema.optional(),
+  sql: z.string().min(1).max(MAX_SAVED_SQL_LENGTH).optional(),
+  schedule: ScheduledTaskScheduleSchema.refine(isValidCronExpression, 'Invalid cron expression').optional(),
+  enabled: z.boolean().optional(),
+  allowWrite: z.boolean().optional(),
+})

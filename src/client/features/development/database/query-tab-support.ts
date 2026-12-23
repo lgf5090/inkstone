@@ -3,7 +3,7 @@ import type { DatabaseCapabilities, QueryHistoryEntry, SavedQuery, SchemaModel }
 import { MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
 import { isAbortError, type StudioDriver } from './drivers'
-import { readJsonPreference } from './preferences'
+import { readJsonPreference, removePreference } from './preferences'
 import { findPlaceholders } from './placeholders'
 export const LOCAL_HISTORY_PREFIX = 'inkstone.development.database.history.'
 
@@ -14,11 +14,7 @@ export const LOCAL_SAVED_METADATA_PREFIX = 'inkstone.development.database.saved-
 /** Drops the local history and saved-query metadata of a connection that no longer exists. */
 export function clearLocalQueryStorage(connectionId: string): void {
   for (const prefix of [LOCAL_HISTORY_PREFIX, LOCAL_SAVED_PREFIX, LOCAL_SAVED_METADATA_PREFIX]) {
-    try {
-      localStorage.removeItem(`${prefix}${connectionId}`)
-    } catch (error) {
-      console.warn('[inkstone] Local query storage could not be removed', prefix, error)
-    }
+    removePreference(`${prefix}${connectionId}`)
   }
 }
 
@@ -157,6 +153,8 @@ export function historyEntry(value: unknown): QueryHistoryEntry {
     query: entry.query ?? '',
     executedAt: entry.executedAt ?? 0,
     durationMs: entry.durationMs ?? 0,
+    rows: typeof entry.rows === 'number' && Number.isFinite(entry.rows) ? entry.rows : null,
+    bytes: typeof entry.bytes === 'number' && Number.isFinite(entry.bytes) ? entry.bytes : null,
     error: entry.error ?? null,
   }
 }
@@ -171,10 +169,6 @@ export function metaCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 }
 
-export function formatByteLimit(bytes: number): string {
-  return bytes % 1024 === 0 ? `${bytes / 1024} KB` : `${bytes.toLocaleString()} bytes`
-}
-
 export function queryLimitReason(
   capabilities: DatabaseCapabilities,
   label: string,
@@ -182,10 +176,18 @@ export function queryLimitReason(
   maxParameters: number,
 ): string | null {
   if (maxSqlBytes > capabilities.maxSqlBytes) {
-    return `${label} SQL exceeds the ${formatByteLimit(capabilities.maxSqlBytes)} per-statement limit (${maxSqlBytes.toLocaleString()} bytes).`
+    return t('development.database.query.limit_sql', {
+      label,
+      limit: `${capabilities.maxSqlBytes / 1024} KB`,
+      actual: maxSqlBytes.toLocaleString(),
+    })
   }
   if (maxParameters > capabilities.maxParameters) {
-    return `${label} SQL exceeds the ${capabilities.maxParameters.toLocaleString()} parameter per-statement limit (${maxParameters.toLocaleString()} parameters).`
+    return t('development.database.query.limit_parameters', {
+      label,
+      limit: capabilities.maxParameters.toLocaleString(),
+      actual: maxParameters.toLocaleString(),
+    })
   }
   return null
 }
@@ -199,7 +201,7 @@ export interface QueryDraftState {
 export function queryCancellationMessage(cause: unknown, canCancel: boolean, unavailableReason?: string): string {
   const cancelled = t('tasks.edit_cancelled')
   if (canCancel) return cancelled
-  const reason = isAbortError(cause) && cause.message.includes('main-thread')
+  const reason = isAbortError(cause)
     ? t('development.database.capability.cancel_sqlite')
     : unavailableReason
   return reason ? `${cancelled} — ${reason}` : cancelled

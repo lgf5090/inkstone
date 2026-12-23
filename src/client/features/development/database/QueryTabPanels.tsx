@@ -10,6 +10,7 @@ import { ToolbarPanel } from './ToolbarPanel'
 import { SQL_SNIPPETS } from './snippets'
 import { clearHistory } from './api'
 import { writeJsonPreference } from './preferences'
+import { formatByteSize } from './query-stats'
 import type { QueryHistoryEntry, SavedQuery } from '@shared/development/database/types'
 import { LOCAL_HISTORY_PREFIX, SAVED_QUERY_NAMESPACE_MAX_CHARS, SAVED_QUERY_NAME_MAX_CHARS, SAVED_QUERY_PARAMETER_MAX_CHARS } from './query-tab-support'
 
@@ -105,6 +106,14 @@ export function QueryHistoryPanel({
             {entry.error && (
               <span className="shrink-0 rounded bg-[var(--danger-soft)] px-1 text-[length:var(--text-11)] text-[var(--danger)]" title={entry.error}>
                 {t('development.database.query.history_failed')}
+              </span>
+            )}
+            {typeof entry.rows === 'number' && (
+              <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
+                {t('development.database.query.history_metrics', {
+                  rows: entry.rows,
+                  bytes: formatByteSize(entry.bytes ?? 0),
+                })}
               </span>
             )}
             <span className="shrink-0 tabular-nums text-[length:var(--text-11)] text-[var(--text-quaternary)]">

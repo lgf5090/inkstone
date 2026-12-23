@@ -618,7 +618,7 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
   },
   {
-    version: 610,
+version: 610,
     statements: DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   },
   {
@@ -632,5 +632,54 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     // Online mock server routes and the per-workspace public token that guards them.
     version: 612,
     statements: DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS,
+  },
+  {
+    version: 616,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS development_database_preferences (
+        user_id TEXT NOT NULL,
+        preferences_json TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id)
+      )`,
+    ],
+  },
+  {
+    version: 617,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS development_database_scheduled_tasks (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        connection_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        sql TEXT NOT NULL,
+        schedule TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        allow_write INTEGER NOT NULL DEFAULT 0 CHECK (allow_write IN (0, 1)),
+        last_run_at INTEGER,
+        last_status TEXT,
+        last_error TEXT,
+        last_duration_ms INTEGER,
+        next_run_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_development_database_scheduled_tasks_due
+         ON development_database_scheduled_tasks(enabled, next_run_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_development_database_scheduled_tasks_user
+         ON development_database_scheduled_tasks(user_id, created_at DESC)`,
+    ],
+  },
+  {
+    version: 618,
+    skipIfColumnExists: { table: 'development_database_query_history', column: 'rows' },
+    statements: [`ALTER TABLE development_database_query_history ADD COLUMN rows INTEGER`],
+  },
+  {
+    version: 619,
+    skipIfColumnExists: { table: 'development_database_query_history', column: 'bytes' },
+    statements: [`ALTER TABLE development_database_query_history ADD COLUMN bytes INTEGER`],
   },
 ]

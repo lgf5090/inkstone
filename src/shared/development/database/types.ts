@@ -15,8 +15,7 @@ export interface DatabaseCapabilities extends DatabaseCapabilityFlags {
   readonly maxParameters: number
   readonly maxResultBytes: number
   readonly maxResultRows: number
-  readonly summary: string
-  readonly unavailableReasons: Readonly<Partial<Record<DatabaseCapabilityFlag, string>>>
+  readonly unavailableCapabilities: readonly DatabaseCapabilityFlag[]
 }
 
 export const HISTORY_LIMIT_MIN = 5
@@ -27,6 +26,11 @@ export const MAX_CONNECTIONS = 200
 export const MAX_SQL_LENGTH = 500_000
 export const MAX_SAVED_SQL_LENGTH = 100_000
 export const MAX_HISTORY_SQL_LENGTH = 5_000
+export const MAX_DATABASE_PREFERENCES = 500
+export const MAX_DATABASE_PREFERENCE_VALUE_BYTES = 32 * 1024
+export const MAX_DATABASE_PREFERENCES_BYTES = 256 * 1024
+export const MAX_SCHEDULED_TASKS = 50
+export const SCHEDULED_TASK_RUN_HISTORY_LIMIT = 20
 export const MAX_QUERY_ROWS = 2_000
 export const MAX_QUERY_BYTES = 8 * 1024 * 1024
 export const MAX_TOOL_ROWS = 200
@@ -130,10 +134,35 @@ export interface QueryHistoryEntry {
   executedAt: number
   durationMs: number
   error: string | null
+  rows?: number | null
+  bytes?: number | null
 }
 
 export interface DatabaseSettings {
   historyLimit: number
+}
+
+export interface DatabasePreferences {
+  preferences: Record<string, string>
+  revision: number
+  updatedAt: number
+}
+
+export interface ScheduledDatabaseTask {
+  id: string
+  connectionId: string
+  name: string
+  sql: string
+  schedule: string
+  enabled: boolean
+  allowWrite: boolean
+  lastRunAt: number | null
+  lastStatus: 'success' | 'error' | null
+  lastError: string | null
+  lastDurationMs: number | null
+  nextRunAt: number | null
+  createdAt: number
+  updatedAt: number
 }
 
 export interface D1DatabaseInfo {
