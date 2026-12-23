@@ -10207,6 +10207,9 @@ const allowed = new Map([
     "/** NetEase brings normalised tracks to the quiet ReplayGain level; lift them before the peak guard. */",
     "/** The linear gain that brings a measured track as loud as others without clipping its peak. */",
   ]],
+  ["src/client/features/music/player/shortcut-bindings.ts", [
+    "/**\n * User-editable music shortcut bindings with validation and conflict detection.\n *\n * Bindings live in localStorage on this device; a malformed or conflicting stored value falls back to\n * the documented defaults instead of leaving the player without transport keys.\n */",
+  ]],
   ["src/client/features/music/player/source-overrides.ts", [
     "/**\n * Public playback sources for tracks that do not live in this app's music library.\n *\n * The blog reuses the music app's player, queue and audio engine, but its tracks are public files\n * served by the blog rather than library rows behind the authenticated stream route. The override is\n * keyed by track id and read where the player resolves a URL; an app session never installs one.\n */",
     "/** A public surface has no music library; history and favourites must not be written there. */",
