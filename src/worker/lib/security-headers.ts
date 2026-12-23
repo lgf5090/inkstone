@@ -41,6 +41,8 @@ const MEMO_MAP_GEOCODE_SOURCE = new URL(NOMINATIM_REVERSE_ENDPOINT).origin
 // Netease player URLs and covers live on the `music.*` CDN labels; the earlier `*.126.net` /
 // `*.127.net` / `*.163.com` wildcards also named unrelated properties. `isAllowedMusicSourceHost()`
 // still accepts the broader suffixes when proxying, but the browser only ever loads these three.
+// Images are named as well because a cover proxy whose upstream fetch fails redirects the card to
+// the same CDN host instead of leaving a broken image behind.
 const NETEASE_MEDIA_SOURCES = 'https://*.music.126.net https://*.music.127.net https://*.music.163.com'
 
 export interface SecurityHeaderOptions {
@@ -73,7 +75,7 @@ export function securityHeaders(url: string, options: SecurityHeaderOptions = {}
     'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
     'Content-Security-Policy': [
       `default-src 'self'; base-uri 'self'; ${scriptSrc}style-src 'self' 'unsafe-inline'; `,
-      `img-src 'self' data: blob: ${imageSchemes} ${MEMO_MAP_TILE_SOURCE}; font-src 'self' data: https://esm.sh; connect-src 'self' data: blob: ${CLOUDFLARE_INSIGHTS_REPORT_SOURCE} ${MEMO_MAP_GEOCODE_SOURCE} https://challenges.cloudflare.com ${aiConnectSources}; worker-src 'self' blob:; `,
+      `img-src 'self' data: blob: ${imageSchemes} ${MEMO_MAP_TILE_SOURCE} ${NETEASE_MEDIA_SOURCES}; font-src 'self' data: https://esm.sh; connect-src 'self' data: blob: ${CLOUDFLARE_INSIGHTS_REPORT_SOURCE} ${MEMO_MAP_GEOCODE_SOURCE} https://challenges.cloudflare.com ${aiConnectSources}; worker-src 'self' blob:; `,
       `manifest-src 'self'; media-src 'self' blob: ${NETEASE_MEDIA_SOURCES}; form-action 'self'; frame-src 'self' blob: https://www.youtube.com https://www.youtube-nocookie.com https://challenges.cloudflare.com; `,
       "frame-ancestors 'none'; object-src 'none'",
     ].join(''),

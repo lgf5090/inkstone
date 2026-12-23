@@ -57,6 +57,12 @@ const COVER_MIME_ALIASES: Record<string, string> = { 'image/jpg': 'image/jpeg' }
 /** Netease's image CDN serves the same picture at a requested size; a card never needs the full file. */
 const COVER_THUMBNAIL_HOST_SUFFIX = '.music.126.net'
 const COVER_THUMBNAIL_QUERY = '500y500'
+/**
+ * A cover host whose proxied fetch just failed goes straight to the CDN for this long, so one dead
+ * egress path cannot stall every card on the page behind its own header timeout.
+ */
+const COVER_DIRECT_FALLBACK_MS = 60_000
+const coverDirectUntil = new Map<string, number>()
 
 export const musicFileRoutes = new Hono<AppBindings>()
 
@@ -365,9 +371,41 @@ function isAllowedCoverHost(hostname: string, extraHosts?: string): boolean {
 }
 
 /**
+ * Where a card may load a cover from when this deployment cannot fetch it: only the allowlisted
+ * Netease CDN, over public HTTPS without credentials. An operator-added host stays on the proxy
+ * because the page's CSP does not name it.
+ */
+function coverFallbackTarget(target: string): { host: string; url: string } | null {
+  let parsed: URL
+  try {
+    parsed = new URL(target)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' || (parsed.port && parsed.port !== '443')) return null
+  if (!isAllowedMusicSourceHost(parsed.hostname)) return null
+  parsed.username = ''
+  parsed.password = ''
+  return { host: parsed.hostname.toLowerCase(), url: parsed.toString() }
+}
+
+function directCoverRedirect(target: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: target,
+      'Cache-Control': 'private, no-store',
+      'X-Cover-Direct': '1',
+    },
+  })
+}
+
+/**
  * A provider cover URL, proxied through the public-HTTPS guard. A URL outside the cover host
  * allowlist is refused before any fetch; the response stays capped at the cover ceiling and is
- * never shared.
+ * never shared. When the upstream fetch fails or answers a non-200, the Netease CDN address itself
+ * is handed back as a redirect so the card still shows its picture; the reader's browser can reach
+ * a CDN this Worker's egress cannot.
  */
 function assertAllowedCoverUrl(raw: string, extraHosts?: string): void {
   let parsed: URL
@@ -403,12 +441,31 @@ function coverFetchUrl(raw: string): string {
 
 async function proxiedProviderCoverResponse(url: string, request: Request, extraHosts?: string): Promise<Response> {
   assertAllowedCoverUrl(url, extraHosts)
-  const upstream = await fetchRelayableMusicSource(coverFetchUrl(url), {
-    headers: { Accept: 'image/*' },
-    signal: AbortSignal.timeout(COVER_FETCH_TIMEOUT_MS),
-  })
+  const fetchUrl = coverFetchUrl(url)
+  const fallback = coverFallbackTarget(fetchUrl)
+  if (fallback && (coverDirectUntil.get(fallback.host) ?? 0) > Date.now()) return directCoverRedirect(fallback.url)
+  let upstream: Response
+  try {
+    upstream = await fetchRelayableMusicSource(fetchUrl, {
+      headers: { Accept: 'image/*' },
+      signal: AbortSignal.timeout(COVER_FETCH_TIMEOUT_MS),
+    })
+  } catch (error) {
+    if (!fallback) throw error
+    logger.warn(
+      'routes/music-files',
+      '[inkstone] Cover proxy fetch failed; redirecting to the cover CDN:',
+      error instanceof Error ? error.message : error,
+    )
+    coverDirectUntil.set(fallback.host, Date.now() + COVER_DIRECT_FALLBACK_MS)
+    return directCoverRedirect(fallback.url)
+  }
   if (upstream.status !== 200) {
     await discardBody(upstream)
+    if (fallback) {
+      logger.warn('routes/music-files', '[inkstone] Cover proxy upstream answered', upstream.status, '; redirecting to the cover CDN')
+      return directCoverRedirect(fallback.url)
+    }
     throw new ApiError(502, 'music_source_unavailable', 'The cover could not be loaded')
   }
   const declaredType = (upstream.headers.get('content-type') ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? ''

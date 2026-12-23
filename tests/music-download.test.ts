@@ -697,6 +697,36 @@ describe('music download routes', () => {
     expect(payload.items[0]?.track?.id).toBe(trackId)
   })
 
+  it('re-queues a failed task when the same request is asked for again', async () => {
+    const trackId = await createTrack()
+    const first = await call('POST', '/api/music/downloads', {
+      token: tokenA,
+      body: { trackId, quality: 'exhigh', format: 'auto' },
+    })
+    const created = await first.json() as { download: { id: string } }
+    sqlite.prepare(
+      `UPDATE music_download SET status = 'failed', error = 'The music provider could not provide this track', attempts = 3
+        WHERE id = ?`,
+    ).run(created.download.id)
+
+    const again = await call('POST', '/api/music/downloads', {
+      token: tokenA,
+      body: { trackId, quality: 'exhigh', format: 'auto' },
+    })
+    expect(again.status).toBe(200)
+    const payload = await again.json() as {
+      download: { id: string; status: string; error: string; attempts: number; progress: number }
+    }
+    expect(payload.download).toMatchObject({
+      id: created.download.id,
+      status: 'queued',
+      error: '',
+      attempts: 0,
+      progress: 0,
+    })
+    expect(await downloads.list()).toHaveLength(1)
+  })
+
   it('pages the queue with a stable total', async () => {
     await enqueue(await createTrack('one'))
     await enqueue(await createTrack('two'))

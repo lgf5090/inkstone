@@ -45329,6 +45329,8 @@ const allowed = new Map([
     "// Netease player URLs and covers live on the `music.*` CDN labels; the earlier `*.126.net` /",
     "// `*.127.net` / `*.163.com` wildcards also named unrelated properties. `isAllowedMusicSourceHost()`",
     "// still accepts the broader suffixes when proxying, but the browser only ever loads these three.",
+    "// Images are named as well because a cover proxy whose upstream fetch fails redirects the card to",
+    "// the same CDN host instead of leaving a broken image behind.",
   ]],
   ["src/worker/lib/throttle.ts", [
     "/**\n * Runs a throttled step — spending an attempt budget, checking a lock, or both — and answers the\n * `429` the API promises once the throttle rejects it.\n *\n * Every throttled route funnels through here so the status, error code, `Retry-After` hint and\n * response shape cannot drift apart. `message` is the human prefix a route shows; the retry count is\n * appended here. The step is a thunk so a route that checks a lock before spending work keeps its\n * exact ordering.\n */",
@@ -45921,6 +45923,10 @@ const allowed = new Map([
     "/** The URL endpoints take a JSON array of numbers, unlike the string ids the app carries. */",
     "// `-1` asks for every lyric form. `0` is what suppressed the provider's per-word YRC, which",
     "// made the client fall back to a line-box estimate that can never follow the singer.",
+    "// The eapi form of the player URL route is risk-controlled: it answers 200 with code -460 or 451",
+    "// (\"network environment is risky\") or resets the connection, so every online stream failed with a",
+    "// provider 502. The weapi form of the same route serves the same payload without that gate.",
+    "// Matches `songUrl`: the web route returns the same download payload without the eapi gate.",
     "/**\n * Upstream endpoint table. Each builder only assembles the path and the body the reference module\n * sends; the response is normalized elsewhere.\n *\n * The reference package defaults to POST through either `eapi` or `weapi`; the crypto column here is\n * copied from the same modules. The few literals that are protocol vocabulary (an \"all\" category and\n * the MV tag keys) stay escaped so the source tree remains ASCII-only.\n */",
   ]],
   ["src/worker/music/providers/netease/external.ts", [
@@ -47828,6 +47834,8 @@ const allowed = new Map([
     "// never run. The row would otherwise sit at `queued` with nothing to wake it.",
     "// The provider's own size is the closest estimate available before the first byte arrives; without",
     "// it the check still refuses an account that has no room left at all. Completion checks again.",
+    "// Asking again for a task that already failed or was canceled is a fresh intent to save the track,",
+    "// not a no-op: reset the row so the queue runs it again instead of answering with a dead task.",
     "// The row is gone first. The object stays when a track or another task still names the key; the",
     "// ledger decides that, and a failed delete is queued for the maintenance sweep rather than hidden.",
     "// A paused task can own a parked R2 multipart session; the row is gone, so wake the queue once to",
@@ -47892,7 +47900,9 @@ const allowed = new Map([
     "/** Netease's image CDN serves the same picture at a requested size; a card never needs the full file. */",
     "/**\n * Provider cover URLs arrive over both schemes. The browser page is HTTPS, so an HTTP cover is\n * mixed content; the relay policy also refuses it before the request. Netease's CDN answers HTTPS\n * for the same path, and its `param` query returns a card-sized file instead of a multi-megabyte\n * original. Other hosts are only upgraded, never resized.\n */",
     "/**\n * Whether a cover URL may be relayed: the Netease image CDN hosts, plus any bare host an operator\n * listed in `MUSIC_COVER_HOSTS`. Without the host list this endpoint would be an open image proxy.\n */",
-    "/**\n * A provider cover URL, proxied through the public-HTTPS guard. A URL outside the cover host\n * allowlist is refused before any fetch; the response stays capped at the cover ceiling and is\n * never shared.\n */",
+    "/**\n * Where a card may load a cover from when this deployment cannot fetch it: only the allowlisted\n * Netease CDN, over public HTTPS without credentials. An operator-added host stays on the proxy\n * because the page's CSP does not name it.\n */",
+    "/**\n * A provider cover URL, proxied through the public-HTTPS guard. A URL outside the cover host\n * allowlist is refused before any fetch; the response stays capped at the cover ceiling and is\n * never shared. When the upstream fetch fails or answers a non-200, the Netease CDN address itself\n * is handed back as a redirect so the card still shows its picture; the reader's browser can reach\n * a CDN this Worker's egress cannot.\n */",
+    "/**\n * A cover host whose proxied fetch just failed goes straight to the CDN for this long, so one dead\n * egress path cannot stall every card on the page behind its own header timeout.\n */",
   ]],
   ["src/worker/routes/music-history.ts", [
     "/**\n * Listening history and recent-container routes under /api/music/library.\n */",
@@ -51091,6 +51101,7 @@ const allowed = new Map([
     "/**\n * The note templates execute inside QuickJS, a WebAssembly module, so the served policy has to let the\n * browser compile wasm — and must still refuse to let a page execute a string as code. Asserting both\n * halves matters: `'wasm-unsafe-eval'` is the narrow permission, and a later edit that reaches for\n * `'unsafe-eval'` instead would open `new Function` to every note while keeping the templates working.\n */",
     "// The previous policy named every 126.net, 127.net and 163.com host, which covered unrelated",
     "// properties; the player and cover URLs only use the `music.*` labels.",
+    "// A cover proxy whose upstream fetch fails redirects the card to the same CDN host.",
   ]],
   ["tests/app-tab-routes.test.ts", [
     "// An address missing from this list is still served — by the asset layer's SPA fallback,",

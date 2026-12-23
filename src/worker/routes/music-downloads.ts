@@ -75,8 +75,13 @@ musicDownloadRoutes.post('/', async (c) => {
 
   const downloads = new MusicDownloadStore(c.env.DB, userId)
   const { download, created } = await downloads.enqueue({ trackId, quality, format })
-  if (download.status === 'queued') await kickMusicQueue(c.env, userId, download.id)
-  return c.json({ download }, created ? 201 : 200)
+  // Asking again for a task that already failed or was canceled is a fresh intent to save the track,
+  // not a no-op: reset the row so the queue runs it again instead of answering with a dead task.
+  const current = !created && (download.status === 'failed' || download.status === 'canceled')
+    ? (await downloads.requestRetry(download.id)).download ?? download
+    : download
+  if (current.status === 'queued') await kickMusicQueue(c.env, userId, current.id)
+  return c.json({ download: current }, created ? 201 : 200)
 })
 
 musicDownloadRoutes.patch('/:id', async (c) => {

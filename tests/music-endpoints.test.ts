@@ -55,13 +55,17 @@ describe('netease endpoint builders', () => {
   })
 
   it('serializes song URL ids and adds the sky immersion tag only for sky', () => {
-    expect(neteaseEndpoints.songUrl({ ids: ['1', '2'], level: 'exhigh' }).body).toEqual({
+    const song = neteaseEndpoints.songUrl({ ids: ['1', '2'], level: 'exhigh' })
+    expect(song).toMatchObject({ path: '/api/song/enhance/player/url/v1', crypto: 'weapi' })
+    expect(song.body).toEqual({
       ids: '[1,2]',
       level: 'exhigh',
       encodeType: 'flac',
     })
     expect(neteaseEndpoints.songUrl({ ids: ['1'], level: 'sky' }).body.immerseType).toBe('c51')
-    expect(neteaseEndpoints.songDownloadUrl({ ids: ['1'], level: 'lossless', encodeType: 'aac' }).body).toEqual({
+    const download = neteaseEndpoints.songDownloadUrl({ ids: ['1'], level: 'lossless', encodeType: 'aac' })
+    expect(download).toMatchObject({ path: '/api/song/enhance/download/url/v1', crypto: 'weapi' })
+    expect(download.body).toEqual({
       id: '1',
       level: 'lossless',
       immerseType: 'c51',

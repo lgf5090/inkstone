@@ -230,6 +230,9 @@ export const neteaseEndpoints = {
         .join(',')}]`,
     }),
 
+  // The eapi form of the player URL route is risk-controlled: it answers 200 with code -460 or 451
+  // ("network environment is risky") or resets the connection, so every online stream failed with a
+  // provider 502. The weapi form of the same route serves the same payload without that gate.
   songUrl: (input: NeteaseSongUrlInput) => {
     const body: Record<string, unknown> = {
       ids: numericIds(input.ids),
@@ -237,11 +240,12 @@ export const neteaseEndpoints = {
       encodeType: input.encodeType || 'flac',
     }
     if (input.level === 'sky') body.immerseType = 'c51'
-    return call('/api/song/enhance/player/url/v1', 'eapi', body)
+    return call('/api/song/enhance/player/url/v1', 'weapi', body)
   },
 
+  // Matches `songUrl`: the web route returns the same download payload without the eapi gate.
   songDownloadUrl: (input: NeteaseSongUrlInput) =>
-    call('/api/song/enhance/download/url/v1', 'eapi', {
+    call('/api/song/enhance/download/url/v1', 'weapi', {
       id: numericIds(input.ids).slice(1, -1),
       level: input.level,
       immerseType: 'c51',

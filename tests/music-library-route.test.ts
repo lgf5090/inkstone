@@ -513,6 +513,39 @@ describe('music routes', () => {
     expect(calls).toBe(before + 1)
   })
 
+  it('redirects a Netease cover to the CDN when the proxy cannot read it', async () => {
+    vi.stubGlobal('fetch', async () => new Response('blocked', { status: 403 }))
+    const refused = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://p3.music.126.net/blocked.jpg')}`,
+      {},
+      env(),
+    )
+    expect(refused.status).toBe(302)
+    expect(refused.headers.get('location')).toBe('https://p3.music.126.net/blocked.jpg?param=500y500')
+    expect(refused.headers.get('x-cover-direct')).toBe('1')
+    expect(refused.headers.get('cache-control')).toBe('private, no-store')
+
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('network down')
+    })
+    const unreachable = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://p6.music.126.net/unreachable.jpg')}`,
+      {},
+      env(),
+    )
+    expect(unreachable.status).toBe(302)
+    expect(unreachable.headers.get('location')).toBe('https://p6.music.126.net/unreachable.jpg?param=500y500')
+
+    vi.stubGlobal('fetch', async () => new Response('missing', { status: 404 }))
+    const custom = await app.request(
+      `/api/music/media/provider-cover?url=${encodeURIComponent('https://cdn.example.test/gone.webp')}`,
+      {},
+      { ...env(), MUSIC_COVER_HOSTS: 'cdn.example.test' },
+    )
+    expect(custom.status).toBe(502)
+    vi.unstubAllGlobals()
+  })
+
   it('serves a saved track provider cover through the same capped proxy', async () => {
     vi.stubGlobal('fetch', async () => new Response(new Uint8Array([7, 8]), {
       status: 200,

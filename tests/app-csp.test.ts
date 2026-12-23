@@ -132,7 +132,9 @@ it('lets the browser compile the template interpreter, and nothing else', async 
 })
 
 it('narrows the Netease media sources to the music CDN labels', async () => {
-  const media = directive(await cspOf('http://localhost/robots.txt'), 'media-src')
+  const csp = await cspOf('http://localhost/robots.txt')
+  const media = directive(csp, 'media-src')
+  const images = directive(csp, 'img-src')
   expect(media).toContain('https://*.music.126.net')
   expect(media).toContain('https://*.music.127.net')
   expect(media).toContain('https://*.music.163.com')
@@ -141,6 +143,10 @@ it('narrows the Netease media sources to the music CDN labels', async () => {
   expect(media).not.toContain('https://*.126.net')
   expect(media).not.toContain('https://*.127.net')
   expect(media).not.toContain('https://*.163.com')
+  // A cover proxy whose upstream fetch fails redirects the card to the same CDN host.
+  expect(images).toContain('https://*.music.126.net')
+  expect(images).toContain('https://*.music.127.net')
+  expect(images).not.toContain('https://*.126.net')
 })
 
 it('keeps cookie-varying HTML out of the CDN cache by default', async () => {
