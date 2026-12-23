@@ -30,6 +30,7 @@ export type CsvParseErrorCode =
   | 'file_too_large'
   | 'unsupported_encoding'
   | 'invalid_encoding'
+  | 'invalid_format'
 
 export class CsvParseError extends Error {
   constructor(

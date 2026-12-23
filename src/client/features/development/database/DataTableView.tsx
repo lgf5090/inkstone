@@ -18,7 +18,6 @@ import { ExportPanel } from './ExportPanel'
 import { AggregatePanel } from './AggregatePanel'
 import { ToolbarPanel } from './ToolbarPanel'
 import type { StudioDriver } from './drivers'
-import { buildWhere } from './filter-ops'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import type { FilterCondition } from './types'
 import { FilterDialog, ReferenceRowsDialog, TooltipIcon } from './DataTableDialogs'
@@ -185,11 +184,6 @@ export function DataTableView({
   hasMore,
   search,
   setSearch,
-  searchTimer,
-  discardEditsIfConfirmed,
-  setDebouncedSearch,
-  loadAfterDiscard,
-  textSearchColumns,
   applyFilters,
   loadError,
   mutationConflict,

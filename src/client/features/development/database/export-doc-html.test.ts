@@ -9,8 +9,8 @@ describe('schemaToHtml', () => {
         name: 'orders',
         sql: 'CREATE TABLE orders (id INTEGER PRIMARY KEY)',
         columns: [
-          { name: 'id', type: 'INTEGER', pk: true, notNull: false, generated: false },
-          { name: 'user<script>', type: 'TEXT', pk: false, notNull: true, generated: false, references: { table: 'users', column: 'id' } },
+          { name: 'id', type: 'INTEGER', pk: true, pkPosition: 1, notNull: false, default: null, unique: false, generated: null, autoIncrement: false },
+          { name: 'user<script>', type: 'TEXT', pk: false, pkPosition: 0, notNull: true, default: null, unique: false, generated: null, autoIncrement: false, references: { table: 'users', column: 'id' } },
         ],
         tableConstraints: [],
         withoutRowid: false,

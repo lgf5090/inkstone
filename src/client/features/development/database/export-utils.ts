@@ -163,7 +163,7 @@ export function toHtmlTable(tableName: string, columns: string[], rows: unknown[
   return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${escape(tableName || 'table')}</title>\n<style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d5dd;padding:4px 8px;text-align:left;font-size:12px}th{background:#f2f4f7}td{white-space:pre-wrap;word-break:break-word}</style>\n</head>\n<body>\n<table>\n<thead><tr>${header}</tr></thead>\n<tbody>\n${body}\n</tbody>\n</table>\n</body>\n</html>\n`
 }
 
-export function toXlsxBytes(columns: string[], rows: unknown[][]): Uint8Array {
+export function toXlsxBytes(columns: string[], rows: unknown[][]): Uint8Array<ArrayBuffer> {
   const columnName = (index: number): string => {
     let name = ''
     let value = index + 1
@@ -191,13 +191,13 @@ export function toXlsxBytes(columns: string[], rows: unknown[][]): Uint8Array {
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`
   const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`
   const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
-  return zipSync({
+  return new Uint8Array(zipSync({
     '[Content_Types].xml': strToU8(contentTypes),
     '_rels/.rels': strToU8(rels),
     'xl/workbook.xml': strToU8(workbook),
     'xl/_rels/workbook.xml.rels': strToU8(workbookRels),
     'xl/worksheets/sheet1.xml': strToU8(sheet),
-  })
+  }))
 }
 
 export type ExportRowScope = 'page' | 'selected' | 'visible'

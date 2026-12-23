@@ -41,9 +41,9 @@ function columnIndexFromRef(ref: string): number {
 }
 
 function parseXmlDocument(text: string): Document {
-  if (typeof DOMParser === 'undefined') throw new CsvParseError('invalid', 'XLSX parsing requires a browser XML parser', 'invalid')
+  if (typeof DOMParser === 'undefined') throw new CsvParseError('invalid_format', 'XLSX parsing requires a browser XML parser', 'invalid')
   const document = new DOMParser().parseFromString(text, 'application/xml')
-  if (document.querySelector('parsererror')) throw new CsvParseError('invalid', 'The XLSX workbook contains invalid XML', 'invalid')
+  if (document.querySelector('parsererror')) throw new CsvParseError('invalid_format', 'The XLSX workbook contains invalid XML', 'invalid')
   return document
 }
 
@@ -52,10 +52,10 @@ export function parseXlsxBytes(bytes: Uint8Array, options: Pick<ImportFileOption
   try {
     files = unzipSync(bytes)
   } catch {
-    throw new CsvParseError('invalid', 'The file is not a valid XLSX workbook', 'invalid')
+    throw new CsvParseError('invalid_format', 'The file is not a valid XLSX workbook', 'invalid')
   }
   const sheetPath = Object.keys(files).filter((path) => /^xl\/worksheets\/sheet\d+\.xml$/.test(path)).sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))[0]
-  if (!sheetPath) throw new CsvParseError('invalid', 'The XLSX workbook has no worksheet', 'invalid')
+  if (!sheetPath) throw new CsvParseError('invalid_format', 'The XLSX workbook has no worksheet', 'invalid')
   const sharedStrings: string[] = []
   const sharedBytes = files['xl/sharedStrings.xml']
   if (sharedBytes) {
@@ -103,9 +103,9 @@ export function parseJsonArrayText(text: string, options: Pick<ImportFileOptions
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new CsvParseError('invalid', 'The file is not valid JSON', 'invalid')
+    throw new CsvParseError('invalid_format', 'The file is not valid JSON', 'invalid')
   }
-  if (!Array.isArray(parsed)) throw new CsvParseError('invalid', 'JSON import requires a top-level array of objects or rows', 'invalid')
+  if (!Array.isArray(parsed)) throw new CsvParseError('invalid_format', 'JSON import requires a top-level array of objects or rows', 'invalid')
   if (parsed.length > MAX_CSV_ROWS) throw new CsvParseError('too_many_rows', `The import exceeds the ${MAX_CSV_ROWS}-row limit`, 'too-large')
   const headers: string[] = []
   const hasHeader = options.hasHeader ?? true
@@ -115,7 +115,7 @@ export function parseJsonArrayText(text: string, options: Pick<ImportFileOptions
     if (width > MAX_CSV_COLUMNS) throw new CsvParseError('too_many_columns', `The import exceeds the ${MAX_CSV_COLUMNS}-column limit`, 'too-large')
     headers.push(...Array.from({ length: width }, (_, index) => `column_${index + 1}`))
     for (const row of parsed) {
-      if (!Array.isArray(row)) throw new CsvParseError('invalid', 'JSON rows must share the same shape', 'invalid')
+      if (!Array.isArray(row)) throw new CsvParseError('invalid_format', 'JSON rows must share the same shape', 'invalid')
       records.push(Array.from({ length: width }, (_, index) => jsonCellToText(row[index])))
     }
     if (hasHeader && records.length > 0) {
@@ -124,7 +124,7 @@ export function parseJsonArrayText(text: string, options: Pick<ImportFileOptions
     return { headers, rows: records, delimiter: ',' }
   }
   for (const item of parsed) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new CsvParseError('invalid', 'JSON import requires objects or arrays', 'invalid')
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new CsvParseError('invalid_format', 'JSON import requires objects or arrays', 'invalid')
     for (const key of Object.keys(item as Record<string, unknown>)) if (!headers.includes(key)) headers.push(key)
   }
   if (headers.length > MAX_CSV_COLUMNS) throw new CsvParseError('too_many_columns', `The import exceeds the ${MAX_CSV_COLUMNS}-column limit`, 'too-large')

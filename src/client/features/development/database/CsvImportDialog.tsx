@@ -57,7 +57,7 @@ export function CsvImportDialog({ open, table, driver, ensureWritable, onClose, 
   const [loadingFile, setLoadingFile] = useState(false)
   const [hasHeader, setHasHeader] = useState(true)
   const [encoding, setEncoding] = useState<ImportEncoding>('auto')
-  const [delimiterChoice, setDelimiterChoice] = useState<'auto' | ',' | ';' | '\\t'>('auto')
+  const [delimiterChoice, setDelimiterChoice] = useState<'auto' | ',' | ';' | '\t'>('auto')
   const [nullText, setNullText] = useState('')
   const [mode, setMode] = useState<'existing' | 'new'>('existing')
   const [newName, setNewName] = useState('')
