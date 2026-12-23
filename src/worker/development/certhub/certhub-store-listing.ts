@@ -241,6 +241,7 @@ export async function updateSettings(
   userId: string,
   patch: Record<string, unknown>,
 ): Promise<void> {
+  await ensureSettings(db, userId)
   const allowed = new Set([
     'default_ca', 'default_key_algorithm', 'default_challenge_mode', 'default_auto_renew',
     'renew_days_before', 'notify_on_issued', 'notify_on_failed', 'notify_on_expiring',

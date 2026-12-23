@@ -29,6 +29,7 @@ import {
   findOrder,
   insertOrder,
   listDomains,
+  readConfig,
   readSettings,
   updateDomain,
   updateOrder,
@@ -282,13 +283,14 @@ async function resolveOrderAccount(
   db: D1Database,
   userId: string,
   order: OrderRow,
-): Promise<{ order: OrderRow; account: AccountRow }> {
+): Promise<{ order: OrderRow; account: AccountRow; timeoutMs: number }> {
+  const timeoutMs = (await readConfig(db)).acmeTimeoutMs
   const bound = order.account_id ? await findAccount(db, userId, order.account_id) : null
   if (bound && bound.ca === order.ca && bound.environment === order.environment) {
-    return { order, account: bound }
+    return { order, account: bound, timeoutMs }
   }
-  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '')
-  if (order.account_id === account.id) return { order, account }
+  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '', timeoutMs)
+  if (order.account_id === account.id) return { order, account, timeoutMs }
   const at = now()
   const changed = await updateOrder(db, userId, order.id, {
     account_id: account.id,
@@ -296,7 +298,7 @@ async function resolveOrderAccount(
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while its account was being bound')
-  return { order: { ...order, account_id: account.id, version: order.version + 1, updated_at: at }, account }
+  return { order: { ...order, account_id: account.id, version: order.version + 1, updated_at: at }, account, timeoutMs }
 }
 
 export async function advanceOrder(
@@ -352,7 +354,7 @@ export async function advanceOrder(
   const subject: CerthubSubject = JSON.parse(order.subject_json) as CerthubSubject
   const resolved = await resolveOrderAccount(env, db, userId, order)
   order = resolved.order
-  const bundle = await accountBundle(env, resolved.account, order.key_algorithm)
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)
   try {
     if (order.status === 'queued' || order.status === 'creating_order') {
       const generated = await ensureKeyAndCsr(env, order, validated, subject)
@@ -636,7 +638,7 @@ export async function revokeOrder(
   order = resolved.order
   const pem = await readCerthubText(env, order.cert_object_key)
   if (!pem) throw ApiError.notFound('The certificate content is missing')
-  const bundle = await accountBundle(env, resolved.account, order.key_algorithm)
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)
   await revokeAcmeCertificate(bundle, pem, reason)
   if (order.key_object_key) await deleteCerthubObjects(env, [order.key_object_key])
   const changed = await updateOrder(db, userId, order.id, {

@@ -64,7 +64,7 @@ function requireScope(auth: ApiAuth, scope: string): void {
 }
 
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
-  const raw = await readJson<unknown>(c, JSON_BODY_LIMITS.small)
+  const raw = await readJson<unknown>(c, JSON_BODY_LIMITS.medium)
   const parsed = schema.safeParse(raw)
   if (!parsed.success) throw ApiError.badRequest(parsed.error.issues[0]?.message ?? 'invalid request body')
   return parsed.data

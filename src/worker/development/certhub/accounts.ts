@@ -41,10 +41,11 @@ export async function accountBundle(
   env: Env,
   account: AccountRow,
   keyAlgorithm: CerthubKeyAlgorithm,
+  timeoutMs?: number,
 ): Promise<AcmeBundle> {
   const privateKey = await decryptCerthubAccountKey(env, account.id, account.key_ciphertext)
   if (!privateKey) throw new ApiError(503, 'vault_unavailable', 'The ACME account key could not be decrypted')
-  return buildAcmeClient(env, account.ca, keyAlgorithm, privateKey, account.environment, account.account_url)
+  return buildAcmeClient(env, account.ca, keyAlgorithm, privateKey, account.environment, account.account_url, timeoutMs)
 }
 
 export async function ensureAccount(
@@ -55,6 +56,7 @@ export async function ensureAccount(
   environment: 'production' | 'staging',
   keyAlgorithm: CerthubKeyAlgorithm,
   contactEmail: string,
+  timeoutMs?: number,
 ): Promise<{ account: AccountRow; bundle: AcmeBundle }> {
   assertSupportedEnvironment(ca, environment)
   if (EAB_REQUIRED.has(ca) && !eabFor(env, ca)) {
@@ -63,7 +65,7 @@ export async function ensureAccount(
   const contact = acmeContactEmail(contactEmail)
   const existing = await findAccountForCa(db, userId, ca, environment)
   if (existing) {
-    const bundle = await accountBundle(env, existing, keyAlgorithm)
+    const bundle = await accountBundle(env, existing, keyAlgorithm, timeoutMs)
     const at = Date.now()
     if (!existing.account_url) {
       const accountUrl = await registerAccount(bundle, contact)
@@ -97,7 +99,7 @@ export async function ensureAccount(
     updated_at: now,
   }
   await insertAccount(db, row)
-  const bundle = buildAcmeClient(env, ca, keyAlgorithm, privateKey, environment, '')
+  const bundle = buildAcmeClient(env, ca, keyAlgorithm, privateKey, environment, '', timeoutMs)
   try {
     const accountUrl = await registerAccount(bundle, contact)
     await updateAccount(db, userId, accountId, { account_url: accountUrl, updated_at: Date.now() })

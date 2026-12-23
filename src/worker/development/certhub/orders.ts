@@ -86,7 +86,7 @@ export async function createOrderForUser(
       throw ApiError.badRequest('The selected DNS provider was not found')
     }
   }
-  const { account } = await ensureAccount(env, db, userId, ca, environment, keyAlgorithm, login)
+  const { account } = await ensureAccount(env, db, userId, ca, environment, keyAlgorithm, login, context.config.acmeTimeoutMs)
   const dayPeriod = usageDay()
   const monthPeriod = usageMonth()
   const dayReserved = await tryReserveUsage(db, userId, 'orders_created', dayPeriod, context.config.maxOrdersPerDay)
@@ -207,7 +207,7 @@ export function orderLimit(): number {
 
 function parseDomains(rows: CreateOrderInput['domains']): ValidatedDomain[] {
   try {
-    return validateDomainRows(rows)
+    return validateDomainRows(rows, CERTHUB_LIMITS.maxDomainsPerOrderCeiling)
   } catch (error) {
     throw certhubValidationApiError(error) ?? error
   }

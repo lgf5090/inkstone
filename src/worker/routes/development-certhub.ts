@@ -81,7 +81,7 @@ function userIdOf(c: Context<AppBindings>): string {
   return c.get('userId')
 }
 
-async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>, limit = JSON_BODY_LIMITS.small): Promise<T> {
+async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>, limit = JSON_BODY_LIMITS.medium): Promise<T> {
   const raw = await readJson<unknown>(c, limit)
   const parsed = schema.safeParse(raw)
   if (!parsed.success) {

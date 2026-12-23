@@ -1,5 +1,6 @@
 export const CERTHUB_LIMITS = {
   maxDomainsPerOrder: 20,
+  maxDomainsPerOrderCeiling: 50,
   maxOrdersPerDay: 10,
   maxOrdersPerMonth: 50,
   maxPendingOrders: 20,

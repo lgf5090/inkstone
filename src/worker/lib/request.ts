@@ -6,6 +6,7 @@ import { ApiError } from './errors'
 
 export const JSON_BODY_LIMITS = {
   small: 8 * 1024,
+  medium: 32 * 1024,
   // The shared number, because the settings lists in `@shared/constants` were sized against it.
   settings: SETTINGS_REQUEST_BUDGET_BYTES,
   templateLibrary: 1024 * 1024,

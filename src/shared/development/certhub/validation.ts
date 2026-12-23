@@ -122,7 +122,7 @@ export const domainInputSchema = z
 
 export const createOrderSchema = z
   .object({
-    domains: z.array(domainInputSchema).min(1).max(CERTHUB_LIMITS.maxDomainsPerOrder),
+    domains: z.array(domainInputSchema).min(1).max(CERTHUB_LIMITS.maxDomainsPerOrderCeiling),
     ca: z.enum(CERTHUB_CAS).optional(),
     keyAlgorithm: z.enum(CERTHUB_KEY_ALGORITHMS).optional(),
     autoRenew: z.boolean().optional(),
@@ -205,7 +205,7 @@ export const configPatchSchema = z
     maxOrdersPerMonth: z.number().int().min(1).max(1000).optional(),
     maxPendingOrders: z.number().int().min(1).max(100).optional(),
     maxActiveCertsDefault: z.number().int().min(1).max(CERTHUB_LIMITS.maxActiveCertsCeiling).optional(),
-    maxDomainsPerOrder: z.number().int().min(1).max(50).optional(),
+    maxDomainsPerOrder: z.number().int().min(1).max(CERTHUB_LIMITS.maxDomainsPerOrderCeiling).optional(),
     acmeTimeoutMs: z.number().int().min(5000).max(60000).optional(),
     jobBatchSize: z.number().int().min(1).max(60).optional(),
   })
