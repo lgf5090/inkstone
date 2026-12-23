@@ -87,9 +87,13 @@ export interface IdPhotoUserSettings {
   updatedAt: number
 }
 
+export type IdPhotoComplianceVerdict = 'pass' | 'fail' | 'incomplete'
+
 export interface IdPhotoComplianceReport {
-  score: number // 0 - 100
+  /** Null while any check is still unmeasured, so an incomplete audit never looks like a 100. */
+  score: number | null
   passed: boolean
+  verdict: IdPhotoComplianceVerdict
   checks: {
     id: string
     titleKey: MessageKey
@@ -98,6 +102,7 @@ export interface IdPhotoComplianceReport {
     message: string
     currentValue?: string | number
     expectedValue?: string | number
+    estimated?: boolean
   }[]
 }
 

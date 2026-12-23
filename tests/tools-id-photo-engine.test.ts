@@ -149,8 +149,10 @@ describe('ID Photo Compliance Analyzer', () => {
     const unknown = report.checks.filter((c) => c.level === 'unknown')
     expect(unknown.map((c) => c.id).sort()).toEqual(['face_centering', 'face_ratio', 'file_size', 'source_scale'])
     unknown.forEach((c) => expect(c.passed).toBe(false))
-    expect(report.score).toBe(100)
-    expect(report.passed).toBe(true)
+    // Unmeasured checks never add up to a perfect score or a pass verdict.
+    expect(report.score).toBeNull()
+    expect(report.passed).toBe(false)
+    expect(report.verdict).toBe('incomplete')
   })
 
   it('warns when the source has to be upscaled to reach the spec', () => {
@@ -158,8 +160,10 @@ describe('ID Photo Compliance Analyzer', () => {
       spec,
       actualWidthPx: 295,
       actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
       sourceWidthPx: 100,
       sourceHeightPx: 140,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
       bgColorHex: '#ffffff',
     })
 
@@ -167,6 +171,7 @@ describe('ID Photo Compliance Analyzer', () => {
     expect(scale?.level).toBe('warning')
     expect(Number(String(scale?.currentValue).replace('×', ''))).toBeGreaterThan(2.9)
     expect(report.score).toBeLessThan(100)
+    expect(report.verdict).toBe('pass')
   })
 
   it('passes the upscale check once the source is large enough', () => {
@@ -186,13 +191,67 @@ describe('ID Photo Compliance Analyzer', () => {
       spec,
       actualWidthPx: 400,
       actualHeightPx: 400, // 1:1 instead of 5:7
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1000,
+      faceBox: { x: 100, y: 60, width: 200, height: 240 },
       bgColorHex: '#ffffff',
     })
 
     expect(report.passed).toBe(false)
+    expect(report.verdict).toBe('fail')
     expect(report.score).toBeLessThan(80)
     const dimCheck = report.checks.find((c) => c.id === 'dimensions')
     expect(dimCheck?.passed).toBe(false)
+  })
+
+  it('rejects a same-aspect photo that is smaller than the official pixel size', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      hasImage: true,
+      actualWidthPx: 236,
+      actualHeightPx: 330,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      bgColorHex: '#ffffff',
+    })
+    expect(report.checks.find((c) => c.id === 'dimensions')?.level).toBe('fail')
+    expect(report.verdict).toBe('fail')
+  })
+
+  it('returns an incomplete empty audit when there is no photo', () => {
+    const report = checkIdPhotoCompliance({ spec, hasImage: false })
+    expect(report.verdict).toBe('incomplete')
+    expect(report.passed).toBe(false)
+    expect(report.score).toBeNull()
+    expect(report.checks.every((c) => c.level === 'unknown')).toBe(true)
+  })
+
+  it('accounts for a manual crop when measuring upscale', () => {
+    const scale = effectiveUpscale(1000, 1400, 295, 413, {
+      cropX: 0,
+      cropY: 0,
+      cropWidth: 295,
+      cropHeight: 413,
+    })
+    expect(scale).toBeCloseTo(1, 3)
+  })
+
+  it('warns when a gradient background is selected', () => {
+    const report = checkIdPhotoCompliance({
+      spec,
+      actualWidthPx: 295,
+      actualHeightPx: 413,
+      fileSizeBytes: 80 * 1024,
+      sourceWidthPx: 1000,
+      sourceHeightPx: 1400,
+      faceBox: { x: 47, y: 80, width: 200, height: 235 },
+      bgGradient: true,
+    })
+    expect(report.checks.find((c) => c.id === 'bg_color')?.level).toBe('warning')
+    expect(report.score).toBeLessThan(100)
   })
 
   it('warns when file size exceeds official standard limit', () => {

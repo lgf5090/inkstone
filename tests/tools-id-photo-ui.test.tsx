@@ -201,13 +201,10 @@ describe('ID Photo Studio UI Integration Tests', () => {
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.title'))
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.score_label'))
     expect(view.container.textContent).toContain(t('tools.id_photo.compliance.export_hint'))
-
-    const rows = Array.from(view.container.querySelectorAll('div')).filter((row) =>
-      (row.textContent ?? '').includes(t('tools.id_photo.compliance.check_face_ratio')),
-    )
-    const faceRow = rows[rows.length - 1]
-    expect(faceRow?.textContent).toContain(t('tools.id_photo.compliance.unknown'))
-    expect(faceRow?.textContent).not.toMatch(/%/)
+    expect(view.container.textContent).toContain(t('tools.id_photo.compliance.empty_title'))
+    expect(view.container.querySelector('[data-compliance-verdict="incomplete"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-compliance-verdict="pass"]')).toBeNull()
+    expect(view.container.textContent).not.toContain(t('tools.id_photo.compliance.check_face_ratio'))
 
     view.unmount()
   })

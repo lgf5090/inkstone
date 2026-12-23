@@ -117,6 +117,10 @@ export interface IdPhotoExportResult {
   format: IdPhotoExportFormat
   targetKb?: number
   exceededTarget: boolean
+  widthPx?: number
+  heightPx?: number
+  /** Set when the export ran; compliance ignores a measurement from another input state. */
+  fingerprint?: string
 }
 
 export interface IdPhotoState {
@@ -484,6 +488,14 @@ function writeDraftNow(): void {
 }
 
 useIdPhotoStore.subscribe((state, previous) => {
+  if (
+    state.adjustOptions !== previous.adjustOptions ||
+    state.selectedSpecId !== previous.selectedSpecId ||
+    state.exportFormat !== previous.exportFormat ||
+    state.targetMaxKb !== previous.targetMaxKb
+  ) {
+    if (state.lastExport !== null) useIdPhotoStore.setState({ lastExport: null })
+  }
   if (state.imageSrc === previous.imageSrc && state.adjustOptions === previous.adjustOptions && state.selectedSpecId === previous.selectedSpecId) return
   if (!state.imageSrc) {
     if (draftTimer) clearTimeout(draftTimer)

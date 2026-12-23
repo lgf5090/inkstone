@@ -11,7 +11,12 @@ import { IdPhotoEngine } from '../engine/id-photo-engine'
 import { specLabel } from '../spec-label'
 import { describeSizeLimit } from '../specs/size-limit'
 import { renderPrintSheet } from '../engine/print-layout-engine'
-import { encodePrintSheet, extensionForExportFormat, mimeForExportFormat } from '../engine/export-format'
+import {
+  encodePrintSheet,
+  exportFingerprint,
+  extensionForExportFormat,
+  mimeForExportFormat,
+} from '../engine/export-format'
 import { createIdPhotoRecord } from '../api'
 
 const kbOf = (bytes: number) => Math.round(bytes / 1024)
@@ -38,6 +43,7 @@ export function IdPhotoExportControls() {
   const hasImage = Boolean(imageElement)
 
   const getEngine = () => new IdPhotoEngine(activeSpec, adjustOptions)
+  const fingerprint = exportFingerprint(activeSpec, adjustOptions, exportFormat, targetMaxKb)
 
   const handleDownloadSingle = async () => {
     if (!imageElement) return
@@ -50,6 +56,9 @@ export function IdPhotoExportControls() {
         format: exportFormat,
         ...(targetMaxKb ? { targetKb: targetMaxKb } : {}),
         exceededTarget: !result.targetMet,
+        widthPx: activeSpec.widthPx,
+        heightPx: activeSpec.heightPx,
+        fingerprint,
       })
       const a = document.createElement('a')
       a.href = result.dataUrl
@@ -149,6 +158,9 @@ export function IdPhotoExportControls() {
         format: exportFormat,
         ...(targetMaxKb ? { targetKb: targetMaxKb } : {}),
         exceededTarget: !photoExport.targetMet,
+        widthPx: activeSpec.widthPx,
+        heightPx: activeSpec.heightPx,
+        fingerprint,
       })
       const printCanvas = renderPrintSheet(
         photoCanvas,
