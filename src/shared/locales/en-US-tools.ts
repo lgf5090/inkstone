@@ -167,6 +167,7 @@ export const EN_US_TOOLS = {
   "tools.password.settings.free_note": "The Workers Free plan allows {limit} ms of CPU per request: an unlock verify above that line will time out or fail, so Free deployments should stay on the low tier.",
   "tools.password.settings.warn_title": "This tier may make unlocking fail",
   "tools.password.settings.warn_desc": "This tier measures or is expected to exceed the Free plan's {limit} ms CPU budget for an unlock verify. On a Free deployment, unlocks will time out or fail outright. Switch anyway?",
+  "tools.password.settings.warn_low_desc": "The low tier (cost {cost}) sharply lowers the offline guessing cost of the verifier and is only suitable for low-risk or temporary vaults. Switch to this tier anyway?",
   "tools.password.settings.warn_confirm": "Switch anyway",
   "tools.password.settings.switch_title": "Confirm the security tier",
   "tools.password.settings.switch_prompt": "This moves the verifier from cost {from} to cost {to}. Enter the master password: the server rebuilds the digest only from a password it has just verified.",

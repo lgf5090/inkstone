@@ -803,9 +803,34 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       vi.mocked(passwordApi.getSettings).mockResolvedValue({
         autoLockMinutes: 15,
         updatedAt: 1000,
+        verifierCost: 4,
+        verifierStoredCost: 4,
+        verifierSamples: { '4': 3.1, '10': 5.2 },
+      })
+      const view = renderElement(createElement(BackupSettingsModal, { open: true }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      const standardOption = Array.from(document.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === t('tools.password.settings.tier_standard'),
+      ) as HTMLButtonElement
+      await act(async () => {
+        standardOption.click()
+      })
+
+      expect(document.body.textContent).not.toContain(t('tools.password.settings.warn_title'))
+      expect(document.querySelector('[data-testid="password-verifier-password"]')).not.toBeNull()
+      view.unmount()
+    })
+
+    it('warns about offline guessing before switching to the low tier', async () => {
+      vi.mocked(passwordApi.getSettings).mockResolvedValue({
+        autoLockMinutes: 15,
+        updatedAt: 1000,
         verifierCost: 10,
         verifierStoredCost: 10,
-        verifierSamples: { '4': 3.1, '10': 420.2 },
+        verifierSamples: { '4': 3.1, '10': 5.2 },
       })
       const view = renderElement(createElement(BackupSettingsModal, { open: true }))
       await act(async () => {
@@ -819,8 +844,9 @@ describe('WS-7: Auxiliary Feature Modules', () => {
         lowOption.click()
       })
 
-      expect(document.body.textContent).not.toContain(t('tools.password.settings.warn_title'))
-      expect(document.querySelector('[data-testid="password-verifier-password"]')).not.toBeNull()
+      expect(document.body.textContent).toContain(t('tools.password.settings.warn_title'))
+      expect(document.body.textContent).toContain('cost 4')
+      expect(passwordApi.setVerifierCost).not.toHaveBeenCalled()
       view.unmount()
     })
 

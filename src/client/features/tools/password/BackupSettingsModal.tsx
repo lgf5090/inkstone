@@ -179,6 +179,9 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
    * ones: the screen would otherwise promise a number it does not have.
    */
   const tierNeedsWarning = (cost: number): boolean => {
+    // The low tier is milliseconds to verify, but it also lowers the offline guessing cost of the
+    // verifier by orders of magnitude, so it never switches silently.
+    if (cost <= VERIFIER_TIERS.low) return true
     const measured = measuredFor(cost)
     if (measured !== null) return measured > FREE_PLAN_CPU_MS
     return cost > VERIFIER_TIERS.low

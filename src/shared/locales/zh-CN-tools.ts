@@ -167,6 +167,7 @@ export const ZH_CN_TOOLS = {
   "tools.password.settings.free_note": "Workers Free 计划每请求只有 {limit} ms CPU：解锁校验超过这条线会超时或失败，Free 部署请选低档。",
   "tools.password.settings.warn_title": "这一档可能让解锁失败",
   "tools.password.settings.warn_desc": "该档位实测或预估的解锁校验耗时已超过 Free 计划的 {limit} ms CPU 上限。若部署在 Free 计划，解锁会超时或直接失败。确实要切换吗？",
+  "tools.password.settings.warn_low_desc": "低成本档位（cost {cost}）会显著降低 verifier 的离线爆破成本，只适合低风险或临时库。确实要切换到该档位吗？",
   "tools.password.settings.warn_confirm": "仍然切换",
   "tools.password.settings.switch_title": "确认切换安全强度",
   "tools.password.settings.switch_prompt": "将从 cost {from} 切换到 cost {to}。需要输入主密码：服务端会在验证通过后原地重算校验摘要。",
