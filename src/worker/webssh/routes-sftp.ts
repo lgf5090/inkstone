@@ -21,11 +21,13 @@ import {
   WEBSSH_SFTP_MAX_FILE_BYTES,
   WEBSSH_SFTP_MAX_STAGED_BYTES,
   WEBSSH_SFTP_MAX_UPLOAD_PARTS,
+  WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES,
   WEBSSH_SFTP_UPLOAD_PREFIX,
 } from './sftp/limits'
 import { normalizeSftpPath, SftpPathError } from './sftp/paths'
 import { SftpOperationError, validateSftpUploadParts } from './sftp/operations'
 import { WebsshRepository } from './repository'
+import { recordStagedTransfer, removeStagedTransfer, sumStagedBytes } from './upload-ledger'
 
 export const websshSftpRoutes = new Hono<AppBindings>()
 
@@ -179,13 +181,15 @@ function requireCompleteCoverage(parts: R2Object[], prefix: string, size: number
   }
 }
 
+const UPLOAD_BLOCK_ERROR = `An upload block may not exceed ${WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES / (1024 * 1024)} MiB`
+
 async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLength: string | null): Promise<Uint8Array> {
   if (!body) throw new ApiError(400, 'bad_request', 'An upload block may not be empty')
   const expected = Number(contentLength)
-  if (Number.isSafeInteger(expected) && expected > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-    throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+  if (Number.isSafeInteger(expected) && expected > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+    throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
   }
-  const preallocated = Number.isSafeInteger(expected) && expected > 0 && expected <= WEBSSH_SFTP_MAX_BLOCK_BYTES
+  const preallocated = Number.isSafeInteger(expected) && expected > 0 && expected <= WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES
     ? new Uint8Array(expected)
     : null
   const reader = body.getReader()
@@ -196,9 +200,8 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
       const { done, value } = await reader.read()
       if (done) break
       received += value.byteLength
-      if (received > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-        await reader.cancel().catch(() => undefined)
-        throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+      if (received > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+        throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
       }
       if (preallocated) {
         if (received > preallocated.byteLength) throw new ApiError(400, 'size_mismatch', 'The upload body does not match its content length')
@@ -207,6 +210,9 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
         chunks.push(value)
       }
     }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
   } finally {
     reader.releaseLock()
   }
@@ -222,19 +228,6 @@ async function readUploadBody(body: ReadableStream<Uint8Array> | null, contentLe
     offset += chunk.byteLength
   }
   return bytes
-}
-
-async function userStagedBytes(r2: R2Bucket, userId: string): Promise<number> {
-  let total = 0
-  let cursor: string | undefined
-  do {
-    const listed = await r2.list({ prefix: `${WEBSSH_SFTP_UPLOAD_PREFIX}/${userId}/`, cursor })
-    for (const object of listed.objects) {
-      if (object.key.includes('/parts/')) total += object.size
-    }
-    cursor = listed.truncated ? listed.cursor : undefined
-  } while (cursor)
-  return total
 }
 
 async function deleteUploadPrefix(r2: R2Bucket, prefix: string): Promise<void> {
@@ -393,17 +386,18 @@ websshSftpRoutes.post('/sessions/:id/sftp/uploads', async (c) => {
     throw new ApiError(413, 'file_too_large', 'A single file may not exceed 2 GiB')
   }
 
-  if (await userStagedBytes(r2, userId) + size > WEBSSH_SFTP_MAX_STAGED_BYTES) {
+  if (await sumStagedBytes(c.env.DB, userId) + size > WEBSSH_SFTP_MAX_STAGED_BYTES) {
     throw new ApiError(413, 'payload_too_large', 'The account has too many staged upload bytes')
   }
   const transferId = newId()
   const prefix = uploadPrefix(userId, transferId)
   const meta: UploadMeta = { path, size, transferId, sessionId, createdAt: Date.now() }
   await r2.put(`${prefix}meta.json`, JSON.stringify(meta), { httpMetadata: { contentType: 'application/json' } })
+  await recordStagedTransfer(c.env.DB, userId, transferId, size, meta.createdAt)
   return c.json<WebsshSftpUploadCreated>({
     transferId,
     size,
-    chunkSize: WEBSSH_SFTP_MAX_BLOCK_BYTES,
+    chunkSize: WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES,
   }, 201)
 })
 
@@ -426,8 +420,8 @@ websshSftpRoutes.put('/sessions/:id/sftp/uploads/:transferId', async (c) => {
     if (!/^\d+$/.test(declaredLength) || !Number.isSafeInteger(Number(declaredLength))) {
       throw new ApiError(400, 'invalid_range', 'The content length must be a non-negative integer')
     }
-    if (Number(declaredLength) > WEBSSH_SFTP_MAX_BLOCK_BYTES) {
-      throw new ApiError(413, 'block_too_large', 'An upload block may not exceed 64 MiB')
+    if (Number(declaredLength) > WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES) {
+      throw new ApiError(413, 'block_too_large', UPLOAD_BLOCK_ERROR)
     }
   }
   if (offset >= meta.size) throw new ApiError(409, 'size_mismatch', 'The upload block starts past the declared file size')
@@ -493,6 +487,7 @@ websshSftpRoutes.post('/sessions/:id/sftp/uploads/:transferId/complete', async (
     // The remote write already committed; leftover scratch objects are handled by the staging sweep.
     console.warn('[inkstone] Could not clear completed SFTP staging:', error)
   }
+  await removeStagedTransfer(c.env.DB, userId, transferId)
   return c.json<WebsshSftpMutationResult>({ ok: true })
 })
 
@@ -506,6 +501,7 @@ websshSftpRoutes.delete('/sessions/:id/sftp/uploads/:transferId', async (c) => {
   const prefix = uploadPrefix(userId, transferId)
   if (!await readUploadMeta(r2, prefix, sessionId)) throw new ApiError(404, 'upload_not_found', 'That upload transfer does not exist')
   await deleteUploadPrefix(r2, prefix)
+  await removeStagedTransfer(c.env.DB, userId, transferId)
   return c.json<WebsshSftpMutationResult>({ ok: true })
 })
 

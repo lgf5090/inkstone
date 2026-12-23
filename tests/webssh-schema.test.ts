@@ -145,19 +145,18 @@ describe('the WebSSH tables', () => {
     ).run()).toThrow()
   })
 
-  it('keeps the numbered ledger unique and every lane migration represented once', () => {
+  it('keeps the numbered ledger unique without pinning the global maximum', () => {
     const versions = SCHEMA_MIGRATIONS.map((migration) => migration.version)
     expect(new Set(versions).size).toBe(versions.length)
-    // Mainline migrations stay on their published numbers; chat reliability appends 542–551 after them.
-    // The project tables append 385–396 after this lane's own block; later migrations add assistant,
-    // email, query indexes, properties, webhooks, task reminders, attachment encryption, CloudDrive remediation, all-day to-dos, calendar reliability, subscription remediation, project collaboration, server-side RSS reading, reader sync/storage, imgbed production hardening, ScriptsHub remediation, Memos remediation, Blog remediation and the Xget cache counters through 573.
-    expect(Math.max(...versions)).toBe(573)
-    const laneVersions = versions.filter((version) => version >= 298 && version <= 317)
-    expect(Math.max(...laneVersions)).toBe(317)
-    expect(versions.filter((version) => version === 298)).toHaveLength(1)
-    for (const version of [301, 304, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 340, 350, 360, 380, 381, 382, 383, 384, 511, 520, 521, 522, 535, 536, 537, 538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, 567, 568, 569, 570, 571, 572, 573]) {
-
+    // WebSSH's own block is anchored once; other lanes keep appending after it and must not break
+    // this test or reuse a WebSSH number.
+    const laneVersions = versions.filter((version) => version >= 298 && version <= 329)
+    expect(Math.max(...laneVersions)).toBe(329)
+    for (const version of [298, 304, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329]) {
       expect(versions.filter((entry) => entry === version)).toHaveLength(1)
+    }
+    for (const statements of [WEBSSH_SCHEMA_STATEMENTS, WEBSSH_FORWARD_SCHEMA_STATEMENTS, WEBSSH_AI_SUMMARY_SCHEMA_STATEMENTS]) {
+      expect(SCHEMA_MIGRATIONS.some((migration) => migration.statements === statements)).toBe(true)
     }
   })
 })

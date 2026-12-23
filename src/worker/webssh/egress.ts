@@ -296,6 +296,11 @@ function normalizeAllowlistEntry(value: unknown): string {
     return entry
   }
   const colon = entry.indexOf(':')
+  // A bare IPv6 literal has more than one colon and cannot carry an unambiguous host:port split:
+  // require brackets instead of silently parsing `2001:db8::1` as a host with a garbage port.
+  if (colon >= 0 && entry.indexOf(':', colon + 1) >= 0) {
+    throw ApiError.badRequest('IPv6 proxy allowlist entries must be wrapped in brackets')
+  }
   const host = colon < 0 ? entry : entry.slice(0, colon)
   if (!isValidHost(host)) throw ApiError.badRequest('A proxy allowlist entry is invalid')
   if (colon >= 0 && (!/^\d+$/.test(entry.slice(colon + 1)) || Number(entry.slice(colon + 1)) < 1 || Number(entry.slice(colon + 1)) > 65535)) {

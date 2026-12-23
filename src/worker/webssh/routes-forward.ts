@@ -155,7 +155,9 @@ websshForwardRoutes.post('/sessions/:id/forward', async (c) => {
   return c.json<{ grant: WebsshForwardGrant }>(payload, 201)
 })
 
-websshForwardRoutes.delete('/sessions/:id/forward/:token', async (c) => {
+// Stopping a grant lives under its own collection so a proxied DELETE from the forwarded page can
+// never collide with it; `/forward/:token/*` is reserved for traffic to the target service.
+websshForwardRoutes.delete('/sessions/:id/forward-grants/:token', async (c) => {
   const userId = c.get('userId')
   const sessionId = c.req.param('id')
   await loadOwnedSession(c, userId, sessionId)

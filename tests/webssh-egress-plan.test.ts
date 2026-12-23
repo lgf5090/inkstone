@@ -136,4 +136,13 @@ describe('egress settings', () => {
     expect(() => normalizeEgressSettingsInput({ regionCandidates: ['mars'] }, defaultEgressSettings()))
       .toThrow('unsupported hint')
   })
+
+  it('requires brackets for IPv6 entries in the proxy allowlist', () => {
+    expect(normalizeEgressSettingsInput(
+      { proxyAllowlist: ['[2001:db8::1]:1080', 'proxy.example.com:1080'] },
+      defaultEgressSettings(),
+    ).proxyAllowlist).toEqual(['[2001:db8::1]:1080', 'proxy.example.com:1080'])
+    expect(() => normalizeEgressSettingsInput({ proxyAllowlist: ['2001:db8::1'] }, defaultEgressSettings()))
+      .toThrow('brackets')
+  })
 })

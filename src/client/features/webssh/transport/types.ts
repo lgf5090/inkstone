@@ -6,12 +6,18 @@
  *
  * Wire contract (same-origin WebSocket, text frames, JSON):
  *
- *   GET /api/webssh/sessions/:sessionId/ws?ticket=<one-time ticket>
+ *   GET /api/webssh/sessions/:sessionId/ws   (one-time ticket in an HttpOnly cookie)
  *
  *   Client -> server
  *     { "type": "input",  "data": "<raw terminal bytes>" }
  *     { "type": "resize", "cols": 120, "rows": 32 }
  *     { "type": "ping" }
+ *     { "type": "close" }
+ *
+ *   A socket that drops without a `close` frame is assumed to be a network interruption: the
+ *   server keeps the shell for the reconnect grace window so a retry can reattach to the same
+ *   session, and ends it when the window elapses. `close` is the deliberate teardown and ends the
+ *   shell immediately.
  *
  *   Server -> client
  *     { "type": "ready",  "cols": 120, "rows": 32 }
@@ -41,6 +47,8 @@ export interface TransportPhaseEvent {
   message?: string
   /** The session ended or cannot be retried; only an explicit reader action may reconnect. */
   terminal?: boolean
+  /** On `open`: the transport reattached to the previous session instead of creating a new one. */
+  resumed?: boolean
 }
 
 export interface TerminalHostKeyRequest {
@@ -64,6 +72,8 @@ export interface TerminalTransportHandlers {
   onSession?: (sessionId: string) => void
   onHostKey?: (request: TerminalHostKeyRequest) => Promise<boolean> | boolean
   onAuthChallenge?: (challenge: TerminalAuthChallenge) => Promise<string[]> | string[]
+  /** Fired when the transport spends the single region fallback allowed per reconnect ladder. */
+  onRegionRetry?: () => void
 }
 
 export interface TransportConnectOptions {
@@ -86,4 +96,14 @@ export interface TerminalTransport {
   simulateDrop?: () => void
 }
 
-export type TerminalTransportFactory = (handlers: TerminalTransportHandlers) => TerminalTransport
+export interface TerminalTransportContext {
+  /** The session the previous transport created, when this attempt should reattach to it. */
+  resumeSessionId?: string
+  /** A region fallback was already spent earlier in the same retry ladder. */
+  regionRetryUsed?: boolean
+}
+
+export type TerminalTransportFactory = (
+  handlers: TerminalTransportHandlers,
+  context: TerminalTransportContext,
+) => TerminalTransport

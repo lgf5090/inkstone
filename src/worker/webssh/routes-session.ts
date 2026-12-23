@@ -14,14 +14,17 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { readJson, requestClientIp } from '../lib/request'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { hashAuditValue, recordAudit } from './audit'
 import {
   WEBSSH_API_PREFIX,
   WEBSSH_MAX_ACTIVE_SESSIONS_PER_USER,
   WEBSSH_MAX_SESSION_LIFETIME_MS,
   WEBSSH_PENDING_TTL_MS,
+  WEBSSH_RECONNECT_GRACE_MS,
   WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
+  WEBSSH_TICKET_TTL_MS,
+  WEBSSH_WS_TICKET_COOKIE,
 } from './constants'
 import {
   consumeTicket,
@@ -35,11 +38,6 @@ import { readWebsshSettings } from './settings'
 import { WebsshRepository, type SessionHostRow, type SessionRow } from './repository'
 
 export const websshSessionRoutes = new Hono<AppBindings>()
-
-const consumeSessionCreateBudget = createMinuteBudget(
-  WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
-  'Too many WebSSH session creation attempts; try again shortly',
-)
 
 interface AuditEvent {
   eventType: Parameters<typeof recordAudit>[1]['eventType']
@@ -94,7 +92,13 @@ websshSessionRoutes.post('/sessions', async (c) => {
   const size = normalizeTerminalSize(body.cols ?? 120, body.rows ?? 40)
   if (!size) throw ApiError.badRequest('Invalid terminal size')
   if (!c.env.WEBSSH_SESSION) throw new ApiError(503, 'storage_unavailable', 'The WebSSH session runtime is not bound')
-  consumeSessionCreateBudget(userId)
+  await consumeD1MinuteBudget(
+    c.env.DB,
+    'session-create',
+    userId,
+    WEBSSH_SESSION_CREATE_RATE_PER_MINUTE,
+    'Too many WebSSH session creation attempts; try again shortly',
+  )
 
   const host = await loadHost(c, userId, body.hostId)
   const settings = await readWebsshSettings(c.env.DB, userId)
@@ -172,16 +176,46 @@ websshSessionRoutes.post('/sessions/:id/ticket', async (c) => {
     throw ApiError.forbidden('The WebSocket origin is not trusted')
   }
   const row = await loadSession(c, userId, sessionId)
-  if (row.status !== 'pending') throw ApiError.conflict('This session has already been attached')
+  const resumable = row.status === 'connecting' || row.status === 'active'
+  if (row.ended_at !== null || (row.status !== 'pending' && !resumable)) {
+    throw ApiError.conflict('This session has already ended')
+  }
+  if (resumable && Number(row.last_activity_at) < Date.now() - WEBSSH_RECONNECT_GRACE_MS) {
+    throw ApiError.conflict('The reconnect window for this session has expired')
+  }
 
   const ticket = await issueTicket(c.env.DB, { userId, sessionId, origin })
-  audit(c, { eventType: 'ticket_issue', sessionId, metadata: { expiresAt: ticket.expiresAt } })
-  return c.json<WebsshSessionTicket>({
+  audit(c, { eventType: 'ticket_issue', sessionId, metadata: { expiresAt: ticket.expiresAt, resume: resumable } })
+  const wsPath = `${WEBSSH_API_PREFIX}/sessions/${sessionId}/ws`
+  const response = c.json<WebsshSessionTicket>({
     ticket: ticket.token,
-    url: `${WEBSSH_API_PREFIX}/sessions/${sessionId}/ws?ticket=${encodeURIComponent(ticket.token)}`,
+    url: wsPath,
     expiresAt: ticket.expiresAt,
   })
+  // Keeping the ticket out of the URL keeps it out of access logs and browser history; the cookie
+  // is scoped to this one upgrade path and expires with the ticket itself.
+  response.headers.append(
+    'Set-Cookie',
+    `${WEBSSH_WS_TICKET_COOKIE}=${encodeURIComponent(ticket.token)}; Path=${wsPath}; Max-Age=${Math.ceil(WEBSSH_TICKET_TTL_MS / 1000)}; HttpOnly; Secure; SameSite=Strict`,
+  )
+  return response
 })
+
+function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=')
+    if (separator < 0) continue
+    if (part.slice(0, separator).trim() !== name) continue
+    const raw = part.slice(separator + 1).trim()
+    try {
+      return decodeURIComponent(raw)
+    } catch {
+      return raw
+    }
+  }
+  return null
+}
 
 websshSessionRoutes.get('/sessions/:id', async (c) => {
   const userId = c.get('userId')
@@ -229,7 +263,7 @@ websshSessionRoutes.get('/sessions/:id/ws', async (c) => {
   const userId = c.get('userId')
   const sessionId = c.req.param('id')
   if (!isValidId(sessionId)) return upgradeError(c, 400, 'bad_request', 'Invalid session id')
-  const ticket = c.req.query('ticket')
+  const ticket = readCookie(c.req.header('cookie'), WEBSSH_WS_TICKET_COOKIE)
   if (typeof ticket !== 'string' || ticket.length === 0 || ticket.length > WEBSSH_TICKET_TOKEN_MAX_LENGTH) {
     return upgradeError(c, 400, 'bad_request', 'A WebSocket ticket is required')
   }
@@ -239,7 +273,13 @@ websshSessionRoutes.get('/sessions/:id/ws', async (c) => {
 
   const row = await new WebsshRepository(c.env.DB, userId).pendingSession(sessionId)
   if (!row) return upgradeError(c, 404, 'not_found', 'That session does not exist')
-  if (row.status !== 'pending') return upgradeError(c, 409, 'conflict', 'This session has already been attached')
+  const resumable = row.status === 'connecting' || row.status === 'active'
+  if (row.ended_at !== null || (row.status !== 'pending' && !resumable)) {
+    return upgradeError(c, 409, 'conflict', 'This session has already ended')
+  }
+  if (resumable && Number(row.last_activity_at) < Date.now() - WEBSSH_RECONNECT_GRACE_MS) {
+    return upgradeError(c, 409, 'conflict', 'The reconnect window for this session has expired')
+  }
 
   const consumed = await consumeTicket(c.env.DB, { userId, sessionId, token: ticket, origin })
   if (consumed !== 'ok') {
@@ -261,5 +301,6 @@ websshSessionRoutes.get('/sessions/:id/ws', async (c) => {
   const forwardedUrl = new URL(c.req.url)
   forwardedUrl.searchParams.set('u', userId)
   forwardedUrl.searchParams.set('s', sessionId)
+  forwardedUrl.searchParams.delete('ticket')
   return stub.fetch(new Request(forwardedUrl.toString(), c.req.raw))
 })

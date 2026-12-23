@@ -39,16 +39,12 @@ import type {
   WebsshRecordingView,
   WebsshRegionHint,
   WebsshSessionCreated,
-  WebsshSessionStatus,
   WebsshSessionTicket,
   WebsshShareView,
   WebsshSnippet,
   WebsshSnippetListResponse,
   WebsshSftpListing,
   WebsshSftpMutationResult,
-  WebsshSftpStatResponse,
-  WebsshSftpUploadCreated,
-  WebsshSftpUploadStatus,
 } from '@shared/webssh/types'
 import { CLIENT_HEADER } from '@shared/constants'
 import { ApiError, request } from '../../lib/api'
@@ -77,7 +73,6 @@ export interface WebsshHostPayload {
 }
 
 export const websshApi = {
-  listGroups: async () => (await request<{ groups: WebsshHostGroup[] }>('/api/webssh/groups')).groups,
   createGroup: async (body: { name: string; parentId?: string; color?: string; icon?: string }) =>
     (await request<{ group: WebsshHostGroup }>('/api/webssh/groups', { method: 'POST', body })).group,
   updateGroup: async (id: string, body: { name?: string; parentId?: string; color?: string; icon?: string; position?: number }) =>
@@ -126,7 +121,6 @@ export const websshApi = {
     return await request<WebsshHostListResponse>(`/api/webssh/hosts${query ? `?${query}` : ''}`)
   },
   hostsOverview: async () => await request<WebsshHostsOverview>('/api/webssh/hosts/overview'),
-  getHost: async (id: string) => (await request<{ host: WebsshHost }>(`/api/webssh/hosts/${id}`)).host,
   createHost: async (body: WebsshHostPayload) => (await request<{ host: WebsshHost }>('/api/webssh/hosts', { method: 'POST', body })).host,
   updateHost: async (id: string, body: WebsshHostPayload) =>
     (await request<{ host: WebsshHost }>(`/api/webssh/hosts/${id}`, { method: 'PATCH', body })).host,
@@ -219,8 +213,6 @@ export const websshApi = {
     }),
   issueTicket: async (sessionId: string) =>
     await request<WebsshSessionTicket>(`/api/webssh/sessions/${sessionId}/ticket`, { method: 'POST' }),
-  sessionStatus: async (sessionId: string) =>
-    await request<{ id: string; status: WebsshSessionStatus; recordingId: string }>(`/api/webssh/sessions/${sessionId}`),
 
   monitor: async (sessionId: string) =>
     await request<WebsshMonitorSnapshot>(`/api/webssh/sessions/${sessionId}/monitor`),
@@ -231,13 +223,8 @@ export const websshApi = {
     }),
 
   listDashboards: async () => (await request<WebsshDashboardListResponse>('/api/webssh/dashboards')).dashboards,
-  createDashboard: async (body: { name: string; widgets?: WebsshDashboard['widgets'] }) =>
-    (await request<{ dashboard: WebsshDashboard }>('/api/webssh/dashboards', { method: 'POST', body })).dashboard,
   updateDashboard: async (id: string, body: { name?: string; locked?: boolean }) =>
     (await request<{ dashboard: WebsshDashboard }>(`/api/webssh/dashboards/${id}`, { method: 'PATCH', body })).dashboard,
-  deleteDashboard: async (id: string) => {
-    await request(`/api/webssh/dashboards/${id}`, { method: 'DELETE' })
-  },
   saveDashboardLayout: async (id: string, widgets: WebsshDashboard['widgets']) =>
     (await request<{ dashboard: WebsshDashboard }>(`/api/webssh/dashboards/${id}/layout`, {
       method: 'PUT',
@@ -250,11 +237,6 @@ export const websshApi = {
 
   listDir: async (sessionId: string, path: string) =>
     await request<WebsshSftpListing>(`/api/webssh/sessions/${sessionId}/sftp/list?path=${encodeURIComponent(path)}`),
-  stat: async (sessionId: string, path: string) =>
-    (await request<WebsshSftpStatResponse>(`/api/webssh/sessions/${sessionId}/sftp/stat`, {
-      method: 'POST',
-      body: { path },
-    })).entry,
   download: async (sessionId: string, path: string, offset = 0, length?: number) => {
     const search = new URLSearchParams({ path, offset: String(offset) })
     if (length !== undefined) search.set('length', String(length))
@@ -272,26 +254,6 @@ export const websshApi = {
       method: 'POST',
       body: { from, to, overwrite },
     }),
-  createUpload: async (sessionId: string, path: string, size: number) =>
-    await request<WebsshSftpUploadCreated>(`/api/webssh/sessions/${sessionId}/sftp/uploads`, {
-      method: 'POST',
-      body: { path, size },
-    }),
-  putChunk: async (sessionId: string, transferId: string, offset: number, chunk: Blob) =>
-    await rawRequest(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}`, {
-      method: 'PUT',
-      headers: { 'x-webssh-offset': String(offset) },
-      body: chunk,
-    }),
-  uploadStatus: async (sessionId: string, transferId: string) =>
-    await request<WebsshSftpUploadStatus>(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}`),
-  completeUpload: async (sessionId: string, transferId: string) =>
-    await request<WebsshSftpMutationResult>(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}/complete`, {
-      method: 'POST',
-    }),
-  cancelUpload: async (sessionId: string, transferId: string) => {
-    await request(`/api/webssh/sessions/${sessionId}/sftp/uploads/${transferId}`, { method: 'DELETE' })
-  },
 
   listForwardRules: async (hostId: string) =>
     (await request<WebsshForwardRuleListResponse>(`/api/webssh/forward/rules?hostId=${encodeURIComponent(hostId)}`)).items,
@@ -308,7 +270,7 @@ export const websshApi = {
   forwardStatus: async (sessionId: string) =>
     (await request<WebsshForwardStatusResponse>(`/api/webssh/sessions/${sessionId}/forward`)).grants,
   stopForward: async (sessionId: string, token: string) =>
-    await request<{ stopped: boolean }>(`/api/webssh/sessions/${sessionId}/forward/${token}`, { method: 'DELETE' }),
+    await request<{ stopped: boolean }>(`/api/webssh/sessions/${sessionId}/forward-grants/${token}`, { method: 'DELETE' }),
 
   recording: async (sessionId: string) =>
     await request<WebsshRecordingView>(`/api/webssh/sessions/${sessionId}/recording`),

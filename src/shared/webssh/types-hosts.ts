@@ -130,6 +130,7 @@ export interface WebsshHost {
   authMethod: WebsshAuthMethod
   credentialId: string
   keyId: string
+  /** Character set of the SSH session; the worker currently only accepts `'utf-8'`. */
   encoding: string
   termType: string
   initialCommand: string

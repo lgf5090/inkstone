@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Trash2 } from 'lucide-react'
+import { Download, Pencil, Trash2 } from 'lucide-react'
 import type { WebsshKey } from '@shared/webssh/types'
 import { Button, IconButton } from '../../components/primitives'
 import { CopyButton } from '../../components/copy-button'
@@ -33,6 +33,9 @@ export function KeyManagerDialog({ open, onClose, keys, onChanged }: {
   const [passphrase, setPassphrase] = useState('')
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameLabel, setRenameLabel] = useState('')
+  const [renaming, setRenaming] = useState(false)
 
   useEffect(() => {
     if (!open) {
@@ -40,8 +43,25 @@ export function KeyManagerDialog({ open, onClose, keys, onChanged }: {
       setPrivateKey('')
       setPassphrase('')
       setError(null)
+      setRenamingId(null)
     }
   }, [open])
+
+  const saveRename = async (id: string) => {
+    if (!renameLabel.trim()) return
+    setRenaming(true)
+    setError(null)
+    try {
+      await websshApi.renameKey(id, renameLabel.trim())
+      setRenamingId(null)
+      setRenameLabel('')
+      onChanged()
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
+    } finally {
+      setRenaming(false)
+    }
+  }
 
   const importKey = async () => {
     setImporting(true)
@@ -122,11 +142,36 @@ export function KeyManagerDialog({ open, onClose, keys, onChanged }: {
             <li className="px-3 py-4 text-[length:var(--text-12-5)] text-[var(--text-tertiary)]">{t('webssh.keys.empty')}</li>
           ) : keys.map((key) => (
             <li key={key.id} className="space-y-1 px-3 py-2">
+              {renamingId === key.id ? (
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label={t('webssh.keys.label')}
+                    value={renameLabel}
+                    onChange={(event) => setRenameLabel(event.target.value)}
+                    maxLength={80}
+                    className="min-w-0 flex-1"
+                  />
+                  <Button size="sm" variant="primary" loading={renaming} disabled={renaming || !renameLabel.trim()} onClick={() => void saveRename(key.id)}>
+                    {t('webssh.actions.save')}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={renaming} onClick={() => setRenamingId(null)}>
+                    {t('webssh.actions.cancel')}
+                  </Button>
+                </div>
+              ) : (
+              <>
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{key.label}</span>
                 <span className="shrink-0 rounded-[var(--r-xs)] bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
                   {key.algorithm}
                 </span>
+                <IconButton
+                  label={t('webssh.actions.rename')}
+                  size="sm"
+                  onClick={() => { setRenamingId(key.id); setRenameLabel(key.label); setError(null) }}
+                >
+                  <Pencil size={13} aria-hidden="true" />
+                </IconButton>
                 <CopyButton text={key.publicKey} label={t('webssh.keys.copy_public')} toastMessage={t('webssh.toast.copied')} />
                 <a
                   href={websshApi.publicKeyUrl(key.id)}
@@ -144,6 +189,8 @@ export function KeyManagerDialog({ open, onClose, keys, onChanged }: {
                 <span className="break-all font-mono">{key.fingerprint}</span>
                 <span>{t('webssh.keys.used_by', { count: key.hostCount })}</span>
               </div>
+              </>
+              )}
             </li>
           ))}
         </ul>

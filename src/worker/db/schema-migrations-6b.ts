@@ -477,5 +477,44 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
       `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
     ],
-  }
+  },
+  {
+    // Active-session counts filter by (user_id, status); the existing user index still has to walk
+    // every session a long-lived account ever opened.
+    version: 580,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_webssh_sessions_user_status
+         ON webssh_sessions(user_id, status)`,
+    ],
+  },
+  {
+    // Durable per-minute budgets replace isolate-local counters so rate limits hold across PoPs and
+    // isolate restarts.
+    version: 581,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS webssh_rate_limits (
+        key TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        count INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_webssh_rate_limits_window
+         ON webssh_rate_limits(window_start)`,
+    ],
+  },
+  {
+    // Staged-upload quota accounting no longer lists R2 on each upload; declared transfer sizes live
+    // in D1 until the transfer completes, is cancelled, or ages out with the staging window.
+    version: 582,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS webssh_upload_transfers (
+        user_id TEXT NOT NULL,
+        transfer_id TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, transfer_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_webssh_upload_transfers_user
+         ON webssh_upload_transfers(user_id, created_at)`,
+    ],
+  },
 ]

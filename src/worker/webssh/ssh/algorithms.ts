@@ -1,5 +1,17 @@
 // Derived from EdgeSSH 2026-11 snapshot (Apache-2.0) src/ssh/algorithms.ts, with Inkstone adaptations.
 // The negotiated algorithm set is deliberately narrow: only suites Workers WebCrypto can implement.
+//
+// Supported-server matrix (and failure hints for older servers):
+//   key exchange : curve25519-sha256 (preferred), ecdh-sha2-nistp256, strict-kex extension
+//   ciphers      : aes128/192/256-gcm@openssh.com, aes128/192/256-ctr
+//   MACs         : hmac-sha2-256, hmac-sha2-512 (AEAD ciphers ignore the MAC)
+//   host keys    : ssh-ed25519, ecdsa-sha2-nistp256/384/521, rsa-sha2-512/256 (SHA-1 ssh-rsa rejected)
+//   auth         : password, keyboard-interactive (single password prompt), publickey
+//   public keys  : ssh-ed25519, ecdsa-sha2-nistp256/384/521, rsa-sha2-256/512
+//   compression  : none
+// A server that only offers diffie-hellman-group14/group-exchange, chacha20-poly1305, hmac-sha1,
+// ssh-rsa/SHA-1 signatures, 3des or zlib compression will fail negotiation; enable one of the suites
+// above (OpenSSH 7.2+ defaults already include curve25519-sha256 and aes*-ctr, 8.8+ adds sntrup only).
 
 export const KEX_ALGORITHM_CURVE25519_SHA256 = 'curve25519-sha256'
 export const KEX_ALGORITHM_ECDH_NISTP256 = 'ecdh-sha2-nistp256'

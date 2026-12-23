@@ -281,6 +281,26 @@ describe('forward session routes', () => {
     expect((await json(response)).grant).toMatchObject({ targetHost: '127.0.0.1', targetPort: 8080 })
   })
 
+  it('stops a grant through the dedicated forward-grants route', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const token = newId()
+    doResponse = () => Response.json({ stopped: true })
+    const response = await request(`/api/webssh/sessions/${id}/forward-grants/${token}`, { method: 'DELETE' })
+    expect(response.status).toBe(200)
+    expect(await json(response)).toEqual({ stopped: true })
+    expect(doRequests[0]?.body).toMatchObject({ op: 'stop', token })
+  })
+
+  it('no longer treats DELETE on the proxy path as stopping the grant', async () => {
+    const id = newId()
+    insertSession(id, userId, 'active')
+    const token = newId()
+    const response = await request(`/api/webssh/sessions/${id}/forward/${token}`, { method: 'DELETE' })
+    expect(response.status).toBe(200)
+    expect(doRequests[0]?.url.pathname).toBe('/internal/forward/proxy')
+  })
+
   it('proxies the HTTP path and query to the session runtime', async () => {
     const id = newId()
     insertSession(id, userId, 'active')

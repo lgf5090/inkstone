@@ -148,6 +148,8 @@ export const WEBSSH_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_webssh_sessions_user
      ON webssh_sessions(user_id, started_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_webssh_sessions_user_status
+     ON webssh_sessions(user_id, status)`,
   `CREATE INDEX IF NOT EXISTS idx_webssh_sessions_status
      ON webssh_sessions(status, last_activity_at)`,
   `CREATE INDEX IF NOT EXISTS idx_webssh_sessions_host
@@ -397,6 +399,7 @@ export const WEBSSH_REQUIRED_INDEXES: readonly string[] = [
   'idx_webssh_keys_fingerprint',
   'idx_webssh_host_keys_host',
   'idx_webssh_sessions_user',
+  'idx_webssh_sessions_user_status',
   'idx_webssh_sessions_status',
   'idx_webssh_sessions_host',
   'idx_webssh_session_tickets_expires',

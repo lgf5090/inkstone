@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { WebsshRegionHint } from '@shared/webssh/types'
+import type { WebsshEgressMode, WebsshRegionHint } from '@shared/webssh/types'
 import { Button } from '../../components/primitives'
-import { Input, SettingRow, Switch } from '../../components/form'
+import { Input, Segmented, SettingRow, Switch, Textarea } from '../../components/form'
 import { Modal } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { ApiError } from '../../lib/api'
@@ -13,9 +13,11 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
   const [enabled, setEnabled] = useState(false)
   const [autoTrustFirst, setAutoTrustFirst] = useState(false)
   const [days, setDays] = useState(30)
+  const [defaultMode, setDefaultMode] = useState<WebsshEgressMode>('direct')
   const [defaultRegion, setDefaultRegion] = useState<'auto' | WebsshRegionHint>('auto')
   const [regionCandidates, setRegionCandidates] = useState('apac, weur, enam, wnam')
   const [fallbackEnabled, setFallbackEnabled] = useState(false)
+  const [proxyAllowlist, setProxyAllowlist] = useState('')
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -33,9 +35,11 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
         setEnabled(view.recording.enabled)
         setAutoTrustFirst(view.hostKeys?.autoTrustFirst ?? false)
         setDays(view.recording.retentionDays)
+        setDefaultMode(egress.defaultMode)
         setDefaultRegion(egress.defaultRegion)
         setRegionCandidates(egress.regionCandidates.join(', '))
         setFallbackEnabled(egress.fallbackEnabled)
+        setProxyAllowlist(egress.proxyAllowlist.join('\n'))
         setLoaded(true)
       })
       .catch((caught: unknown) => {
@@ -63,13 +67,17 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
         .map((value) => value.trim())
         .filter(Boolean) as WebsshRegionHint[]
       const egress = await websshApi.updateEgressSettings({
+        defaultMode,
         defaultRegion,
         regionCandidates: candidates,
         fallbackEnabled,
+        proxyAllowlist: proxyAllowlist.split('\n').map((value) => value.trim()).filter(Boolean),
       })
+      setDefaultMode(egress.defaultMode)
       setDefaultRegion(egress.defaultRegion)
       setRegionCandidates(egress.regionCandidates.join(', '))
       setFallbackEnabled(egress.fallbackEnabled)
+      setProxyAllowlist(egress.proxyAllowlist.join('\n'))
       onClose()
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
@@ -84,7 +92,7 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
       onClose={onClose}
       title={t('webssh.session_settings.title')}
       description={t('webssh.session_settings.description')}
-      width={460}
+      width={520}
       footer={
         <>
           <Button onClick={onClose}>{t('webssh.actions.cancel')}</Button>
@@ -114,6 +122,21 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
           onChange={setAutoTrustFirst}
           disabled={loading || saving}
           label={t('webssh.settings.auto_trust')}
+        />
+      </SettingRow>
+      <SettingRow
+        title={t('webssh.egress.settings.default_mode')}
+        description={t('webssh.egress.settings.default_mode_hint')}
+      >
+        <Segmented
+          value={defaultMode}
+          onChange={(value) => setDefaultMode(value as WebsshEgressMode)}
+          options={[
+            { value: 'direct', label: t('webssh.egress.mode.direct') },
+            { value: 'jump', label: t('webssh.egress.mode.jump') },
+            { value: 'socks5', label: t('webssh.egress.mode.socks5') },
+            { value: 'http-connect', label: t('webssh.egress.mode.http_connect') },
+          ]}
         />
       </SettingRow>
       <SettingRow
@@ -154,6 +177,20 @@ export function RecordingSettingsDialog({ open, onClose }: { open: boolean; onCl
           onChange={(event) => setRegionCandidates(event.target.value)}
           disabled={loading || saving}
           spellCheck={false}
+          className="w-[190px]"
+        />
+      </SettingRow>
+      <SettingRow
+        title={t('webssh.egress.settings.allowlist')}
+        description={t('webssh.egress.settings.allowlist_hint')}
+      >
+        <Textarea
+          value={proxyAllowlist}
+          onChange={(event) => setProxyAllowlist(event.target.value)}
+          disabled={loading || saving}
+          spellCheck={false}
+          rows={3}
+          placeholder={'proxy.example.com:1080'}
           className="w-[190px]"
         />
       </SettingRow>

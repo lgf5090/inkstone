@@ -42,6 +42,8 @@ interface TransferGeneration {
   readonly transferIds: Map<string, string>
   readonly cancelled: Set<string>
   readonly jobIds: Set<string>
+  /** Directories already listed or created in this session, so later batches skip the probe. */
+  readonly knownDirectories: Set<string>
   active: number
   disposed: boolean
 }
@@ -54,6 +56,7 @@ function createGeneration(sessionId: string): TransferGeneration {
     transferIds: new Map(),
     cancelled: new Set(),
     jobIds: new Set(),
+    knownDirectories: new Set(),
     active: 0,
     disposed: false,
   }
@@ -258,18 +261,24 @@ export function useSftpTransfers(sessionId: string, onFinished: () => void) {
       }
       for (const directory of [...directories].sort((left, right) => left.split('/').length - right.split('/').length)) {
         throwIfAborted(controller.signal)
+        if (generation.knownDirectories.has(directory)) continue
         try {
           await request(`/api/webssh/sessions/${generation.sessionId}/sftp/list?path=${encodeURIComponent(directory)}`, {
             signal: controller.signal,
           })
         } catch (caught) {
           throwIfAborted(controller.signal)
+          // Only a missing directory means "create it"; a closed session or network failure must
+          // surface as itself instead of being masked by a follow-up mkdir error.
+          const missing = caught instanceof ApiError && (caught.status === 404 || caught.code === 'not_found')
+          if (!missing) throw caught
           await request(`/api/webssh/sessions/${generation.sessionId}/sftp/mkdir`, {
             method: 'POST',
             body: { path: directory },
             signal: controller.signal,
           })
         }
+        generation.knownDirectories.add(directory)
       }
       throwIfAborted(controller.signal)
       if (generationRef.current !== generation || generation.disposed) return

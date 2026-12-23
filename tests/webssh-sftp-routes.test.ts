@@ -11,7 +11,7 @@ import type { AppBindings, Env, Variables } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { newId } from '../src/worker/lib/id'
 import { websshRoutes } from '../src/worker/webssh/routes'
-import { WEBSSH_SFTP_MAX_BLOCK_BYTES, WEBSSH_SFTP_MAX_FILE_BYTES } from '../src/worker/webssh/sftp/limits'
+import { WEBSSH_SFTP_MAX_FILE_BYTES, WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES } from '../src/worker/webssh/sftp/limits'
 
 const ORIGIN = 'https://notes.example.com'
 
@@ -233,7 +233,7 @@ describe('SFTP upload staging', () => {
     expect((await json(response)).error).toMatchObject({ code: 'file_too_large' })
   })
 
-  it('stages chunks and refuses one over 64 MiB', async () => {
+  it('stages chunks and refuses one over the 4 MiB upload block limit', async () => {
     const id = newId()
     insertSession(id, userId, 'active')
     const created = await json(await request(`/api/webssh/sessions/${id}/sftp/uploads`, {
@@ -242,11 +242,12 @@ describe('SFTP upload staging', () => {
       body: JSON.stringify({ path: '/home/test/notes.txt', size: 8 }),
     }))
     const transferId = String(created.transferId)
-    expect(created).toMatchObject({ size: 8, chunkSize: WEBSSH_SFTP_MAX_BLOCK_BYTES })
+    expect(created).toMatchObject({ size: 8, chunkSize: WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES })
+    expect(WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES).toBeLessThan(8 * 1024 * 1024)
 
     const tooBig = await request(`/api/webssh/sessions/${id}/sftp/uploads/${transferId}`, {
       method: 'PUT',
-      headers: { 'x-webssh-offset': '0', 'content-length': String(WEBSSH_SFTP_MAX_BLOCK_BYTES + 1) },
+      headers: { 'x-webssh-offset': '0', 'content-length': String(WEBSSH_SFTP_UPLOAD_MAX_BLOCK_BYTES + 1) },
       body: new Uint8Array(1),
     })
     expect(tooBig.status).toBe(413)

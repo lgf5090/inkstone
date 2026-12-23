@@ -97,12 +97,18 @@ export class WebsshRepository extends WebsshStore {
       .first<SessionRow>()
   }
 
-  pendingSession(sessionId: string): Promise<{ status: string; region: string } | null> {
+  pendingSession(sessionId: string): Promise<{
+    status: string
+    region: string
+    ended_at: number | null
+    last_activity_at: number
+  } | null> {
     return this.db.prepare(
-      `SELECT status, region FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
+      `SELECT status, region, ended_at, last_activity_at
+         FROM webssh_sessions WHERE id = ?1 AND user_id = ?2`,
     )
       .bind(sessionId, this.userId)
-      .first<{ status: string; region: string }>()
+      .first<{ status: string; region: string; ended_at: number | null; last_activity_at: number }>()
   }
 
   sessionStatus(sessionId: string): Promise<{ status: string } | null> {

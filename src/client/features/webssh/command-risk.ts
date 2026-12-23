@@ -24,6 +24,15 @@ export interface CommandRiskResult {
   matches: CommandRiskMatch[]
 }
 
+export const SAFE_COMMAND_RISK: CommandRiskResult = { level: 'safe', matches: [] }
+
+/** Keeps an identical notice referentially stable so a keystroke does not re-render the banner. */
+export function sameCommandRisk(a: CommandRiskResult, b: CommandRiskResult): boolean {
+  return a.level === b.level
+    && a.matches.length === b.matches.length
+    && a.matches.every((match, index) => match.ruleId === b.matches[index]?.ruleId)
+}
+
 export interface CommandInputLine {
   lineNumber: number
   command: string
@@ -50,7 +59,7 @@ export const COMMAND_RISK_RULES: readonly CommandRiskRule[] = [
     ruleId: 'rm-root',
     level: 'danger',
     messageKey: 'webssh.ai.risk.rule_rm_root',
-    pattern: /\brm\b[^\n]*--no-preserve-root|\brm\b[^\n]*\s(?:\/(?:\s|$|\*)|~(?:\s|$|\/)|"\$HOME"|\$HOME|\$\{HOME\})(?:\s|$)/,
+    pattern: /\brm\b[^\n]*--no-preserve-root|\brm\b[^\n]*\s(?:\/(?:\s|$|\*|[;&|)])|~(?:\s|$|\/|[;&|)])|"\$HOME"|\$HOME|\$\{HOME\})(?:\s|$|[;&|)])/,
   },
   {
     ruleId: 'mkfs',

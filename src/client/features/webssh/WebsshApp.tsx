@@ -46,9 +46,14 @@ import './webssh.css'
 import { SIDEBAR_KEY, DENSITY_KEY, FILTER_STORE_KEY, EMPTY_HOST_FILTERS, initialParams, filtersFromParams, filterCount, readPreference, writePreference, downloadText } from './webssh-app-helpers'
 import { HostDetail } from './WebsshHostDetail'
 export { EMPTY_HOST_FILTERS } from './webssh-app-helpers'
+
+const HOST_PAGE_SIZE = 20
 export function WebsshApp() {
   const breakpoint = useBreakpoint()
   const isMobile = breakpoint === 'mobile'
+  // Tablet splits its width between the list and the detail pane, so the filter rail moves into a
+  // drawer there too instead of squeezing both columns into a 768px viewport.
+  const sidebarAsDrawer = breakpoint !== 'desktop'
   const compactHeader = breakpoint !== 'desktop'
   const [keys, setKeys] = useState<WebsshKey[]>([])
   const [credentials, setCredentials] = useState<WebsshCredential[]>([])
@@ -76,13 +81,14 @@ export function WebsshApp() {
   const [sidebarOpen, setSidebarOpen] = useState(() => readPreference(SIDEBAR_KEY, 'true', ['true', 'false'] as const) === 'true')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [page, setPage] = useState(1)
-  const [pageSize] = useState(20)
+  const pageSize = HOST_PAGE_SIZE
   const [refreshToken, setRefreshToken] = useState(0)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [pinnedHost, setPinnedHost] = useState<WebsshHost | null>(null)
   const [workspaceHost, setWorkspaceHost] = useState<WebsshHost | null>(null)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
+  const [workspaceEpoch, setWorkspaceEpoch] = useState(0)
   const [newTabToken, setNewTabToken] = useState(0)
   const [hostDialog, setHostDialog] = useState<{ open: boolean; host: WebsshHost | null; groupId?: string }>({ open: false, host: null })
   const [credentialsOpen, setCredentialsOpen] = useState(false)
@@ -202,13 +208,11 @@ export function WebsshApp() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([websshApi.hostsOverview(), websshApi.listProviders(), websshApi.listKeys(), websshApi.listCredentials()])
-      .then(([nextOverview, nextProviders, nextKeys, nextCredentials]) => {
+    Promise.all([websshApi.hostsOverview(), websshApi.listProviders()])
+      .then(([nextOverview, nextProviders]) => {
         if (cancelled) return
         setOverview(nextOverview)
         setProviders(nextProviders)
-        setKeys(nextKeys)
-        setCredentials(nextCredentials)
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
@@ -217,6 +221,31 @@ export function WebsshApp() {
       cancelled = true
     }
   }, [refreshToken])
+
+  // Keys and credentials are only needed by dialogs that show them; loading them on first open keeps
+  // the initial page load to the host list, overview, providers and audit badge.
+  const needsSecrets = hostDialog.open || credentialsOpen || keysOpen
+  useEffect(() => {
+    if (!needsSecrets) return
+    let cancelled = false
+    Promise.all([websshApi.listKeys(), websshApi.listCredentials()])
+      .then(([nextKeys, nextCredentials]) => {
+        if (cancelled) return
+        setKeys(nextKeys)
+        setCredentials(nextCredentials)
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          useUi.getState().toast({
+            title: caught instanceof ApiError ? caught.message : t('webssh.error.generic'),
+            tone: 'danger',
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [needsSecrets, refreshToken])
 
   useEffect(() => {
     let cancelled = false
@@ -262,8 +291,12 @@ export function WebsshApp() {
       })
       if (!approved) return false
     }
+    // Closing is a teardown, not a hide: unmounting the workspace disposes every pane transport,
+    // which sends the close frame and ends the SSH sessions and any active recording.
     setWorkspaceOpen(false)
     setActiveSession(null)
+    setWorkspaceHost(null)
+    setWorkspaceEpoch((value) => value + 1)
     return true
   }
 
@@ -436,7 +469,7 @@ export function WebsshApp() {
         </span>
       </div>
       <TerminalWorkspace
-        key={workspaceHost.id}
+        key={`${workspaceHost.id}:${workspaceEpoch}`}
         host={workspaceHost}
         active={workspaceOpen}
         newTabToken={newTabToken}
@@ -518,7 +551,7 @@ export function WebsshApp() {
       className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)]"
     >
       <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 md:px-3">
-        {isMobile ? (
+        {sidebarAsDrawer ? (
           <IconButton label={t('webssh.sidebar.title')} onClick={() => setDrawerOpen(true)}>
             <MenuIcon size={17} aria-hidden="true" />
           </IconButton>
@@ -582,13 +615,13 @@ export function WebsshApp() {
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
         <HostSidebar
-          mobile={isMobile}
-          open={isMobile ? drawerOpen : sidebarOpen}
+          mobile={sidebarAsDrawer}
+          open={sidebarAsDrawer ? drawerOpen : sidebarOpen}
           overview={overview}
           providers={providers}
           selection={{ quick, folderId, tag, provider: filters.provider }}
           onOpenChange={(next) => {
-            if (isMobile) setDrawerOpen(next)
+            if (sidebarAsDrawer) setDrawerOpen(next)
             else setSidebarOpen(next)
           }}
           onSelectQuick={selectQuick}
@@ -682,6 +715,7 @@ export function WebsshApp() {
       <HostDialog
         open={hostDialog.open}
         host={hostDialog.host}
+        hosts={hosts}
         groups={groups}
         credentials={credentials}
         keys={keys}

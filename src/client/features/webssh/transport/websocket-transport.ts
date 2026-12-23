@@ -15,6 +15,10 @@ export interface WebSocketTransportOptions {
   hostId: string
   cols: number
   rows: number
+  /** Existing session to reattach to first; only a session the server no longer keeps is replaced. */
+  resumeSessionId?: string
+  /** A region fallback was already spent by an earlier transport in this retry ladder. */
+  regionRetryUsed?: boolean
 }
 
 const PING_INTERVAL_MS = 30_000
@@ -72,13 +76,17 @@ export class WebSocketTerminalTransport implements TerminalTransport {
   private region: string | undefined
   private currentRegion: string | undefined
   private retryFrom: string | undefined
-  private regionRetryUsed = false
+  private regionRetryUsed: boolean
+  private sessionId: string | null
+  private resumed = false
 
   constructor(
     private readonly handlers: TerminalTransportHandlers,
     private readonly options: WebSocketTransportOptions,
   ) {
     this.sizes = { cols: options.cols, rows: options.rows }
+    this.sessionId = options.resumeSessionId ?? null
+    this.regionRetryUsed = options.regionRetryUsed ?? false
   }
 
   connect(options: { cols: number; rows: number }): void {
@@ -90,6 +98,21 @@ export class WebSocketTerminalTransport implements TerminalTransport {
 
   private async open(): Promise<void> {
     try {
+      if (this.sessionId) {
+        try {
+          const ticket = await websshApi.issueTicket(this.sessionId)
+          if (this.disposed) return
+          this.resumed = true
+          this.attach(ticket.url)
+          return
+        } catch (error) {
+          if (this.disposed) return
+          // A 4xx means the server no longer offers that session (ended or grace elapsed); a
+          // transient failure must keep the retry ladder instead of silently opening a new shell.
+          if (!isTerminalCreateError(error)) throw error
+          this.sessionId = null
+        }
+      }
       const created = await websshApi.createSession(this.options.hostId, this.sizes.cols, this.sizes.rows, {
         ...(this.region ? { region: this.region } : {}),
         ...(this.retryFrom ? { retryFromRegion: this.retryFrom } : {}),
@@ -97,6 +120,8 @@ export class WebSocketTerminalTransport implements TerminalTransport {
       if (this.disposed) return
       this.currentRegion = created.region
       this.retryFrom = undefined
+      this.sessionId = created.sessionId
+      this.resumed = false
       this.handlers.onSession?.(created.sessionId)
       const ticket = await websshApi.issueTicket(created.sessionId)
       if (this.disposed) return
@@ -130,7 +155,7 @@ export class WebSocketTerminalTransport implements TerminalTransport {
       if (frame.type === 'ready') {
         this.ready = true
         this.sizes = { cols: frame.cols, rows: frame.rows }
-        this.handlers.onPhase({ phase: 'open' })
+        this.handlers.onPhase({ phase: 'open', resumed: this.resumed })
         this.sendFrame({ type: 'resize', cols: this.sizes.cols, rows: this.sizes.rows })
         this.startPing()
         return
@@ -165,8 +190,11 @@ export class WebSocketTerminalTransport implements TerminalTransport {
         const retryRegion = isTerminalErrorCode(frame.code) ? null : regionRetryTarget(frame.egress, this.regionRetryUsed)
         if (retryRegion) {
           this.regionRetryUsed = true
+          this.handlers.onRegionRetry?.()
           this.retryFrom = this.currentRegion
           this.region = retryRegion
+          this.sessionId = null
+          this.resumed = false
           this.ready = false
           this.reported = false
           this.stopPing()
@@ -215,16 +243,30 @@ export class WebSocketTerminalTransport implements TerminalTransport {
     if (this.ready) this.sendFrame({ type: 'resize', cols, rows })
   }
 
+  /**
+   * Deliberate close: tell the server this socket is leaving for good so it ends the shell now
+   * instead of holding it for the reconnect grace a dropped socket is given.
+   */
   close(): void {
     this.deliberate = true
     this.stopPing()
+    if (this.ws?.readyState === WebSocket.OPEN && !this.reported) {
+      try {
+        this.ws.send(JSON.stringify({ type: 'close' }))
+      } catch {
+        // The socket is already going away; closing it below is all that is left to do.
+      }
+    }
     this.ws?.close()
     this.ws = null
   }
 
+  /** Local teardown only: the server treats the resulting socket drop as a possible reconnect. */
   dispose(): void {
     this.disposed = true
-    this.close()
+    this.stopPing()
+    this.ws?.close()
+    this.ws = null
   }
 
   private sendFrame(frame: object): void {

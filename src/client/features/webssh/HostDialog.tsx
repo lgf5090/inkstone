@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import type {
   WebsshAuthMethod,
   WebsshCredential,
-  WebsshEgressConfig,
+  WebsshEgressMode,
   WebsshEgressTestPhase,
   WebsshEgressTestResult,
+  WebsshRegionHint,
   WebsshHost,
   WebsshHostGroup,
   WebsshHostIconKind,
   WebsshKey,
   WebsshProvider,
-  WebsshRegionHint,
 } from '@shared/webssh/types'
 import { WEBSSH_BUILTIN_PROVIDERS } from '@shared/webssh/providers'
-import { Button, Spinner } from '../../components/primitives'
+import { Button, IconButton, Spinner } from '../../components/primitives'
 import { ColorWheelTrigger } from '../../components/color-field'
 import { Field, Input, Segmented, Select, Switch, Textarea } from '../../components/form'
-import { Modal } from '../../components/overlay'
+import { Modal, confirm } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { ApiError } from '../../lib/api'
 import { t } from '../../lib/i18n'
@@ -35,6 +36,8 @@ interface HostDraft {
   credentialId: string
   keyId: string
   termType: string
+  /** Only UTF-8 is accepted by the worker today; preserved on edit so older rows keep their value. */
+  encoding: string
   initialCommand: string
   color: string
   tags: string
@@ -46,6 +49,15 @@ interface HostDraft {
   iconValue: string
   iconUrl: string
   egressRegion: '' | 'auto' | WebsshRegionHint
+  egressMode: '' | WebsshEgressMode
+  jumpHostId: string
+  proxyHost: string
+  proxyPort: string
+  proxyAuth: 'none' | 'password'
+  proxyUsername: string
+  proxyCredentialId: string
+  fallbackEnabled: '' | 'on' | 'off'
+  fallbackMode: '' | WebsshEgressMode
 }
 
 const COLOR_EXAMPLE_PLACEHOLDER = '#000000'
@@ -63,16 +75,6 @@ function probeStepLabel(phase: WebsshEgressTestPhase): string {
   return t(PROBE_STEP_KEY[phase] as Parameters<typeof t>[0])
 }
 
-function defaultEgress(host: WebsshHost | null): WebsshEgressConfig {
-  return host?.egress ?? {
-    mode: '',
-    region: '',
-    jumpHostId: '',
-    proxy: { host: '', port: 0, auth: 'none', username: '', credentialId: '' },
-    fallback: { enabled: null, mode: '' },
-  }
-}
-
 function draftFrom(host: WebsshHost | null): HostDraft {
   return {
     name: host?.name ?? '',
@@ -84,6 +86,7 @@ function draftFrom(host: WebsshHost | null): HostDraft {
     credentialId: host?.credentialId ?? '',
     keyId: host?.keyId ?? '',
     termType: host?.termType ?? 'xterm-256color',
+    encoding: host?.encoding ?? 'utf-8',
     initialCommand: host?.initialCommand ?? '',
     color: host?.color ?? '',
     tags: host?.tags.join(', ') ?? '',
@@ -95,12 +98,25 @@ function draftFrom(host: WebsshHost | null): HostDraft {
     iconValue: host?.iconValue ?? '',
     iconUrl: host?.iconUrl ?? '',
     egressRegion: host?.egress.region ?? '',
+    egressMode: host?.egress.mode ?? '',
+    jumpHostId: host?.egress.jumpHostId ?? '',
+    proxyHost: host?.egress.proxy.host ?? '',
+    proxyPort: host?.egress.proxy.port ? String(host.egress.proxy.port) : '',
+    proxyAuth: host?.egress.proxy.auth ?? 'none',
+    proxyUsername: host?.egress.proxy.username ?? '',
+    proxyCredentialId: host?.egress.proxy.credentialId ?? '',
+    fallbackEnabled: host?.egress.fallback.enabled === null || host?.egress.fallback.enabled === undefined
+      ? ''
+      : host.egress.fallback.enabled ? 'on' : 'off',
+    fallbackMode: host?.egress.fallback.mode ?? '',
   }
 }
 
-export function HostDialog({ open, host, groups, credentials, keys, providers, defaultGroupId, onClose, onSaved, onOpenCredentials, onOpenKeys, onProvidersChanged }: {
+export function HostDialog({ open, host, hosts, groups, credentials, keys, providers, defaultGroupId, onClose, onSaved, onOpenCredentials, onOpenKeys, onProvidersChanged }: {
   open: boolean
   host: WebsshHost | null
+  /** All saved hosts, used to pick a ProxyJump host other than this one. */
+  hosts: WebsshHost[]
   groups: WebsshHostGroup[]
   credentials: WebsshCredential[]
   keys: WebsshKey[]
@@ -118,6 +134,7 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
   const [error, setError] = useState<string | null>(null)
   const [iconOpen, setIconOpen] = useState(false)
   const [providerOpen, setProviderOpen] = useState(false)
+  const [providerEditing, setProviderEditing] = useState<string | null>(null)
   const [providerName, setProviderName] = useState('')
   const [providerColor, setProviderColor] = useState('')
   const [probeResults, setProbeResults] = useState<WebsshEgressTestResult[]>([])
@@ -137,11 +154,44 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
   const patch = (next: Partial<HostDraft>) => setDraft((current) => ({ ...current, ...next }))
   const missingAuth = draft.authMethod === 'password' ? !draft.credentialId : !draft.keyId
   const disabled = saving || !draft.name.trim() || !draft.host.trim() || !draft.username.trim() || missingAuth
-  const egress = defaultEgress(host)
   const regionMode = draft.egressRegion === '' ? 'inherit' : draft.egressRegion === 'auto' ? 'auto' : 'manual'
   const manualRegion = draft.egressRegion !== '' && draft.egressRegion !== 'auto' ? draft.egressRegion : null
   const rememberedRegion = host?.egress.regionResolved?.region ?? null
   const regionChoices = regionOptions()
+  const modeOptions: Array<{ value: '' | WebsshEgressMode; label: string }> = [
+    { value: '', label: t('webssh.egress.mode.inherit') },
+    { value: 'direct', label: t('webssh.egress.mode.direct') },
+    { value: 'jump', label: t('webssh.egress.mode.jump') },
+    { value: 'socks5', label: t('webssh.egress.mode.socks5') },
+    { value: 'http-connect', label: t('webssh.egress.mode.http_connect') },
+  ]
+  const fallbackModeOptions: Array<{ value: '' | WebsshEgressMode; label: string }> = [
+    { value: '', label: t('webssh.egress.fallback.mode_inherit') },
+    ...modeOptions.slice(1),
+  ]
+  const jumpHosts = hosts.filter((candidate) => candidate.id !== host?.id)
+  const customProvider = providers.find((provider) => provider.id === draft.provider && provider.id.startsWith('custom:')) ?? null
+  const removeCustomProvider = async () => {
+    if (!customProvider) return
+    const approved = await confirm({
+      title: t('webssh.provider.remove_title'),
+      description: t('webssh.provider.remove_description', { label: customProvider.label }),
+      tone: 'danger',
+      confirmLabel: t('webssh.actions.delete'),
+    })
+    if (!approved) return
+    setError(null)
+    try {
+      await websshApi.deleteProvider(customProvider.id)
+      patch({ provider: 'other' })
+      onProvidersChanged()
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
+    }
+  }
+  const usesJump = draft.egressMode === 'jump' || draft.fallbackMode === 'jump'
+  const usesProxy = draft.egressMode === 'socks5' || draft.egressMode === 'http-connect'
+    || draft.fallbackMode === 'socks5' || draft.fallbackMode === 'http-connect'
 
   const submit = async () => {
     setSaving(true)
@@ -155,7 +205,7 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
       authMethod: draft.authMethod,
       credentialId: draft.authMethod === 'password' ? draft.credentialId : '',
       keyId: draft.authMethod === 'publickey' ? draft.keyId : '',
-      encoding: 'utf-8',
+      encoding: draft.encoding,
       termType: draft.termType.trim() || 'xterm-256color',
       initialCommand: draft.initialCommand,
       color: draft.color,
@@ -167,11 +217,20 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
       iconKind: draft.iconKind,
       iconValue: draft.iconValue,
       egress: {
-        mode: egress.mode,
+        mode: draft.egressMode,
         region: draft.egressRegion,
-        jumpHostId: egress.jumpHostId,
-        proxy: egress.proxy,
-        fallback: egress.fallback,
+        jumpHostId: draft.jumpHostId,
+        proxy: {
+          host: draft.proxyHost.trim(),
+          port: Number(draft.proxyPort) || 0,
+          auth: draft.proxyAuth,
+          username: draft.proxyUsername.trim(),
+          credentialId: draft.proxyAuth === 'password' ? draft.proxyCredentialId : '',
+        },
+        fallback: {
+          enabled: draft.fallbackEnabled === '' ? null : draft.fallbackEnabled === 'on',
+          mode: draft.fallbackMode,
+        },
       },
     }
     try {
@@ -186,11 +245,24 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
 
   const runProbe = async () => {
     if (!host || probing) return
+    const approved = await confirm({
+      title: t('webssh.egress.test.confirm_title'),
+      description: t('webssh.egress.test.confirm_description'),
+      confirmLabel: t('webssh.egress.test.run'),
+    })
+    if (!approved) return
     setProbing(true)
     setProbeError(null)
     setProbeResults([])
     try {
-      const response = await websshApi.testEgress(host.id, { regions: ['apac', 'weur', 'enam'] })
+      let regions: WebsshRegionHint[] = []
+      try {
+        const settings = await websshApi.egressSettings()
+        regions = settings.regionCandidates.slice(0, 3)
+      } catch {
+        // Falling back to the server's default candidates still makes the probe usable.
+      }
+      const response = await websshApi.testEgress(host.id, regions.length > 0 ? { regions } : {})
       setProbeResults(response.results)
     } catch (caught) {
       setProbeError(caught instanceof ApiError ? caught.message : t('webssh.error.generic'))
@@ -235,7 +307,26 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
                       width={230}
                     />
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => { setProviderName(''); setProviderColor(''); setProviderOpen(true) }}>
+                  {customProvider && (
+                    <>
+                      <IconButton
+                        label={t('webssh.actions.edit')}
+                        size="sm"
+                        onClick={() => {
+                          setProviderEditing(customProvider.id)
+                          setProviderName(customProvider.label)
+                          setProviderColor(customProvider.color)
+                          setProviderOpen(true)
+                        }}
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                      </IconButton>
+                      <IconButton label={t('webssh.actions.delete')} size="sm" onClick={() => void removeCustomProvider()}>
+                        <Trash2 size={13} aria-hidden="true" />
+                      </IconButton>
+                    </>
+                  )}
+                  <Button size="sm" variant="secondary" onClick={() => { setProviderEditing(null); setProviderName(''); setProviderColor(''); setProviderOpen(true) }}>
                     {t('webssh.provider.add')}
                   </Button>
                 </div>
@@ -298,6 +389,88 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
               </Field>
             )}
             <div className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+              <Field label={t('webssh.egress.mode.title')} hint={t('webssh.egress.mode.hint')}>
+                <SelectMenu
+                  label={t('webssh.egress.mode.title')}
+                  value={draft.egressMode}
+                  onChange={(value) => patch({ egressMode: value as '' | WebsshEgressMode })}
+                  options={modeOptions}
+                  width={260}
+                />
+              </Field>
+              {usesJump && (
+                <Field label={t('webssh.egress.jump_host')} hint={t('webssh.egress.jump_host.hint')}>
+                  <SelectMenu
+                    label={t('webssh.egress.jump_host')}
+                    value={draft.jumpHostId}
+                    onChange={(value) => patch({ jumpHostId: value })}
+                    options={[
+                      { value: '', label: t('webssh.egress.jump_host.none') },
+                      ...jumpHosts.map((candidate) => ({ value: candidate.id, label: `${candidate.name} (${candidate.host})` })),
+                    ]}
+                    searchable
+                    width={320}
+                  />
+                </Field>
+              )}
+              {usesProxy && (
+                <div className="space-y-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-2.5">
+                  <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('webssh.egress.proxy.title')}</p>
+                  <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+                    <Field label={t('webssh.egress.proxy.host')}>
+                      <Input value={draft.proxyHost} onChange={(event) => patch({ proxyHost: event.target.value })} placeholder="proxy.example.com" spellCheck={false} />
+                    </Field>
+                    <Field label={t('webssh.egress.proxy.port')}>
+                      <Input value={draft.proxyPort} inputMode="numeric" onChange={(event) => patch({ proxyPort: event.target.value.replace(/[^0-9]/g, '') })} />
+                    </Field>
+                  </div>
+                  <Field label={t('webssh.egress.proxy.auth')}>
+                    <Segmented
+                      value={draft.proxyAuth}
+                      onChange={(value) => patch({ proxyAuth: value as 'none' | 'password' })}
+                      options={[
+                        { value: 'none', label: t('webssh.egress.proxy.auth_none') },
+                        { value: 'password', label: t('webssh.egress.proxy.auth_password') },
+                      ]}
+                    />
+                  </Field>
+                  {draft.proxyAuth === 'password' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label={t('webssh.egress.proxy.username')}>
+                        <Input value={draft.proxyUsername} onChange={(event) => patch({ proxyUsername: event.target.value })} spellCheck={false} />
+                      </Field>
+                      <Field label={t('webssh.egress.proxy.credential')}>
+                        <Select value={draft.proxyCredentialId} onChange={(event) => patch({ proxyCredentialId: event.target.value })}>
+                          <option value="">{t('webssh.egress.proxy.credential_choose')}</option>
+                          {credentials.map((credential) => <option key={credential.id} value={credential.id}>{credential.label}</option>)}
+                        </Select>
+                      </Field>
+                    </div>
+                  )}
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('webssh.egress.proxy.allowlist_hint')}</p>
+                </div>
+              )}
+              <Field label={t('webssh.egress.fallback.enabled')}>
+                <Segmented
+                  value={draft.fallbackEnabled || 'inherit'}
+                  onChange={(value) => patch({ fallbackEnabled: value === 'inherit' ? '' : value as 'on' | 'off' })}
+                  options={[
+                    { value: 'inherit', label: t('webssh.egress.fallback.inherit') },
+                    { value: 'on', label: t('webssh.egress.fallback.on') },
+                    { value: 'off', label: t('webssh.egress.fallback.off') },
+                  ]}
+                />
+              </Field>
+              <Field label={t('webssh.egress.fallback.mode')}>
+                <SelectMenu
+                  label={t('webssh.egress.fallback.mode')}
+                  value={draft.fallbackMode}
+                  onChange={(value) => patch({ fallbackMode: value as '' | WebsshEgressMode })}
+                  options={fallbackModeOptions}
+                  width={260}
+                />
+              </Field>
+              <div className="border-t border-[var(--border-subtle)] pt-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{t('webssh.egress.region.title')}</p>
@@ -378,6 +551,7 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
                   ))}
                 </div>
               )}
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('webssh.host.term_type')}>
@@ -427,7 +601,7 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
       <Modal
         open={providerOpen}
         onClose={() => setProviderOpen(false)}
-        title={t('webssh.provider.new_title')}
+        title={providerEditing ? t('webssh.actions.edit') : t('webssh.provider.new_title')}
         width={400}
         footer={(
           <>
@@ -436,7 +610,11 @@ export function HostDialog({ open, host, groups, credentials, keys, providers, d
               variant="primary"
               disabled={!providerName.trim()}
               onClick={() => {
-                websshApi.createProvider({ label: providerName.trim(), color: providerColor })
+                const name = providerName.trim()
+                const request = providerEditing
+                  ? websshApi.updateProvider(providerEditing, { label: name, color: providerColor })
+                  : websshApi.createProvider({ label: name, color: providerColor })
+                request
                   .then((provider) => {
                     onProvidersChanged()
                     patch({ provider: provider.id })

@@ -56,6 +56,26 @@ const SESSION_STATUS_KEY: Record<WebsshHostSessionSummary['status'], 'webssh.his
   error: 'webssh.history.status.error',
 }
 
+const SESSION_REASON_KEY: Record<string, 'webssh.history.reason.client_closed' | 'webssh.history.reason.idle' | 'webssh.history.reason.max_lifetime' | 'webssh.history.reason.stale' | 'webssh.history.reason.reconnect_timeout' | 'webssh.history.reason.socket_error' | 'webssh.history.reason.frame_rejected' | 'webssh.history.reason.error'> = {
+  client_closed: 'webssh.history.reason.client_closed',
+  idle: 'webssh.history.reason.idle',
+  idle_timeout: 'webssh.history.reason.idle',
+  max_lifetime: 'webssh.history.reason.max_lifetime',
+  stale: 'webssh.history.reason.stale',
+  reconnect_timeout: 'webssh.history.reason.reconnect_timeout',
+  socket_error: 'webssh.history.reason.socket_error',
+  send_failed: 'webssh.history.reason.socket_error',
+  frame_rejected: 'webssh.history.reason.frame_rejected',
+  error: 'webssh.history.reason.error',
+}
+
+/** A known close reason or error code is shown as prose, not as the raw worker token. */
+function sessionReasonText(closeReason: string, errorCode: string): string {
+  const key = SESSION_REASON_KEY[errorCode] ?? SESSION_REASON_KEY[closeReason]
+  if (key) return t(key)
+  return closeReason || errorCode || '—'
+}
+
 export interface HostListProps {
   hosts: WebsshHost[]
   groups: WebsshHostGroup[]
@@ -320,7 +340,7 @@ export function HostList(props: HostListProps) {
   return (
     <section
       aria-label={t('webssh.list.title')}
-      className="flex min-h-0 w-full flex-col border-[var(--border-subtle)] md:w-[360px] md:shrink-0 md:border-r"
+      className="flex min-h-0 w-full flex-col border-[var(--border-subtle)] lg:w-[360px] lg:shrink-0 lg:border-r"
     >
       <div className="shrink-0 space-y-2 border-b border-[var(--border-subtle)] p-3">
         <div className="flex items-center gap-1.5">
@@ -557,8 +577,7 @@ export function HostList(props: HostListProps) {
                       selected ? 'bg-[var(--bg-raised)]' : on ? 'bg-[var(--accent-soft)]/35' : 'hover:bg-[var(--bg-hover)]',
                     )}
                   >
-                    <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-                      <Checkbox
+                    <Checkbox
                         checked={on}
                         ariaLabel={t('webssh.list.select_one', { name: host.name })}
                         onChange={(next) => {
@@ -569,7 +588,6 @@ export function HostList(props: HostListProps) {
                         }}
                         className="mt-0.5"
                       />
-                    </span>
                     <HostIcon host={host} providers={props.providers} size={18} />
                     <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
                       <div className="min-w-0">
@@ -577,18 +595,16 @@ export function HostList(props: HostListProps) {
                           {host.color && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: host.color }} />}
                           <span className="min-w-0 truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{host.name}</span>
                           {host.pinned && <Pin size={11} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />}
-                          <span onClick={(event) => event.stopPropagation()}>
-                            <Tooltip label={host.favorite ? t('webssh.menu.unfavorite') : t('webssh.menu.favorite')} side="bottom">
-                              <IconButton
-                                label={host.favorite ? t('webssh.menu.unfavorite') : t('webssh.menu.favorite')}
-                                size="xs"
-                                aria-pressed={host.favorite}
-                                onClick={() => void toggleFavorite(host)}
-                              >
-                                <Star size={12} aria-hidden="true" className={host.favorite ? 'fill-[var(--warning)] text-[var(--warning)]' : 'text-[var(--text-quaternary)]'} />
-                              </IconButton>
-                            </Tooltip>
-                          </span>
+                          <Tooltip label={host.favorite ? t('webssh.menu.unfavorite') : t('webssh.menu.favorite')} side="bottom">
+                            <IconButton
+                              label={host.favorite ? t('webssh.menu.unfavorite') : t('webssh.menu.favorite')}
+                              size="xs"
+                              aria-pressed={host.favorite}
+                              onClick={() => void toggleFavorite(host)}
+                            >
+                              <Star size={12} aria-hidden="true" className={host.favorite ? 'fill-[var(--warning)] text-[var(--warning)]' : 'text-[var(--text-quaternary)]'} />
+                            </IconButton>
+                          </Tooltip>
                         </div>
                         <div className="mt-0.5 truncate font-mono text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
                           {host.username}@{host.host}:{host.port}
@@ -748,7 +764,7 @@ function HostHistoryDialog({
                 <Tooltip label={fullTime(session.startedAt)} side="bottom">
                   <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{relativeTime(session.startedAt)}</span>
                 </Tooltip>
-                <span className="ms-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{session.closeReason || session.errorCode || '—'}</span>
+                <span className="ms-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{sessionReasonText(session.closeReason, session.errorCode)}</span>
               </span>
               <span className={cn(
                 'shrink-0 rounded-[var(--r-xs)] px-1.5 py-0.5 text-[length:var(--text-10-5)]',

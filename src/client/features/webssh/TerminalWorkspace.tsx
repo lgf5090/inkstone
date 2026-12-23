@@ -117,6 +117,7 @@ export function TerminalWorkspace({
     setSources({})
     setHandoff(null)
     setHandoffDismissed(false)
+    setDetectedHome(null)
   }, [host.id, host.name])
 
   useEffect(() => {
@@ -255,16 +256,75 @@ export function TerminalWorkspace({
       : null)
   }, [reportActiveSession, workspaceActive, activeId, activeSessionId, host.id, host.name, statuses])
 
-  const reportCwd = useCallback((path: string) => {
+  const [detectedHome, setDetectedHome] = useState<string | null>(null)
+  const reportCwd = useCallback((path: string, fromShell = false) => {
     setCwdPath(path)
     setCwdToken((value) => value + 1)
+    // The shell's first OSC 7 report is the login directory. It is more trustworthy than guessing
+    // `/root` or `/home/<user>`, which breaks for accounts whose home lives elsewhere.
+    if (fromShell) setDetectedHome((current) => current ?? path)
   }, [])
 
-  const homePath = host.username === 'root' ? '/root' : `/home/${host.username}`
-  const factoryFor = (): TerminalTransportFactory => (handlers) =>
-    new WebSocketTerminalTransport(handlers, { hostId: host.id, cols: 80, rows: 24 })
+  const homePath = detectedHome ?? (host.username === 'root'
+    ? '/root'
+    : host.username
+      ? `/home/${host.username}`
+      : '/')
+  const factoryFor = (): TerminalTransportFactory => (handlers, context) =>
+    new WebSocketTerminalTransport(handlers, {
+      hostId: host.id,
+      cols: 80,
+      rows: 24,
+      ...(context.resumeSessionId ? { resumeSessionId: context.resumeSessionId } : {}),
+      ...(context.regionRetryUsed ? { regionRetryUsed: context.regionRetryUsed } : {}),
+    })
   const activeConnected = activeId ? statuses[activeId] === 'open' : false
   const connectedCount = tabs.filter((tab) => statuses[tab.id] === 'open').length
+
+  // On mobile every side panel is a full-screen overlay; only the topmost one is visible, so opening
+  // one closes the rest instead of leaving hidden overlays stacked under it.
+  const closeMobileOverlaysExcept = (keep: 'files' | 'quick' | 'ai' | 'monitor') => {
+    if (!isMobile) return
+    if (keep !== 'files') {
+      setFilesOpen(false)
+      setFilesFullscreen(false)
+    }
+    if (keep !== 'quick') setQuickOpen(false)
+    if (keep !== 'ai') setAiOpen(false)
+    if (keep !== 'monitor') setMonitorOpen(false)
+  }
+
+  const toggleFiles = () => {
+    const next = !filesOpen
+    setFilesOpen(next)
+    if (!next) setFilesFullscreen(false)
+    setAiOpen(false)
+    if (next) closeMobileOverlaysExcept('files')
+  }
+
+  const toggleQuick = () => {
+    const next = !quickOpen
+    setQuickOpen(next)
+    if (next) closeMobileOverlaysExcept('quick')
+  }
+
+  const showAi = (tab: 'command' | 'session') => {
+    setAiInitialTab(tab)
+    setAiOpen(true)
+    setFilesOpen(false)
+    closeMobileOverlaysExcept('ai')
+  }
+
+  const toggleAi = () => {
+    if (aiOpen) setAiOpen(false)
+    else showAi('command')
+  }
+
+  const toggleMonitor = () => {
+    const next = !monitorOpen
+    setMonitorOpen(next)
+    if (next) closeMobileOverlaysExcept('monitor')
+  }
 
   return (
     <div className="webssh-shell relative flex min-h-0 flex-1 flex-col" style={appearanceStyle(appearance)}>
@@ -277,23 +337,12 @@ export function TerminalWorkspace({
         onNew={createSession}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
-        onOpenFiles={() => {
-          setFilesOpen((value) => !value)
-          if (isMobile) setQuickOpen(false)
-          setAiOpen(false)
-        }}
+        onOpenFiles={toggleFiles}
         filesOpen={filesOpen}
         filesDisabled={!activeSessionId}
-        onOpenQuickCommands={() => {
-          setQuickOpen((value) => !value)
-          if (isMobile) setFilesOpen(false)
-        }}
+        onOpenQuickCommands={toggleQuick}
         quickOpen={quickOpen}
-        onOpenAi={() => {
-          setAiInitialTab('command')
-          setAiOpen((value) => !value)
-          setFilesOpen(false)
-        }}
+        onOpenAi={toggleAi}
         aiOpen={aiOpen}
         aiDisabled={!activeSessionId}
         onOpenSnippets={() => setSnippetsOpen(true)}
@@ -303,7 +352,7 @@ export function TerminalWorkspace({
         onOpenForward={() => setForwardOpen(true)}
         forwardDisabled={!activeSessionId}
         onOpenRecordingSettings={() => setRecordingOpen(true)}
-        onOpenMonitor={() => setMonitorOpen((value) => !value)}
+        onOpenMonitor={toggleMonitor}
         monitorOpen={monitorOpen}
         monitorDisabled={!activeSessionId}
         onOpenDashboard={() => setView((value) => (value === 'terminal' ? 'dashboard' : 'terminal'))}
@@ -330,11 +379,7 @@ export function TerminalWorkspace({
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => {
-              setAiInitialTab('session')
-              setAiOpen(true)
-              setFilesOpen(false)
-            }}
+            onClick={() => showAi('session')}
           >
             {t('webssh.ai.handoff.view')}
           </Button>

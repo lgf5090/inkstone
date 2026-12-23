@@ -194,10 +194,11 @@ describe('session creation', () => {
       method: 'POST',
       headers: { origin: ORIGIN },
     }, env)
-    const ticket = await ticketResponse.json() as { ticket: string }
+    const ticket = await ticketResponse.json() as { ticket: string; url: string }
+    expect(ticketResponse.headers.get('set-cookie')).toContain(`inkstone_webssh_ticket=${encodeURIComponent(ticket.ticket)}`)
     const upgrade = await app.request(
-      `https://notes.example.com/api/webssh/sessions/${sessionId}/ws?ticket=${encodeURIComponent(ticket.ticket)}`,
-      { headers: { origin: ORIGIN, upgrade: 'websocket' } },
+      `https://notes.example.com/api/webssh/sessions/${sessionId}/ws`,
+      { headers: { origin: ORIGIN, upgrade: 'websocket', cookie: `inkstone_webssh_ticket=${encodeURIComponent(ticket.ticket)}` } },
       env,
     )
     expect(upgrade.status).toBe(200)
@@ -341,8 +342,11 @@ describe('tickets and origin binding', () => {
     }, env)
     expect(response.status).toBe(200)
     const body = await response.json() as { ticket: string; url: string; expiresAt: number }
-    expect(body.url).toContain(`/api/webssh/sessions/${sessionId}/ws?ticket=`)
-    expect(body.url).toContain(encodeURIComponent(body.ticket))
+    expect(body.url).toBe(`/api/webssh/sessions/${sessionId}/ws`)
+    expect(body.url).not.toContain('ticket=')
+    expect(response.headers.get('set-cookie')).toContain('HttpOnly')
+    expect(response.headers.get('set-cookie')).toContain('SameSite=Strict')
+    expect(response.headers.get('set-cookie')).toContain(encodeURIComponent(body.ticket))
     expect(body.expiresAt).toBeGreaterThan(Date.now())
   })
 
@@ -357,13 +361,45 @@ describe('tickets and origin binding', () => {
     expect(response.status).toBe(403)
   })
 
-  it('refuses a ticket once the session is no longer pending', async () => {
+  it('mints a resume ticket for an active session inside the reconnect window and reaches the DO', async () => {
     const sessionId = insertSession(userId, 'active', Date.now())
-    const response = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ticket`, {
+    const ticketResponse = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ticket`, {
       method: 'POST',
       headers: { origin: ORIGIN },
     }, env)
-    expect(response.status).toBe(409)
+    expect(ticketResponse.status).toBe(200)
+    const ticket = await ticketResponse.json() as { ticket: string }
+    const upgrade = await app.request(
+      `https://notes.example.com/api/webssh/sessions/${sessionId}/ws`,
+      { headers: { origin: ORIGIN, upgrade: 'websocket', cookie: `inkstone_webssh_ticket=${encodeURIComponent(ticket.ticket)}` } },
+      env,
+    )
+    expect(upgrade.status).toBe(200)
+    expect(doGets.at(-1)?.id).toContain(sessionId)
+  })
+
+  it('refuses a ticket once the session has ended or its reconnect window elapsed', async () => {
+    const endedId = insertSession(userId, 'closed', Date.now())
+    sqlite.prepare('UPDATE webssh_sessions SET ended_at = ? WHERE id = ?').run(Date.now(), endedId)
+    const ended = await app.request(`https://notes.example.com/api/webssh/sessions/${endedId}/ticket`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    }, env)
+    expect(ended.status).toBe(409)
+
+    const expiredId = insertSession(userId, 'active', Date.now() - 3 * 60_000)
+    const expired = await app.request(`https://notes.example.com/api/webssh/sessions/${expiredId}/ticket`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    }, env)
+    expect(expired.status).toBe(409)
+
+    const upgrade = await app.request(
+      `https://notes.example.com/api/webssh/sessions/${expiredId}/ws`,
+      { headers: { upgrade: 'websocket', origin: ORIGIN, cookie: 'inkstone_webssh_ticket=not-a-ticket' } },
+      env,
+    )
+    expect(upgrade.status).toBe(409)
   })
 })
 
@@ -388,8 +424,13 @@ describe('upgrade preconditions', () => {
     const plain = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ws?ticket=x`, {}, env)
     expect(plain.status).toBe(400)
 
-    const upgrade = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ws?ticket=not-a-ticket`, {
+    const queryOnly = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ws?ticket=not-a-ticket`, {
       headers: { upgrade: 'websocket', origin: ORIGIN },
+    }, env)
+    expect(queryOnly.status).toBe(400)
+
+    const upgrade = await app.request(`https://notes.example.com/api/webssh/sessions/${sessionId}/ws`, {
+      headers: { upgrade: 'websocket', origin: ORIGIN, cookie: 'inkstone_webssh_ticket=not-a-ticket' },
     }, env)
     expect(upgrade.status).toBe(404)
 

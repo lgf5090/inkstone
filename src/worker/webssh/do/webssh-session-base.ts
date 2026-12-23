@@ -9,6 +9,18 @@ import { recordAudit } from '../audit'
 import { WebsshSessionRecorder } from '../recording/recorder'
 import { type MonitorCounters } from '../monitor/snapshot'
 import type { HostKeyDecisionPending, AuthChallengePending, OutputAckPending, RuntimeConfig, ForwardGrantRow } from './webssh-session-support'
+/**
+ * Session state machine owned by the Durable Object (see Lifecycle/Connection/Io mixins):
+ *
+ *   (D1 pending) --DO attach--> connecting --SSH ready--> active
+ *   connecting/active --socket drop--> detached grace (alarm deadline, D1 row stays live)
+ *   detached grace --client reconnects--> active (same SSH shell, queued input replayed)
+ *   detached grace --alarm/expired--> closed (close_reason reconnect_timeout)
+ *   connecting/active --client close frame / idle timeout / max lifetime--> closed
+ *
+ * Every terminal transition goes through `finalize`, which writes the D1 row once and notifies the
+ * recorder; `alarm()` only handles the detach grace deadline so eviction still reaps the session.
+ */
 export abstract class WebsshSessionBase {
 
   protected readonly ctx: DurableObjectState
@@ -175,6 +187,8 @@ export abstract class WebsshSessionBase {
   abstract recordConnectError(error: unknown, failure?: WebsshEgressFailure): void;
   abstract finalize(status: WebsshSessionStatus, closeReason: string, errorCode: string, errorMessage: string | undefined, closeCode: number): void;
   abstract onSocketClosed(reason: string, errorCode?: string): void;
+  abstract cancelDetachGrace(): Promise<void>;
+  abstract alarm(): Promise<void>;
   abstract onMessage(event: MessageEvent): void;
   abstract handleFrame(frame: Record<string, unknown>): Promise<void>;
   abstract sendFrame(frame: WebsshServerFrame): void;

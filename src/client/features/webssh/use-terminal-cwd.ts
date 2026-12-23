@@ -34,11 +34,17 @@ export function resolveCdCommand(command: string, currentPath: string, homePath:
   const singleQuoted = raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")
   const unquoted = doubleQuoted || singleQuoted ? raw.slice(1, -1) : raw
   if (/[\0]/.test(unquoted)) return null
-  const target = unquoted.startsWith('~')
-    ? `${normalize(homePath)}${unquoted.slice(1)}`
-    : unquoted.startsWith('/')
-      ? unquoted
-      : `${normalize(currentPath)}/${unquoted}`
+  // `cd -` returns to a directory only the shell remembers, and `~user` names another account's
+  // home: neither can be resolved from the inputs here, so the tracked cwd stays as it was.
+  if (unquoted === '-') return null
+  if (unquoted.startsWith('~') && unquoted !== '~' && !unquoted.startsWith('~/')) return null
+  const target = unquoted === '~'
+    ? normalize(homePath)
+    : unquoted.startsWith('~/')
+      ? `${normalize(homePath)}/${unquoted.slice(2)}`
+      : unquoted.startsWith('/')
+        ? unquoted
+        : `${normalize(currentPath)}/${unquoted}`
   return normalize(target)
 }
 
