@@ -343,6 +343,23 @@ describe('Templates API', () => {
     const delARes = await call('DELETE', `/api/tools/qrcode/templates/${customId}`, { user: USER_A })
     expect(delARes.status).toBe(200)
   })
+
+  it('accepts the custom category the template library saves with', async () => {
+    const createRes = await call('POST', '/api/tools/qrcode/templates', {
+      user: USER_A,
+      body: {
+        name: 'My Saved Style',
+        category: 'custom',
+        options: {
+          errorCorrectionLevel: 'Q',
+          dotsOptions: { type: 'rounded', color: '#112233' },
+        },
+      },
+    })
+    expect(createRes.status).toBe(201)
+    const created = await json<{ data: { category: string } }>(createRes)
+    expect(created.data.category).toBe('custom')
+  })
 })
 
 describe('Logo Upload API', () => {

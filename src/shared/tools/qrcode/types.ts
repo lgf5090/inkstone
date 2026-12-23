@@ -40,9 +40,9 @@ export type QrExportFormat = 'png' | 'jpg' | 'jpeg' | 'svg' | 'webp'
 
 export type QrErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H'
 
-export type QrTemplateCategory = 'minimal' | 'frame' | 'artistic' | 'scenario'
+export type QrTemplateCategory = 'minimal' | 'frame' | 'artistic' | 'scenario' | 'custom'
 
-export type QrPresetCategory = QrTemplateCategory
+export type QrPresetCategory = Exclude<QrTemplateCategory, 'custom'>
 
 export type QrElementShape =
   | 'square'

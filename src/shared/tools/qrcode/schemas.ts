@@ -25,6 +25,7 @@ export const QrTemplateCategorySchema = z.enum([
   'frame',
   'artistic',
   'scenario',
+  'custom',
 ])
 
 /**
