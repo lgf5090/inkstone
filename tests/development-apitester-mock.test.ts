@@ -437,6 +437,28 @@ describe('mock generator', () => {
     }
   })
 
+  it('fills placeholders embedded in mixed literal text inside JSON strings', () => {
+    const output = generateMockJson(
+      '{"greeting":"Hello {{mock:name}}!","code":"ID-{{mock:int:7:7}}","nested":{"label":"{{mock:firstName}} {{mock:lastName}}"},"list":["{{mock:word}}","x-{{mock:pick:red}}"]}',
+      'en',
+    )
+    expect(output).not.toContain('{{mock:')
+    const parsed = JSON.parse(output) as {
+      greeting: string
+      code: string
+      nested: { label: string }
+      list: string[]
+    }
+    expect(parsed.greeting).toMatch(/^Hello .+!$/)
+    expect(parsed.code).toBe('ID-7')
+    expect(parsed.nested.label.split(' ')).toHaveLength(2)
+    expect(parsed.list).toEqual([expect.any(String), 'x-red'])
+
+    // A template that is not valid JSON yet still fills both quoted and bare placeholders.
+    const fallback = generateMockJson('{"a": "hi {{mock:int:7:7}}", "b": {{mock:int:7:7}}}', 'en')
+    expect(JSON.parse(fallback)).toEqual({ a: 'hi 7', b: 7 })
+  })
+
   it('leaves unknown types untouched and quotes them in JSON output', () => {
     expect(generateMock('{{mock:nope}}', 'en')).toBe('{{mock:nope}}')
     expect(generateMockJson('{"value": {{mock:nope}}}', 'en')).toBe('{"value": "{{mock:nope}}"}')

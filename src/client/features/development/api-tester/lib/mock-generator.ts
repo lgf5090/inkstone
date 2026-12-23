@@ -443,25 +443,55 @@ export function generateMock(template: string, lang: MockLanguage = 'zh'): strin
   })
 }
 
+const MOCK_PLACEHOLDER = /\{\{mock:([^}]+)\}\}/g
+const WHOLE_PLACEHOLDER = /^\{\{mock:([^}]+)\}\}$/
+
+function fillMockString(value: string, lang: MockLanguage): unknown {
+  const whole = WHOLE_PLACEHOLDER.exec(value)
+  if (whole) return genValue(whole[1]!.trim(), lang)
+  if (!value.includes('{{mock:')) return value
+  return value.replace(MOCK_PLACEHOLDER, (_match, typeString: string) => {
+    const generated = genValue(typeString.trim(), lang)
+    return typeof generated === 'string' ? generated : JSON.stringify(generated)
+  })
+}
+
+function walkMockJson(value: unknown, lang: MockLanguage): unknown {
+  if (typeof value === 'string') return fillMockString(value, lang)
+  if (Array.isArray(value)) return value.map((entry) => walkMockJson(entry, lang))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, walkMockJson(entry, lang)]))
+  }
+  return value
+}
+
+function escapeJsonText(value: string): string {
+  return JSON.stringify(value).slice(1, -1)
+}
+
 /**
  * JSON-aware replacement: quoted string placeholders keep valid JSON quoting, while numeric,
- * boolean and array placeholders become bare values.
+ * boolean and array placeholders become bare values. A placeholder mixed with literal text inside
+ * a string (`"Hello {{mock:name}}"`) is filled in place instead of being left as template text.
  */
 export function generateMockJson(template: string, lang: MockLanguage = 'zh'): string {
-  let result = template
-
-  // Quoted placeholder: replace the whole quoted span.
-  result = result.replace(/"(\{\{mock:([^}]+)\}\})"/g, (_match, _full, typeString: string) => {
-    const value = genValue(typeString.trim(), lang)
-    return JSON.stringify(value)
+  try {
+    const parsed = JSON.parse(template) as unknown
+    return JSON.stringify(walkMockJson(parsed, lang), null, 2)
+  } catch {
+    // The template is not valid JSON yet (often an unquoted placeholder); patch it textually below.
+  }
+  let result = template.replace(/"(?:[^"\\]|\\.)*"/g, (literal) => {
+    const inner = literal.slice(1, -1)
+    if (!inner.includes('{{mock:')) return literal
+    const whole = WHOLE_PLACEHOLDER.exec(inner)
+    if (whole) return JSON.stringify(genValue(whole[1]!.trim(), lang))
+    return `"${inner.replace(MOCK_PLACEHOLDER, (_match, typeString: string) => {
+      const generated = genValue(typeString.trim(), lang)
+      return escapeJsonText(typeof generated === 'string' ? generated : JSON.stringify(generated))
+    })}"`
   })
-
-  // Unquoted placeholder: a string value gets quotes, everything else stays a bare value.
-  result = result.replace(/(?<!")\{\{mock:([^}]+)\}\}(?!")/g, (_match, typeString: string) => {
-    const value = genValue(typeString.trim(), lang)
-    return JSON.stringify(value)
-  })
-
+  result = result.replace(MOCK_PLACEHOLDER, (_match, typeString: string) => JSON.stringify(genValue(typeString.trim(), lang)))
   return result
 }
 
