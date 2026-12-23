@@ -5,7 +5,7 @@ import { t } from '../../../../lib/i18n'
 import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
-import { colorApi } from '../api'
+import { useColorStudioStore } from '../store'
 
 export interface AiPosterModalProps {
   open: boolean
@@ -27,7 +27,8 @@ export function AiPosterModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [isRendering, setIsRendering] = useState(true)
   const [renderFailed, setRenderFailed] = useState(false)
-  const [isSavingToCloud, setIsSavingToCloud] = useState(false)
+  const isSavingToCloud = useColorStudioStore((s) => s.isUploadingPoster)
+  const uploadPoster = useColorStudioStore((s) => s.uploadPoster)
 
   // The parent hands over fresh arrays on every render; the poster only needs to redraw when the colours,
   // the names beside them or the title actually change.
@@ -184,28 +185,24 @@ export function AiPosterModal({
   const handleSaveToR2 = async () => {
     const canvas = canvasRef.current
     if (!canvas) return
-    setIsSavingToCloud(true)
+    let dataUrl: string
     try {
-      const dataUrl = canvas.toDataURL('image/png')
-      const asset = await colorApi.uploadAsset({
-        assetType: 'palette_poster',
-        fileFormat: 'png',
-        data: dataUrl,
-      })
-      useUi.getState().toast({
-        title: t('tools.color.poster.saved_cloud', { id: asset.id }),
-        tone: 'success',
-      })
-      onClose()
+      dataUrl = canvas.toDataURL('image/png')
     } catch (e: unknown) {
       const err = e as Error
       useUi.getState().toast({
-        title: err.message || t('tools.color.poster.save_failed'),
+        title: err.message || t('tools.color.poster.render_failed'),
         tone: 'danger',
       })
-    } finally {
-      setIsSavingToCloud(false)
+      return
     }
+    const asset = await uploadPoster(dataUrl)
+    if (!asset) return
+    useUi.getState().toast({
+      title: t('tools.color.poster.saved_cloud', { id: asset.id }),
+      tone: 'success',
+    })
+    onClose()
   }
 
   return (

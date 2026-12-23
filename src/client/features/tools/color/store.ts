@@ -6,10 +6,13 @@ import { create } from 'zustand'
 import { getColorSpaceValues, normalizeHex } from '@shared/tools/color/spaces'
 import { COLOR_HISTORY_WINDOW, DEFAULT_SEED_HEX, DEFAULT_UI_TAB, type ColorHistorySource } from '@shared/tools/color/contract'
 import type {
+  AiPaletteRequest,
+  AiPaletteResult,
   ColorHistoryItem,
   ColorSettings,
   ColorSpaceValues,
   PaletteColorItem,
+  PoeticInterpretResult,
   UserColorFavorite,
   UserColorPalette,
 } from '@shared/tools/color/types'
@@ -43,6 +46,11 @@ export interface ColorStudioState {
   palettesLoadFailed: boolean
   historyLoadFailed: boolean
 
+  /** Busy flags for the calls that leave the browser, owned here so views only read state and dispatch. */
+  isGeneratingAiPalette: boolean
+  isInterpretingColors: boolean
+  isUploadingPoster: boolean
+
   // Modals visibility
   isContrastModalOpen: boolean
   isTokenScaleModalOpen: boolean
@@ -63,6 +71,10 @@ export interface ColorStudioState {
   copyText: (text: string, label: string, preview?: string) => Promise<boolean>
   setTraditionalTab: (tab: 'chinese' | 'nippon') => void
   setColorHuntTagFilter: (tag: string) => void
+
+  generateAiPalette: (input: AiPaletteRequest) => Promise<AiPaletteResult | null>
+  interpretColors: (colors: string[], theme?: string) => Promise<PoeticInterpretResult | null>
+  uploadPoster: (dataUrl: string) => Promise<{ id: string } | null>
 
   fetchSettings: () => Promise<void>
   /** Resolves true when the server accepted the change; on failure the stored settings stay untouched. */
@@ -283,6 +295,9 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   favoritesLoadFailed: false,
   palettesLoadFailed: false,
   historyLoadFailed: false,
+  isGeneratingAiPalette: false,
+  isInterpretingColors: false,
+  isUploadingPoster: false,
 
   isContrastModalOpen: false,
   isTokenScaleModalOpen: false,
@@ -330,6 +345,70 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
 
   setTraditionalTab: (tab: 'chinese' | 'nippon') => set({ traditionalTab: tab }),
   setColorHuntTagFilter: (tag: string) => set({ colorHuntTagFilter: tag }),
+
+  generateAiPalette: async (input) => {
+    set({ isGeneratingAiPalette: true })
+    try {
+      const data = await colorApi.generateAiPalette(input)
+      if (data.degraded) {
+        useUi.getState().toast({
+          title: t('tools.color.ai.degraded_notice', {
+            reason: t(('tools.color.ai.reason.' + (data.reason ?? 'upstream')) as Parameters<typeof t>[0]),
+          }),
+          tone: 'warning',
+        })
+      }
+      return data
+    } catch (e: unknown) {
+      const err = e as Error
+      useUi.getState().toast({
+        title: err.message || t('tools.color.toast.ai_failed'),
+        tone: 'danger',
+      })
+      return null
+    } finally {
+      set({ isGeneratingAiPalette: false })
+    }
+  },
+
+  interpretColors: async (colors, theme) => {
+    set({ isInterpretingColors: true })
+    try {
+      const result = await colorApi.interpretColors(colors, theme)
+      useUi.getState().toast({
+        title: result.degraded
+          ? t('tools.color.image.ai_namer_fallback')
+          : t('tools.color.toast.ai_success'),
+        tone: result.degraded ? 'warning' : 'success',
+      })
+      return result
+    } catch {
+      useUi.getState().toast({ title: t('tools.color.toast.ai_failed'), tone: 'danger' })
+      return null
+    } finally {
+      set({ isInterpretingColors: false })
+    }
+  },
+
+  uploadPoster: async (dataUrl) => {
+    set({ isUploadingPoster: true })
+    try {
+      return await colorApi.uploadAsset({
+        assetType: 'palette_poster',
+        fileFormat: 'png',
+        data: dataUrl,
+      })
+    } catch (e: unknown) {
+      const err = e as Error
+      useUi.getState().toast({
+        title: err.message || t('tools.color.poster.save_failed'),
+        tone: 'danger',
+      })
+      return null
+    } finally {
+      set({ isUploadingPoster: false })
+    }
+  },
 
   fetchSettings: () =>
     shareInFlight('settings', async () => {

@@ -22,7 +22,6 @@ import { Slider } from '../../../../components/form'
 import { Tooltip } from '../../../../components/overlay'
 import { t, type MessageKey } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
-import { colorApi } from '../api'
 import { useColorStudioStore } from '../store'
 import { AiPosterModal } from '../components/AiPosterModal'
 
@@ -69,7 +68,7 @@ export function ImagePaletteView() {
   const [dominantColor, setDominantColor] = useState<string>('#ff7e5f')
   const [extractedPalette, setExtractedPalette] = useState<string[]>([])
   const [isExtracting, setIsExtracting] = useState<boolean>(false)
-  const [isInterpreting, setIsInterpreting] = useState<boolean>(false)
+  const isInterpreting = useColorStudioStore((s) => s.isInterpretingColors)
   const [interpretations, setInterpretations] = useState<PoeticColorInterpretation[]>([])
   const [isPosterModalOpen, setIsPosterModalOpen] = useState<boolean>(false)
   const [isDragging, setIsDragging] = useState<boolean>(false)
@@ -88,6 +87,7 @@ export function ImagePaletteView() {
   const addFavorite = useColorStudioStore((s) => s.addFavorite)
   const savePalette = useColorStudioStore((s) => s.savePalette)
   const openExportPaletteModal = useColorStudioStore((s) => s.openExportPaletteModal)
+  const interpretColors = useColorStudioStore((s) => s.interpretColors)
 
   const decodeToPixels = async (src: string): Promise<ImageData | null> => {
     if (decodedRef.current?.src === src) return decodedRef.current.data
@@ -219,24 +219,8 @@ export function ImagePaletteView() {
   const handleRequestInterpretations = async () => {
     const allColors = [dominantColor, ...extractedPalette]
     if (allColors.length === 0) return
-    setIsInterpreting(true)
-    try {
-      const result = await colorApi.interpretColors(allColors)
-      setInterpretations(result.items)
-      useUi.getState().toast({
-        title: result.degraded
-          ? t('tools.color.image.ai_namer_fallback')
-          : t('tools.color.toast.ai_success'),
-        tone: result.degraded ? 'warning' : 'success',
-      })
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.ai_failed'),
-        tone: 'danger',
-      })
-    } finally {
-      setIsInterpreting(false)
-    }
+    const result = await interpretColors(allColors)
+    if (result) setInterpretations(result.items)
   }
 
   const handleSavePalette = async () => {

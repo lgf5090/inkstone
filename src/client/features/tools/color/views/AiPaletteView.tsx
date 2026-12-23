@@ -6,8 +6,6 @@ import { t } from '../../../../lib/i18n'
 import type { MessageKey } from '@shared/locales/en-US'
 import { Button } from '../../../../components/primitives'
 import { Select, Slider, Textarea } from '../../../../components/form'
-import { useUi } from '../../../../store/ui'
-import { colorApi } from '../api'
 import { AiPaletteResultCard } from '../components/AiPaletteResultCard'
 import { useColorStudioStore } from '../store'
 
@@ -33,42 +31,24 @@ const TONES: Array<{ key: ToneKey; labelKey: MessageKey }> = [
 
 export function AiPaletteView() {
   const currentHex = useColorStudioStore((s) => s.currentHex)
+  const isGenerating = useColorStudioStore((s) => s.isGeneratingAiPalette)
+  const generateAiPalette = useColorStudioStore((s) => s.generateAiPalette)
 
   const [prompt, setPrompt] = useState('')
   const [selectedStyle, setSelectedStyle] = useState('Modern')
   const [selectedTone, setSelectedTone] = useState<ToneKey>('all')
   const [colorCount, setColorCount] = useState(5)
-  const [isGenerating, setIsGenerating] = useState(false)
   const [result, setResult] = useState<AiPaletteResult | null>(null)
 
   const handleGenerate = async () => {
-    setIsGenerating(true)
-    try {
-      const data = await colorApi.generateAiPalette({
-        prompt: prompt.trim(),
-        seedHex: currentHex,
-        style: selectedStyle,
-        tone: selectedTone,
-        count: colorCount,
-      })
-      setResult(data)
-      if (data.degraded) {
-        useUi.getState().toast({
-          title: t('tools.color.ai.degraded_notice', {
-            reason: t(('tools.color.ai.reason.' + (data.reason ?? 'upstream')) as Parameters<typeof t>[0]),
-          }),
-          tone: 'warning',
-        })
-      }
-    } catch (e: unknown) {
-      const err = e as Error
-      useUi.getState().toast({
-        title: err.message || t('tools.color.toast.ai_failed'),
-        tone: 'danger',
-      })
-    } finally {
-      setIsGenerating(false)
-    }
+    const data = await generateAiPalette({
+      prompt: prompt.trim(),
+      seedHex: currentHex,
+      style: selectedStyle,
+      tone: selectedTone,
+      count: colorCount,
+    })
+    if (data) setResult(data)
   }
 
   return (
