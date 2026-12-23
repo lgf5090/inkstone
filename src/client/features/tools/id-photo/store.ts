@@ -466,7 +466,8 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
   resetCompareSpecs: () => set({ compareSpecIds: null }),
 
   loadCustomSpecs: async () => {
-    set({ customSpecs: await listCustomSpecs() })
+    const specs = await listCustomSpecs()
+    set({ customSpecs: Array.isArray(specs) ? specs : [] })
   },
 
   loadPreferences: async () => {

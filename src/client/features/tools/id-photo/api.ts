@@ -28,18 +28,20 @@ export async function listIdPhotoRecords(
     specId?: string
     limit?: number
     offset?: number
+    cursor?: string
     search?: string
   } = {},
   signal?: AbortSignal,
-): Promise<{ records: IdPhotoRecord[]; total: number; orphansPending?: number }> {
+): Promise<{ records: IdPhotoRecord[]; total: number; nextCursor?: string | null; orphansPending?: number }> {
   const params = new URLSearchParams()
   if (query.specId) params.set('specId', query.specId)
   if (query.limit) params.set('limit', String(query.limit))
   if (query.offset) params.set('offset', String(query.offset))
+  if (query.cursor) params.set('cursor', query.cursor)
   if (query.search) params.set('search', query.search)
 
   const qs = params.toString()
-  return request<{ records: IdPhotoRecord[]; total: number; orphansPending?: number }>(
+  return request<{ records: IdPhotoRecord[]; total: number; nextCursor?: string | null; orphansPending?: number }>(
     `/api/tools/id-photo/records${qs ? `?${qs}` : ''}`,
     { signal },
   )
@@ -130,4 +132,17 @@ export async function updateIdPhotoSettings(
     method: 'PUT',
     body: patch,
   })
+}
+
+/** Downloads an archived photo or print sheet with explicit HTTP error handling. */
+export async function downloadIdPhotoFile(
+  id: string,
+  kind: 'photo' | 'print',
+): Promise<Blob> {
+  const endpoint = kind === 'print' ? 'print-file' : 'file'
+  const response = await fetch(`/api/tools/id-photo/records/${id}/${endpoint}?download=1`, {
+    credentials: 'same-origin',
+  })
+  if (!response.ok) throw new Error(`download_failed_${response.status}`)
+  return response.blob()
 }

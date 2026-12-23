@@ -77,7 +77,12 @@ export function escapeLikeTerm(term: string): string {
   return term.replace(/[\\%_]/g, (char) => `\\${char}`)
 }
 
-function toRecord(row: RecordRow): IdPhotoRecord {
+export interface StoredIdPhotoRecord extends IdPhotoRecord {
+  r2Key: string
+  printR2Key?: string
+}
+
+function toRecord(row: RecordRow): StoredIdPhotoRecord {
   return {
     id: row.id,
     userId: row.user_id,
@@ -98,6 +103,16 @@ function toRecord(row: RecordRow): IdPhotoRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
+}
+
+function parseCursor(cursor: string): { createdAt: number; id: string } {
+  const separator = cursor.indexOf(':')
+  const createdAt = Number(cursor.slice(0, separator))
+  const id = cursor.slice(separator + 1)
+  if (separator <= 0 || !Number.isInteger(createdAt) || createdAt < 0 || !id) {
+    throw ApiError.badRequest('Invalid pagination cursor')
+  }
+  return { createdAt, id }
 }
 
 function toSpec(row: SpecRow): IdPhotoSpec {
@@ -160,8 +175,9 @@ export class IdPhotoStore {
     specId?: string
     limit?: number
     offset?: number
+    cursor?: string
     search?: string
-  }): Promise<{ records: IdPhotoRecord[]; total: number }> {
+  }): Promise<{ records: StoredIdPhotoRecord[]; total: number; nextCursor: string | null }> {
     const limit = query.limit ?? 50
     const offset = query.offset ?? 0
 
@@ -188,16 +204,32 @@ export class IdPhotoStore {
 
     const total = countRow?.cnt ?? 0
 
+    const rowConditions = [...conditions]
+    const rowParams = [...params]
+    const cursor = query.cursor ? parseCursor(query.cursor) : null
+    if (cursor) {
+      rowConditions.push('(created_at < ? OR (created_at = ? AND id < ?))')
+      rowParams.push(cursor.createdAt, cursor.createdAt, cursor.id)
+    }
+    const rowWhere = rowConditions.join(' AND ')
+    const pagingSql = cursor ? 'LIMIT ?' : 'LIMIT ? OFFSET ?'
+    const pagingParams = cursor ? [limit] : [limit, offset]
+
     const rows = await this.db
       .prepare(
-        `SELECT * FROM tools_id_photo_records WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+        `SELECT * FROM tools_id_photo_records WHERE ${rowWhere} ORDER BY created_at DESC, id DESC ${pagingSql}`
       )
-      .bind(...params, limit, offset)
+      .bind(...rowParams, ...pagingParams)
       .all<RecordRow>()
 
+    const records = (rows.results ?? []).map(toRecord)
+    const last = records[records.length - 1]
+    const nextCursor = records.length === limit && last ? `${last.createdAt}:${last.id}` : null
+
     return {
-      records: (rows.results ?? []).map(toRecord),
+      records,
       total,
+      nextCursor,
     }
   }
 
@@ -209,7 +241,7 @@ export class IdPhotoStore {
     return row?.cnt ?? 0
   }
 
-  async getRecord(id: string): Promise<IdPhotoRecord | null> {
+  async getRecord(id: string): Promise<StoredIdPhotoRecord | null> {
     const row = await this.db
       .prepare(`SELECT * FROM tools_id_photo_records WHERE user_id = ? AND id = ?`)
       .bind(this.userId, id)
@@ -234,7 +266,7 @@ export class IdPhotoStore {
     printR2Key?: string
     fileType: string
     fileSize: number
-  }): Promise<IdPhotoRecord> {
+  }): Promise<StoredIdPhotoRecord> {
     const now = Date.now()
 
     await this.db
@@ -285,7 +317,7 @@ export class IdPhotoStore {
     return { r2Key: rec.r2Key, printR2Key: rec.printR2Key || '' }
   }
 
-  async updateRecordTitle(id: string, title: string): Promise<IdPhotoRecord | null> {
+  async updateRecordTitle(id: string, title: string): Promise<StoredIdPhotoRecord | null> {
     const current = await this.getRecord(id)
     if (!current) return null
 

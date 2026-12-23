@@ -252,21 +252,44 @@ describe('ID Photo Studio UI Integration Tests', () => {
       dpi: 300,
       bgColor: '#ffffff',
       optionsJson: '{}',
-      r2Key: 'tools/id_photo/jpg/u1/idp_test_1.jpg',
-      printR2Key: 'tools/id_photo/print/u1/idp_test_1_print.jpg',
+      hasPrintSheet: true,
       fileType: 'jpg',
       fileSize: 4096,
       createdAt: 1_700_000_000_000,
       updatedAt: 1_700_000_000_000,
     }
+    const downloadRequests: string[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(
-        async () =>
-          Response.json({
+        async (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+          if (url.includes('/print-file?download=1')) {
+            downloadRequests.push(url)
+            return new Response('print-sheet', {
+              status: 200,
+              headers: { 'content-type': 'image/jpeg' },
+            })
+          }
+          if (url.endsWith('/specs')) return Response.json({ ok: true, data: [] })
+          if (url.endsWith('/settings')) {
+            return Response.json({
+              ok: true,
+              data: { defaultSpecId: 'cn_one_inch', defaultBgColor: '#ffffff', printPaperSize: '6inch' },
+            })
+          }
+          return Response.json({
             ok: true,
-            data: { records: [record, { ...record, id: 'idp_test_2', printR2Key: '' }], total: 2 },
-          }),
+            data: {
+              records: [
+                record,
+                { ...record, id: 'idp_test_2', hasPrintSheet: false },
+              ],
+              total: 2,
+              nextCursor: null,
+            },
+          })
+        },
       ),
     )
     const clicked: string[] = []
@@ -275,6 +298,8 @@ describe('ID Photo Studio UI Integration Tests', () => {
       .mockImplementation(function click(this: HTMLAnchorElement) {
         clicked.push(this.getAttribute('href') ?? '')
       })
+    const createObjectUrl = vi.fn(() => 'blob:id-photo-print')
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: vi.fn() }))
     useToolsStore.setState({ activeIdPhotoView: 'history' })
 
     const view = await renderElement(<IdPhotoApp />)
@@ -287,10 +312,12 @@ describe('ID Photo Studio UI Integration Tests', () => {
     )
     expect(printButtons.length).toBe(1)
     const printButton = printButtons[0]
-    act(() => {
+    await act(async () => {
       printButton?.click()
+      await new Promise((resolve) => setTimeout(resolve, 20))
     })
-    expect(clicked).toContain('/api/tools/id-photo/records/idp_test_1/print-file?download=1')
+    expect(downloadRequests).toContain('/api/tools/id-photo/records/idp_test_1/print-file?download=1')
+    expect(clicked).toContain('blob:id-photo-print')
 
     clickSpy.mockRestore()
     vi.unstubAllGlobals()

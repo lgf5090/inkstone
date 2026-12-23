@@ -9,6 +9,7 @@ import {
 import { errorResponse } from '../src/worker/lib/errors'
 import type { AppBindings, Env } from '../src/worker/env'
 import { toolsIdPhotoRoutes } from '../src/worker/routes/tools-id-photo'
+import { getIdPhotoR2Key } from '../src/worker/tools/id-photo/r2'
 import { testBindings, testR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -102,8 +103,8 @@ async function archivePhoto(user: string): Promise<{ id: string; key: string }> 
     fileType: 'jpg',
   })
   expect(res.status).toBe(201)
-  const json = (await res.json()) as { data: { id: string; r2Key: string } }
-  return { id: json.data.id, key: json.data.r2Key }
+  const json = (await res.json()) as { data: { id: string } }
+  return { id: json.data.id, key: getIdPhotoR2Key(user, json.data.id, 'jpg') }
 }
 
 async function listData(user = USER_A): Promise<{ total: number; orphansPending: number }> {

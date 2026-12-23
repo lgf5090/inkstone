@@ -94,6 +94,7 @@ export const QueryIdPhotoRecordsSchema = z.object({
   specId: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  cursor: z.string().min(1).max(120).optional(),
   search: z.string().optional(),
 })
 

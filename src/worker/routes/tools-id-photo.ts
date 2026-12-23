@@ -20,7 +20,8 @@ import {
   readIdPhotoFromR2,
   uploadIdPhotoToR2,
 } from '../tools/id-photo/r2'
-import { IdPhotoStore } from '../tools/id-photo/store'
+import { IdPhotoStore, type StoredIdPhotoRecord } from '../tools/id-photo/store'
+import type { IdPhotoRecord } from '@shared/tools/id-photo/types'
 
 export const toolsIdPhotoRoutes = new Hono<AppBindings>()
 
@@ -136,16 +137,56 @@ function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?:
   }
 }
 
-function fileHeaders(c: Context<AppBindings>, name: string, fileType: string): Headers {
+/** Internal storage keys stay on the server; clients see a public DTO with a print-sheet flag. */
+function toPublicRecord(record: StoredIdPhotoRecord): IdPhotoRecord {
+  return {
+    id: record.id,
+    userId: record.userId,
+    title: record.title,
+    specId: record.specId,
+    specName: record.specName,
+    widthPx: record.widthPx,
+    heightPx: record.heightPx,
+    widthMm: record.widthMm,
+    heightMm: record.heightMm,
+    dpi: record.dpi,
+    bgColor: record.bgColor,
+    optionsJson: record.optionsJson,
+    hasPrintSheet: Boolean(record.printR2Key),
+    fileType: record.fileType,
+    fileSize: record.fileSize,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  }
+}
+
+function fileHeaders(
+  c: Context<AppBindings>,
+  name: string,
+  fileType: string,
+  object?: R2ObjectBody,
+): Headers {
   const headers = new Headers()
   headers.set('Content-Type', getIdPhotoContentType(fileType))
-  headers.set('Cache-Control', 'private, no-store')
+  const download = Boolean(c.req.query('download'))
+  headers.set('Cache-Control', download ? 'private, no-store' : 'private, max-age=300')
   headers.set('X-Content-Type-Options', 'nosniff')
   headers.set('Referrer-Policy', 'no-referrer')
-  if (c.req.query('download')) {
+  if (object) {
+    const etag = object.httpEtag || (object.etag ? `"${object.etag}"` : '')
+    if (etag) headers.set('ETag', etag)
+    if (object.uploaded instanceof Date) headers.set('Last-Modified', object.uploaded.toUTCString())
+    headers.set('Content-Length', String(object.size))
+  }
+  if (download) {
     headers.set('Content-Disposition', `attachment; filename="idphoto-${name}.${fileType}"`)
   }
   return headers
+}
+
+function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
+  if (!header || !etag) return false
+  return header.split(',').some((tag) => tag.trim() === etag || tag.trim() === '*')
 }
 
 toolsIdPhotoRoutes.get('/records', async (c) => {
@@ -160,7 +201,15 @@ toolsIdPhotoRoutes.get('/records', async (c) => {
   const result = await store.listRecords(query.data)
   // Opening the archive is the cheapest moment to finish an interrupted delete.
   await drainOrphans(c.env, store)
-  return c.json({ ok: true, data: { ...result, orphansPending: await store.countOrphans() } })
+  return c.json({
+    ok: true,
+    data: {
+      records: result.records.map(toPublicRecord),
+      total: result.total,
+      nextCursor: result.nextCursor,
+      orphansPending: await store.countOrphans(),
+    },
+  })
 })
 
 toolsIdPhotoRoutes.post('/records', async (c) => {
@@ -199,7 +248,7 @@ toolsIdPhotoRoutes.post('/records', async (c) => {
 
     const record = await store.createRecord({
       id: recordId,
-      title: body.title || `${body.specName || 'ID Photo'} - ${new Date().toLocaleDateString()}`,
+      title: body.title || `${body.specName || 'ID Photo'} - ${new Date().toISOString().slice(0, 10)}`,
       specId: body.specId,
       specName: body.specName,
       widthPx: body.widthPx,
@@ -215,7 +264,7 @@ toolsIdPhotoRoutes.post('/records', async (c) => {
       fileSize,
     })
 
-    return c.json({ ok: true, data: record }, 201)
+    return c.json({ ok: true, data: toPublicRecord(record) }, 201)
   } catch (error) {
     await deleteOrQueue(c.env, store, [r2Key, printR2Key])
     throw error
@@ -229,7 +278,7 @@ toolsIdPhotoRoutes.get('/records/:id', async (c) => {
   if (!record) {
     throw ApiError.notFound('Record not found')
   }
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toPublicRecord(record) })
 })
 
 toolsIdPhotoRoutes.delete('/records/:id', async (c) => {
@@ -260,7 +309,7 @@ toolsIdPhotoRoutes.patch('/records/:id', async (c) => {
   if (!record) {
     throw ApiError.notFound('Record not found')
   }
-  return c.json({ ok: true, data: record })
+  return c.json({ ok: true, data: toPublicRecord(record) })
 })
 
 toolsIdPhotoRoutes.get('/records/:id/file', async (c) => {
@@ -276,7 +325,10 @@ toolsIdPhotoRoutes.get('/records/:id/file', async (c) => {
     throw ApiError.notFound('File not found in storage')
   }
 
-  const headers = fileHeaders(c, record.id, record.fileType)
+  const headers = fileHeaders(c, record.id, record.fileType, obj)
+  if (!c.req.query('download') && ifNoneMatchMatches(c.req.header('if-none-match'), headers.get('ETag') ?? '')) {
+    return new Response(null, { status: 304, headers })
+  }
   return new Response(obj.body, { status: 200, headers })
 })
 
@@ -293,7 +345,10 @@ toolsIdPhotoRoutes.get('/records/:id/print-file', async (c) => {
     throw ApiError.notFound('Print sheet not found in storage')
   }
 
-  const headers = fileHeaders(c, `${record.id}-print`, record.fileType)
+  const headers = fileHeaders(c, `${record.id}-print`, record.fileType, obj)
+  if (!c.req.query('download') && ifNoneMatchMatches(c.req.header('if-none-match'), headers.get('ETag') ?? '')) {
+    return new Response(null, { status: 304, headers })
+  }
   return new Response(obj.body, { status: 200, headers })
 })
 

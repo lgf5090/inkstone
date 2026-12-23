@@ -71,8 +71,7 @@ export interface IdPhotoRecord {
   dpi: number
   bgColor: string
   optionsJson: string
-  r2Key: string
-  printR2Key?: string
+  hasPrintSheet?: boolean
   fileType: string
   fileSize: number
   createdAt: number

@@ -173,12 +173,13 @@ describe('ID Photo Routes, Tenant Isolation & R2 Storage', () => {
       const id = await createRecord(USER_A, 'before')
       const res = await call('PATCH', `/api/tools/id-photo/records/${id}`, { body: { title: '  报名照 · 一寸  ' } })
       expect(res.status).toBe(200)
-      const json = (await res.json()) as { data: { id: string; title: string; specId: string; r2Key: string; updatedAt: number } }
+      const json = (await res.json()) as { data: Record<string, unknown> & { id: string; title: string; specId: string; updatedAt: number } }
       expect(json.data.id).toBe(id)
       // The server trims, so what the client sends and what the list later shows agree.
       expect(json.data.title).toBe('报名照 · 一寸')
       expect(json.data.specId).toBe('cn_one_inch')
-      expect(json.data.r2Key).toContain(`${USER_A}/${id}.jpg`)
+      expect('r2Key' in json.data).toBe(false)
+      expect('printR2Key' in json.data).toBe(false)
 
       const read = await call('GET', `/api/tools/id-photo/records/${id}`)
       expect(((await read.json()) as { data: { title: string } }).data.title).toBe('报名照 · 一寸')
@@ -240,19 +241,22 @@ describe('ID Photo Routes, Tenant Isolation & R2 Storage', () => {
     })
 
     expect(createRes.status).toBe(201)
-    const createdJson = (await createRes.json()) as { ok: boolean; data: { id: string; r2Key: string; printR2Key: string } }
+    const createdJson = (await createRes.json()) as { ok: boolean; data: Record<string, unknown> & { id: string; hasPrintSheet: boolean } }
     expect(createdJson.ok).toBe(true)
     const recordId = createdJson.data.id
-    expect(createdJson.data.r2Key).toBe(`tools/id_photo/jpg/${USER_A}/${recordId}.jpg`)
-    expect(createdJson.data.printR2Key).toBe(`tools/id_photo/print/${USER_A}/${recordId}_print.jpg`)
+    expect(createdJson.data.hasPrintSheet).toBe(true)
+    expect('r2Key' in createdJson.data).toBe(false)
+    expect('printR2Key' in createdJson.data).toBe(false)
 
     // Verify list
     const listRes = await call('GET', '/api/tools/id-photo/records', { user: USER_A })
     expect(listRes.status).toBe(200)
-    const listJson = (await listRes.json()) as { ok: boolean; data: { records: Array<{ id: string; title: string }>; total: number } }
+    const listJson = (await listRes.json()) as { ok: boolean; data: { records: Array<Record<string, unknown> & { id: string; title: string }>; total: number; nextCursor: string | null } }
     expect(listJson.data.total).toBe(1)
     expect(listJson.data.records[0].id).toBe(recordId)
     expect(listJson.data.records[0].title).toBe('My 1 Inch Photo')
+    expect('r2Key' in listJson.data.records[0]).toBe(false)
+    expect(listJson.data.nextCursor).toBeNull()
 
     // Verify isolation - user B should have 0 records
     const listBRes = await call('GET', '/api/tools/id-photo/records', { user: USER_B })
@@ -382,7 +386,38 @@ describe('ID Photo Routes, Tenant Isolation & R2 Storage', () => {
     expect(res.status).toBe(400)
   })
 
-  it('serves an archived portrait without shared-cache headers', async () => {
+  it('paginates the archive with a stable keyset cursor', async () => {
+    const first = await createRecord(USER_A, 'first')
+    const second = await createRecord(USER_A, 'second')
+    const third = await createRecord(USER_A, 'third')
+
+    const page1 = await call('GET', '/api/tools/id-photo/records?limit=2', { user: USER_A })
+    const json1 = (await page1.json()) as {
+      data: { records: Array<{ id: string }>; total: number; nextCursor: string | null }
+    }
+    expect(json1.data.total).toBe(3)
+    expect(json1.data.records).toHaveLength(2)
+    expect(json1.data.nextCursor).toBeTruthy()
+
+    const page2 = await call(
+      'GET',
+      `/api/tools/id-photo/records?limit=2&cursor=${encodeURIComponent(json1.data.nextCursor!)}`,
+      { user: USER_A },
+    )
+    const json2 = (await page2.json()) as {
+      data: { records: Array<{ id: string }>; total: number; nextCursor: string | null }
+    }
+    expect(json2.data.total).toBe(3)
+    expect(json2.data.records).toHaveLength(1)
+    expect(json2.data.nextCursor).toBeNull()
+    const seen = [...json1.data.records, ...json2.data.records].map((item) => item.id)
+    expect(new Set(seen)).toEqual(new Set([first, second, third]))
+
+    const invalid = await call('GET', '/api/tools/id-photo/records?cursor=broken', { user: USER_A })
+    expect(invalid.status).toBe(400)
+  })
+
+  it('serves an archived portrait with private caching and ETag revalidation', async () => {
     const created = await call('POST', '/api/tools/id-photo/records', {
       user: USER_A,
       body: {
@@ -403,11 +438,23 @@ describe('ID Photo Routes, Tenant Isolation & R2 Storage', () => {
 
     const file = await call('GET', `/api/tools/id-photo/records/${recordId}/file`)
     expect(file.status).toBe(200)
-    expect(file.headers.get('cache-control')).toContain('no-store')
+    expect(file.headers.get('cache-control')).toBe('private, max-age=300')
     expect(file.headers.get('x-content-type-options')).toBe('nosniff')
     expect(file.headers.get('content-disposition')).toBeNull()
+    const etag = file.headers.get('etag')
+    expect(etag).toBeTruthy()
+    expect(file.headers.get('content-length')).toBeTruthy()
+
+    const revalidated = await app.fetch(
+      new Request(`http://localhost/api/tools/id-photo/records/${recordId}/file`, {
+        headers: { 'x-test-user': USER_A, 'X-Inkstone-Client': '1', 'if-none-match': etag! },
+      }),
+      env,
+    )
+    expect(revalidated.status).toBe(304)
 
     const download = await call('GET', `/api/tools/id-photo/records/${recordId}/file?download=1`)
+    expect(download.headers.get('cache-control')).toContain('no-store')
     expect(download.headers.get('content-disposition')).toContain('attachment')
   })
 })
