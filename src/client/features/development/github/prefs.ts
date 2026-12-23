@@ -235,11 +235,15 @@ export function saveActiveAccountId(id: string | null): void {
   }
 }
 
-export function loadSearchHistory(): string[] {
+function searchHistoryKey(scope: string): string {
+  return scope ? `${SEARCH_HISTORY_KEY}-${scope}` : SEARCH_HISTORY_KEY
+}
+
+export function loadSearchHistory(scope = ''): string[] {
   const store = storage()
   if (!store) return []
   try {
-    const raw = store.getItem(preferenceKey(SEARCH_HISTORY_KEY))
+    const raw = store.getItem(preferenceKey(searchHistoryKey(scope)))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed)
@@ -251,8 +255,8 @@ export function loadSearchHistory(): string[] {
   }
 }
 
-export function saveSearchHistory(entries: readonly string[]): void {
-  writeJson(preferenceKey(SEARCH_HISTORY_KEY), entries.slice(0, SEARCH_HISTORY_LIMIT))
+export function saveSearchHistory(entries: readonly string[], scope = ''): void {
+  writeJson(preferenceKey(searchHistoryKey(scope)), entries.slice(0, SEARCH_HISTORY_LIMIT))
 }
 
 export function loadRecentRepos(): RecentRepoRef[] {

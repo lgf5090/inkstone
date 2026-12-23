@@ -7,12 +7,14 @@ import {
 import type { MessageKey } from '@shared/locales/en-US'
 import type { GistFile, GistFilesPatch } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
+import { isValidGistFilename } from '@shared/development/github/validation'
 import { inferLanguage } from './format'
 
 export type GistFileIssue =
   | 'empty_files'
   | 'too_many_files'
   | 'empty_filename'
+  | 'invalid_filename'
   | 'duplicate_filename'
   | 'filename_too_long'
   | 'file_too_large'
@@ -26,6 +28,8 @@ export function gistFileIssueKey(issue: GistFileIssue): MessageKey {
       return 'development.github.gists.files_too_many'
     case 'empty_filename':
       return 'development.github.gists.filename_required'
+    case 'invalid_filename':
+      return 'development.github.gists.filename_invalid'
     case 'duplicate_filename':
       return 'development.github.gists.filename_duplicate'
     case 'filename_too_long':
@@ -59,6 +63,7 @@ export function normalizeGistFiles(files: readonly GistFile[]): GistFile[] {
   const normalized = files.map((file, index) => {
     const filename = file.filename.trim()
     if (!filename) throw new GistFileError('empty_filename', index)
+    if (!isValidGistFilename(filename)) throw new GistFileError('invalid_filename', index)
     if (filename.length > MAX_GIST_FILENAME) throw new GistFileError('filename_too_long', index)
     if (seen.has(filename)) throw new GistFileError('duplicate_filename', index)
     seen.add(filename)
@@ -133,16 +138,29 @@ export function buildGistFilesPatch(
   edited: readonly GistFile[],
 ): GistFilesPatch {
   const patch: GistFilesPatch = {}
+  const originalNames = new Set(original.map((file) => file.filename))
   const originalByName = new Map(original.map((file) => [file.filename, file]))
-  const editedNames = new Set(edited.map((file) => file.filename.trim()))
+  const editedNames = new Set(edited.map((file) => file.filename.trim()).filter(Boolean))
+  const renamedTargets = new Set<string>()
+  if (original.length === edited.length) {
+    for (let index = 0; index < original.length; index += 1) {
+      const previous = original[index]!
+      const next = edited[index]!
+      const newName = next.filename.trim()
+      if (!newName || newName === previous.filename) continue
+      if (editedNames.has(previous.filename) || originalNames.has(newName)) continue
+      patch[previous.filename] = { filename: newName, content: next.content }
+      renamedTargets.add(newName)
+    }
+  }
   for (const file of edited) {
     const filename = file.filename.trim()
-    if (!filename) continue
+    if (!filename || renamedTargets.has(filename)) continue
     const previous = originalByName.get(filename)
     if (!previous || previous.content !== file.content) patch[filename] = { content: file.content }
   }
   for (const file of original) {
-    if (!editedNames.has(file.filename)) patch[file.filename] = null
+    if (!editedNames.has(file.filename) && !(file.filename in patch)) patch[file.filename] = null
   }
   return patch
 }

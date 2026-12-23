@@ -57,6 +57,7 @@ export function ReposPane({
   const deleteTag = useGithubStore((state) => state.deleteTag)
   const deleteRepo = useGithubStore((state) => state.deleteRepo)
   const batchDeleteRepos = useGithubStore((state) => state.batchDeleteRepos)
+  const batchUpsertRepos = useGithubStore((state) => state.batchUpsertRepos)
   const batchUpdateRepos = useGithubStore((state) => state.batchUpdateRepos)
   const upsertCollection = useGithubStore((state) => state.upsertCollection)
   const deleteCollection = useGithubStore((state) => state.deleteCollection)
@@ -250,8 +251,7 @@ export function ReposPane({
       next.delete(saved.id)
       return next
     })
-    toast({ title: t('development.github.repos.removed'), tone: 'success' })
-  }, [deleteRepo, toast])
+  }, [deleteRepo])
 
   const checkRepo = useCallback((id: string, checked: boolean) => {
     setSelectedIds((previous) => {
@@ -374,13 +374,32 @@ export function ReposPane({
     setSyncingStars(true)
     try {
       const existing = new Set(useGithubStore.getState().repos.map((repo) => repo.id))
-      const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}))
+      let added = 0
+      const result = await syncStarredRepositories(existing, (repo) => saveRepo(repo, {}), undefined, async (repos) => {
+        const now = Date.now()
+        const saved: SavedGithubRepo[] = repos.map((repo) => ({
+          id: String(repo.id),
+          fullName: repo.fullName,
+          url: repo.url,
+          data: repo,
+          tagIds: [],
+          pinned: false,
+          favorited: false,
+          notes: '',
+          createdAt: now,
+          updatedAt: now,
+        }))
+        const outcome = await batchUpsertRepos(saved)
+        added += outcome.saved
+        return outcome
+      })
+      const totalAdded = result.added + added
       toast({
         title: result.failed > 0
-          ? t('development.github.repos.stars_synced_with_failures', { added: result.added, failed: result.failed })
+          ? t('development.github.repos.stars_synced_with_failures', { added: totalAdded, failed: result.failed })
           : result.truncated
-            ? t('development.github.repos.stars_synced_partial', { added: result.added, total: result.scanned, pages: result.pages })
-            : t('development.github.repos.stars_synced', { added: result.added, total: result.scanned }),
+            ? t('development.github.repos.stars_synced_partial', { added: totalAdded, total: result.scanned, pages: result.pages })
+            : t('development.github.repos.stars_synced', { added: totalAdded, total: result.scanned }),
         tone: result.failed > 0 || result.truncated ? 'warning' : 'success',
       })
     } catch (error) {
@@ -388,7 +407,7 @@ export function ReposPane({
     } finally {
       setSyncingStars(false)
     }
-  }, [saveRepo, syncingStars, toast])
+  }, [batchUpsertRepos, saveRepo, syncingStars, toast])
 
   const addCollection = useCallback((name: string, description: string, parentId: string | null = null) => {
     const now = Date.now()
@@ -423,10 +442,11 @@ export function ReposPane({
 
   const exportLibrary = useCallback(() => {
     const payload = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       tags,
       repos,
+      collections,
     }
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
@@ -438,7 +458,7 @@ export function ReposPane({
     anchor.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     toast({ title: t('development.github.repos.export_done'), tone: 'success' })
-  }, [tags, repos, toast])
+  }, [tags, repos, collections, toast])
 
   const exportRepoCsv = useCallback(() => {
     if (repos.length === 0) {
@@ -462,6 +482,7 @@ export function ReposPane({
       tags={tags}
       collections={collections}
       savedRepos={repos}
+      repoTotal={repoTotal}
       selectedView={selectedView}
       onSelect={(view) => { selectView(view); closeSidebar() }}
       expanded={expanded}
@@ -471,7 +492,7 @@ export function ReposPane({
       onImportRepo={() => { setImportOpen(true); closeSidebar() }}
       onAddTag={addTag}
       onUpdateTag={updateTag}
-      onDeleteTags={(ids) => ids.forEach((id) => void deleteTag(id))}
+      onDeleteTags={(id) => void deleteTag(id)}
       onSaveCollection={(collection) => void upsertCollection(collection)}
       onDeleteCollection={removeCollection}
       recentRepos={recentRepos}
@@ -483,7 +504,7 @@ export function ReposPane({
   return (
     <>
       <GithubPanes
-        title={t('development.github.repos.title')}
+        detailTitle={selectedRepo?.fullName ?? t('development.github.repos.title')}
         sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!selectedRepo}
@@ -567,8 +588,9 @@ export function ReposPane({
       <RepoImportDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImport={(repo) => {
-          saveRepo(repo, {})
+        onImport={async (repo) => {
+          const saved = await saveRepo(repo, {})
+          if (!saved) return
           setSelectedView(GITHUB_ALL_VIEW)
           setSelectedRepoId(String(repo.id))
           navigateToAddress(repoAddress(repo.fullName))

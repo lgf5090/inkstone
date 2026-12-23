@@ -1,4 +1,3 @@
-
 import { githubApi } from './api'
 import { collectTagDescendants } from './lib/tags'
 import { bump, enqueue, isCurrent, notifyFailure, stripTags, upsertById } from './github-store-runtime'
@@ -13,15 +12,17 @@ export function createGithubTagActions(ctx: GithubActionContext): Pick<GithubSto
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('tags')
       set((state) => ({ tags: upsertById(state.tags, next) }))
-      await enqueue('tags', async () => {
+      return enqueue('tags', async () => {
         try {
           const saved = await githubApi.upsertTag(next)
           if (isCurrent('tags', revision)) set((state) => ({ tags: upsertById(state.tags, saved) }))
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('tags', revision)) await reconcile(['tags'])
+          return false
         }
-      })
+      }, () => false)
     },
     deleteTag: async (id) => {
       const removed = new Set(collectTagDescendants(get().tags, id))
@@ -31,31 +32,35 @@ export function createGithubTagActions(ctx: GithubActionContext): Pick<GithubSto
         tags: state.tags.filter((tag) => !removed.has(tag.id)),
         repos: stripTags(state.repos, removed),
       }))
-      await enqueue('tags', async () => {
+      return enqueue('tags', async () => {
         try {
           await githubApi.deleteTag(id)
+          return true
         } catch (error) {
           notifyFailure(error)
           const pending: CollectionKey[] = []
           if (isCurrent('tags', tagRevision)) pending.push('tags')
           if (isCurrent('repos', repoRevision)) pending.push('repos')
-          await reconcile(pending)
+          if (pending.length > 0) await reconcile(pending)
+          return false
         }
-      })
+      }, () => false)
     },
     upsertGistTag: async (tag) => {
       const next = { ...tag, updatedAt: Date.now() }
       const revision = bump('gistTags')
       set((state) => ({ gistTags: upsertById(state.gistTags, next) }))
-      await enqueue('gistTags', async () => {
+      return enqueue('gistTags', async () => {
         try {
           const saved = await githubApi.upsertGistTag(next)
           if (isCurrent('gistTags', revision)) set((state) => ({ gistTags: upsertById(state.gistTags, saved) }))
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('gistTags', revision)) await reconcile(['gistTags'])
+          return false
         }
-      })
+      }, () => false)
     },
     deleteGistTag: async (id) => {
       const removed = new Set(collectTagDescendants(get().gistTags, id))
@@ -65,17 +70,19 @@ export function createGithubTagActions(ctx: GithubActionContext): Pick<GithubSto
         gistTags: state.gistTags.filter((tag) => !removed.has(tag.id)),
         gists: stripTags(state.gists, removed),
       }))
-      await enqueue('gistTags', async () => {
+      return enqueue('gistTags', async () => {
         try {
           await githubApi.deleteGistTag(id)
+          return true
         } catch (error) {
           notifyFailure(error)
           const pending: CollectionKey[] = []
           if (isCurrent('gistTags', tagRevision)) pending.push('gistTags')
           if (isCurrent('gists', gistRevision)) pending.push('gists')
-          await reconcile(pending)
+          if (pending.length > 0) await reconcile(pending)
+          return false
         }
-      })
+      }, () => false)
     },
   }
 }

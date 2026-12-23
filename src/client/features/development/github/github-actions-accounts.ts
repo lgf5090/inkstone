@@ -16,16 +16,18 @@ export function createGithubAccountActions(ctx: GithubActionContext): Pick<Githu
       const next = mirrors.map((mirror) => ({ ...mirror }))
       const revision = bump('mirrors')
       set({ mirrors: next })
-      await enqueue('mirrors', async () => {
+      return enqueue('mirrors', async () => {
         try {
           const saved = await githubApi.saveMirrors(next)
           if (isCurrent('mirrors', revision)) set({ mirrors: saved })
           clearGithubCache()
+          return true
         } catch (error) {
           notifyFailure(error)
           if (isCurrent('mirrors', revision)) await reconcile(['mirrors'])
+          return false
         }
-      })
+      }, () => false)
     },
     addAccount: async (token) => {
       const revision = bump('accounts')

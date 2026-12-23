@@ -310,24 +310,26 @@ export function GistsPane({
     t('development.github.gists.snapshot_too_large', {
       limit: Math.round(MAX_GIST_DATA_BYTES / (1024 * 1024)),
     })
-  const saveLocal = async (gist: SavedGist) => {
+  const saveLocal = async (gist: SavedGist): Promise<boolean> => {
     let data = gist.data
     if (data.files.some((file) => !file.content && file.size > 0)) {
       try {
         data = await githubApi.gistDetail(gist.id, remoteAccountId)
       } catch (cause) {
         toast({ title: cause instanceof Error ? cause.message : t('development.github.common.load_failed'), tone: 'danger' })
-        return
+        return false
       }
     }
     if (!snapshotFits(data)) {
       toast({ title: snapshotTooLarge(), tone: 'danger' })
-      return
+      return false
     }
     const now = Date.now()
-    await persist({ id: gist.id, description: data.description, url: data.url, data, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now })
+    const saved = await persist({ id: gist.id, description: data.description, url: data.url, data, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now })
+    if (!saved) return false
     setSelectedGistId(gist.id)
     navigateToAddress(gistAddress(gist.id))
+    return true
   }
   const check = (id: string, next: boolean) => setSelectedIds((previous) => { const set = new Set(previous); if (next) set.add(id); else set.delete(id); return set })
   const selectAll = () => setSelectedIds((previous) => { const all = items.length > 0 && items.every((gist) => previous.has(gist.id)); const next = new Set(previous); items.forEach((gist) => { if (all) next.delete(gist.id); else next.add(gist.id) }); return next })
@@ -369,8 +371,8 @@ export function GistsPane({
   }
   const updateLocal = (gist: GistItem) => {
     const current = useGithubStore.getState().gists.find((entry) => entry.id === selectedGistId)
-    if (!current) return undefined
-    if (!snapshotFits(gist)) throw new Error(snapshotTooLarge())
+    if (!current) return Promise.resolve(false)
+    if (!snapshotFits(gist)) return Promise.reject(new Error(snapshotTooLarge()))
     return persist({ ...current, description: gist.description, url: gist.url || current.url, data: gist })
   }
   const pushLocal = async () => {
@@ -390,8 +392,8 @@ export function GistsPane({
         description: detailGist.description,
         ...(Object.keys(patch).length > 0 ? { files: patch } : {}),
       }, ownerAccountId)
-      persist({ ...selectedLocal, description: updated.description, url: updated.url, data: updated, updatedAt: Date.now() })
-      toast({ title: t('development.github.gists.push_done'), tone: 'success' })
+      const saved = await persist({ ...selectedLocal, description: updated.description, url: updated.url, data: updated, updatedAt: Date.now() })
+      if (saved) toast({ title: t('development.github.gists.push_done'), tone: 'success' })
     } catch (cause) {
       toast({ title: t('development.github.gists.push_failed'), description: causeText(cause), tone: 'danger' })
     }
@@ -494,7 +496,12 @@ export function GistsPane({
       />
       <TagManager open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={gistTags} title={t('development.github.tags.manage_gist_title')} description={t('development.github.tags.manage_gist_desc')} onAdd={addTag} onUpdate={editTag} onDelete={(id) => void deleteGistTag(id)} />
       <GistImportDialog open={importOpen} onClose={() => setImportOpen(false)} accountId={activeAccountId} onImport={(gist) => { if (!snapshotFits(gist)) { toast({ title: snapshotTooLarge(), tone: 'danger' }); return } const now = Date.now(); persist({ id: gist.id, description: gist.description, url: gist.url, data: gist, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now }); setSelectedView(GIST_ALL_VIEW); setSelectedGistId(gist.id); navigateToAddress(gistAddress(gist.id)) }} />
-      <GistCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} accountCount={accounts.length} accounts={accounts} activeAccountId={activeAccountId} onOpenAccounts={() => { setCreateOpen(false); onOpenAccounts() }} onCreate={async (gist) => { await saveLocal(wrapRemote(gist, undefined)); setSelectedView(GIST_ALL_VIEW) }} />
+      <GistCreateDialog open={createOpen} onClose={() => setCreateOpen(false)} accountCount={accounts.length} accounts={accounts} activeAccountId={activeAccountId} onOpenAccounts={() => { setCreateOpen(false); onOpenAccounts() }} onCreate={async (gist) => {
+        const saved = await saveLocal(wrapRemote(gist, undefined))
+        if (!saved) return false
+        setSelectedView(GIST_ALL_VIEW)
+        return true
+      }} />
       <ExportHistoryDialog open={exportHistoryOpen} onClose={() => setExportHistoryOpen(false)} />
     </>
   )

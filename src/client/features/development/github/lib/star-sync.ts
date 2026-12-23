@@ -33,10 +33,13 @@ async function mapWithConcurrency<T>(
   await Promise.all(workers)
 }
 
+export type StarSyncBatchSaver = (repos: GithubRepo[]) => Promise<{ saved: number; failed: number }>
+
 export async function syncStarredRepositories(
   existingIds: ReadonlySet<string>,
   save: (repo: GithubRepo) => Promise<boolean>,
   loadPage: StarSyncPageLoader = (page, perPage) => githubApi.starred(page, perPage),
+  saveBatch?: StarSyncBatchSaver,
 ): Promise<StarSyncResult> {
   const seen = new Set(existingIds)
   let added = 0
@@ -54,14 +57,24 @@ export async function syncStarredRepositories(
       seen.add(id)
       pending.push(repo)
     }
-    await mapWithConcurrency(pending, async (repo) => {
+    if (saveBatch && pending.length > 0) {
       try {
-        if (await save(repo)) added += 1
-        else failed += 1
+        const outcome = await saveBatch(pending)
+        added += outcome.saved
+        failed += outcome.failed
       } catch {
-        failed += 1
+        failed += pending.length
       }
-    })
+    } else {
+      await mapWithConcurrency(pending, async (repo) => {
+        try {
+          if (await save(repo)) added += 1
+          else failed += 1
+        } catch {
+          failed += 1
+        }
+      })
+    }
     if (!result.hasNext || result.items.length === 0) {
       return { added, failed, scanned, pages, truncated: false }
     }

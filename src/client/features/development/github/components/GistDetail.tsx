@@ -33,7 +33,7 @@ export function GistDetail({
   exportsEnabled: boolean
   exportable?: boolean
   onUpdateNotes?: (notes: string) => void
-  onUpdateGist?: (gist: GistItem, files: GistFilesPatch) => void | Promise<void>
+  onUpdateGist?: (gist: GistItem, files: GistFilesPatch) => void | boolean | Promise<void | boolean>
   onDeleteGist?: (id: string) => void
   onOpenExportHistory?: () => void
   onPushToGithub?: () => Promise<void>
@@ -109,7 +109,8 @@ export function GistDetail({
     setSaving(true)
     try {
       const filesPatch = buildGistFilesPatch(gist.files, normalized)
-      await onUpdateGist({ ...gist, description: editDescription.trim(), files: normalized, fileCount: normalized.length, updatedAt: new Date().toISOString() }, filesPatch)
+      const saved = await onUpdateGist({ ...gist, description: editDescription.trim(), files: normalized, fileCount: normalized.length, updatedAt: new Date().toISOString() }, filesPatch)
+      if (saved === false) return
       setEditing(false)
       if (selectedFile >= normalized.length) setSelectedFile(0)
     } catch (cause) {

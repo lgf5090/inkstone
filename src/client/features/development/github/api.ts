@@ -151,6 +151,14 @@ export const githubApi = {
     }).then((response) => response.repo)
   },
 
+  batchUpsertRepos(repos: SavedGithubRepo[], signal?: AbortSignal): Promise<SavedGithubRepo[]> {
+    return readData<{ repos: SavedGithubRepo[] }>('/repos/batch-upsert', {
+      method: 'POST',
+      body: { repos: repos.map((repo) => ({ id: repo.id, repo: repoBody(repo) })) },
+      signal,
+    }).then((response) => response.repos)
+  },
+
   deleteRepo(id: string, signal?: AbortSignal): Promise<void> {
     return request<{ ok: true }>(`${BASE}/repos/${encodeURIComponent(id)}`, { method: 'DELETE', signal })
       .then(() => undefined)

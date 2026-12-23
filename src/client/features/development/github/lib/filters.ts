@@ -47,12 +47,14 @@ function collectionSubtreeIds(collections: readonly GithubCollection[], rootId: 
   return [...collected]
 }
 
-function matchesRepo(repo: SavedGithubRepo, query: string): boolean {
+function matchesRepo(repo: SavedGithubRepo, query: string, tagsById: ReadonlyMap<string, GithubTag>): boolean {
   if (!query) return true
   return (
     repo.fullName.toLowerCase().includes(query) ||
     (repo.data.description ?? '').toLowerCase().includes(query) ||
-    repo.data.topics.some((topic) => topic.toLowerCase().includes(query))
+    repo.notes.toLowerCase().includes(query) ||
+    repo.data.topics.some((topic) => topic.toLowerCase().includes(query)) ||
+    repo.tagIds.some((tagId) => (tagsById.get(tagId)?.name ?? '').toLowerCase().includes(query))
   )
 }
 
@@ -80,6 +82,7 @@ export function filterRepos(
   tags: readonly GithubTag[] = [],
 ): SavedGithubRepo[] {
   const normalized = query.trim().toLowerCase()
+  const tagsById = new Map(tags.map((tag) => [tag.id, tag]))
   const selectedCollectionId = collectionIdOf(view)
   if (selectedCollectionId) {
     const collectionIds = collectionSubtreeIds(collections, selectedCollectionId)
@@ -92,7 +95,7 @@ export function filterRepos(
     return [...repoIds]
       .map((id) => byId.get(id))
       .filter((repo): repo is SavedGithubRepo => Boolean(repo))
-      .filter((repo) => matchesRepo(repo, normalized))
+      .filter((repo) => matchesRepo(repo, normalized, tagsById))
   }
   const selectedTagId = tagIdOf(view)
   const selectedTagIds = selectedTagId ? new Set(collectTagDescendants(tags, selectedTagId)) : null
@@ -100,7 +103,7 @@ export function filterRepos(
     if (view === GITHUB_PINNED_VIEW && !repo.pinned) return false
     if (view === GITHUB_FAV_VIEW && !repo.favorited) return false
     if (selectedTagIds && !repo.tagIds.some((tagId) => selectedTagIds.has(tagId))) return false
-    return matchesRepo(repo, normalized)
+    return matchesRepo(repo, normalized, tagsById)
   })
 }
 
