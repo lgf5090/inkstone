@@ -184,11 +184,14 @@ const HttpRequestConfigSchema = z.object({
   auth: AuthConfigSchema.optional(),
   graphqlQuery: z.string().max(MAX_SCRIPT_CHARS).optional(),
   graphqlVariables: z.string().max(MAX_SCRIPT_CHARS).optional(),
+  timeoutMs: z.number().int().min(MIN_TIMEOUT_MS).max(MAX_TIMEOUT_MS).optional(),
+  stream: z.boolean().optional(),
 }).partial().passthrough()
 
 const WebSocketConfigSchema = z.object({
   url: z.string().max(MAX_URL_CHARS).optional(),
   headers: z.array(KeyValueSchema).max(100).optional(),
+  autoReconnect: z.boolean().optional(),
 }).partial().passthrough()
 
 const CollectionNodeSchema = z.object({

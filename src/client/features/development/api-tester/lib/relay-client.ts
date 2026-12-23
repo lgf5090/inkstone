@@ -236,6 +236,15 @@ export function buildResolvedRequest(
     }
   }
 
+  // The stream toggle promises an event-stream response even when the caller did not type the
+  // header by hand. It must land before JWT/SigV4 signing so the signature covers the real headers.
+  if (
+    config.stream === true &&
+    !headers.some((header) => header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
+  ) {
+    pushHeader('Accept', 'text/event-stream')
+  }
+
   // The relay refuses a body on GET or HEAD, and the request builder already says the body will not
   // be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.
   if (method === 'GET' || method === 'HEAD') {
@@ -305,7 +314,7 @@ export async function executeRequest(config: HttpRequestConfig, options: Execute
   }
   const wantsStream = resolved.headers.some((header) =>
     header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
-  const send = (requestHeaders: Array<{ key: string; value: string }>) => {
+  const send = (requestHeaders: Array<{ key: string; value: string }>, allowStream: boolean) => {
     const payload = {
       method: resolved.method as HttpRequestConfig['method'],
       url: resolved.url,
@@ -316,7 +325,7 @@ export async function executeRequest(config: HttpRequestConfig, options: Execute
       redirect: options.followRedirects ? 'follow' as const : 'manual' as const,
       timeoutMs: options.timeoutMs,
     }
-    if (wantsStream && options.onStream && auth.type !== 'digest') {
+    if (wantsStream && allowStream && options.onStream) {
       return sendProxyStream(payload, (partial) => {
         options.onStream?.({ ...toResponse(partial), streaming: true })
       }, options.signal)
@@ -327,7 +336,8 @@ export async function executeRequest(config: HttpRequestConfig, options: Execute
     if (auth.type === 'digest') {
       const digest = { ...defaultDigestConfig(), ...auth.digest }
       if (!digest.username) throw new RelayClientError('auth_config', 'Digest authentication needs a username')
-      const first = await send(headers)
+      // The unauthenticated probe is a plain request; only the signed retry may open a stream.
+      const first = await send(headers, false)
       const challengeHeader = first.headers.find((header) => header.key.toLowerCase() === 'www-authenticate')?.value
       const challenge = challengeHeader ? parseDigestChallenge(challengeHeader) : null
       if (first.status === 401 && challenge) {
@@ -340,12 +350,12 @@ export async function executeRequest(config: HttpRequestConfig, options: Execute
           method: resolved.method,
           uri,
         })
-        const second = await send(withHeader(headers, 'Authorization', authorization))
+        const second = await send(withHeader(headers, 'Authorization', authorization), true)
         return toResponse(second)
       }
       return toResponse(first)
     }
-    return toResponse(await send(headers))
+    return toResponse(await send(headers, true))
   } catch (error) {
     if (options.signal?.aborted) throw new RelayClientError('cancelled', 'The request was cancelled')
     throw error

@@ -106,6 +106,8 @@ export interface HttpRequestConfig {
   graphqlOperationName?: string
   /** A per-request timeout; absent means the workspace-wide setting applies. */
   timeoutMs?: number
+  /** Use the streaming relay and auto-add Accept: text/event-stream when no SSE Accept is set. */
+  stream?: boolean
 }
 
 export interface WebSocketConfig {

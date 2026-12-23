@@ -9,8 +9,10 @@ import {
 } from '../src/client/features/development/api-tester/lib/auth-signing'
 
 const proxy = vi.fn()
+const streamProxy = vi.fn()
 vi.mock('../src/client/features/development/api-tester/api', () => ({
   sendProxy: (...args: unknown[]) => proxy(...args),
+  sendProxyStream: (...args: unknown[]) => streamProxy(...args),
 }))
 
 import { executeRequest } from '../src/client/features/development/api-tester/lib/relay-client'
@@ -43,6 +45,7 @@ function proxyResponse(overrides: Record<string, unknown> = {}) {
 
 afterEach(() => {
   proxy.mockReset()
+  streamProxy.mockReset()
 })
 
 describe('JWT bearer signing', () => {
@@ -145,6 +148,42 @@ describe('HTTP Digest authentication', () => {
     expect(firstHeaders.some((header) => header.key.toLowerCase() === 'authorization')).toBe(false)
     const secondHeaders = (proxy.mock.calls[1]?.[0] as { headers: Array<{ key: string; value: string }> }).headers
     expect(secondHeaders.find((header) => header.key === 'Authorization')?.value).toMatch(/^Digest username="alice"/)
+  })
+
+  it('streams the signed Digest retry while keeping the challenge probe on the plain relay', async () => {
+    proxy.mockResolvedValueOnce(proxyResponse({
+      status: 401,
+      headers: [{ key: 'WWW-Authenticate', value: 'Digest realm="r", nonce="n", qop="auth"' }],
+    }))
+    streamProxy.mockImplementationOnce(async (_payload: unknown, onPartial: (partial: unknown) => void) => {
+      const streamed = proxyResponse({ status: 200, contentType: 'text/event-stream', body: 'data: x\n\n' })
+      onPartial(streamed)
+      return streamed
+    })
+    const partials: string[] = []
+    const config = {
+      ...baseConfig({
+        type: 'digest',
+        digest: { username: 'alice', password: 'pw', algorithm: 'MD5' },
+      }),
+      stream: true,
+    }
+    const result = await executeRequest(config, {
+      variables: [],
+      followRedirects: true,
+      timeoutMs: 1000,
+      kind: 'rest',
+      onStream: (partial) => partials.push(partial.body),
+    })
+    expect(result.body).toBe('data: x\n\n')
+    expect(partials).toEqual(['data: x\n\n'])
+    expect(proxy).toHaveBeenCalledTimes(1)
+    expect(streamProxy).toHaveBeenCalledTimes(1)
+    const firstPayload = proxy.mock.calls[0]?.[0] as { headers: Array<{ key: string; value: string }> }
+    expect(firstPayload.headers.find((header) => header.key.toLowerCase() === 'accept')?.value).toBe('text/event-stream')
+    const secondPayload = streamProxy.mock.calls[0]?.[0] as { headers: Array<{ key: string; value: string }> }
+    expect(secondPayload.headers.find((header) => header.key === 'Authorization')?.value).toMatch(/^Digest username="alice"/)
+    expect(secondPayload.headers.find((header) => header.key.toLowerCase() === 'accept')?.value).toBe('text/event-stream')
   })
 
   it('supports SHA-256 challenges', async () => {

@@ -293,6 +293,7 @@ export function normalizeRequest(raw: unknown): HttpRequestConfig {
     timeoutMs: typeof source.timeoutMs === 'number' && Number.isFinite(source.timeoutMs)
       ? clampInt(source.timeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, 30_000)
       : undefined,
+    stream: source.stream === true ? true : undefined,
   }
 }
 
