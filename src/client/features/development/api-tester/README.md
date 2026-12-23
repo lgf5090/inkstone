@@ -8,7 +8,8 @@ This document summarizes the main capabilities, data boundaries, and security no
 - **Environments and variables**: workspace environments, global variables, collection variables, and runner-scoped variables with nested `{{variable}}` resolution, 30+ dynamic variables (such as `{{$guid}}`), autocomplete, and secret masking; environments can be imported and exported individually.
 - **Authentication**: inherit / explicit no-auth, Bearer, Basic, API Key (header/query), OAuth2 (authorization code with PKCE, refresh token, `client_credentials`), JWT Bearer (HS256/384/512), AWS SigV4, and Digest.
 - **Request bodies**: none / JSON / form-urlencoded / form-data / raw / binary; JSON supports highlighting, formatting, and syntax validation; files are uploaded through temporary server-side storage.
-- **Response panel**: Pretty (JSON tree, syntax highlighting, sandboxed HTML preview), Raw virtual scrolling and search, Headers, Cookies, Tests, Console, and Timing (TTFB/download/total); SSE responses stream incrementally when the request sets `Accept: text/event-stream`.
+- **Response panel**: Pretty (JSON tree, syntax highlighting, sandboxed HTML preview), Raw virtual scrolling and search, Headers, Cookies, Tests, Console, and Timing (TTFB/download/total); SSE responses stream incrementally through the request-level SSE toggle or an explicit `Accept: text/event-stream` header, and oversized JSON parses lazily when Pretty is opened.
+- **WebSocket**: encrypted short-lived tickets, per-user connection caps, automatic reconnect, text/binary frames, message search, request headers, and comma-separated subprotocol negotiation.
 - **Scripts**: pre-request and test scripts run in a QuickJS WASM sandbox with common `pm.*` APIs (`pm.test`, `pm.expect` assertion chains, `pm.response`, `pm.request`, `pm.environment` / `pm.globals` / `pm.collectionVariables` / `pm.variables` / `pm.iterationData`, `pm.info`, `pm.test.skip`).
 - **Collection runner**: iterations, CSV/JSON data files, stop-on-error, request retries with exponential backoff, run-scoped environment writes and history control, and JSON / JUnit XML reports.
 - **Import and export**: native state, Postman collections/environments, Insomnia, OpenAPI (JSON/YAML with `$ref`, path parameters, and security schemes), Swagger 2.0, and HAR; export native state, Postman, cURL, and multi-language code snippets; ignored source fields are reported after import.
@@ -21,7 +22,7 @@ This document summarizes the main capabilities, data boundaries, and security no
 1. Use `Ctrl/Cmd + Enter` to send the active request and `Ctrl/Cmd + K` for the command palette. The settings menu controls split direction, timeout, and redirects.
 2. Folder-level authentication and scripts are inherited by child requests; a request can explicitly choose "no auth" to override inheritance.
 3. For OAuth2 authorization code flow, the redirect URI must be same-origin with the current site; PKCE generates and verifies `code_verifier` automatically.
-4. To test an SSE endpoint, add `Accept: text/event-stream` to request headers to enable the streaming channel. Digest authentication needs a challenge round trip, so it stays on the regular proxy channel.
+4. To test an SSE endpoint, turn on the SSE toggle in the URL bar or add `Accept: text/event-stream` to request headers. Digest authentication needs a challenge round trip: the unauthenticated probe stays on the regular proxy channel and the signed retry can stream. Dynamic JWT and AWS SigV4 code snippets include concrete signed headers; Digest snippets carry a runtime notice because the challenge comes from the server.
 5. A public mock URL has the form `<origin>/api/development/api-tester/mock/<workspaceId>/<token>/<path>`. It does not require login, so treat the workspace token as a capability URL rather than a confidential credential; deleting or disabling a route or deleting the workspace takes effect immediately.
 
 ## Security Boundaries
@@ -36,5 +37,5 @@ This document summarizes the main capabilities, data boundaries, and security no
 ## Known Limits
 
 - Team collaboration, shared workspaces, comments, version history/rollback, headless CLI/CI runs, proxy capture, mTLS, gRPC, Bruno/Hoppscotch/Thunder Client import, and HAR export are future platform roadmap items and are not part of this release.
-- Digest, AWS SigV4, and JWT credentials are generated at runtime, so static code snippets do not include their dynamic signing logic. Postman export/import supports Digest and AWS SigV4; JWT configuration does not round-trip through the Postman collection format.
-- SSE streaming requires an explicit `Accept: text/event-stream` request header; Digest requests use the regular proxy channel.
+- Postman export/import supports Digest and AWS SigV4; JWT configuration does not round-trip through the Postman collection format.
+- Digest code snippets cannot precompute the `Authorization` header because it depends on the server's 401 challenge; the generated code includes a notice instead. SSE streaming requires either the request-level SSE toggle or an explicit `Accept: text/event-stream` header.
