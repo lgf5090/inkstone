@@ -1301,6 +1301,9 @@ export const EN_US_TOOLS = {
   'tools.id_photo.preview.fullscreen': 'Fullscreen Inspect',
   'tools.id_photo.preview.render_failed': 'Preview rendering failed, close and try again',
   'tools.id_photo.preview.head_box_estimate': 'estimated head',
+  'tools.id_photo.preview.canvas_label': 'ID photo preview',
+  'tools.id_photo.preview.pan_area': 'ID photo framing area — drag or use arrow keys to pan',
+  'tools.id_photo.preview.matte_fallback': 'Automatic background separation was skipped, so the original background was kept',
   'tools.id_photo.preview.empty_title': 'No Photo Selected',
   'tools.id_photo.preview.empty_desc': 'Upload a portrait on the left panel to auto-frame official ID photo',
 

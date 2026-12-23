@@ -1301,6 +1301,9 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.preview.fullscreen': '全屏检查',
   'tools.id_photo.preview.render_failed': '预览渲染失败，请关闭后重试',
   'tools.id_photo.preview.head_box_estimate': '估计头部',
+  'tools.id_photo.preview.canvas_label': '证件照预览',
+  'tools.id_photo.preview.pan_area': '证件照取景区域，可拖动或使用方向键平移',
+  'tools.id_photo.preview.matte_fallback': '未能自动分离原背景，已保留原图背景，请改用单色背景或手动调整',
   'tools.id_photo.preview.empty_title': '尚未选择或上传人像',
   'tools.id_photo.preview.empty_desc': '请在左侧上传半身照，系统将自动适配国家标准证件照',
 

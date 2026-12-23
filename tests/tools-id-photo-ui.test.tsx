@@ -105,6 +105,12 @@ describe('ID Photo Studio UI Integration Tests', () => {
       `button[aria-label="${t('tools.id_photo.preview.fullscreen')}"]`,
     ) as HTMLButtonElement | null
     expect(trigger).not.toBeNull()
+    expect(trigger?.disabled).toBe(true)
+
+    act(() => {
+      useIdPhotoStore.setState({ imageSrc: 'data:image/png;base64,AA==', draftOwnerId: null })
+    })
+    expect(trigger?.disabled).toBe(false)
 
     act(() => {
       trigger?.click()
@@ -120,6 +126,9 @@ describe('ID Photo Studio UI Integration Tests', () => {
     })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
+    act(() => {
+      useIdPhotoStore.getState().setImageSrc(null)
+    })
     view.unmount()
   })
 
