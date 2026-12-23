@@ -106,6 +106,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.curl_warn.file_field_unsupported": "File field {flag} needs its local file chosen again",
   "development.apitester.curl_warn.invalid_method": "Not an HTTP method: {flag} — the previous method was kept",
   "development.apitester.curl_warn.missing_flag_arg": "Missing a value for {flag}",
+  "development.apitester.curl_warn.proxy_unsupported": "Proxy flag {flag} is not supported and was ignored",
   "development.apitester.curl_warn.unknown_flag": "Unrecognized flag: {flag}",
   "development.apitester.default_workspace": "(default)",
   "development.apitester.delete": "Delete",

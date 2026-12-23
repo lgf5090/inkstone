@@ -106,6 +106,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.curl_warn.file_field_unsupported": "文件字段 {flag} 需要重新选择本地文件",
   "development.apitester.curl_warn.invalid_method": "无效的 HTTP 方法：{flag}，已保留原方法",
   "development.apitester.curl_warn.missing_flag_arg": "参数缺少取值：{flag}",
+  "development.apitester.curl_warn.proxy_unsupported": "不支持代理参数 {flag}，已忽略",
   "development.apitester.curl_warn.unknown_flag": "未识别的参数：{flag}",
   "development.apitester.default_workspace": "（默认）",
   "development.apitester.delete": "删除",

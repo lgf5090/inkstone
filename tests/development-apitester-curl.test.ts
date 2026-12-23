@@ -174,6 +174,73 @@ describe('cURL parser', () => {
     ])
   })
 
+  it('reads --url and form-string fields without file warnings', () => {
+    const { request, warnings } = parseCurl(
+      "curl --url 'https://api.example.com/upload' --form-string 'note=@literal' --form 'name=Ada'",
+    )
+    expect(warnings).toEqual([])
+    expect(request.url).toBe('https://api.example.com/upload')
+    expect(request.method).toBe('POST')
+    expect(request.bodyType).toBe('form-data')
+    expect(request.formFields.map((field) => [field.key, field.value])).toEqual([
+      ['note', '@literal'],
+      ['name', 'Ada'],
+    ])
+  })
+
+  it('maps -b/--cookie to a Cookie header', () => {
+    const { request, warnings } = parseCurl(
+      "curl https://api.example.com/me -b 'session=abc; theme=dark'",
+    )
+    expect(warnings).toEqual([])
+    expect(request.headers.map((header) => [header.key, header.value])).toEqual([
+      ['Cookie', 'session=abc; theme=dark'],
+    ])
+  })
+
+  it('gracefully warns on binary upload paths and proxies instead of swallowing their arguments', () => {
+    const upload = parseCurl('curl -T /tmp/report.pdf https://api.example.com/files')
+    expect(upload.warnings).toEqual([{ code: 'file_field_unsupported', flag: '/tmp/report.pdf' }])
+    expect(upload.request.method).toBe('PUT')
+    expect(upload.request.bodyType).toBe('binary')
+    expect(upload.request.url).toBe('https://api.example.com/files')
+
+    const proxy = parseCurl('curl -x http://proxy.local:8080 https://api.example.com/me')
+    expect(proxy.warnings).toEqual([{ code: 'proxy_unsupported', flag: '-x' }])
+    expect(proxy.request.url).toBe('https://api.example.com/me')
+  })
+
+  it('encodes --data-urlencode and moves data into the query string with -G', () => {
+    const encoded = parseCurl("curl https://api.example.com/search --data-urlencode 'q=hello world' --data-urlencode 'tag=a&b'")
+    expect(encoded.warnings).toEqual([])
+    expect(encoded.request.method).toBe('POST')
+    expect(encoded.request.bodyType).toBe('form-urlencoded')
+    expect(encoded.request.body).toBe('q=hello%20world&tag=a%26b')
+
+    const query = parseCurl(
+      "curl -G https://api.example.com/search?page=1 --data-urlencode 'q=hello world' -d 'limit=10'",
+    )
+    expect(query.warnings).toEqual([])
+    expect(query.request.method).toBe('GET')
+    expect(query.request.body).toBe('')
+    expect(query.request.bodyType).toBe('none')
+    expect(query.request.url).toBe('https://api.example.com/search?page=1&q=hello%20world&limit=10')
+  })
+
+  it('maps --json to a JSON body and JSON headers', () => {
+    const { request, warnings } = parseCurl(
+      "curl https://api.example.com/items --json '{\"name\":\"Ada\"}'",
+    )
+    expect(warnings).toEqual([])
+    expect(request.method).toBe('POST')
+    expect(request.bodyType).toBe('json')
+    expect(request.body).toBe('{"name":"Ada"}')
+    expect(request.headers.map((header) => [header.key, header.value])).toEqual([
+      ['Content-Type', 'application/json'],
+      ['Accept', 'application/json'],
+    ])
+  })
+
   it('reports a missing argument when a value flag ends the command', () => {
     expect(parseCurl('curl https://api.example.com/missing -H').warnings).toEqual([
       { code: 'missing_flag_arg', flag: '-H' },
