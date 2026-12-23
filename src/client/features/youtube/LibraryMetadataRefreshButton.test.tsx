@@ -80,6 +80,7 @@ describe('LibraryMetadataRefreshButton', () => {
       useYoutubeStore.setState({
         metadataRefresh: { status: 'success', total: 3, completed: 3, succeeded: 3, failed: 0, failures: [], error: null },
       })
+      return { total: 3, succeeded: 3, failed: 0, failures: [] }
     })
     useYoutubeStore.setState({ refreshAllMetadata: refreshAll })
     overlay.confirm.mockResolvedValue(true)

@@ -4,7 +4,7 @@ import type { SavedYouTubeVideo, YouTubeAddress, YouTubeVideo } from '@shared/yo
 import { initI18n, t } from '../../../lib/i18n'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { useUi } from '../../../store/ui'
-import { useYoutubeStore } from '../store'
+import { useYoutubeStore, type YouTubeState } from '../store'
 import { fetchChannelVideos, fetchDiscover, fetchPlaylistVideos } from '../api'
 import { VideoList } from './VideoList'
 
@@ -353,7 +353,7 @@ describe('VideoList request keys', () => {
 
   it('selects library rows for batch actions', async () => {
     useYoutubeStore.setState({
-      library: { tags: [], videos: popular.map(saved), channels: [], playlists: [], truncated: false },
+      library: { tags: [], videos: popular.map((entry) => saved(entry)), channels: [], playlists: [], truncated: false },
       libraryStatus: 'ready',
       libraryError: null,
     })
@@ -417,7 +417,7 @@ describe('VideoList request keys', () => {
       saved(video('vid00000001', 'Video 1', 10, '2026-11-01T00:00:00Z'), ['t1']),
       saved(video('vid00000002', 'Video 2', 10, '2026-11-01T00:00:00Z')),
     ]
-    const saveVideo = vi.fn(async () => {})
+    const saveVideo = vi.fn<YouTubeState['saveVideo']>(async (_entry, _patch) => {})
     useYoutubeStore.setState({
       library: { tags: [tag('t1', 'Tag A')], videos, channels: [], playlists: [], truncated: false },
       libraryStatus: 'ready',
@@ -435,7 +435,7 @@ describe('VideoList request keys', () => {
     act(() => { menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')!.click() })
     await settle()
     expect(saveVideo).toHaveBeenCalledTimes(2)
-    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([['t1'], ['t1']])
+    expect(saveVideo.mock.calls.map((call) => call[1]?.tagIds)).toEqual([['t1'], ['t1']])
 
     saveVideo.mockClear()
     useYoutubeStore.setState({
@@ -456,7 +456,7 @@ describe('VideoList request keys', () => {
     expect(menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')?.getAttribute('aria-checked')).toBe('true')
     act(() => { menuItems(rendered!.container).find((item) => item.textContent === 'Tag A')!.click() })
     await settle()
-    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([[], []])
+    expect(saveVideo.mock.calls.map((call) => call[1]?.tagIds)).toEqual([[], []])
   })
 
   it('clears all tags from the selected videos', async () => {
@@ -464,7 +464,7 @@ describe('VideoList request keys', () => {
       saved(video('vid00000001', 'Video 1', 10, '2026-11-01T00:00:00Z'), ['t1']),
       saved(video('vid00000002', 'Video 2', 10, '2026-11-01T00:00:00Z'), ['t2']),
     ]
-    const saveVideo = vi.fn(async () => {})
+    const saveVideo = vi.fn<YouTubeState['saveVideo']>(async (_entry, _patch) => {})
     useYoutubeStore.setState({
       library: { tags: [tag('t1', 'Tag A'), tag('t2', 'Tag B')], videos, channels: [], playlists: [], truncated: false },
       libraryStatus: 'ready',
@@ -483,7 +483,7 @@ describe('VideoList request keys', () => {
     act(() => { clear!.click() })
     await settle()
     expect(saveVideo).toHaveBeenCalledTimes(2)
-    expect(saveVideo.mock.calls.map((call) => (call[1] as { tagIds: string[] }).tagIds)).toEqual([[], []])
+    expect(saveVideo.mock.calls.map((call) => call[1]?.tagIds)).toEqual([[], []])
     expect(useUi.getState().toasts.at(-1)?.title).toBe(t('youtube.batch.cleared', { count: 2 }))
   })
 

@@ -153,7 +153,9 @@ describe('YouTubeSubscriptionTransferModal', () => {
   })
 
   it('renders only the first 50 preview channels and shows the estimated cost', async () => {
-    const onImport = vi.fn(async () => [])
+    const onImport = vi.fn<
+      (channels: readonly { id: string, title: string, url: string }[], onProgress?: (completed: number, total: number) => void) => Promise<readonly YouTubeSubscriptionTransferImportOutcome[]>
+    >(async () => [])
     renderModal(onImport)
     const rows = Array.from({ length: 60 }, (_, index) => {
       const id = `UC${String(index).padStart(22, '0')}`
