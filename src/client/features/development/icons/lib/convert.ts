@@ -141,7 +141,7 @@ export async function sha256Text(text: string): Promise<string> {
 export async function buildSvgSprite(loaded: readonly LoadedAsset[]): Promise<{ files: Record<string, Blob>; setHash: string }> {
   const slugs = uniqueSlugs(loaded.map((entry) => entry.asset.name))
   const symbols = loaded.map((entry, index) => `<symbol id="${slugs[index]}" viewBox="${svgViewBox(entry.svg ?? '')}">${innerSvg(entry.svg ?? '')}</symbol>`)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols.join('')}</svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">${symbols.join('')}</svg>`
   const json = { version: 1, sprite: 'sprite', icons: slugs.map((id) => ({ id, name: id, x: 0, y: 0, width: 0, height: 0 })) }
   const setHash = await sha256Text(JSON.stringify({ kind: 'sprite_svg', assets: loaded.map((entry) => entry.asset.sha256).sort() }))
   return {

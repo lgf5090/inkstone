@@ -71,7 +71,10 @@ async function pngAt(env: Env, asset: JobAssetRow, size: number): Promise<{ png:
     return { png: rendered.png, width: rendered.width }
   }
   const bytes = await objectBytes(env, asset.r2Key)
-  const result = await rasterRasterToPng(env, bytes, asset.mime, size, asset.width ?? size)
+  const result = await rasterRasterToPng(env, bytes, asset.mime, size, {
+    width: asset.width ?? size,
+    height: asset.height ?? asset.width ?? size,
+  })
   if (!result) throw new Error('Raster resizing is not configured')
   return { png: result.png, width: result.width }
 }
@@ -100,7 +103,10 @@ async function convertIco(env: Env, shard: string, asset: JobAssetRow, options: 
   const entries = []
   for (const size of options.sizes.toSorted((left, right) => left - right)) {
     const rendered = await pngAt(env, asset, size)
-    entries.push({ size, png: rendered.png })
+    if (!options.sizes.includes(rendered.width as typeof options.sizes[number])) {
+      throw new Error('The source image is too small for this ICO size')
+    }
+    entries.push({ size: rendered.width as typeof options.sizes[number], png: rendered.png })
   }
   const ico = encodeIco(entries)
   const token = icoSizesToken(options.sizes)
