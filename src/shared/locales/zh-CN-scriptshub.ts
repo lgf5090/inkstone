@@ -313,6 +313,11 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.revisions.protection_failed": "版本保护状态修改失败",
   "scriptshub.revisions.truncated": "还有 {count} 行未在此绘制",
   "scriptshub.revisions.identical": "这个版本与当前文本完全一致。",
+  "scriptshub.revisions.compare_base": "对比基线",
+  "scriptshub.revisions.compare_empty": "空内容",
+  "scriptshub.revisions.compare_draft": "当前草稿",
+  "scriptshub.revisions.compare_version": "版本 {version}",
+  "scriptshub.revisions.compare_load_failed": "加载对比版本失败",
 
   "scriptshub.import.title": "导入",
   "scriptshub.import.description": "读取 masscode、VS Code 或通用 JSON 导出文件，不改动原文件。",

@@ -425,6 +425,7 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
           <RevisionsPanel
             detail={detail}
             activeFileId={activeFile?.id ?? null}
+            draftFiles={draft.files}
             confirmDiscard={confirmDiscard}
             onRestored={loadServerDraft}
             onClose={() => setHistoryOpen(false)}

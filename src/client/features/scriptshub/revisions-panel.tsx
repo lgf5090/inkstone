@@ -20,6 +20,7 @@ import { t } from '../../lib/i18n'
 import { relativeTime, fullTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import { Button, IconButton, Spinner } from '../../components/primitives'
+import { SelectMenu } from '../../components/select-menu'
 import { confirm, Tooltip } from '../../components/overlay'
 import { copyText } from '../../lib/clipboard'
 import { useSession } from '../../store/session'
@@ -71,7 +72,7 @@ function buildDiff(before: string, after: string): { rows: DiffLine[]; added: nu
   return { rows, added, removed, truncated }
 }
 
-function fileChanges(previous: ScriptFile | null, current: ScriptFile | null): { added: number; removed: number } {
+function fileChanges(previous: { content: string } | null, current: ScriptFile | null): { added: number; removed: number } {
   if (!previous) return { added: current ? current.content.replace(/\n$/, '').split('\n').length : 0, removed: 0 }
   if (!current) return { added: 0, removed: previous.content.replace(/\n$/, '').split('\n').length }
   let added = 0
@@ -84,9 +85,14 @@ function fileChanges(previous: ScriptFile | null, current: ScriptFile | null): {
   return { added, removed }
 }
 
-export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestored, onClose }: {
+type CompareChoice = 'empty' | 'draft' | number
+
+type DraftCompareFile = { id?: string; name: string; content: string }
+
+export function RevisionsPanel({ detail, activeFileId, draftFiles, confirmDiscard, onRestored, onClose }: {
   detail: ScriptSnippetDetail
   activeFileId: string | null
+  draftFiles?: readonly DraftCompareFile[]
   confirmDiscard?: () => Promise<boolean>
   onRestored?: () => void
   onClose: () => void
@@ -96,7 +102,9 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
   const [revisions, setRevisions] = useState<ScriptRevisionMeta[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [snapshot, setSnapshot] = useState<ScriptRevisionSnapshot | null>(null)
-  const [previous, setPrevious] = useState<ScriptRevisionSnapshot | null>(null)
+  const [baseChoice, setBaseChoice] = useState<CompareChoice>('empty')
+  const [baseSnapshot, setBaseSnapshot] = useState<ScriptRevisionSnapshot | null>(null)
+  const [baseLoading, setBaseLoading] = useState(false)
   const [fileId, setFileId] = useState<string | null>(activeFileId)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -109,11 +117,15 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
     setLoading(true)
     setError(null)
     setSnapshot(null)
-    setPrevious(null)
+    setBaseSnapshot(null)
     void scriptshubApi.revisions(detail.id).then((response) => {
       if (!alive) return
       setRevisions(response.revisions)
-      setSelected(response.revisions[0]?.version ?? null)
+      const newest = response.revisions[0]?.version ?? null
+      setSelected(newest)
+      if (newest !== null) {
+        setBaseChoice(response.revisions.find((entry) => entry.version === newest - 1) ? newest - 1 : 'empty')
+      }
     }).catch((loadError: unknown) => {
       if (alive) setError(loadError instanceof Error ? loadError.message : String(loadError))
     }).finally(() => {
@@ -130,19 +142,9 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
     setLoading(true)
     setError(null)
     setSnapshot(null)
-    setPrevious(null)
-    void Promise.all([
-      scriptshubApi.readRevision(detail.id, selected),
-      selected > 1
-        ? scriptshubApi.readRevision(detail.id, selected - 1).catch((readError: unknown) => {
-            if ((readError as { status?: number }).status === 404) return null
-            throw readError
-          })
-        : Promise.resolve(null),
-    ]).then(([read, prior]) => {
+    void scriptshubApi.readRevision(detail.id, selected).then((read) => {
       if (!alive) return
       setSnapshot(read)
-      setPrevious(prior)
       setFileId((current) => {
         if (current && read.files.some((file) => file.id === current)) return current
         return read.files.find((file) => file.id === activeFileId)?.id ?? read.files[0]?.id ?? null
@@ -157,17 +159,63 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
     }
   }, [activeFileId, detail.id, selected])
 
+  useEffect(() => {
+    if (typeof baseChoice !== 'number') {
+      setBaseSnapshot(null)
+      setBaseLoading(false)
+      return
+    }
+    let alive = true
+    setBaseLoading(true)
+    setBaseSnapshot(null)
+    void scriptshubApi.readRevision(detail.id, baseChoice).then((read) => {
+      if (alive) setBaseSnapshot(read)
+    }).catch((readError: unknown) => {
+      if (alive) {
+        setBaseSnapshot(null)
+        toast({
+          title: t('scriptshub.revisions.compare_load_failed'),
+          description: readError instanceof Error ? readError.message : String(readError),
+          tone: 'danger',
+        })
+      }
+    }).finally(() => {
+      if (alive) setBaseLoading(false)
+    })
+    return () => {
+      alive = false
+    }
+  }, [baseChoice, detail.id, toast])
+
   const snapshotCurrent = snapshot?.version === selected
   const currentFile = snapshotCurrent
     ? snapshot?.files.find((file) => file.id === fileId) ?? snapshot?.files[0] ?? null
     : null
-  const previousFile = currentFile
-    ? previous?.files.find((entry) => entry.id === currentFile.id) ?? null
-    : null
+  const baseFile = useMemo(() => {
+    if (!currentFile) return null
+    if (baseChoice === 'empty') return null
+    if (baseChoice === 'draft') {
+      const match = draftFiles?.find((file) => (file.id && file.id === currentFile.id) || file.name === currentFile.name)
+      return match ? { id: match.id ?? currentFile.id, name: match.name, content: match.content } : null
+    }
+    return baseSnapshot?.files.find((entry) => entry.id === currentFile.id)
+      ?? baseSnapshot?.files.find((entry) => entry.name === currentFile.name)
+      ?? null
+  }, [baseChoice, baseSnapshot, currentFile, draftFiles])
   const diff = useMemo(
-    () => currentFile ? buildDiff(previousFile?.content ?? '', currentFile.content) : null,
-    [currentFile, previousFile],
+    () => currentFile ? buildDiff(baseFile?.content ?? '', currentFile.content) : null,
+    [baseFile, currentFile],
   )
+  const baseOptions = useMemo(() => [
+    { value: 'empty', label: t('scriptshub.revisions.compare_empty') },
+    { value: 'draft', label: t('scriptshub.revisions.compare_draft') },
+    ...revisions.map((revision) => ({
+      value: String(revision.version),
+      label: t('scriptshub.revisions.compare_version', { version: revision.version }),
+    })),
+  ], [revisions])
+  const baseSelectValue = typeof baseChoice === 'number' ? String(baseChoice) : baseChoice
+  const comparing = loading || baseLoading
 
   const restore = async () => {
     if (selected === null || loading || !snapshot || snapshot.version !== selected) return
@@ -251,7 +299,7 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
               type="button"
               onClick={() => {
                 setSnapshot(null)
-                setPrevious(null)
+                setBaseChoice(revision.version > 1 ? revision.version - 1 : 'empty')
                 setSelected(revision.version)
               }}
               aria-pressed={selected === revision.version}
@@ -289,10 +337,14 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
             <>
               <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] px-3 py-2">
                 {snapshot.files.map((file) => {
-                  const counts = fileChanges(
-                    previous?.files.find((entry) => entry.id === file.id) ?? null,
-                    file,
-                  )
+                  const base = baseChoice === 'draft'
+                    ? draftFiles?.find((entry) => (entry.id && entry.id === file.id) || entry.name === file.name) ?? null
+                    : baseChoice === 'empty'
+                      ? null
+                      : baseSnapshot?.files.find((entry) => entry.id === file.id)
+                        ?? baseSnapshot?.files.find((entry) => entry.name === file.name)
+                        ?? null
+                  const counts = fileChanges(base, file)
                   return (
                     <button
                       key={file.id}
@@ -316,6 +368,22 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
                   )
                 })}
                 <div className="ml-auto flex items-center gap-1">
+                  <SelectMenu
+                    size="sm"
+                    width={170}
+                    label={t('scriptshub.revisions.compare_base')}
+                    value={baseSelectValue}
+                    disabled={revisions.length === 0 || loading}
+                    onChange={(value) => setBaseChoice(value === 'draft' ? 'draft' : value === 'empty' ? 'empty' : Number(value))}
+                    options={baseOptions}
+                    className="w-[138px]"
+                  />
+                  {diff && !comparing && (
+                    <span className="shrink-0 tabular text-[length:var(--text-10-5)]">
+                      <span className="text-[var(--success)]">+{diff.added}</span>{' '}
+                      <span className="text-[var(--danger)]">−{diff.removed}</span>
+                    </span>
+                  )}
                   <Button size="sm" variant="ghost" icon={<Copy size={12} aria-hidden="true" />} onClick={() => void copyVersion()}>
                     {t('scriptshub.revisions.copy_body')}
                   </Button>
@@ -324,13 +392,13 @@ export function RevisionsPanel({ detail, activeFileId, confirmDiscard, onRestore
                   </Button>
                 </div>
               </div>
-              {loading && !diff && <div className="flex flex-1 items-center justify-center"><Spinner size={16} /></div>}
-              {diff && diff.rows.length === 0 && (
+              {comparing && <div className="flex flex-1 items-center justify-center"><Spinner size={16} /></div>}
+              {!comparing && diff && diff.rows.length === 0 && (
                 <p className="m-3 rounded-[var(--r-md)] bg-[var(--bg-raised)] p-3 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
                   {t('scriptshub.revisions.identical')}
                 </p>
               )}
-              {diff && diff.rows.length > 0 && (
+              {!comparing && diff && diff.rows.length > 0 && (
                 <div className="min-h-0 flex-1 overflow-auto bg-[var(--bg-inset)]">
                   <table className="w-full border-collapse font-mono text-[length:var(--text-11-5)]">
                     <tbody>
