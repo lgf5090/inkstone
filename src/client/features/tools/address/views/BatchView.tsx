@@ -9,8 +9,10 @@ import type {
   GeneratedAddress,
 } from '@shared/tools/address/types'
 import { ADDRESS_EXPORT_FORMATS, ADDRESS_LIMITS } from '@shared/tools/address/constants'
-import { resolveFieldKeys } from '@shared/tools/address/fields'
+import { ADDRESS_FIELD_DEFINITION_MAP, resolveFieldKeys } from '@shared/tools/address/fields'
 import { generateAddress } from '@shared/tools/address/engine/generate'
+import { addressToPlainText } from '@shared/tools/address/engine/export'
+import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { deriveAddressSeed } from '@shared/tools/address/engine/random'
 import { Button, buttonClass, Badge } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
@@ -50,6 +52,8 @@ export function BatchView() {
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState(false)
+  const [previewMode, setPreviewMode] = useState<'card' | 'table' | 'text'>('card')
+  const [savingFavorites, setSavingFavorites] = useState(false)
   const offsetRef = useRef(0)
   const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
   const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
@@ -183,6 +187,59 @@ export function BatchView() {
       title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
       tone: ok ? 'success' : 'danger',
     })
+  }
+
+  const labelOf = (key: keyof typeof ADDRESS_FIELD_DEFINITION_MAP): string =>
+    t(ADDRESS_FIELD_DEFINITION_MAP[key].labelKey)
+
+  const copyPreview = async () => {
+    if (preview.length === 0) return
+    const text = preview
+      .map((address) => addressToPlainText(address, fieldKeys, labelOf))
+      .join('\n\n')
+    const ok = await copyText(text)
+    useUi.getState().toast({
+      title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
+      tone: ok ? 'success' : 'danger',
+    })
+  }
+
+  const saveToFavorites = async () => {
+    if (!countValid) {
+      useUi.getState().toast({ title: t('tools.address.batch.count_invalid'), tone: 'danger' })
+      return
+    }
+    setSavingFavorites(true)
+    try {
+      const baseSeed = seed.trim() || randomSeed()
+      if (!seed.trim()) setSeed(baseSeed)
+      const records = Array.from({ length: parsedCount }, (_, index) => {
+        const data = generateAddress({
+          country,
+          regionCode: regionCode || null,
+          districtCode: districtCode || null,
+          displayMode,
+          seed: deriveAddressSeed(baseSeed, index),
+          locale: getLocale(),
+        })
+        return {
+          label: formatDisplayName(data),
+          displayMode,
+          data,
+          tags: ['batch'],
+        }
+      })
+      setPreview(records.slice(0, 3).map((record) => record.data))
+      const result = await addressApi.importRecords({ version: 1, records })
+      useUi.getState().toast({
+        title: t('tools.address.toast.favorites_imported', { count: result.imported }),
+        tone: 'success',
+      })
+    } catch {
+      useUi.getState().toast({ title: t('tools.address.errors.import_failed'), tone: 'danger' })
+    } finally {
+      setSavingFavorites(false)
+    }
   }
 
   const createExport = async () => {
@@ -368,6 +425,14 @@ export function BatchView() {
                 <Copy size={14} aria-hidden="true" />
                 {t('tools.address.generator.copy_link')}
               </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void saveToFavorites()}
+                loading={savingFavorites}
+                disabled={!countValid || creating}
+              >
+                {t('tools.address.batch.save_favorites')}
+              </Button>
             </div>
             {!countValid && (
               <p role="alert" className="mt-2 text-[length:var(--text-12)] text-[var(--danger)]">
@@ -382,13 +447,74 @@ export function BatchView() {
           </section>
 
           <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]/40 p-4">
-            <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-              {t('tools.address.batch.preview')}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                {t('tools.address.batch.preview')}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Segmented<'card' | 'table' | 'text'>
+                  label={t('tools.address.batch.preview')}
+                  value={previewMode}
+                  onChange={setPreviewMode}
+                  options={[
+                    { value: 'card', label: t('tools.address.batch.view_card') },
+                    { value: 'table', label: t('tools.address.batch.view_table') },
+                    { value: 'text', label: t('tools.address.batch.view_text') },
+                  ]}
+                />
+                {preview.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={() => void copyPreview()}>
+                    <Copy size={13} aria-hidden="true" />
+                    {t('tools.address.batch.copy_preview')}
+                  </Button>
+                )}
+              </div>
+            </div>
             {preview.length === 0 ? (
               <p className="mt-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
                 {t('tools.address.generator.empty_desc')}
               </p>
+            ) : previewMode === 'table' ? (
+              <div className="mt-2 overflow-x-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)]">
+                <table className="w-full min-w-[560px] border-collapse text-left text-[length:var(--text-12)]">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] text-[var(--text-tertiary)]">
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('tools.address.fields.first_name')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('tools.address.fields.phone')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('tools.address.fields.email')}
+                      </th>
+                      <th scope="col" className="px-3 py-2 font-medium">
+                        {t('tools.address.fields.full_address')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.map((address, index) => (
+                      <tr key={`${address.seed}-${index}`} className="border-b border-[var(--border-subtle)] last:border-b-0">
+                        <td className="px-3 py-2 text-[var(--text-primary)]">
+                          {address.firstName} {address.lastName}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[var(--text-secondary)]">{address.phone}</td>
+                        <td className="px-3 py-2 text-[var(--text-secondary)]">{address.email}</td>
+                        <td className="px-3 py-2 whitespace-pre-line text-[var(--text-secondary)]">
+                          {address.fullAddress}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : previewMode === 'text' ? (
+              <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-3 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {preview
+                  .map((address) => addressToPlainText(address, fieldKeys, labelOf))
+                  .join('\n\n')}
+              </pre>
             ) : (
               <ul className="mt-2 space-y-2">
                 {preview.map((address, index) => (
