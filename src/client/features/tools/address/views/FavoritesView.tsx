@@ -31,6 +31,8 @@ type SortMode = 'pinned' | 'recent' | 'oldest' | 'last_used'
 
 export function FavoritesView() {
   const defaultShareExpiryDays = useAddressStore((s) => s.settings.shareExpiryDays)
+  const defaultExportFormat = useAddressStore((s) => s.settings.defaultExportFormat)
+  const includeSensitiveInExport = useAddressStore((s) => s.settings.includeSensitiveInExport)
   const [records, setRecords] = useState<AddressRecord[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -42,7 +44,8 @@ export function FavoritesView() {
   const [facets, setFacets] = useState<AddressRecordFacets>({ categories: [], tags: [] })
   const [facetsError, setFacetsError] = useState(false)
   const [sort, setSort] = useState<SortMode>('pinned')
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [selected, setSelected] = useState<Map<string, AddressRecord>>(new Map())
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set())
   const [detail, setDetail] = useState<AddressRecord | null>(null)
   const [shareRecord, setShareRecord] = useState<AddressRecord | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
@@ -97,13 +100,25 @@ export function FavoritesView() {
   }, [fetchRecords])
 
   useEffect(() => {
+    setSelected(new Map())
+  }, [query, country, category, tag])
+
+  useEffect(() => {
     void refreshFacets()
   }, [refreshFacets])
 
   const labelOf = (key: keyof typeof ADDRESS_FIELD_DEFINITION_MAP): string =>
     t(ADDRESS_FIELD_DEFINITION_MAP[key].labelKey)
 
-  const selectedRecords = records.filter((record) => selected.has(record.id))
+  const selectedRecords = [...selected.values()]
+  const setRecordPending = (id: string, pending: boolean) => {
+    setPendingIds((prev) => {
+      const next = new Set(prev)
+      if (pending) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
   const removeTagSuggestions = normalizeAddressTags(
     selectedRecords.flatMap((record) => record.tags),
   )
@@ -124,25 +139,31 @@ export function FavoritesView() {
   }
 
   const togglePin = async (record: AddressRecord) => {
-    setBusy(true)
     const next = !record.isPinned
+    setRecordPending(record.id, true)
     setRecords((prev) =>
       prev.map((item) => (item.id === record.id ? { ...item, isPinned: next } : item)),
     )
     try {
-      await addressApi.updateRecord(record.id, { isPinned: next })
+      const updated = await addressApi.updateRecord(record.id, { isPinned: next })
+      setRecords((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
+      setSelected((prev) => {
+        if (!prev.has(updated.id)) return prev
+        const nextMap = new Map(prev)
+        nextMap.set(updated.id, updated)
+        return nextMap
+      })
       useUi.getState().toast({
         title: next ? t('tools.address.toast.pinned') : t('tools.address.toast.unpinned'),
         tone: 'success',
       })
-      void fetchRecords(true)
     } catch {
       setRecords((prev) =>
-        prev.map((item) => (item.id === record.id ? { ...item, isPinned: !next } : item)),
+        prev.map((item) => (item.id === record.id ? record : item)),
       )
       useUi.getState().toast({ title: t('tools.address.errors.save_failed'), tone: 'danger' })
     } finally {
-      setBusy(false)
+      setRecordPending(record.id, false)
     }
   }
 
@@ -155,12 +176,13 @@ export function FavoritesView() {
       tone: 'danger',
     })
     if (!ok) return
-    setBusy(true)
+    setRecordPending(record.id, true)
     try {
       await addressApi.deleteRecord(record.id)
       setRecords((prev) => prev.filter((item) => item.id !== record.id))
       setSelected((prev) => {
-        const next = new Set(prev)
+        if (!prev.has(record.id)) return prev
+        const next = new Map(prev)
         next.delete(record.id)
         return next
       })
@@ -169,12 +191,12 @@ export function FavoritesView() {
     } catch {
       useUi.getState().toast({ title: t('tools.address.errors.delete_failed'), tone: 'danger' })
     } finally {
-      setBusy(false)
+      setRecordPending(record.id, false)
     }
   }
 
   const duplicateRecord = async (record: AddressRecord) => {
-    setBusy(true)
+    setRecordPending(record.id, true)
     try {
       const label = `${record.label} ${t('tools.address.favorites.copy_suffix')}`.slice(
         0,
@@ -195,7 +217,7 @@ export function FavoritesView() {
     } catch {
       useUi.getState().toast({ title: t('tools.address.errors.save_failed'), tone: 'danger' })
     } finally {
-      setBusy(false)
+      setRecordPending(record.id, false)
     }
   }
 
@@ -213,10 +235,11 @@ export function FavoritesView() {
     if (!ok) return
     setBusy(true)
     try {
-      await addressApi.batchDeleteRecords([...selected])
+      const ids = [...selected.keys()]
+      await addressApi.batchDeleteRecords(ids)
       setRecords((prev) => prev.filter((record) => !selected.has(record.id)))
       setTotal((value) => Math.max(0, value - selected.size))
-      setSelected(new Set())
+      setSelected(new Map())
       void refreshFacets()
       useUi.getState().toast({ title: t('tools.address.toast.records_deleted'), tone: 'success' })
     } catch {
@@ -231,7 +254,7 @@ export function FavoritesView() {
 
   const applyBatchEdit = async (input: BatchEditInput) => {
     const result = await addressApi.batchUpdateRecords({
-      ids: [...selected],
+      ids: [...selected.keys()],
       category: input.category,
       addTags: input.addTags,
       removeTags: input.removeTags,
@@ -246,7 +269,7 @@ export function FavoritesView() {
         tone: 'danger',
       })
     }
-    setSelected(new Set())
+    setSelected(new Map())
     await fetchRecords(true)
     void refreshFacets()
   }
@@ -327,13 +350,22 @@ export function FavoritesView() {
   }
 
   const exportSelected = () => {
-    const items = records.filter((record) => selected.has(record.id))
+    const items = selectedRecords
     if (items.length === 0) {
       useUi.getState().toast({ title: t('tools.address.favorites.select_hint'), tone: 'danger' })
       return
     }
-    const serialized = serializeAddresses('csv', items.map((record) => record.data), undefined)
-    downloadBytes(`favorite-addresses-${new Date().toISOString().slice(0, 10)}.csv`, serialized.bytes, serialized.contentType)
+    const serialized = serializeAddresses(
+      defaultExportFormat,
+      items.map((record) => record.data),
+      undefined,
+      { excludeSensitive: !includeSensitiveInExport },
+    )
+    downloadBytes(
+      `favorite-addresses-${new Date().toISOString().slice(0, 10)}.${serialized.extension}`,
+      serialized.bytes,
+      serialized.contentType,
+    )
   }
 
   return (
@@ -507,10 +539,11 @@ export function FavoritesView() {
                   key={record.id}
                   record={record}
                   selected={selected.has(record.id)}
+                  busy={pendingIds.has(record.id)}
                   onSelect={(checked) =>
                     setSelected((prev) => {
-                      const next = new Set(prev)
-                      if (checked) next.add(record.id)
+                      const next = new Map(prev)
+                      if (checked) next.set(record.id, record)
                       else next.delete(record.id)
                       return next
                     })
@@ -544,7 +577,13 @@ export function FavoritesView() {
         onClose={() => setDetail(null)}
         onUpdated={(updated) => {
           setRecords((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
-          setDetail(updated)
+          setSelected((prev) => {
+            if (!prev.has(updated.id)) return prev
+            const next = new Map(prev)
+            next.set(updated.id, updated)
+            return next
+          })
+          setDetail(null)
           void refreshFacets()
           void fetchRecords(true)
         }}

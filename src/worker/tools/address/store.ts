@@ -284,7 +284,8 @@ export class AddressStore {
     const current = await this.getRecord(id)
     if (!current) return null
     const now = Date.now()
-    const label = patch.label?.trim() ?? current.label
+    const trimmedLabel = patch.label?.trim()
+    const label = trimmedLabel ? trimmedLabel : current.label
     const note = patch.note?.trim() ?? current.note
     const category =
       patch.category !== undefined ? normalizeAddressCategory(patch.category) : current.category

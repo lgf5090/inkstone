@@ -54,14 +54,13 @@ export function AddressDetailModal({
     setError(false)
     try {
       const updated = await addressApi.updateRecord(record.id, {
-        label,
+        label: label.trim() || undefined,
         note,
         category,
         tags,
       })
       onUpdated(updated)
       useUi.getState().toast({ title: t('tools.address.toast.record_saved'), tone: 'success' })
-      onClose()
     } catch {
       setError(true)
     } finally {
@@ -95,7 +94,12 @@ export function AddressDetailModal({
             <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
               {t('tools.address.record.label')}
             </span>
-            <Input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} />
+            <Input
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              maxLength={ADDRESS_LIMITS.maxLabelLength}
+              aria-label={t('tools.address.record.label')}
+            />
           </div>
           <div>
             <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
@@ -106,6 +110,7 @@ export function AddressDetailModal({
               onChange={(event) => setCategory(event.target.value)}
               maxLength={ADDRESS_LIMITS.maxCategoryLength}
               placeholder={t('tools.address.record.category_placeholder')}
+              aria-label={t('tools.address.record.category')}
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
               {categorySuggestions
@@ -129,8 +134,9 @@ export function AddressDetailModal({
             <Input
               value={note}
               onChange={(event) => setNote(event.target.value)}
-              maxLength={500}
+              maxLength={ADDRESS_LIMITS.maxNoteLength}
               placeholder={t('tools.address.record.note_placeholder')}
+              aria-label={t('tools.address.record.note')}
             />
           </div>
         </div>
