@@ -8,6 +8,8 @@ const FORMAT_LABELS: Readonly<Record<AddressExportFormat, MessageKey>> = {
   csv: 'tools.address.export.format_csv',
   json: 'tools.address.export.format_json',
   txt: 'tools.address.export.format_txt',
+  sql: 'tools.address.export.format_sql',
+  vcf: 'tools.address.export.format_vcf',
 }
 
 export function ExportFormatSelect({

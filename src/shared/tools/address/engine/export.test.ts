@@ -62,6 +62,34 @@ describe('address export serialization', () => {
     expect(fullCsv).toContain(addresses[0].cardNumber)
   })
 
+  it('writes executable SQL inserts with escaped strings and selected columns', () => {
+    const quoted = [{ ...addresses[0], firstName: "O'Brien" }]
+    const output = serializeAddresses('sql', quoted, ['firstName', 'city'])
+    const text = decode(output.bytes)
+    expect(output.extension).toBe('sql')
+    expect(output.contentType).toContain('application/sql')
+    expect(text).toContain('CREATE TABLE IF NOT EXISTS addresses')
+    expect(text).toContain('INSERT INTO addresses ("first_name", "city") VALUES')
+    expect(text).toContain("'O''Brien'")
+    expect(text).toContain(ADDRESS_EXPORT_DISCLAIMER)
+    expect(text).not.toContain('id_number')
+  })
+
+  it('writes folded vCard entries with address and contact fields', () => {
+    const output = serializeAddresses('vcf', addresses, ['firstName', 'lastName', 'street', 'city', 'country', 'phone', 'email'])
+    const text = decode(output.bytes)
+    expect(output.extension).toBe('vcf')
+    expect(output.contentType).toContain('text/vcard')
+    expect(text.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\n')).toBe(true)
+    expect(text).toContain('\r\nEND:VCARD\r\n')
+    expect(text).toContain('FN:')
+    expect(text).toContain('ADR;TYPE=home:')
+    expect(text).toContain('TEL;TYPE=cell:')
+    expect(text).toContain('EMAIL:')
+    expect(text).toContain('NOTE:Synthetic test data only.')
+    expect(text).not.toContain('\r\n\r\n')
+  })
+
   it('neutralizes spreadsheet formulas in CSV cells', () => {
     const hostile = [
       { ...addresses[0], firstName: '=SUM(A1)', lastName: '+1', city: '@cmd', zip: '-2' },

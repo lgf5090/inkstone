@@ -80,7 +80,13 @@ export const ADDRESS_FIELD_GROUPS = [
   'education',
 ] as const satisfies readonly AddressFieldGroup[]
 
-export const ADDRESS_EXPORT_FORMATS = ['csv', 'json', 'txt'] as const satisfies readonly AddressExportFormat[]
+export const ADDRESS_EXPORT_FORMATS = [
+  'csv',
+  'json',
+  'txt',
+  'sql',
+  'vcf',
+] as const satisfies readonly AddressExportFormat[]
 
 export const ADDRESS_LIMITS = {
   maxRecords: 500,

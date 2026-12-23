@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ADDRESS_COUNTRY_CODES, ADDRESS_LIMITS } from './constants'
+import { ADDRESS_COUNTRY_CODES, ADDRESS_EXPORT_FORMATS, ADDRESS_LIMITS } from './constants'
 import { ADDRESS_FIELD_KEYS } from './fields'
 import { ADDRESS_HISTORY_RETENTION_DAYS, ADDRESS_SHARE_EXPIRY_DAYS } from './constants'
 import { isKnownAddressDistrict, isKnownAddressRegion } from './engine/validation'
@@ -13,7 +13,7 @@ import {
 export const AddressCountryCodeSchema = z.enum(ADDRESS_COUNTRY_CODES)
 export const AddressDisplayModeSchema = z.enum(['ui', 'native'])
 export const AddressFieldKeySchema = z.enum(ADDRESS_FIELD_KEYS)
-export const AddressExportFormatSchema = z.enum(['csv', 'json', 'txt'])
+export const AddressExportFormatSchema = z.enum(ADDRESS_EXPORT_FORMATS)
 export const AddressGenderSchema = z.enum(['male', 'female'])
 export const AddressLocaleSchema = z.enum(['zh-CN', 'en-US'])
 

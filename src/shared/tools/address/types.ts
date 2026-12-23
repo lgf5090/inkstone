@@ -239,7 +239,7 @@ export type AddressShareSnapshot = Omit<
   | 'userAgent'
 >
 
-export type AddressExportFormat = 'csv' | 'json' | 'txt'
+export type AddressExportFormat = 'csv' | 'json' | 'txt' | 'sql' | 'vcf'
 
 export interface AddressExportJob {
   id: string
