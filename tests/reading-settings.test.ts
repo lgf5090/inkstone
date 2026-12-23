@@ -72,6 +72,24 @@ describe('reader settings persistence', () => {
     })
   }
 
+  it('persists a remote settings copy so a reload keeps it instead of its older local record', async () => {
+    const key = storageKey()
+    localStorage.setItem(key, JSON.stringify({ ...DEFAULT_READER_SETTINGS, fontSize: 16 }))
+    localStorage.setItem(`${key}.updated-at`, '100')
+    useReaderSettings.getState().applyRemote({ fontSize: 26 }, 200)
+    expect(useReaderSettings.getState().fontSize).toBe(26)
+    expect(localStorage.getItem(`${key}.updated-at`)).toBe('200')
+
+    vi.resetModules()
+    const { useReaderSettings: reloaded } = await import('../src/client/features/reading/store/reader-settings')
+    expect(reloaded.getState().fontSize).toBe(26)
+    // A second delivery with the same timestamp is not replayed, and a newer one still applies.
+    reloaded.getState().applyRemote({ fontSize: 30 }, 200)
+    expect(reloaded.getState().fontSize).toBe(26)
+    reloaded.getState().applyRemote({ fontSize: 30 }, 300)
+    expect(reloaded.getState().fontSize).toBe(30)
+  })
+
   it('keeps every theme the picker offers, including the one added last', async () => {
     // Named as the setting's own type, so the loop cannot hand `patch` a string the store would refuse.
     const themes: ReaderThemeName[] = ['auto', ...READER_THEME_ORDER]

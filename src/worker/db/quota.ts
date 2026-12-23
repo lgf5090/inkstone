@@ -154,6 +154,15 @@ export async function reserveReaderUpload(
   return true
 }
 
+/** How long an upload reservation may sit unfinished before it is treated as abandoned. */
+const READER_UPLOAD_RESERVATION_TTL_MS = 60 * 60 * 1000
+
+/** Delete reservations left behind by uploads that never finished, returning their bytes to the quota. */
+export async function pruneExpiredReaderUploads(db: D1Database, userId: string, now = Date.now()): Promise<void> {
+  await db.prepare('DELETE FROM reader_upload_reservations WHERE user_id = ?1 AND created_at < ?2')
+    .bind(userId, now - READER_UPLOAD_RESERVATION_TTL_MS).run()
+}
+
 export async function releaseReaderUpload(db: D1Database, userId: string, id: string): Promise<void> {
   await db.prepare('DELETE FROM reader_upload_reservations WHERE user_id = ?1 AND id = ?2').bind(userId, id).run()
 }

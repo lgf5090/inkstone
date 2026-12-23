@@ -8,10 +8,7 @@
  */
 import { Z_INDEX } from '../../lib/z-index'
 import { useMemo, useRef, useState, type DragEvent } from 'react'
-import { BookOpen, CheckSquare, Download, FolderInput, Globe, Images, Inbox, LayoutGrid, List, Maximize2, MessageSquareQuote, MoreHorizontal, Pencil, Plus, Sparkles, Star, Trash2, Upload, X } from 'lucide-react'
-import { Button, IconButton } from '../../components/primitives'
-import { Checkbox, Segmented } from '../../components/form'
-import { FilterInput } from '../../components/FilterInput'
+import { CheckSquare, Download, FolderInput, Globe, Maximize2, MessageSquareQuote, Pencil, Star, Trash2, Upload } from 'lucide-react'
 import { Menu, confirm, prompt, submenuFor, useContextMenu, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { navigateToPath } from '../../lib/app-history'
@@ -30,13 +27,16 @@ import { ShelfCard } from './ShelfCard'
 import { ShelfRow } from './ShelfRow'
 import { ShelfGroups } from './ShelfGroups'
 import { groupsHolding, sortGroups } from './book-groups'
-import { SHELF_NARROW_QUERY, resolveShelfView, type ShelfViewMode } from './shelf-view'
+import { SHELF_NARROW_QUERY, resolveShelfView } from './shelf-view'
 import { useReaderSettings } from './store/reader-settings'
 import { useMediaQuery } from '../../lib/hooks'
 import { compileQuery, queryKeeps } from '../../lib/query-match'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { cn } from '../../lib/cn'
 import { SyncLine } from './SyncLine'
+import { LibraryHeader } from './LibraryHeader'
+import { EmptyShelf } from './EmptyShelf'
+import { ShelfToolbar } from './ShelfToolbar'
 import { BookMetadataModal } from './reader/BookMetadataModal'
 import { OpdsImportModal } from './reader/OpdsImportModal'
 import type { BookRecord, ImportFailure } from './types'
@@ -50,14 +50,6 @@ const FAILURE_KEYS = {
 } as const
 
 const ACCEPT = '.epub,.pdf,.cbz,.txt,application/epub+zip,application/pdf,text/plain'
-
-/** The four shelf layouts, in the order the toolbar offers them. */
-const SHELF_VIEW_ICONS: Record<ShelfViewMode, React.ReactNode> = {
-  adaptive: <Sparkles size={13} />,
-  grid: <LayoutGrid size={13} />,
-  list: <List size={13} />,
-  covers: <Images size={13} />,
-}
 
 export function LibraryView() {
   const books = useLibrary((state) => state.books)
@@ -478,128 +470,42 @@ export function LibraryView() {
       }}
       onDrop={onDrop}
     >
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-3">
-        <span className="min-w-0 truncate text-[length:var(--text-13-5)] font-semibold text-[var(--text-primary)]">{t('reading.shelf')}</span>
-        <span className="min-w-0 truncate text-[length:var(--text-11-5)] tabular text-[var(--text-quaternary)]">
-          {t('reading.book_count_value0', { value0: books.length })}
-          {totalMarked ? <span className="hidden sm:inline">{t('reading.marked_count_value0', { value0: totalMarked })}</span> : ''}
-        </span>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <IconButton
-            label={t('assistant.dock.toggle')}
-            size="sm"
-            active={assistantOpen}
-            onClick={() => toggleAssistant()}
-          >
-            <Sparkles size={13} />
-          </IconButton>
-          {narrow ? (
-            <IconButton
-              label={t('reading.more_actions')}
-              size="sm"
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect()
-                setShelfMenuAt({ x: rect.right, y: rect.bottom })
-              }}
-            >
-              <MoreHorizontal size={14} />
-            </IconButton>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label={t('reading.export_library')}
-                icon={<Download size={13} />}
-                disabled={!books.length}
-                onClick={() => void runExport()}
-              >
-                <span className="hidden sm:inline">{t('reading.export_library')}</span>
-              </Button>
-              <Button size="sm" variant="secondary" aria-label={t('reading.import_library')} icon={<Upload size={13} />} onClick={() => dataInput.current?.click()}>
-                <span className="hidden sm:inline">{t('reading.import_library')}</span>
-              </Button>
-              <Button size="sm" variant="secondary" icon={<Globe size={13} />} loading={fetching} onClick={() => void importFromGutenberg()}>
-                {t('reading.import_gutenberg')}
-              </Button>
-              <Button size="sm" variant="secondary" aria-label={t('reading.import_opds')} icon={<Globe size={13} />} onClick={() => setOpdsOpen(true)}>
-                <span className="hidden md:inline">{t('reading.import_opds')}</span>
-              </Button>
-              <Button size="sm" variant="secondary" aria-label={t('reading.import_webdav')} icon={<FolderInput size={13} />} loading={fetching} onClick={() => void importFromWebDav()}>
-                <span className="hidden md:inline">{t('reading.import_webdav')}</span>
-              </Button>
-              <Button size="sm" variant="secondary" aria-label={t('reading.batch_select')} aria-pressed={selectionMode} icon={<CheckSquare size={13} />} onClick={() => selectionMode ? closeSelection() : setSelectionMode(true)}>
-                <span className="hidden md:inline">{t('reading.batch_select')}</span>
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="primary" aria-label={t('reading.add_books')} icon={<Plus size={13} />} loading={busy} onClick={() => fileInput.current?.click()}>
-            <span className="hidden sm:inline">{t('reading.add_books')}</span>
-          </Button>
-        </div>
-      </header>
+      <LibraryHeader
+        narrow={narrow}
+        totalBooks={books.length}
+        totalMarked={totalMarked}
+        assistantOpen={assistantOpen}
+        onToggleAssistant={() => toggleAssistant()}
+        onMore={setShelfMenuAt}
+        onExport={() => void runExport()}
+        onImportClick={() => dataInput.current?.click()}
+        fetching={fetching}
+        onGutenberg={() => void importFromGutenberg()}
+        onOpds={() => setOpdsOpen(true)}
+        onWebDav={() => void importFromWebDav()}
+        selectionMode={selectionMode}
+        onToggleSelection={() => selectionMode ? closeSelection() : setSelectionMode(true)}
+        busy={busy}
+        onAddClick={() => fileInput.current?.click()}
+        allVisibleSelected={allVisibleSelected}
+        onSelectVisible={selectVisible}
+        selectedCount={selectedBooks.length}
+        onBatchFinished={setBatchFinished}
+        onRemoveSelected={() => void removeSelected()}
+        onCloseSelection={closeSelection}
+      />
 
-      {selectionMode ? (
-        <div role="toolbar" aria-label={t('reading.batch_select')} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-hover)] px-3 py-2">
-          <Checkbox checked={allVisibleSelected} onChange={selectVisible} label={t('reading.select_all_visible')} />
-          <span className="text-[length:var(--text-12-5)] text-[var(--text-secondary)]" aria-live="polite">
-            {t('reading.batch_selected_value0', { value0: selectedBooks.length })}
-          </span>
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="secondary" disabled={!selectedBooks.length} onClick={() => setBatchFinished(true)}>{t('reading.mark_finished')}</Button>
-            <Button size="sm" variant="secondary" disabled={!selectedBooks.length} onClick={() => setBatchFinished(false)}>{t('reading.mark_unfinished')}</Button>
-            <Button size="sm" variant="danger" disabled={!selectedBooks.length} icon={<Trash2 size={13} />} onClick={() => void removeSelected()}>{t('reading.remove')}</Button>
-            <IconButton label={t('common.close')} size="sm" onClick={closeSelection}><X size={14} /></IconButton>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
-        <div className="min-w-[160px] flex-1 md:max-w-[280px]">
-          <FilterInput
-            size="panel"
-            className="mt-0"
-            value={query}
-            onChange={setQuery}
-            query={bookQuery}
-            label={t('reading.search_shelf')}
-            placeholder={t('reading.search_shelf_placeholder')}
-          />
-        </div>
-        <Segmented
-          size="sm"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: t('reading.filter_all') },
-            { value: 'reading', label: t('reading.filter_reading') },
-            { value: 'finished', label: t('reading.filter_finished') },
-            { value: 'marked', label: t('reading.filter_marked') },
-          ]}
-        />
-        <Segmented
-          size="sm"
-          value={shelfView}
-          onChange={(mode) => updateSettings('shelfView', mode)}
-          options={[
-            { value: 'adaptive', title: t('reading.shelf_view_adaptive'), label: SHELF_VIEW_ICONS.adaptive },
-            { value: 'grid', title: t('reading.shelf_view_grid'), label: SHELF_VIEW_ICONS.grid },
-            { value: 'list', title: t('reading.shelf_view_list'), label: SHELF_VIEW_ICONS.list },
-            { value: 'covers', title: t('reading.shelf_view_covers'), label: SHELF_VIEW_ICONS.covers },
-          ]}
-        />
-        <Segmented
-          size="sm"
-          value={sort}
-          onChange={setSort}
-          options={[
-            { value: 'recent', label: t('reading.sort_recent') },
-            { value: 'added', label: t('reading.sort_added') },
-            { value: 'title', label: t('reading.sort_title') },
-            { value: 'progress', label: t('reading.sort_progress') },
-          ]}
-        />
-      </div>
+      <ShelfToolbar
+        query={query}
+        onQuery={setQuery}
+        bookQuery={bookQuery}
+        filter={filter}
+        onFilter={setFilter}
+        shelfView={shelfView}
+        onShelfView={(mode) => updateSettings('shelfView', mode)}
+        sort={sort}
+        onSort={setSort}
+      />
 
       {books.length ? (
         <div className="shrink-0 px-3 pt-2">
@@ -705,33 +611,3 @@ export function LibraryView() {
   )
 }
 
-/**
- * The first-run shelf.
- *
- * It names the two formats that actually work rather than every format the reference product reads,
- * because a reader who drops a MOBI in here gets a rejection with a reason, and would have been better
- * served by being told up front.
- */
-function EmptyShelf({ busy, onPick, onSample, onGutenberg }: { busy: boolean; onPick: () => void; onSample: () => void; onGutenberg: () => void }) {
-  return (
-    <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-4 py-14 text-center">
-      <span className="flex size-14 items-center justify-center rounded-full bg-[var(--bg-sunken)] text-[var(--text-tertiary)]">
-        <Inbox size={24} />
-      </span>
-      <p className="font-serif text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">{t('reading.shelf_empty_title')}</p>
-      <p className="text-[length:var(--text-13)] leading-relaxed text-[var(--text-tertiary)]">{t('reading.shelf_empty_body')}</p>
-      <Button variant="primary" size="md" icon={<Plus size={14} />} loading={busy} onClick={onPick}>
-        {t('reading.add_books')}
-      </Button>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button variant="secondary" size="sm" icon={<BookOpen size={13} />} onClick={onSample}>
-          {t('reading.load_sample')}
-        </Button>
-        <Button variant="ghost" size="sm" icon={<Globe size={13} />} onClick={onGutenberg}>
-          {t('reading.import_gutenberg')}
-        </Button>
-      </div>
-      <p className="text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('reading.shelf_formats_hint')}</p>
-    </div>
-  )
-}

@@ -201,7 +201,7 @@ function scopeRule(css: string, options: CssScopeOptions, base: string): string 
 /**
  * Split a declaration block on the semicolons that are not inside a string or a function.
  */
-function splitDeclarations(body: string): string[] {
+export function splitDeclarations(body: string): string[] {
   const out: string[] = []
   let current = ''
   let parens = 0
@@ -262,6 +262,25 @@ const BOX_PROPERTIES = new Set([
   'position', 'top', 'right', 'bottom', 'left', 'display', 'overflow', 'overflow-x', 'overflow-y',
 ])
 
+/** The highest `z-index` a chapter's own element may ask for before it could cover the reader's chrome. */
+const MAX_CHAPTER_Z_INDEX = 1000
+
+/**
+ * Keep a chapter's element inside the reader's layering.
+ *
+ * A book element pinned `position: fixed` or lifted far above the page paints over the HUD and panels,
+ * which are the app's furniture rather than the book's. Confinement by selector is not enough for this:
+ * an ordinary `p` carrying `position: fixed` still escapes the page box visually.
+ */
+function keepsReaderLayering(property: string, value: string): boolean {
+  if (property === 'position') return !/^\s*(?:fixed|sticky)\b/i.test(value)
+  if (property === 'z-index') {
+    const level = Number(value.trim())
+    return !Number.isFinite(level) || level <= MAX_CHAPTER_Z_INDEX
+  }
+  return true
+}
+
 function keepsReaderStyle(declaration: string, root: boolean): boolean {
   const colon = findTopLevel(declaration, 0, ':')
   if (colon < 0) return true
@@ -271,6 +290,7 @@ function keepsReaderStyle(declaration: string, root: boolean): boolean {
     return property === 'background' && /url\(/i.test(value)
   }
   if (!keepsReaderTypography(property, value)) return false
+  if (!keepsReaderLayering(property, value)) return false
   if (!root) return true
   return !BOX_PROPERTIES.has(property)
     && !property.startsWith('padding')

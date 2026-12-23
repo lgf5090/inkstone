@@ -68,7 +68,7 @@ export function StatsPanel({ bookId, goalMinutes }: StatsPanelProps) {
 
       <p className="mb-1 text-[length:var(--text-11)] opacity-55">{t('reading.stats_year_value0', { value0: year })}</p>
       <dl className="mb-3 grid grid-cols-2 gap-x-3 gap-y-2">
-        <Cell label={t('reading.stats_library')} value={formatReadingSeconds(annual.totalSeconds)} />
+        <Cell label={t('reading.stats_annual')} value={formatReadingSeconds(annual.totalSeconds)} />
         <Cell label={t('reading.stats_days_read')} value={`${annual.daysRead}`} />
         <Cell label={t('reading.stats_finished_books')} value={`${annual.finishedBooks}`} />
         {annual.best ? <Cell label={t('reading.stats_best_day')} value={`${formatDay(annual.best.day)} · ${formatReadingSeconds(annual.best.seconds)}`} /> : null}

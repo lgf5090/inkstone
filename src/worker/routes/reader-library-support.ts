@@ -1,7 +1,7 @@
 /** Reader library input validation, tombstone parsing and download header helpers. */
 import { LIMITS } from '@shared/constants'
 import { ApiError } from '../lib/errors'
-import type { ShelfDeletedIds, ShelfDeletedInput } from '../reader/store'
+import type { ShelfDeletedId, ShelfDeletedIds, ShelfDeletedInput } from '../reader/store'
 
 export const MAX_ROWS = 5000
 export const DELETED_ENTITIES = ['books', 'progress', 'highlights', 'marks', 'stats', 'notes', 'groups'] as const
@@ -104,6 +104,26 @@ export function requireBookReference(id: string, known: ReadonlySet<string>, wha
   if (!known.has(id)) throw ApiError.badRequest(`${what} references an unknown book`)
 }
 
+function parseDeletedItems(entity: DeletedEntity, value: unknown): ShelfDeletedId[] {
+  if (!Array.isArray(value)) throw ApiError.badRequest(`library.deleted.${entity}.items must be an array`)
+  return value.slice(0, MAX_ROWS).map((entry) => {
+    const row = asRecord(entry, `library.deleted.${entity} item`)
+    return {
+      id: requireId(typeof row.id === 'string' ? row.id : undefined, `Deleted ${entity} id`),
+      updatedAt: requiredUpdatedAt(row),
+    }
+  })
+}
+
+function parseDeletedIds(entity: DeletedEntity, item: Record<string, unknown>): ShelfDeletedId[] {
+  if (!Array.isArray(item.ids)) throw ApiError.badRequest(`library.deleted.${entity}.ids must be an array`)
+  const updatedAt = requiredUpdatedAt(item)
+  return item.ids.slice(0, MAX_ROWS).map((value) => ({
+    id: requireId(typeof value === 'string' ? value : undefined, `Deleted ${entity} id`),
+    updatedAt,
+  }))
+}
+
 export function parseDeleted(
   value: unknown,
   knownBooks: ReadonlySet<string>,
@@ -120,15 +140,17 @@ export function parseDeleted(
   for (const entity of DELETED_ENTITIES) {
     const raw = row[entity]
     if (raw === undefined) {
-      deleted[entity] = { ids: [], updatedAt: 0 }
+      deleted[entity] = { items: [] }
       continue
     }
     const item = asRecord(raw, `library.deleted.${entity}`)
-    if (!Array.isArray(item.ids)) throw ApiError.badRequest(`library.deleted.${entity}.ids must be an array`)
-    const ids = item.ids.slice(0, MAX_ROWS)
+    // `items` carries one timestamp per id (the current contract). A legacy device sends `ids` and one
+    // timestamp for all of them, which still means exactly that: every listed id was deleted then.
+    const entries: ShelfDeletedId[] = item.items !== undefined
+      ? parseDeletedItems(entity, item.items)
+      : parseDeletedIds(entity, item)
     const seen = new Set<string>()
-    for (const value of ids) {
-      const id = requireId(typeof value === 'string' ? value : undefined, `Deleted ${entity} id`)
+    for (const { id } of entries) {
       if (seen.has(id)) throw ApiError.badRequest(`Duplicate deleted ${entity} id: ${id}`)
       if (liveIds[entity].has(id)) throw ApiError.badRequest(`Duplicate live and deleted ${entity} id: ${id}`)
       if ((entity === 'progress' || entity === 'stats' || entity === 'notes') && !knownBooks.has(id)) {
@@ -136,7 +158,7 @@ export function parseDeleted(
       }
       seen.add(id)
     }
-    deleted[entity] = { ids, updatedAt: requiredUpdatedAt(item) } satisfies ShelfDeletedIds
+    deleted[entity] = { items: entries } satisfies ShelfDeletedIds
   }
 
   let vocabulary: ShelfDeletedInput['vocabulary'] = null

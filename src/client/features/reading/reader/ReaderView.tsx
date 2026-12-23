@@ -6,13 +6,10 @@
  * because reserving one would re-paginate the book every time they appear — which reads as the text
  * jumping under the reader's finger.
  */
-import { Z_INDEX } from '../../../lib/z-index'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Bookmark, Clock, Database, FileText, List, Maximize2, MoreHorizontal, PenLine, Search, Settings2, Sparkles, Volume2 } from 'lucide-react'
-import { Button, IconButton } from '../../../components/primitives'
-import { Menu, Tooltip, type MenuItem } from '../../../components/overlay'
+import { Button } from '../../../components/primitives'
+import type { MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
-import { ApiError } from '../../../lib/api'
 import { navigateToPath } from '../../../lib/app-history'
 import { useNotes } from '../../../store/notes'
 import { useUi } from '../../../store/ui'
@@ -20,8 +17,7 @@ import { useLibrary } from '../store/library'
 import { useReaderSettings } from '../store/reader-settings'
 import { resolveReaderTheme, type ReaderThemeName } from '../themes'
 import type { BookPosition } from '../position'
-import { formatReadingSeconds } from '../format-time'
-import { formatPercent } from '../position'
+import { weightedChapterFraction } from '../position'
 import type { BookRecord } from '../types'
 import { useEpubHandle } from './useEpubHandle'
 import { FixedStage, type FixedStageHandle } from './FixedStage'
@@ -31,28 +27,19 @@ import { EpubStage, type EpubStageHandle } from './EpubStage'
 import type { FootnotePreview } from './use-epub-footnotes'
 import type { StageSelection } from './epub-selection'
 import { FootnotePopover } from './FootnotePopover'
-import { PageStatus } from './PageStatus'
-import { SelectionToolbar } from './SelectionToolbar'
-import { ReaderPanel } from './ReaderPanel'
-import { TocPanel } from './TocPanel'
-import { AppearancePanel } from './AppearancePanel'
-import { HighlightsPanel } from './HighlightsPanel'
-import { MarksPanel } from './MarksPanel'
-import { SearchPanel } from './SearchPanel'
-import { CommentCard } from './CommentCard'
-import { LookupCard } from './LookupCard'
 import { useReadingTimer } from './useReadingTimer'
 import { useAutoReadingNote } from './use-auto-reading-note'
-import { shortcutAllowedWhilePanelOpen, shortcutFor } from './shortcuts'
-import { ShortcutsPanel } from './ShortcutsPanel'
-import { SpeechPanel } from './SpeechPanel'
+import { useReaderShortcuts } from './use-reader-shortcuts'
+import { useBookIndexing } from './use-book-indexing'
 import { useReadAloud } from './use-read-aloud'
 import { useDeepLinkPosition } from './use-deep-link-position'
 import { useHudAutoHide } from './use-hud-auto-hide'
-import { StatsPanel } from './StatsPanel'
 
 import { useReadingPage } from '../page-context'
-import { formatPercentNumber, panelTitle, shortTitle, useMedia, type PanelName } from './reader-view-helpers'
+import { readerMoreItems, useMedia, type PanelName } from './reader-view-helpers'
+import { ReaderScrubber, ReaderTopBar } from './ReaderTopBar'
+import { ReaderBottomBar } from './ReaderBottomBar'
+import { ReaderOverlayLayer } from './ReaderOverlayLayer'
 import { useReaderLookupActions, useReaderSelectionActions, type ReaderLookupState } from './reader-view-hooks'
 
 export function ReaderView({ book }: { book: BookRecord }) {
@@ -65,8 +52,6 @@ export function ReaderView({ book }: { book: BookRecord }) {
   const stage = useRef<EpubStageHandle>(null)
   const fixedStage = useRef<FixedStageHandle>(null)
   const fixedSearch = useRef<((query: string) => Promise<PanelHit[]>) | null>(null)
-  const indexAbort = useRef<AbortController | null>(null)
-  const [indexProgress, setIndexProgress] = useState<{ done: number; total: number } | null>(null)
   const [speechRate, setSpeechRate] = useState(1)
   const [speechSleepMinutes, setSpeechSleepMinutes] = useState(0)
   const readAloud = useReadAloud({
@@ -81,6 +66,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
   const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null)
   const isFixed = book.format !== 'epub'
   const activeStage = isFixed ? fixedStage : stage
+  const { progress: indexProgress, start: startIndexing } = useBookIndexing(activeStage, book.unitCount)
   const goToPosition = useCallback((position: BookPosition, fragment?: string) => {
     if (isFixed) {
       if (position.kind === 'fixed') fixedStage.current?.goTo(position)
@@ -107,6 +93,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
   const scrubbing = useRef(false)
   const [page, setPage] = useState({ page: 1, pages: 1 })
   const progress = useLibrary((state) => state.progress[book.id])
+  const secondsRead = useLibrary((state) => state.stats[book.id]?.seconds ?? 0)
   const setProgress = useLibrary((state) => state.setProgress)
   /**
    * A `?p=` in the address wins over the saved position, because the reader followed a link that named
@@ -160,20 +147,20 @@ export function ReaderView({ book }: { book: BookRecord }) {
 
   const busy = Boolean(panel || selection || comment) || hudPinned
   const hudHidden = useHudAutoHide(settings.immersive, busy, hudPinned)
+  const bottomHudHidden = hudHidden && settings.readMode === 'paged'
 
-  useEffect(() => () => indexAbort.current?.abort(), [])
-
+  
   const onPosition = useCallback((position: BookPosition, chapterFraction: number) => {
-    const total = handle?.pkg.spine.length ?? 1
+    const total = handle?.pkg.spine.length ?? book.unitCount
+    const chapter = position.kind === 'epub' ? position.chapter : 0
     setProgress({
       bookId: book.id,
       position,
-      fraction: Math.min(1, (position.kind === 'epub' ? position.chapter : 0) / Math.max(1, total)
-        + chapterFraction / Math.max(1, total)),
+      fraction: weightedChapterFraction(chapter, chapterFraction, { kind: 'epub', total, weights: book.unitWeights }),
       updatedAt: Date.now(),
       finishedAt: progress?.finishedAt ?? null,
     })
-  }, [book.id, handle, progress?.finishedAt, setProgress])
+  }, [book.id, book.unitCount, book.unitWeights, handle, progress?.finishedAt, setProgress])
 
   const paging = {
     zones: settings.tapZones,
@@ -224,11 +211,11 @@ export function ReaderView({ book }: { book: BookRecord }) {
    */
   const minutesLeft = useMemo(() => {
     if (!settings.estimateTimeLeft) return null
-    const spent = useLibrary.getState().stats[book.id]?.seconds ?? 0
+    const spent = secondsRead
     const fraction = progress?.fraction ?? 0
     if (spent < 60 || fraction < 0.03) return null
     return Math.max(1, Math.round((spent / 60) * (1 - fraction) / fraction))
-  }, [book.id, progress?.fraction, settings.estimateTimeLeft])
+  }, [progress?.fraction, secondsRead, settings.estimateTimeLeft])
 
   /**
    * The slider follows the book, but not while the reader is holding it: a page turn that lands
@@ -317,52 +304,21 @@ export function ReaderView({ book }: { book: BookRecord }) {
 
   const { mark, addMark, copySelection, commentOnSelection } = useReaderSelectionActions({ selection, setSelection, setComment, bookId: book.id, chapter, addHighlight, refreshAutoNote, toast, defaultHighlightColor: settings.defaultHighlightColor, getPosition: () => activeStage.current?.current() ?? null })
 
-  /**
-   * Keys the reader can use without looking for a button.
-   *
-   * Dispatched from the same table the shortcut sheet renders, and it bows out when the keystroke
-   * started in a control that consumes Space or Escape — the rule the command palette follows.
-   */
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const inField = Boolean(target?.isContentEditable) || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? '')
-      // A field owns its keystrokes. The exception is Escape while something is open over the page:
-      // that is the reader saying "get me out of here", and without it the search box would be a trap.
-      // With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.
-      const overlayUp = Boolean(footnote || panel || lookup || comment || selection)
-      if (inField && !(event.key === 'Escape' && overlayUp)) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const entry = shortcutFor(event.key)
-      if (!entry) return
-      if (panel && !shortcutAllowedWhilePanelOpen(entry, panel)) return
-      event.preventDefault()
-      switch (entry.action) {
-        case 'next': turn(1); break
-        case 'prev': turn(-1); break
-        case 'first': goToFraction(0); break
-        case 'last': goToFraction(1); break
-        case 'close':
-          if (comment) setComment(null)
-          else if (selection) setSelection(null)
-          else if (lookup) setLookup(null)
-          else if (panel) setPanel(null)
-          else navigateToPath('/reading')
-          break
-        case 'fullscreen': toggleFullscreen(); break
-        case 'mark': void addMark(); break
-        case 'prevHighlight': stepHighlight(-1); break
-        case 'nextHighlight': stepHighlight(1); break
-        default: {
-          const panelName = entry.panel
-          if (panelName) setPanel((current) => (current === panelName ? null : panelName))
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // No dependency list on purpose: the handler reads the current panel, selection and book each
-    // time, and a stale one would turn a page in a chapter the reader has already left.
+  useReaderShortcuts({
+    panel,
+    overlayOpen: Boolean(footnote || panel || lookup || comment || selection),
+    onClose: () => {
+      if (comment) setComment(null)
+      else if (selection) setSelection(null)
+      else if (lookup) setLookup(null)
+      else if (panel) setPanel(null)
+    },
+    onPanel: setPanel,
+    turn,
+    goToFraction,
+    toggleFullscreen,
+    addMark,
+    stepHighlight,
   })
 
   const { translateSelection, collectWord } = useReaderLookupActions({ selection, setSelection, setLookup, bookId: book.id, bookTitle: book.title, translateTo: settings.translateTo, translateEngine: settings.translateEngine, toast })
@@ -408,23 +364,18 @@ export function ReaderView({ book }: { book: BookRecord }) {
     setSelection(next ? { start: next.start, end: next.end, text: next.text, rect: next.rect, chapter: next.page - 1, prefix: next.prefix, suffix: next.suffix } : null)
   }, [])
 
-  function moreItems(): MenuItem[] {
-    const open = (name: Exclude<PanelName, null>) => () => {
+  function openFromMore(name: Exclude<PanelName, null>): () => void {
+    return () => {
       setPanel(panel === name ? null : name)
       setMoreAt(null)
     }
-    return [
-      { id: 'note', label: t('reading.open_note'), onSelect: () => { setMoreAt(null); void openNote() } },
-      { id: 'toc', label: t('reading.contents'), checked: panel === 'toc', onSelect: open('toc') },
-      { id: 'search', label: t('reading.search_book'), checked: panel === 'search', onSelect: open('search') },
-      { id: 'highlights', label: t('reading.highlights'), checked: panel === 'highlights', onSelect: open('highlights') },
-      { id: 'marks', label: t('reading.location_marks'), checked: panel === 'marks', onSelect: open('marks') },
-      { id: 'appearance', label: t('reading.reading_settings'), checked: panel === 'appearance', onSelect: open('appearance') },
-      { id: 'shortcuts', label: t('reading.shortcuts'), checked: panel === 'shortcuts', onSelect: open('shortcuts') },
-      { id: 'stats', label: t('reading.stats_title'), checked: panel === 'stats', onSelect: open('stats') },
-    ]
   }
 
+  function moreItems(): MenuItem[] {
+    return readerMoreItems(panel, openFromMore, () => { setMoreAt(null); void openNote() })
+  }
+
+  
   const highlightsHere = useMemo(
     () => list.filter((one) => one.chapter === chapter).sort((a, b) => a.start - b.start),
     [chapter, list],
@@ -490,6 +441,7 @@ export function ReaderView({ book }: { book: BookRecord }) {
           theme={theme}
           highlights={highlightsHere}
           start={linkedPosition ?? progress?.position ?? null}
+          weights={book.unitWeights}
           onPosition={onPosition}
           onPageChange={(next, total) => {
             // A card pinned to a word that has just moved off the page is a card about nothing.
@@ -522,258 +474,101 @@ export function ReaderView({ book }: { book: BookRecord }) {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {t('reading.reader_position_value0_value1', { value0: page.page, value1: page.pages })}
       </div>
-      <div className="reader-hud" data-edge="top" data-hidden={hudHidden ? 'true' : 'false'}>
-        <IconButton label={t('reading.back_to_shelf')} size="sm" onClick={() => navigateToPath('/reading')}>
-          <ArrowLeft size={15} />
-        </IconButton>
-        <Tooltip label={book.title} side="bottom">
-          <span className="reader-title">{shortTitle(book.title)}</span>
-        </Tooltip>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {settings.timerEnabled ? (
-            <Tooltip label={t('reading.reading_time_hint', { value0: formatReadingSeconds(timer.todaySeconds) })} side="bottom">
-              <span className="reader-pill inline-flex items-center gap-1 px-2 text-[length:var(--text-11-5)] tabular text-[var(--reader-muted)]">
-                <Clock size={13} />
-                {formatReadingSeconds(timer.sessionSeconds)}
-              </span>
-            </Tooltip>
-          ) : null}
-          <IconButton label={t('reading.speech_title')} size="sm" active={panel === 'speech' || readAloud.playing} onClick={() => setPanel((current) => current === 'speech' ? null : 'speech')}>
-            <Volume2 size={15} />
-          </IconButton>
-          <IconButton label={t('assistant.dock.toggle')} size="sm" active={assistantOpen} onClick={() => toggleAssistant()}>
-            <Sparkles size={15} />
-          </IconButton>
-          <IconButton label={t('reading.highlights')} size="sm" active={panel === 'highlights'} onClick={() => setPanel(panel === 'highlights' ? null : 'highlights')} className={narrow ? 'hidden' : undefined}>
-            <PenLine size={15} />
-          </IconButton>
-          <IconButton label={t('reading.open_note')} size="sm" onClick={() => void openNote()} className={narrow ? 'hidden' : undefined}>
-            <FileText size={15} />
-          </IconButton>
-          <IconButton
-            label={indexProgress ? t('reading.indexing_value0_value1', { value0: indexProgress.done, value1: indexProgress.total }) : t('reading.index_book')}
-            size="sm"
-            onClick={() => {
-              if (indexProgress) {
-                indexAbort.current?.abort()
-                return
-              }
-              const controller = new AbortController()
-              indexAbort.current = controller
-              setIndexProgress({ done: 0, total: book.unitCount })
-              void activeStage.current?.indexBook(controller.signal, (done, total) => setIndexProgress({ done, total })).then((result) => {
-                useUi.getState().toast({ title: t('reading.index_book_done', { pages: result.pages, chunks: result.chunks }), tone: 'success' })
-              }).catch((error: unknown) => {
-                if (error instanceof DOMException && error.name === 'AbortError') {
-                  useUi.getState().toast({ title: t('reading.index_cancelled'), tone: 'warning' })
-                  return
-                }
-                useUi.getState().toast({
-                  title: t('reading.index_book_failed'),
-                  description: error instanceof ApiError ? error.serverMessage : error instanceof Error ? error.message : undefined,
-                  tone: 'danger',
-                })
-              }).finally(() => {
-                if (indexAbort.current === controller) {
-                  indexAbort.current = null
-                  setIndexProgress(null)
-                }
-              })
-            }}
-          >
-            <Database size={15} />
-          </IconButton>
-          <span className={narrow ? 'hidden' : 'contents'}>
-            <IconButton label={t('reading.search_book')} size="sm" active={panel === 'search'} onClick={() => setPanel(panel === 'search' ? null : 'search')}>
-              <Search size={15} />
-            </IconButton>
-          <IconButton
-            label={fullscreen ? t('reading.exit_fullscreen') : t('reading.enter_fullscreen')}
-            size="sm"
-            active={fullscreen}
-            onClick={toggleFullscreen}
-          >
-            <Maximize2 size={15} />
-          </IconButton>
-          {isFixed ? (
-            <span className="reader-pill inline-flex items-center gap-0.5 px-1">
-              <IconButton label={t('reading.zoom_out')} size="xs" onClick={() => setZoom((current) => Math.max(0.5, Math.round((current - 0.25) * 100) / 100))}>
-                <span className="text-[length:var(--text-13)]">-</span>
-              </IconButton>
-              <span className="w-9 text-center text-[length:var(--text-11)] tabular">{Math.round(zoom * 100)}%</span>
-              <IconButton label={t('reading.zoom_in')} size="xs" onClick={() => setZoom((current) => Math.min(4, Math.round((current + 0.25) * 100) / 100))}>
-                <span className="text-[length:var(--text-13)]">+</span>
-              </IconButton>
-            </span>
-          ) : null}
-          <IconButton label={t('reading.contents')} size="sm" active={panel === 'toc'} onClick={() => setPanel(panel === 'toc' ? null : 'toc')}>
-              <List size={15} />
-            </IconButton>
-            <IconButton label={t('reading.location_marks')} size="sm" active={panel === 'marks'} onClick={() => setPanel(panel === 'marks' ? null : 'marks')}>
-              <Bookmark size={15} />
-            </IconButton>
-            <IconButton label={t('reading.reading_settings')} size="sm" active={panel === 'appearance'} onClick={() => setPanel(panel === 'appearance' ? null : 'appearance')}>
-              <Settings2 size={15} />
-            </IconButton>
-          </span>
-          {narrow ? (
-            <IconButton label={t('reading.more_actions')} size="sm" onClick={(event) => setMoreAt({ x: event.currentTarget.getBoundingClientRect().right - 8, y: event.currentTarget.getBoundingClientRect().bottom + 4 })}>
-              <MoreHorizontal size={15} />
-            </IconButton>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="reader-hud" data-edge="bottom" data-hidden={hudHidden && settings.readMode === 'paged' ? 'true' : 'false'}>
-        <IconButton label={t('reading.previous_page')} size="sm" onClick={() => turn(-1)}>
-          <ArrowLeft size={15} />
-        </IconButton>
-        <PageStatus
-          book={book}
-          page={page}
-          fraction={progress?.fraction ?? 0}
-          chapterTitle={currentChapterTitle}
-          minutesLeft={minutesLeft}
-          onJump={goToPosition}
-        />
-        <IconButton label={t('reading.next_page')} size="sm" onClick={() => turn(1)}>
-          <ArrowRight size={15} />
-        </IconButton>
-      </div>
-
-      {settings.showScrubber ? (
-        <input
-          ref={scrubberRef}
-          type="range"
-          className="reader-scrubber ink-slider appearance-none"
-          style={{ '--pct': `${Math.round((progress?.fraction ?? 0) * 100)}%` } as React.CSSProperties}
-          min={0}
-          max={1000}
-          step={1}
-          defaultValue={Math.round((progress?.fraction ?? 0) * 1000)}
-          aria-label={t('reading.scrubber_label')}
-          onPointerDown={() => { scrubbing.current = true }}
-          onPointerUp={() => { scrubbing.current = false }}
-          onPointerCancel={() => { scrubbing.current = false }}
-          onChange={(event) => scrubTo(Number(event.target.value) / 1000)}
-        />
-      ) : null}
-
-      {settings.dimming > 0 ? (
-        <span className="reader-dim" aria-hidden="true" style={{ opacity: settings.dimming }} />
-      ) : null}
-
-      {/* A book this device never held arrives over the wire; the shelf's bar is not on this screen, so
-          the page says so itself rather than showing a spinner with no reason. */}
-      {downloading ? (
-        <div className="reader-downloading" role="status">
-          <span className="reader-downloading-label">
-            {t('reading.sync_downloading_value0', { value0: book.title })}
-          </span>
-          <span className="reader-downloading-track">
-            <span style={{ width: `${Math.round(syncPercent * 100)}%` }} />
-          </span>
-          <span className="reader-downloading-percent">{formatPercent(syncPercent)}</span>
-        </div>
-      ) : null}
-
-      <div className="reader-progress-rail" aria-hidden="true">
-        <span style={{ width: `${formatPercentNumber(progress?.fraction ?? 0)}%` }} />
-      </div>
-
-      {panel ? (
-        <ReaderPanel name={panel} title={panelTitle(panel)} onClose={() => setPanel(null)} theme={theme}>
-          {panel === 'toc' ? (
-            <TocPanel
-              book={book}
-              handle={isFixed ? null : handle}
-              onJump={(position, fragment) => {
-                if (isFixed && position.kind === 'fixed') fixedStage.current?.goTo(position)
-                else stage.current?.goTo(position, fragment)
-                setPanel(null)
-              }}
-            />
-          ) : null}
-          {panel === 'appearance' ? <AppearancePanel /> : null}
-          {panel === 'highlights' ? <HighlightsPanel book={book} list={list} onJump={goToPosition} positionFor={(chapter, start) => isFixed ? { kind: 'fixed', page: chapter + 1 } : { kind: 'epub', chapter, offset: start }} onRemove={(id) => { removeHighlight(book.id, id); refreshAutoNote() }} onComment={(id, comment) => { updateHighlight(book.id, id, { comment }); refreshAutoNote() }} /> : null}
-          {panel === 'marks' ? <MarksPanel bookId={book.id} onJump={goToPosition} onRemove={(id) => useLibrary.getState().removeMark(book.id, id)} /> : null}
-          {panel === 'shortcuts' ? <ShortcutsPanel /> : null}
-          {panel === 'stats' ? <StatsPanel bookId={book.id} goalMinutes={settings.dailyGoalMinutes} /> : null}
-      {panel === 'speech' ? (
-        <SpeechPanel
-          playing={readAloud.playing}
-          paused={readAloud.paused}
-          sentence={readAloud.sentences[readAloud.index]?.text ?? ''}
-          index={readAloud.index}
-          total={readAloud.sentences.length}
-          rate={speechRate}
-          sleepMinutes={speechSleepMinutes}
-          onRate={setSpeechRate}
-          onSleep={setSpeechSleepMinutes}
-          onPlayPause={readAloud.playing && !readAloud.paused ? readAloud.pause : readAloud.play}
-          onStop={readAloud.stop}
-        />
-      ) : null}
-          {panel === 'search' ? (
-            <SearchPanel
-              search={search}
-              start={linkedPosition ?? progress?.position ?? null}
-              fixedMode={isFixed}
-              unitLabel={(unit) => (isFixed
-                ? t('reading.page_value0', { value0: unit })
-                : t('reading.chapter_value0', { value0: unit + 1 }))}
-              onJump={goToPosition}
-            />
-          ) : null}
-        </ReaderPanel>
-      ) : null}
-
-      {selection ? (
-        <SelectionToolbar
-          selection={selection}
-          settings={settings}
-          onHighlight={mark}
-          onComment={commentOnSelection}
-          onCopy={copySelection}
-          onTranslate={() => void translateSelection()}
-        />
-      ) : null}
-
-      {lookup ? (
-        <LookupCard
-          rect={lookup.rect}
-          pending={lookup.pending}
-          outcome={lookup.outcome}
-          error={lookup.error}
-          collected={lookup.collected}
-          onCollect={(outcome) => void collectWord(outcome)}
-          onClose={() => setLookup(null)}
-        />
-      ) : null}
-
-      <Menu
-        anchor={moreAt ?? { x: 0, y: 0 }}
-        open={Boolean(moreAt)}
-        onClose={() => setMoreAt(null)}
-        zIndex={Z_INDEX.prompt}
-        items={moreItems()}
+      <ReaderTopBar
+        title={book.title}
+        hidden={hudHidden}
+        narrow={narrow}
+        panel={panel}
+        onTogglePanel={(name) => setPanel((current) => current === name ? null : name)}
+        onBack={() => navigateToPath('/reading')}
+        onOpenNote={() => void openNote()}
+        assistantOpen={assistantOpen}
+        onToggleAssistant={() => toggleAssistant()}
+        timer={{ enabled: settings.timerEnabled, todaySeconds: timer.todaySeconds, sessionSeconds: timer.sessionSeconds }}
+        readAloudPlaying={readAloud.playing}
+        indexing={indexProgress}
+        onIndex={startIndexing}
+        fullscreen={fullscreen}
+        onFullscreen={toggleFullscreen}
+        zoom={isFixed ? zoom : null}
+        onZoom={setZoom}
+        onMore={setMoreAt}
       />
 
-      {comment ? (
-        <CommentCard
-          ids={comment.ids}
-          rect={comment.rect}
-          bookId={book.id}
-          theme={theme}
-          onClose={() => setComment(null)}
-          onEdit={(id, patch) => { updateHighlight(book.id, id, patch); refreshAutoNote() }}
-          onRemove={(id) => {
-            removeHighlight(book.id, id)
-            refreshAutoNote()
-            setComment(null)
-          }}
+      <ReaderBottomBar
+        book={book}
+        hidden={bottomHudHidden}
+        page={page}
+        fraction={progress?.fraction ?? 0}
+        chapterTitle={currentChapterTitle}
+        minutesLeft={minutesLeft}
+        onJump={goToPosition}
+        onTurn={turn}
+        dimming={settings.dimming}
+        download={downloading ? { title: book.title, percent: syncPercent } : null}
+      />
+
+      {settings.showScrubber ? (
+        <ReaderScrubber
+          fraction={progress?.fraction ?? 0}
+          inputRef={scrubberRef}
+          scrubbing={scrubbing}
+          onScrubTo={scrubTo}
         />
       ) : null}
+
+      <ReaderOverlayLayer
+        book={book}
+        theme={theme}
+        settings={settings}
+        panel={panel}
+        onClosePanel={() => setPanel(null)}
+        onTocJump={(position, fragment) => {
+          if (isFixed && position.kind === 'fixed') fixedStage.current?.goTo(position)
+          else stage.current?.goTo(position, fragment)
+          setPanel(null)
+        }}
+        handle={handle}
+        fixed={isFixed}
+        list={list}
+        onJump={goToPosition}
+        onHighlightRemove={(id) => { removeHighlight(book.id, id); refreshAutoNote() }}
+        onHighlightComment={(id, commentText) => { updateHighlight(book.id, id, { comment: commentText }); refreshAutoNote() }}
+        speech={{
+          playing: readAloud.playing,
+          paused: readAloud.paused,
+          sentence: readAloud.sentences[readAloud.index]?.text ?? '',
+          index: readAloud.index,
+          total: readAloud.sentences.length,
+          rate: speechRate,
+          sleepMinutes: speechSleepMinutes,
+          onRate: setSpeechRate,
+          onSleep: setSpeechSleepMinutes,
+          onPlayPause: readAloud.playing && !readAloud.paused ? readAloud.pause : readAloud.play,
+          onStop: readAloud.stop,
+        }}
+        search={search}
+        start={linkedPosition ?? progress?.position ?? null}
+        selection={selection}
+        onSelectionHighlight={mark}
+        onSelectionComment={commentOnSelection}
+        onSelectionCopy={copySelection}
+        onSelectionTranslate={() => void translateSelection()}
+        lookup={lookup}
+        onCollectWord={(outcome) => void collectWord(outcome)}
+        onCloseLookup={() => setLookup(null)}
+        moreAt={moreAt}
+        onCloseMore={() => setMoreAt(null)}
+        moreItems={moreItems()}
+        comment={comment}
+        onCloseComment={() => setComment(null)}
+        onEditComment={(id, patch) => { updateHighlight(book.id, id, patch); refreshAutoNote() }}
+        onRemoveComment={(id) => {
+          removeHighlight(book.id, id)
+          refreshAutoNote()
+          setComment(null)
+        }}
+      />
     </div>
   )
 }

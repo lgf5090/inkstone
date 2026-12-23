@@ -39,6 +39,7 @@ export interface SearchPanelProps {
 export function SearchPanel({ search, start, onJump, unitLabel, fixedMode }: SearchPanelProps) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<PanelHit[] | null>(null)
+  const [failed, setFailed] = useState(false)
   const [index, setIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const runRef = useRef(0)
@@ -57,13 +58,22 @@ export function SearchPanel({ search, start, onJump, unitLabel, fixedMode }: Sea
     const token = ++runRef.current
     if (!search || !term.trim()) {
       setHits(null)
+      setFailed(false)
       return
     }
-    const found = await search(term)
-    if (token !== runRef.current) return
-    setHits(found)
-    setIndex(0)
-    if (found[0]) jumpTo(found[0])
+    setHits(null)
+    setFailed(false)
+    try {
+      const found = await search(term)
+      if (token !== runRef.current) return
+      setHits(found)
+      setIndex(0)
+      if (found[0]) jumpTo(found[0])
+    } catch (err) {
+      if (token !== runRef.current) return
+      setFailed(true)
+      console.warn('[reading] search failed', err)
+    }
   }, [jumpTo, search])
 
   const settledQuery = useDebounced(query, query ? DEBOUNCE.search : 0)
@@ -129,6 +139,10 @@ export function SearchPanel({ search, start, onJump, unitLabel, fixedMode }: Sea
           <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60">{t('reading.search_unavailable')}</p>
         ) : !query.trim() ? (
           <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60">{t('reading.search_hint')}</p>
+        ) : failed ? (
+          <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60" role="alert">{t('reading.search_failed')}</p>
+        ) : query.trim() && hits === null ? (
+          <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60" role="status">{t('reading.search_loading')}</p>
         ) : hits?.length === 0 ? (
           <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60">{t('reading.no_results')}</p>
         ) : (

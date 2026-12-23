@@ -14,6 +14,8 @@
  * batch, which is how they run today: a batch would serialize reads that have nothing to do with each
  * other.
  */
+import { LIMITS } from '@shared/constants'
+import { ApiError } from '../lib/errors'
 
 /**
  * The shelf rows, one per table, listing exactly the columns `shelf()` reads.
@@ -223,12 +225,22 @@ export interface ShelfGroupInput {
   updatedAt: number
 }
 
-export interface ShelfDeletedIds {
-  ids: string[]
+export interface ShelfDeletedId {
+  id: string
   updatedAt: number
 }
 
-/** Explicit deletions are data, never the absence of a row from a snapshot. */
+/**
+ * Explicit deletions are data, never the absence of a row from a snapshot.
+ *
+ * Each id travels with its own timestamp: a device that deleted a book last week and a highlight today
+ * must not report last week's book as deleted today, or another device that re-imported the same file
+ * (ids are derived from the file, so they collide) would see its newer copy wiped.
+ */
+export interface ShelfDeletedIds {
+  items: ShelfDeletedId[]
+}
+
 export interface ShelfDeletedInput {
   books: ShelfDeletedIds
   progress: ShelfDeletedIds
@@ -274,15 +286,30 @@ function versionKey(entity: ReaderSyncEntity, entityId: string): string {
 
 function emptyDeleted(): ShelfDeletedInput {
   return {
-    books: { ids: [], updatedAt: 0 },
-    progress: { ids: [], updatedAt: 0 },
-    highlights: { ids: [], updatedAt: 0 },
-    marks: { ids: [], updatedAt: 0 },
-    stats: { ids: [], updatedAt: 0 },
-    notes: { ids: [], updatedAt: 0 },
-    groups: { ids: [], updatedAt: 0 },
+    books: { items: [] },
+    progress: { items: [] },
+    highlights: { items: [] },
+    marks: { items: [] },
+    stats: { items: [] },
+    notes: { items: [] },
+    groups: { items: [] },
     vocabulary: null,
   }
+}
+
+/** Statements one push may generate; D1 caps statements per invocation, so an oversized merge is refused. */
+const MAX_MERGE_STATEMENTS = 900
+/** Bound parameters one lookup query may carry (D1 allows 100; leave room for the user id). */
+const LOOKUP_CHUNK = 80
+
+function* chunks<T>(items: readonly T[], size: number): Generator<T[]> {
+  for (let at = 0; at < items.length; at += size) yield items.slice(at, at + size)
+}
+
+function latestTimestamp(versions: ReadonlyMap<string, ReaderSyncVersionRow>): number {
+  let newest = 0
+  for (const row of versions.values()) newest = Math.max(newest, row.updated_at)
+  return newest
 }
 
 export class ReaderLibraryStore {
@@ -291,7 +318,53 @@ export class ReaderLibraryStore {
     readonly userId: string,
   ) {}
 
+  /**
+   * Which book each of the given child rows belongs to, looking only at rows this merge will touch.
+   *
+   * The old query loaded every highlight and mark of the account on every push, which grew with the
+   * shelf instead of with the change being pushed.
+   */
+  private async bookRefsFor(
+    table: 'reader_highlights' | 'reader_marks',
+    ids: readonly string[],
+    bookIds: readonly string[],
+  ): Promise<{ id: string; book_id: string }[]> {
+    const out: { id: string; book_id: string }[] = []
+    const byId = [...new Set(ids)]
+    for (const batch of chunks(byId, LOOKUP_CHUNK)) {
+      const marks = batch.map((_, index) => `?${index + 2}`).join(', ')
+      const found = await this.db.prepare(`SELECT id, book_id FROM ${table} WHERE user_id = ?1 AND id IN (${marks})`)
+        .bind(this.userId, ...batch).all<{ id: string; book_id: string }>()
+      out.push(...found.results)
+    }
+    const byBook = [...new Set(bookIds)]
+    for (const batch of chunks(byBook, LOOKUP_CHUNK)) {
+      const marks = batch.map((_, index) => `?${index + 2}`).join(', ')
+      const found = await this.db.prepare(`SELECT id, book_id FROM ${table} WHERE user_id = ?1 AND book_id IN (${marks})`)
+        .bind(this.userId, ...batch).all<{ id: string; book_id: string }>()
+      out.push(...found.results)
+    }
+    return out
+  }
+
   /** The whole shelf's reading state, rows only; the route decides the shape the device gets back. */
+  /**
+   * Forget deletions older than the retention window.
+   *
+   * A deletion record is only there to beat a stale copy on some device; after the window no device is
+   * expected to still carry the deleted row, and keeping it forever makes every shelf read and every
+   * push grow without bound. The window is measured from the newer of this shelf's clock and its own
+   * newest version, so a device with a lagging clock cannot cause records to be pruned early — and a
+   * shelf whose versions are dated in the past is not pruned at all.
+   */
+  async pruneTombstones(newestVersionAt: number): Promise<void> {
+    const cutoff = Math.min(Date.now(), newestVersionAt) - LIMITS.readerTombstoneRetentionMs
+    if (cutoff <= 0) return
+    await this.db.prepare(
+      'DELETE FROM reader_sync_versions WHERE user_id = ?1 AND deleted = 1 AND updated_at < ?2',
+    ).bind(this.userId, cutoff).run()
+  }
+
   async shelf(): Promise<ReaderShelfRows> {
     const [books, progress, highlights, marks, stats, notes, meta, groups, syncVersions] = await Promise.all([
       this.db.prepare(
@@ -356,6 +429,7 @@ export class ReaderLibraryStore {
    * and cover because their keys and contents belong to the previous format.
    */
   async merge(input: ShelfMergeInput): Promise<ShelfMergeResult> {
+    const deletedBookIds = input.deleted.books.items.map((one) => one.id)
     const [existing, versionRows, highlightRows, markRows, knowledgeIndex] = await Promise.all([
       this.db.prepare(
         'SELECT id, format, r2_key, has_blob, cover_key, cover_size, size FROM reader_books WHERE user_id = ?1',
@@ -363,10 +437,8 @@ export class ReaderLibraryStore {
       this.db.prepare(
         'SELECT entity, entity_id, book_id, updated_at, deleted FROM reader_sync_versions WHERE user_id = ?1',
       ).bind(this.userId).all<ReaderSyncVersionRow>(),
-      this.db.prepare('SELECT id, book_id FROM reader_highlights WHERE user_id = ?1').bind(this.userId)
-        .all<{ id: string; book_id: string }>(),
-      this.db.prepare('SELECT id, book_id FROM reader_marks WHERE user_id = ?1').bind(this.userId)
-        .all<{ id: string; book_id: string }>(),
+      this.bookRefsFor('reader_highlights', input.deleted.highlights.items.map((one) => one.id), deletedBookIds),
+      this.bookRefsFor('reader_marks', input.deleted.marks.items.map((one) => one.id), deletedBookIds),
       this.db.prepare(
         `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_reader_embeddings'`,
       ).first(),
@@ -374,8 +446,8 @@ export class ReaderLibraryStore {
 
     const books = new Map(existing.results.map((row) => [row.id, row]))
     const versions = new Map(versionRows.results.map((row) => [versionKey(row.entity, row.entity_id), row]))
-    const highlightBooks = new Map(highlightRows.results.map((row) => [row.id, row.book_id]))
-    const markBooks = new Map(markRows.results.map((row) => [row.id, row.book_id]))
+    const highlightBooks = new Map(highlightRows.map((row) => [row.id, row.book_id]))
+    const markBooks = new Map(markRows.map((row) => [row.id, row.book_id]))
     const statements: D1PreparedStatement[] = []
     const queueDeletion = (objectKey: string, bytes: number): void => {
       statements.push(this.db.prepare(
@@ -466,18 +538,18 @@ export class ReaderLibraryStore {
     }
 
     const deletedBooks = new Map<string, number>()
-    for (const id of input.deleted.books.ids) {
-      if (!writeDeleted('books', id, '', input.deleted.books.updatedAt, this.db.prepare(
+    for (const { id, updatedAt } of input.deleted.books.items) {
+      if (!writeDeleted('books', id, '', updatedAt, this.db.prepare(
         `DELETE FROM reader_books WHERE user_id = ?1 AND id = ?2
            AND ?3 > COALESCE((SELECT updated_at FROM reader_sync_versions
                                WHERE user_id = ?1 AND entity = 'books' AND entity_id = ?2), -1)`,
-      ).bind(this.userId, id, input.deleted.books.updatedAt))) continue
+      ).bind(this.userId, id, updatedAt))) continue
       const removed = books.get(id)
       if (removed) {
         queueDeletion(removed.r2_key, removed.size)
         if (removed.cover_key) queueDeletion(removed.cover_key, removed.cover_size)
       }
-      deletedBooks.set(id, input.deleted.books.updatedAt)
+      deletedBooks.set(id, updatedAt)
     }
 
     for (const row of input.progress) {
@@ -571,12 +643,11 @@ export class ReaderLibraryStore {
 
     for (const entity of DELETED_ENTITIES) {
       if (entity === 'books') continue
-      const deletion = input.deleted[entity]
-      for (const id of deletion.ids) {
+      for (const { id, updatedAt } of input.deleted[entity].items) {
         const bookId = entity === 'highlights' ? highlightBooks.get(id) ?? versions.get(versionKey(entity, id))?.book_id ?? ''
           : entity === 'marks' ? markBooks.get(id) ?? versions.get(versionKey(entity, id))?.book_id ?? ''
             : entity === 'groups' ? '' : id
-        writeDeleted(entity, id, bookId, deletion.updatedAt, deleteByEntity(entity, id, deletion.updatedAt))
+        writeDeleted(entity, id, bookId, updatedAt, deleteByEntity(entity, id, updatedAt))
       }
     }
 
@@ -603,7 +674,7 @@ export class ReaderLibraryStore {
         const updatedAt = Math.max(deletedAt, current?.updated_at ?? 0)
         if (!current || current.deleted !== 1 || updatedAt > current.updated_at) writeVersion(entity, bookId, bookId, updatedAt, true, true)
       }
-      for (const [entity, rows] of [['highlights', highlightRows.results], ['marks', markRows.results]] as const) {
+      for (const [entity, rows] of [['highlights', highlightRows], ['marks', markRows]] as const) {
         for (const row of rows) {
           if (row.book_id !== bookId) continue
           const current = versions.get(versionKey(entity, row.id))
@@ -628,7 +699,15 @@ export class ReaderLibraryStore {
       }
     }
 
+    if (statements.length > MAX_MERGE_STATEMENTS) {
+      throw ApiError.tooLarge('This shelf change needs more writes than one sync allows; split it and send again')
+    }
     if (statements.length) await this.db.batch(statements)
+    if (input.deleted.books.items.length || input.deleted.progress.items.length || input.deleted.highlights.items.length
+      || input.deleted.marks.items.length || input.deleted.stats.items.length || input.deleted.notes.items.length
+      || input.deleted.groups.items.length || input.deleted.vocabulary?.deleted) {
+      await this.pruneTombstones(latestTimestamp(versions))
+    }
     return { missingBlobs, missingCovers }
   }
 
@@ -702,7 +781,7 @@ export class ReaderLibraryStore {
    */
   async deleteBook(bookId: string, updatedAt = Date.now()): Promise<void> {
     const deleted = emptyDeleted()
-    deleted.books = { ids: [bookId], updatedAt }
+    deleted.books = { items: [{ id: bookId, updatedAt }] }
     await this.merge({
       books: [],
       progress: [],

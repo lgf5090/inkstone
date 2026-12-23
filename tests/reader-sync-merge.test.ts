@@ -1,10 +1,12 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { LIMITS } from '../src/shared/constants'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import {
   ReaderLibraryStore,
   type ShelfBookInput,
+  type ShelfDeletedIds,
   type ShelfDeletedInput,
   type ShelfHighlightInput,
   type ShelfMergeInput,
@@ -52,15 +54,19 @@ function highlight(overrides: Partial<ShelfHighlightInput> = {}): ShelfHighlight
   }
 }
 
+function deleted(ids: string[], updatedAt: number): ShelfDeletedIds {
+  return { items: ids.map((id) => ({ id, updatedAt })) }
+}
+
 function deletions(overrides: Partial<ShelfDeletedInput> = {}): ShelfDeletedInput {
   return {
-    books: { ids: [], updatedAt: 0 },
-    progress: { ids: [], updatedAt: 0 },
-    highlights: { ids: [], updatedAt: 0 },
-    marks: { ids: [], updatedAt: 0 },
-    stats: { ids: [], updatedAt: 0 },
-    notes: { ids: [], updatedAt: 0 },
-    groups: { ids: [], updatedAt: 0 },
+    books: { items: [] },
+    progress: { items: [] },
+    highlights: { items: [] },
+    marks: { items: [] },
+    stats: { items: [] },
+    notes: { items: [] },
+    groups: { items: [] },
     vocabulary: null,
     ...overrides,
   }
@@ -160,9 +166,9 @@ describe('reader snapshot merging', () => {
 
     await store.merge(snapshot({
       deleted: deletions({
-        books: { ids: ['book-1'], updatedAt: 1000 },
-        highlights: { ids: ['highlight-2'], updatedAt: 1000 },
-        groups: { ids: ['group-delete'], updatedAt: 1000 },
+        books: deleted(['book-1'], 1000),
+        highlights: deleted(['highlight-2'], 1000),
+        groups: deleted(['group-delete'], 1000),
       }),
     }))
 
@@ -182,12 +188,48 @@ describe('reader snapshot merging', () => {
       'stats:book-1', 'notes:book-1', 'highlights:highlight-2', 'groups:group-delete',
     ]) expect(tombstoned.has(key), key).toBe(true)
 
-    await store.merge(snapshot({ deleted: deletions({ highlights: { ids: ['highlight-1'], updatedAt: 999 } }) }))
+    await store.merge(snapshot({ deleted: deletions({ highlights: deleted(['highlight-1'], 999) }) }))
     expect((await store.shelf()).syncVersions.find((row) => row.entity === 'highlights' && row.entity_id === 'highlight-1')?.updated_at)
       .toBe(1000)
   })
 
-  it('preserves server blob facts for the same format and clears them when the format changes', async () => {
+  it('applies each tombstone with its own timestamp instead of one shared newest time', async () => {
+    await store.merge(snapshot({ books: [book({ updatedAt: 50 }), book({ id: 'book-2', updatedAt: 50, fallbackKey: `reader/${USER}/book-2.epub` })] }))
+    await store.merge(snapshot({
+      deleted: deletions({
+        books: { items: [{ id: 'book-1', updatedAt: 100 }, { id: 'book-2', updatedAt: 1000 }] },
+      }),
+    }))
+    const rows = await store.shelf()
+    expect(rows.books).toEqual([])
+    const versions = new Map(rows.syncVersions.map((row) => [row.entity_id, row.updated_at]))
+    expect(versions.get('book-1')).toBe(100)
+    expect(versions.get('book-2')).toBe(1000)
+
+    // Device B re-imports the file device A deleted long ago: it must survive the newer deletion of
+    // another book that travelled in the same push.
+    await store.merge(snapshot({ books: [book({ updatedAt: 500 })] }))
+    expect((await store.shelf()).books.map((row) => row.id)).toEqual(['book-1'])
+  })
+
+  it('refuses a push that would need more statements than one D1 batch allows', async () => {
+    const many = Array.from({ length: 500 }, (_, index) => highlight({ id: `h-${index}`, bookId: 'book-1', updatedAt: 200 }))
+    await expect(store.merge(snapshot({ highlights: many }))).rejects.toThrow(/more writes than one sync allows/)
+    expect((await store.shelf()).highlights).toEqual([])
+  })
+
+  it('prunes only deletion records older than the retention window and leaves live versions alone', async () => {
+    const now = Date.now()
+    const ancient = now - LIMITS.readerTombstoneRetentionMs - 1000
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'old-deleted', '', ?, 1)`).run(USER, ancient)
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'recent-deleted', '', ?, 1)`).run(USER, now - 1000)
+    sqlite.prepare(`INSERT INTO reader_sync_versions (user_id, entity, entity_id, book_id, updated_at, deleted) VALUES (?, 'books', 'old-live', '', ?, 0)`).run(USER, ancient)
+    await store.pruneTombstones(now)
+    const ids = sqlite.prepare('SELECT entity_id FROM reader_sync_versions ORDER BY entity_id').all().map((row) => (row as { entity_id: string }).entity_id)
+    expect(ids).toEqual(['old-live', 'recent-deleted'])
+  })
+
+it('preserves server blob facts for the same format and clears them when the format changes', async () => {
     await store.merge(snapshot({ books: [book({ wantsCover: true })] }))
     sqlite.prepare("UPDATE reader_books SET r2_key = ?, has_blob = 1, cover_key = ?, cover_size = 99 WHERE id = 'book-1'")
       .run(`reader/${USER}/book-1.epub`, `reader/${USER}/book-1.cover.png`)

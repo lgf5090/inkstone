@@ -1,3 +1,4 @@
+import { LIMITS } from '@shared/constants'
 import type { BookGroup } from './book-groups'
 import type {
   BookRecord,
@@ -75,23 +76,34 @@ export function clearTombstone(
   return { ...deletions, [entity]: deletions[entity].filter((one) => one.id !== id) }
 }
 
-/** The PUT route takes one timestamp per entity rather than one timestamp per tombstone. */
+/**
+ * The PUT route takes one timestamp per tombstone, plus the legacy per-entity summary.
+ *
+ * `updatedAt` is the newest deletion in the entity (what the previous wire format carried for all ids);
+ * `items` keeps each id's own time so an old deletion is never re-stamped as new when a later one on the
+ * same entity is pushed. `ids` stays as the plain id list older servers read.
+ */
 export function tombstonePayload(deletions: LibraryDeletions): {
-  books: { ids: string[]; updatedAt: number }
-  progress: { ids: string[]; updatedAt: number }
-  highlights: { ids: string[]; updatedAt: number }
-  marks: { ids: string[]; updatedAt: number }
-  stats: { ids: string[]; updatedAt: number }
-  notes: { ids: string[]; updatedAt: number }
-  groups: { ids: string[]; updatedAt: number }
+  books: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  progress: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  highlights: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  marks: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  stats: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  notes: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
+  groups: { ids: string[]; updatedAt: number; items: { id: string; updatedAt: number }[] }
   vocabulary: { deleted: boolean; updatedAt: number }
 } {
   const payload = {} as ReturnType<typeof tombstonePayload>
   for (const entity of LIBRARY_DELETION_ENTITIES) {
-    const rows = deletions[entity]
+    const latest = new Map<string, number>()
+    for (const one of deletions[entity]) {
+      latest.set(one.id, Math.max(latest.get(one.id) ?? 0, timestamp(one.updatedAt)))
+    }
+    const items = [...latest].map(([id, updatedAt]) => ({ id, updatedAt }))
     payload[entity] = {
-      ids: [...new Set(rows.map((one) => one.id))],
-      updatedAt: rows.reduce((latest, one) => Math.max(latest, timestamp(one.updatedAt)), 0),
+      ids: items.map((one) => one.id),
+      updatedAt: items.reduce((newest, one) => Math.max(newest, one.updatedAt), 0),
+      items,
     }
   }
   payload.vocabulary = deletions.vocabulary
@@ -101,6 +113,34 @@ export function tombstonePayload(deletions: LibraryDeletions): {
 }
 
 export type TombstonePayload = ReturnType<typeof tombstonePayload>
+
+/**
+ * A cheap summary of everything a push would send, used to skip a push that would change nothing.
+ *
+ * Every field a push carries contributes its id, version and user-visible payload; list order does not
+ * matter (parts are sorted), so a map rebuilt in a different order is not mistaken for a change.
+ */
+export function libraryFingerprint(data: LibraryData): string {
+  const parts: string[] = []
+  for (const book of data.books) parts.push(`b:${book.id}:${book.updatedAt}:${book.title}:${book.author}`)
+  for (const [id, one] of Object.entries(data.progress)) parts.push(`p:${id}:${one.updatedAt}:${one.fraction}:${one.finishedAt ?? ''}`)
+  for (const [bookId, rows] of Object.entries(data.highlights)) {
+    for (const one of rows) parts.push(`h:${bookId}:${one.id}:${one.updatedAt}:${one.color}:${one.comment}`)
+  }
+  for (const [bookId, rows] of Object.entries(data.marks)) {
+    for (const one of rows) parts.push(`m:${bookId}:${one.id}:${one.updatedAt}:${one.label}`)
+  }
+  for (const [id, one] of Object.entries(data.stats)) parts.push(`s:${id}:${one.updatedAt}:${one.seconds}`)
+  for (const [id, noteId] of Object.entries(data.notes.byBook)) parts.push(`n:${id}:${noteId}:${data.notes.updatedAt[id] ?? 0}`)
+  if (data.notes.vocabulary) parts.push(`v:${data.notes.vocabulary}:${data.notes.vocabularyUpdatedAt ?? 0}`)
+  for (const group of data.groups) parts.push(`g:${group.id}:${group.updatedAt}:${group.name}:${group.bookIds.join(',')}`)
+  for (const entity of LIBRARY_DELETION_ENTITIES) {
+    for (const one of data.deleted[entity]) parts.push(`d:${entity}:${one.id}:${one.updatedAt}`)
+  }
+  if (data.deleted.vocabulary) parts.push(`dv:${data.deleted.vocabulary.updatedAt}`)
+  if (data.settingsUpdatedAt) parts.push(`set:${data.settingsUpdatedAt}:${JSON.stringify(data.settings ?? {})}`)
+  return parts.sort().join('|')
+}
 
 /**
  * Merge a server shelf into the device's shelf.
@@ -238,7 +278,7 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
       if (kept.length) liveMarks[bookId] = kept
     }
 
-    return {
+    return pruneAgedTombstones({
       books: [...books.values()],
       progress,
       highlights: liveHighlights,
@@ -254,10 +294,10 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
       settings: settingsSource.settings,
       settingsUpdatedAt,
       deleted,
-    }
+    })
   }
 
-  return {
+  return pruneAgedTombstones({
     books: [...books.values()],
     progress,
     highlights,
@@ -273,6 +313,47 @@ export function mergeRemoteLibrary(local: LibraryData, remote: LibraryData): Lib
     settings: settingsSource.settings,
     settingsUpdatedAt,
     deleted,
+  })
+}
+
+/**
+ * Forget tombstones that are older than the retention window relative to the newest thing in the shelf.
+ *
+ * Tombstones exist only to beat a stale copy still held offline; past the window no device is expected
+ * to carry the deleted row, and keeping them forever makes every push and every pull grow. The window is
+ * measured from the shelf's own newest timestamp rather than the wall clock, so a device whose clock is
+ * behind prunes nothing.
+ */
+function pruneAgedTombstones(result: LibraryData): LibraryData {
+  let newest = 0
+  const note = (value: number | null | undefined): void => { newest = Math.max(newest, timestamp(value)) }
+  for (const book of result.books) note(book.updatedAt)
+  for (const one of Object.values(result.progress)) note(one.updatedAt)
+  for (const rows of Object.values(result.highlights)) for (const one of rows) note(one.updatedAt ?? one.createdAt)
+  for (const rows of Object.values(result.marks)) for (const one of rows) note(one.updatedAt ?? one.createdAt)
+  for (const one of Object.values(result.stats)) note(one.updatedAt)
+  for (const value of Object.values(result.notes.updatedAt)) note(value)
+  note(result.notes.vocabularyUpdatedAt)
+  for (const group of result.groups) note(group.updatedAt)
+  const deleted = result.deleted
+  for (const entity of LIBRARY_DELETION_ENTITIES) for (const one of deleted[entity]) note(one.updatedAt)
+  if (deleted.vocabulary) note(deleted.vocabulary.updatedAt)
+
+  const horizon = newest - LIMITS.readerTombstoneRetentionMs
+  if (horizon <= 0) return result
+  const keep = (rows: LibraryTombstone[]): LibraryTombstone[] => rows.filter((one) => one.updatedAt > horizon)
+  return {
+    ...result,
+    deleted: {
+      books: keep(deleted.books),
+      progress: keep(deleted.progress),
+      highlights: keep(deleted.highlights),
+      marks: keep(deleted.marks),
+      stats: keep(deleted.stats),
+      notes: keep(deleted.notes),
+      groups: keep(deleted.groups),
+      vocabulary: deleted.vocabulary && deleted.vocabulary.updatedAt > horizon ? deleted.vocabulary : null,
+    },
   }
 }
 

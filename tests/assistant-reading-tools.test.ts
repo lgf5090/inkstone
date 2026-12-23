@@ -87,7 +87,7 @@ const TOC = [
 
 /** One shelf, in the shape `PUT /library` validates into. */
 function shelf(over: Partial<ShelfMergeInput>): ShelfMergeInput {
-  const empty = { ids: [], updatedAt: 0 }
+  const empty = { items: [] }
   return {
     books: [],
     progress: [],

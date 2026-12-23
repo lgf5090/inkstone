@@ -22,24 +22,35 @@ export interface TocPanelProps {
   onJump: (position: BookPosition, fragment?: string) => void
 }
 
-export function TocPanel({ handle, onJump }: TocPanelProps) {
+export function TocPanel({ book, handle, onJump }: TocPanelProps) {
   const [query, setQuery] = useState('')
   const filter = useMemo(() => compileQuery(query), [query])
   const pinyinVersion = usePinyinVersion()
-  const entries = useMemo(() => {
-    if (!handle) return []
-    return handle.pkg.toc
-      .map((entry) => ({
-        label: entry.label,
-        level: entry.level,
-        slot: spineIndexFor(handle.pkg, stripFragment(entry.href)),
-        fragment: fragmentOf(entry.href),
-      }))
-      .filter((entry) => entry.slot >= 0)
-      .filter((entry) => queryKeeps(filter, entry.label))
-  }, [filter, handle, pinyinVersion])
+  // An EPUB's entries resolve against the open package (fragments and all); a PDF or comic has no
+  // package to ask, so its outline — imported into `book.toc` as fixed page positions — is the contents.
+  const rows = useMemo(() => {
+    const all: { label: string; level: number; marker: number; jump: () => void }[] = handle
+      ? handle.pkg.toc.flatMap((entry) => {
+          const slot = spineIndexFor(handle.pkg, stripFragment(entry.href))
+          if (slot < 0) return []
+          return [{
+            label: entry.label,
+            level: entry.level,
+            marker: slot + 1,
+            jump: () => onJump({ kind: 'epub', chapter: slot, offset: 0 }, fragmentOf(entry.href) || undefined),
+          }]
+        })
+      : book.toc.flatMap((entry) => {
+          const position = entry.position
+          return position?.kind === 'fixed'
+            ? [{ label: entry.label, level: entry.level, marker: position.page, jump: () => onJump(position) }]
+            : []
+        })
+    return all.filter((entry) => queryKeeps(filter, entry.label))
+  }, [book.toc, filter, handle, onJump, pinyinVersion])
 
-  if (!handle?.pkg.toc.length) {
+  const hasContents = handle ? handle.pkg.toc.length > 0 : book.toc.some((entry) => entry.position?.kind === 'fixed')
+  if (!hasContents) {
     return <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60">{t('reading.no_contents')}</p>
   }
 
@@ -56,15 +67,15 @@ export function TocPanel({ handle, onJump }: TocPanelProps) {
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        {entries.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="px-3 py-6 text-center text-[length:var(--text-12)] opacity-60">{t('reading.no_contents_match')}</p>
         ) : (
           <ul className="space-y-px">
-            {entries.map((entry, index) => (
-              <li key={`${entry.slot}-${entry.label}-${index}`}>
+            {rows.map((entry, index) => (
+              <li key={`${entry.marker}-${entry.label}-${index}`}>
                 <button
                   type="button"
-                  onClick={() => onJump({ kind: 'epub', chapter: entry.slot, offset: 0 }, entry.fragment || undefined)}
+                  onClick={entry.jump}
                   className="flex w-full items-start gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-12-5)] leading-snug hover:bg-[color-mix(in_oklab,currentColor_10%,transparent)]"
                   // The nav and NCX walkers descend to whatever depth the book nests, so TOC levels have
                   // no ceiling to clamp to; the `min-w-0` label absorbs the indent the way every other
@@ -72,7 +83,7 @@ export function TocPanel({ handle, onJump }: TocPanelProps) {
                   style={{ paddingLeft: treeIndent(entry.level) }}
                 >
                   <span className="min-w-0 flex-1">{entry.label}</span>
-                  <span className="shrink-0 text-[length:var(--text-10-5)] tabular opacity-50">{entry.slot + 1}</span>
+                  <span className="shrink-0 text-[length:var(--text-10-5)] tabular opacity-50">{entry.marker}</span>
                 </button>
               </li>
             ))}

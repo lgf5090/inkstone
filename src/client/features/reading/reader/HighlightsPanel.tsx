@@ -49,15 +49,16 @@ export function HighlightsPanel({ book, list, positionFor, onJump, onRemove, onC
                   >
                     {highlight.quote}
                   </button>
-                  {highlight.comment ? (
-                    <Textarea
-                      value={highlight.comment}
-                      onChange={(event) => onComment(highlight.id, event.target.value)}
-                      rows={2}
-                      aria-label={t('reading.comment_for_quote')}
-                      className="mt-1 w-full border-transparent bg-transparent px-1.5 py-1 text-[length:var(--text-11-5)] leading-snug opacity-80"
-                    />
-                  ) : null}
+                  {/* Every highlight can carry a note, not only the ones that already have one: a highlight made
+                  in one tap must be annotatable later from the list, or there is no way back to it. */}
+                  <Textarea
+                    value={highlight.comment}
+                    onChange={(event) => onComment(highlight.id, event.target.value)}
+                    placeholder={t('reading.add_comment')}
+                    rows={2}
+                    aria-label={t('reading.comment_for_quote')}
+                    className="mt-1 w-full border-transparent bg-transparent px-1.5 py-1 text-[length:var(--text-11-5)] leading-snug opacity-80"
+                  />
                 </span>
                 <Tooltip label={t('reading.delete_highlight')} side="left">
                   <IconButton label={t('reading.delete_highlight')} size="xs" onClick={() => onRemove(highlight.id)} className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100">

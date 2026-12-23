@@ -17,6 +17,7 @@ import type { HighlightColor } from '../types'
 import { isShelfViewMode, type ShelfViewMode } from '../shelf-view'
 import { READER_THEMES, type ReaderThemeName } from '../themes'
 import { useLibrary } from './library'
+import { t } from '../../../lib/i18n'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.reader.settings' : 'inkstone.reader.settings'
 const SETTINGS_SYNC_KEY = `${STORAGE_KEY}.updated-at`
@@ -248,10 +249,10 @@ function snapshot(state: ReaderSettingsState): ReaderSettings {
   return out as unknown as ReaderSettings
 }
 
-function writeStored(state: ReaderSettingsState): void {
+function writeStored(state: ReaderSettingsState, updatedAt: number = Date.now()): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot(state)))
-    localStorage.setItem(SETTINGS_SYNC_KEY, String(Date.now()))
+    localStorage.setItem(SETTINGS_SYNC_KEY, String(updatedAt))
   } catch {
     // Private mode and a full device both land here; the page still reads, it just forgets.
   }
@@ -304,7 +305,7 @@ export const useReaderSettings = create<ReaderSettingsState>((set, get) => {
     },
     async importFont(file) {
       if (!file.size || file.size > MAX_FONT_BYTES) {
-        throw new Error('A font file must be between 1 KB and 8 MB')
+        throw new Error(t('reading.font_size_invalid'))
       }
       const bytes = new Uint8Array(await file.arrayBuffer())
       const id = `font-${Date.now().toString(36)}`
@@ -322,7 +323,10 @@ export const useReaderSettings = create<ReaderSettingsState>((set, get) => {
     applyRemote(values, updatedAt) {
       if (updatedAt <= Number(localStorage.getItem(SETTINGS_SYNC_KEY) ?? 0)) return
       set({ ...sanitise(values), fontUrls: get().fontUrls })
-      localStorage.setItem(SETTINGS_SYNC_KEY, String(updatedAt))
+      // The remote value has to land in the same record `readStored()` reads on the next launch, with
+      // the remote timestamp kept as the sync watermark — otherwise a reload restores the old local
+      // record and its newer watermark makes the store refuse the remote copy forever.
+      writeStored(get(), updatedAt)
     },
     async removeFont(id) {
       // Evicting the imported bytes. The font is taken out of state below and the settings persisted with
@@ -352,7 +356,7 @@ async function bytesToDataUrl(bytes: Uint8Array, mime: string): Promise<string> 
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('The font could not be read'))
+    reader.onerror = () => reject(reader.error ?? new Error(t('reading.font_read_failed')))
     reader.readAsDataURL(blob)
   })
 }

@@ -39,9 +39,67 @@ describe('reader backup', () => {
     await db.prepare(`INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob) VALUES ('b1',?,'Book','','epub','b.epub','','',10,1,?,0,'[]',1,1,1)`).bind(USER, `reader/${USER}/b1.epub`).run()
     const text = await readBackupReader(db, USER)
     sqlite.exec('DELETE FROM reader_books')
-    const files = { get: async () => ({ size: 10 }) }
+    const files = { head: async () => ({ size: 10 }) }
     await applyBackupReader(env(files), USER, text!)
     expect(sqlite.prepare('SELECT has_blob, size FROM reader_books').get()).toEqual({ has_blob: 1, size: 10 })
+  })
+
+  it('checks stored objects with head alone and never reads their bodies', async () => {
+    await db.prepare(`INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob) VALUES ('b1',?,'Book','','epub','b.epub','','',10,1,?,0,'[]',1,1,1)`).bind(USER, `reader/${USER}/b1.epub`).run()
+    const text = await readBackupReader(db, USER)
+    sqlite.exec('DELETE FROM reader_books')
+    let headCalls = 0
+    let getCalls = 0
+    const files = {
+      head: async () => { headCalls++; return { size: 10 } },
+      get: async () => { getCalls++; return { size: 10 } },
+    }
+    await applyBackupReader(env(files), USER, text!)
+    expect({ headCalls, getCalls }).toEqual({ headCalls: 1, getCalls: 0 })
+  })
+
+  it('refuses a progress row whose position does not parse to a reader position', async () => {
+    await db.prepare(`INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob) VALUES ('b1',?,'Book','','epub','b.epub','','',10,1,?,0,'[]',1,1,1)`).bind(USER, `reader/${USER}/b1.epub`).run()
+    const text = await readBackupReader(db, USER)
+    const document = JSON.parse(text!)
+    document.progress = [{ book_id: 'b1', position: '{"kind":"epub"}', fraction: 0.5, updated_at: 2 }]
+    sqlite.exec('DELETE FROM reader_books')
+    await expect(applyBackupReader(env(), USER, JSON.stringify(document))).rejects.toThrow(/progress position/)
+    document.progress = [{ book_id: 'b1', position: 'null', fraction: 0.5, updated_at: 2 }]
+    await expect(applyBackupReader(env(), USER, JSON.stringify(document))).resolves.toMatchObject({ books: 1 })
+  })
+
+  it('refuses a book whose table of contents is not a JSON array', async () => {
+    await db.prepare(`INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob) VALUES ('b1',?,'Book','','epub','b.epub','','',10,1,?,0,'[]',1,1,1)`).bind(USER, `reader/${USER}/b1.epub`).run()
+    const text = await readBackupReader(db, USER)
+    const document = JSON.parse(text!)
+    document.books[0].toc = '{"not":"an array"}'
+    sqlite.exec('DELETE FROM reader_books')
+    await expect(applyBackupReader(env(), USER, JSON.stringify(document))).rejects.toThrow(/toc/)
+  })
+
+  it('restores a heavy shelf with more than five thousand version rows', async () => {
+    const versions = Array.from({ length: 5200 }, (_, index) => ({
+      entity: 'highlights', entity_id: `h-${index}`, book_id: 'b1', updated_at: 10 + index, deleted: 0,
+    }))
+    const document = JSON.stringify({
+      version: 1, exportedAt: new Date(0).toISOString(),
+      books: [], progress: [], highlights: [], marks: [], stats: [], notes: [], groups: [], versions, objects: [],
+    })
+    const result = await applyBackupReader(env(), USER, document)
+    expect(result).toEqual({ books: 0, missingObjects: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM reader_sync_versions').get()).toEqual({ count: 5200 })
+  })
+
+  it('names the oversized entity when a backup is beyond the row cap', async () => {
+    const versions = Array.from({ length: 50_001 }, (_, index) => ({
+      entity: 'highlights', entity_id: `h-${index}`, book_id: 'b1', updated_at: 1, deleted: 0,
+    }))
+    const document = JSON.stringify({
+      version: 1, exportedAt: new Date(0).toISOString(),
+      books: [], progress: [], highlights: [], marks: [], stats: [], notes: [], groups: [], versions, objects: [],
+    })
+    await expect(applyBackupReader(env(), USER, document)).rejects.toThrow(/versions/)
   })
 
   it('refuses an object key outside the restoring account', async () => {

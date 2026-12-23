@@ -19,9 +19,8 @@ import {
   useReaderSettings,
   type ReaderSettings,
 } from '../store/reader-settings'
-import { READER_THEMES, READER_THEME_ORDER, type ReaderThemeName } from '../themes'
+import { DEFAULT_HIGHLIGHT_PAINT, READER_THEMES, READER_THEME_ORDER, type ReaderThemeName } from '../themes'
 import { HIGHLIGHT_COLORS } from '../types'
-import { DEFAULT_HIGHLIGHT_PAINT } from '../themes'
 
 export function AppearancePanel() {
   const settings = useReaderSettings()

@@ -14,7 +14,7 @@
 import DOMPurify from 'dompurify'
 import type { ZipArchive } from './zip'
 import type { EpubPackage } from './epub-package'
-import { scopeCss } from './css-scope'
+import { scopeCss, splitDeclarations } from './css-scope'
 
 export interface ResourcePool {
   /** A loadable URL for a package member, minted once per path. */
@@ -100,6 +100,102 @@ function isExternalOrUnsafe(value: string): boolean {
   return EXTERNAL.test(value) || UNSAFE.test(value.trim())
 }
 
+const INLINE_URL = /url\(\s*(['"]?)([^'")]*?)\1\s*\)/gi
+const SAFE_INLINE_URL = /^(?:data|blob):/i
+const PROTOCOL_RELATIVE_OR_HTTP = /^(?:https?:)?\/\//i
+const ANY_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+const MAX_INLINE_Z_INDEX = 1000
+
+/** Every `url(...)` inside a style attribute's text, quotes removed. */
+function inlineStyleUrls(style: string): string[] {
+  return [...style.matchAll(INLINE_URL)].map((match) => (match[2] ?? '').trim())
+}
+
+/** A reference that names a member of the archive rather than a scheme, a fragment or an external host. */
+function isPackageRelative(raw: string): boolean {
+  if (!raw || raw.startsWith('#') || raw.startsWith('//')) return false
+  return !SAFE_INLINE_URL.test(raw) && !ANY_SCHEME.test(raw)
+}
+
+export interface InlineStyleOptions {
+  allowExternalImages: boolean
+  /** Blob URL already minted for a package-relative URL, or null when it cannot be loaded. */
+  urlFor: (raw: string) => string | null
+}
+
+/**
+ * Reduce an element's `style` attribute to declarations that cannot phone home or cover the reader.
+ *
+ * DOMPurify keeps `style`, so an EPUB can otherwise carry `background-image: url(https://…)` past the
+ * external-image switch, and `position: fixed; z-index: 99999` past the reader's own layering. A
+ * declaration that names a blocked URL is dropped whole rather than patched to `none`, so the rest of
+ * the shorthand (`no-repeat center/cover`) cannot keep painting something the author did not intend.
+ */
+export function sanitiseInlineStyle(style: string, options: InlineStyleOptions): string {
+  const kept: string[] = []
+  for (const declaration of splitDeclarations(style)) {
+    const colon = declaration.indexOf(':')
+    if (colon < 0) continue
+    const property = declaration.slice(0, colon).trim().toLowerCase()
+    const value = declaration.slice(colon + 1).trim()
+    if (!property || !value) continue
+    if (property === 'position' && /^(?:fixed|sticky)\b/i.test(value)) continue
+    if (property === 'z-index') {
+      const level = Number(value)
+      if (Number.isFinite(level) && level > MAX_INLINE_Z_INDEX) continue
+    }
+    let drop = false
+    const rewritten = value.replace(INLINE_URL, (whole, _quote: string, raw: string) => {
+      const url = raw.trim()
+      if (!url || url.startsWith('#') || SAFE_INLINE_URL.test(url)) return whole
+      if (PROTOCOL_RELATIVE_OR_HTTP.test(url)) {
+        if (!options.allowExternalImages) drop = true
+        return whole
+      }
+      if (ANY_SCHEME.test(url)) {
+        drop = true
+        return whole
+      }
+      const replacement = options.urlFor(url)
+      if (!replacement) {
+        drop = true
+        return whole
+      }
+      return `url("${replacement}")`
+    })
+    if (drop) continue
+    kept.push(`${property}: ${rewritten}`)
+  }
+  return kept.join('; ')
+}
+
+/** Prepare one element's inline style: mint blob URLs for in-archive references, then sanitise. */
+async function rewriteInlineStyle(
+  element: Element,
+  style: string,
+  baseDir: string,
+  pool: ResourcePool,
+  available: (path: string) => boolean,
+  allowExternalImages: boolean,
+): Promise<void> {
+  const local = new Map<string, string>()
+  for (const raw of inlineStyleUrls(style)) {
+    if (!isPackageRelative(raw)) continue
+    const target = joinPackagePath(baseDir, raw)
+    if (!available(target)) continue
+    try {
+      local.set(raw, await pool.urlFor(target))
+    } catch {
+      // A missing ornament: the declaration that named it is dropped below, never left as a live URL.
+    }
+  }
+  const cleaned = sanitiseInlineStyle(style, {
+    allowExternalImages,
+    urlFor: (raw) => local.get(raw) ?? null,
+  })
+  if (cleaned) element.setAttribute('style', cleaned)
+}
+
 /**
  * Point every in-archive reference at a blob URL.
  *
@@ -117,6 +213,14 @@ async function rewriteReferences(
   const pending: Promise<void>[] = []
   for (const element of Array.from(root.querySelectorAll<Element>('*'))) {
     const tag = element.tagName.toLowerCase()
+    // Legacy presentational attribute: paints a remote image with no CSS involved, and no book needs it
+    // when a stylesheet can say the same thing through the sanitised path below.
+    element.removeAttribute('background')
+    const style = element.getAttribute('style')
+    if (style !== null) {
+      element.removeAttribute('style')
+      pending.push(rewriteInlineStyle(element, style, baseDir, pool, available, allowExternalImages))
+    }
     for (const name of ['src', 'href', 'xlink:href', 'poster'] as const) {
       const value = element.getAttribute(name)
       if (!value) continue
@@ -151,7 +255,8 @@ async function rewriteReferences(
         // Cross-chapter navigation is the reader's job: the target rides along as data so the click
         // handler can resolve it to a position without the browser ever touching the address bar.
         element.setAttribute('data-reader-href', target)
-        const fragment = value.slice(value.indexOf('#') + 1)
+        const hash = value.indexOf('#')
+        const fragment = hash >= 0 ? value.slice(hash + 1) : ''
         if (fragment) element.setAttribute('data-reader-fragment', fragment)
         element.setAttribute('href', '#')
         continue

@@ -107,6 +107,10 @@ export function parseLibraryExport(raw: string): { data: LibraryData; rejected: 
       addedAt,
       updatedAt: nonNegative(value.updatedAt, addedAt),
       unitCount: Number(value.unitCount),
+      ...(Array.isArray(value.unitWeights) && value.unitWeights.length === Number(value.unitCount)
+        && value.unitWeights.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0)
+        ? { unitWeights: value.unitWeights as number[] }
+        : {}),
       coverPath: typeof value.coverPath === 'string' ? value.coverPath.slice(0, 500) : null,
       toc: parseToc(value.toc),
       localOnly: nonNegative(value.size) > LIMITS.readerBookMaxBytes,

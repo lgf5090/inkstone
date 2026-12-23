@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDeletions, mergeRemoteLibrary, tombstonePayload, type LibraryData } from '../src/client/features/reading/sync-merge'
+import { emptyDeletions, libraryFingerprint, mergeRemoteLibrary, tombstonePayload, type LibraryData } from '../src/client/features/reading/sync-merge'
 import type { BookRecord, Highlight } from '../src/client/features/reading/types'
 
 function book(id: string, updatedAt: number): BookRecord {
@@ -80,9 +80,68 @@ describe('mergeRemoteLibrary', () => {
     expect(mergeRemoteLibrary(remote, local).settings).toEqual({ fontSize: 24 })
   })
 
-  it('converts local tombstones to the server entity timestamp contract', () => {
+  it('fingerprints the shelf by content so an unchanged push is skipped and a single edit is not', () => {
+    const base = {
+      books: [{ id: 'b1', title: 'Book', author: '', updatedAt: 10 } as never],
+      progress: { b1: { bookId: 'b1', position: null, fraction: 0.2, updatedAt: 10, finishedAt: null } },
+      highlights: { b1: [{ id: 'h1', bookId: 'b1', color: 'yellow', comment: '', updatedAt: 10 } as never] },
+      marks: {},
+      stats: { b1: { bookId: 'b1', seconds: 30, days: {}, updatedAt: 10 } },
+      notes: { byBook: { b1: 'n1' }, updatedAt: { b1: 10 }, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: emptyDeletions(),
+      settings: {},
+      settingsUpdatedAt: 0,
+    }
+    expect(libraryFingerprint(base)).toBe(libraryFingerprint(structuredClone(base)))
+    // A map rebuilt in another key order is still the same shelf.
+    expect(libraryFingerprint({ ...base, notes: { ...base.notes, byBook: { b1: 'n1' }, updatedAt: { b1: 10 } } }))
+      .toBe(libraryFingerprint(base))
+
+    const edited = structuredClone(base)
+    edited.highlights.b1[0]!.comment = 'changed'
+    expect(libraryFingerprint(edited)).not.toBe(libraryFingerprint(base))
+    const timed = structuredClone(base)
+    timed.stats.b1.seconds = 45
+    expect(libraryFingerprint(timed)).not.toBe(libraryFingerprint(base))
+  })
+
+  it('forgets tombstones older than the retention window once the shelf has moved far past them', () => {
+    const day = 86_400_000
+    const local: LibraryData = {
+      books: [], progress: {}, highlights: {}, marks: {}, stats: {},
+      notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: { ...emptyDeletions(), highlights: [
+        { id: 'ancient', bookId: 'b1', updatedAt: 1 },
+        { id: 'recent', bookId: 'b1', updatedAt: 100 * day + 10 },
+      ] },
+    }
+    const remote: LibraryData = {
+      books: [],
+      progress: {},
+      highlights: { b1: [{ id: 'fresh', bookId: 'b1', chapter: 0, startOffset: 0, endOffset: 1, quote: 'x', prefix: '', suffix: '', color: 'yellow', comment: '', createdAt: 80 * day, updatedAt: 80 * day } as never] },
+      marks: {},
+      stats: {},
+      notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      groups: [],
+      deleted: emptyDeletions(),
+    }
+    const merged = mergeRemoteLibrary(local, remote)
+    expect(merged.deleted.highlights.map((one) => one.id)).toEqual(['recent'])
+  })
+
+it('sends each tombstone with its own timestamp, keeping the legacy summary for older servers', () => {
     const deleted = emptyDeletions()
-    deleted.highlights = [{ id: 'h1', bookId: 'b1', updatedAt: 10 }, { id: 'h2', bookId: 'b1', updatedAt: 20 }]
-    expect(tombstonePayload(deleted).highlights).toEqual({ ids: ['h1', 'h2'], updatedAt: 20 })
+    deleted.highlights = [
+      { id: 'h1', bookId: 'b1', updatedAt: 10 },
+      { id: 'h1', bookId: 'b1', updatedAt: 15 },
+      { id: 'h2', bookId: 'b1', updatedAt: 20 },
+    ]
+    expect(tombstonePayload(deleted).highlights).toEqual({
+      ids: ['h1', 'h2'],
+      updatedAt: 20,
+      items: [{ id: 'h1', updatedAt: 15 }, { id: 'h2', updatedAt: 20 }],
+    })
   })
 })

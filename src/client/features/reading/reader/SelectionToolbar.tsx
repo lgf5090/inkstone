@@ -43,7 +43,9 @@ export function SelectionToolbar({ selection, settings, onHighlight, onComment, 
   }, [selection])
 
   const colors = HIGHLIGHT_COLORS.slice(0, 4)
-  const rest = HIGHLIGHT_COLORS.slice(4)
+  // The overflow menu must not offer the colour the bar already leads with: with a red or purple
+  // default the same swatch would appear twice under the same accessible name.
+  const rest = HIGHLIGHT_COLORS.slice(4).filter((color) => color !== settings.defaultHighlightColor)
 
   return (
     <div

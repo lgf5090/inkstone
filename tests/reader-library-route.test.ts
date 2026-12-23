@@ -36,16 +36,32 @@ const buckets = new Map<string, Uint8Array>()
 // Real R2 keeps the content type a put declared and hands it back on get, so the double has to or a
 // route that reads it looks like a route that does not.
 const types = new Map<string, string>()
+const r2Calls = { get: 0, head: 0 }
 const r2 = {
+  async head(key: string) {
+    r2Calls.head += 1
+    const stored = buckets.get(key)
+    if (!stored) return null
+    return {
+      size: stored.byteLength,
+      etag: '"reader-object"',
+      httpMetadata: types.has(key) ? { contentType: types.get(key) } : undefined,
+    }
+  },
   async put(key: string, value: unknown, options?: { httpMetadata?: { contentType?: string } }) {
     const bytes = value instanceof ReadableStream
       ? new Uint8Array(await new Response(value).arrayBuffer())
-      : value instanceof ArrayBuffer ? new Uint8Array(value) : new TextEncoder().encode(String(value))
+      : value instanceof ArrayBuffer
+        ? new Uint8Array(value)
+        : ArrayBuffer.isView(value)
+          ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+          : new TextEncoder().encode(String(value))
     buckets.set(key, bytes)
     if (options?.httpMetadata?.contentType) types.set(key, options.httpMetadata.contentType)
     return { key }
   },
   async get(key: string, options?: { range?: { offset: number; length: number } }): Promise<FakeObject | null> {
+    r2Calls.get += 1
     const stored = buckets.get(key)
     if (!stored) return null
     const bytes = options?.range ? stored.subarray(options.range.offset, options.range.offset + options.range.length) : stored
@@ -122,6 +138,8 @@ beforeEach(async () => {
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
   buckets.clear()
+  r2Calls.get = 0
+  r2Calls.head = 0
   mocks.userId = ALICE
 })
 
@@ -345,14 +363,37 @@ describe('versioned merge validation', () => {
     }
   })
 
+  it('rejects an invalid finishedAt timestamp', async () => {
+    for (const finishedAt of ['yesterday', -1, {}]) {
+      const progress = { 'book-1': { ...library().progress['book-1'], finishedAt } }
+      expect((await send('PUT', '/library', { library: library({ progress }) })).status, JSON.stringify(finishedAt)).toBe(400)
+    }
+    const progress = { 'book-1': { ...library().progress['book-1'], finishedAt: 2500.9 } }
+    expect((await send('PUT', '/library', { library: library({ progress }) })).status).toBe(200)
+  })
+
   it('does not let a group point at a tombstoned book', async () => {
     await send('PUT', '/library', { library: library() })
     const deleted = library().deleted as Record<string, unknown>
     await send('PUT', '/library', {
       library: library({ books: [], deleted: { ...deleted, books: { ids: ['book-1'], updatedAt: 3000 } } }),
     })
+    // Row references must name a live or newly-pushed book, not the tombstoned one.
     expect((await send('PUT', '/library', {
-      library: library({ books: [], groups: [shelfGroup({ updatedAt: 4000 })] }),
+      library: library({
+        books: [],
+        progress: { 'book-1': { bookId: 'book-1', position: { kind: 'epub', chapter: 0, offset: 0 }, fraction: 0.1, updatedAt: 6000, finishedAt: null } },
+        highlights: {}, marks: {}, stats: {},
+        notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+        deleted,
+      }),
+    })).status).toBe(400)
+    expect((await send('PUT', '/library', {
+      library: library({
+        books: [], groups: [shelfGroup({ updatedAt: 4000 })],
+        progress: {}, highlights: {}, marks: {}, stats: {},
+        notes: { byBook: {}, updatedAt: {}, vocabulary: null, vocabularyUpdatedAt: null },
+      }),
     })).status).toBe(200)
     const listed = await (await send('GET', '/library')).json() as { library: any }
     expect(listed.library.groups[0].bookIds).toEqual([])
@@ -374,15 +415,21 @@ describe('the book bytes', () => {
   it('supports byte ranges and conditional downloads', async () => {
     await send('PUT', '/library', { library: library() })
     await send('PUT', '/books/book-1/blob', undefined, BOOK_BYTES)
+    r2Calls.get = 0
+    r2Calls.head = 0
     const ranged = await app.request('/api/reader/books/book-1/blob', { headers: { Range: 'bytes=1-3' } }, env())
     expect(ranged.status).toBe(206)
     expect(ranged.headers.get('content-range')).toBe('bytes 1-3/7')
     expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(BOOK_BYTES.subarray(1, 4))
+    // Metadata comes from one head; the body from one ranged get — the whole object is never read.
+    expect(r2Calls).toEqual({ head: 1, get: 1 })
     const etag = ranged.headers.get('etag')!
     const cached = await app.request('/api/reader/books/book-1/blob', { headers: { 'If-None-Match': etag } }, env())
     expect(cached.status).toBe(304)
+    r2Calls.get = 0
     const invalid = await app.request('/api/reader/books/book-1/blob', { headers: { Range: 'bytes=99-100' } }, env())
     expect(invalid.status).toBe(416)
+    expect(r2Calls.get).toBe(0)
   })
 
   it('streams a declared upload into R2 without buffering it in the route', async () => {
@@ -683,5 +730,94 @@ describe('the groupings on the shelf', () => {
     await send('PUT', '/library', { library: library() })
     const listed = await (await send('GET', '/library')).json() as { library: any }
     expect(listed.library.groups).toEqual([])
+  })
+
+  it('degrades a stored row with unparseable toc or metadata instead of failing the whole shelf', async () => {
+    await send('PUT', '/library', { library: library() })
+    sqlite.prepare("UPDATE reader_books SET toc = '{bad', metadata = 'nope' WHERE id = 'book-1'").run()
+    const response = await send('GET', '/library')
+    expect(response.status).toBe(200)
+    const listed = await response.json() as { library: any }
+    expect(listed.library.books[0].toc).toEqual([])
+    expect(listed.library.books[0].metadata).toEqual({})
+  })
+})
+
+describe('reader upload quota accounting', () => {
+  const insertBook = sqliteStatementForBook()
+
+  function sqliteStatementForBook() {
+    return (id: string) => sqlite.prepare(
+      `INSERT INTO reader_books (id,user_id,title,author,format,filename,language,publisher,size,unit_count,r2_key,has_cover,toc,added_at,updated_at,has_blob)
+       VALUES (?, ?, 'B', '', 'epub', ?, '', '', 0, 1, ?, 0, '[]', 1, 1, 0)`,
+    ).run(id, ALICE, `${id}.epub`, `reader/${ALICE}/${id}.epub`)
+  }
+
+  it('releases the upload reservation even when recording the stored blob fails', async () => {
+    await send('PUT', '/library', { library: library() })
+    buckets.clear()
+    sqlite.exec(`CREATE TRIGGER fail_mark BEFORE UPDATE OF r2_key ON reader_books BEGIN SELECT RAISE(ABORT, 'boom'); END;`)
+    const failed = await send('PUT', '/books/book-1/blob', undefined, BOOK_BYTES)
+    expect(failed.status).toBeGreaterThanOrEqual(500)
+    const reservations = sqlite.prepare('SELECT COUNT(*) AS count FROM reader_upload_reservations').get() as { count: number }
+    expect(reservations.count).toBe(0)
+  })
+
+  it('refuses a chunked body that crosses the book ceiling as soon as it does', async () => {
+    await send('PUT', '/library', { library: library() })
+    buckets.clear()
+    const chunk = new Uint8Array(1024 * 1024)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 0) {
+          controller.enqueue(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))
+          sent += 1
+          return
+        }
+        if (sent > 45) {
+          controller.close()
+          return
+        }
+        sent += 1
+        controller.enqueue(chunk)
+      },
+    })
+    const response = await app.request('/api/reader/books/book-1/blob', {
+      method: 'PUT', body, duplex: 'half',
+    } as RequestInit, env())
+    expect(response.status).toBe(413)
+    expect(buckets.size).toBe(0)
+    const reservations = sqlite.prepare('SELECT COUNT(*) AS count FROM reader_upload_reservations').get() as { count: number }
+    expect(reservations.count).toBe(0)
+  })
+
+  it('counts books already on the server toward the shelf cap when a snapshot arrives', async () => {
+    for (let index = 0; index < LIMITS.readerBooksMaxPerUser; index++) insertBook(`old-${index}`)
+    const extra = await send('PUT', '/library', { library: library({ progress: {}, highlights: {}, marks: {}, stats: {}, notes: {} }) })
+    expect(extra.status).toBe(400)
+    // Removing one of the stored books in the same snapshot makes room for the new one.
+    const replaced = await send('PUT', '/library', {
+      library: library({
+        progress: {}, highlights: {}, marks: {}, stats: {}, notes: {},
+        deleted: {
+          books: { ids: ['old-0'], updatedAt: 5000 },
+          progress: { ids: [], updatedAt: 0 }, highlights: { ids: [], updatedAt: 0 }, marks: { ids: [], updatedAt: 0 },
+          stats: { ids: [], updatedAt: 0 }, notes: { ids: [], updatedAt: 0 }, groups: { ids: [], updatedAt: 0 },
+          vocabulary: { deleted: false, updatedAt: 0 },
+        },
+      }),
+    })
+    expect(replaced.status).toBe(200)
+  })
+
+  it('drops upload reservations left behind by uploads that never finished', async () => {
+    sqlite.prepare('INSERT INTO reader_upload_reservations (user_id, id, bytes, created_at) VALUES (?, ?, ?, ?)')
+      .run(ALICE, 'abandoned', 123, Date.now() - 2 * 60 * 60 * 1000)
+    sqlite.prepare('INSERT INTO reader_upload_reservations (user_id, id, bytes, created_at) VALUES (?, ?, ?, ?)')
+      .run(ALICE, 'in-flight', 456, Date.now())
+    expect((await send('GET', '/library')).status).toBe(200)
+    const ids = sqlite.prepare('SELECT id FROM reader_upload_reservations ORDER BY id').all().map((row) => (row as { id: string }).id)
+    expect(ids).toEqual(['in-flight'])
   })
 })

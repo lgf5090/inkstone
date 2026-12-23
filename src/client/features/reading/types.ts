@@ -25,6 +25,11 @@ export interface BookRecord {
   updatedAt?: number
   /** Number of spine items or pages; the denominator of every progress figure the shelf shows. */
   unitCount: number
+  /**
+   * Prose length of each unit, used to weight progress when chapters differ in size. Older imports
+   * have none, in which case every unit counts equally.
+   */
+  unitWeights?: number[]
   /** Package path of the cover inside the archive, when the format carries one. */
   coverPath: string | null
   /**

@@ -429,10 +429,6 @@
     min-width: 44px;
     height: 44px;
   }
-
-  .reader-hud button {
-    min-height: 40px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
