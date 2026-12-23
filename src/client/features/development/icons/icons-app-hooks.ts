@@ -209,7 +209,7 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
     }
   }, [browserAbort, refresh, refreshJobs, setConvertProgress, setConverting, toast])
 
-  const uploadFiles = useCallback(async (files: FileList | File[], collectionId?: string) => {
+  const uploadFiles = useCallback(async (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void) => {
     const list = Array.from(files)
     const target = collectionId || browseCollections[0]
     let done = 0
@@ -223,6 +223,7 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
         failed += 1
         toast({ title: `${file.name}: ${message(cause)}`, tone: 'danger' })
       }
+      onProgress?.(done + failed, list.length)
     }
     setUploadOpen(false)
     await refresh()

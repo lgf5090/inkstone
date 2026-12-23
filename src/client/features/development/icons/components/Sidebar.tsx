@@ -21,6 +21,7 @@ import { treeIndent } from '../../../../lib/tree/indent'
 import type { BrowseState, IconStyleFilter } from '../lib/browse'
 
 const GROUP_KEY = 'inkstone.icons.groups.v1'
+const EXPANDED_KEY = 'inkstone.icons.expanded-tags.v1'
 
 interface GroupState {
   views: boolean
@@ -39,6 +40,17 @@ function readGroups(): GroupState {
     return raw ? { ...DEFAULT_GROUPS, ...JSON.parse(raw) as Partial<GroupState> } : DEFAULT_GROUPS
   } catch {
     return DEFAULT_GROUPS
+  }
+}
+
+function readExpandedTags(): Set<string> {
+  if (typeof window === 'undefined') return new Set()
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : [])
+  } catch {
+    return new Set()
   }
 }
 
@@ -158,7 +170,7 @@ export interface SidebarProps {
  */
 export function Sidebar({ bootstrap, state, onChange, onManageCollections, onNewCollection, onManageTags, onStats, embedded }: SidebarProps) {
   const [groups, setGroups] = useState<GroupState>(readGroups)
-  const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set())
+  const [expandedTags, setExpandedTags] = useState<Set<string>>(readExpandedTags)
 
   useEffect(() => {
     try {
@@ -167,6 +179,14 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onNew
       // Ignored: folding state is a convenience.
     }
   }, [groups])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expandedTags]))
+    } catch {
+      void 0
+    }
+  }, [expandedTags])
 
   const counts = bootstrap.counts
   const toggleGroup = (key: keyof GroupState): void => setGroups((current) => ({ ...current, [key]: !current[key] }))
@@ -236,7 +256,7 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onNew
   }
 
   const recentCollections = useMemo(
-    () => bootstrap.collections.toSorted((a, b) => b.createdAt - a.createdAt).slice(0, 5),
+    () => [...bootstrap.collections].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5),
     [bootstrap.collections],
   )
 

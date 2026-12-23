@@ -273,7 +273,7 @@ export function Toolbar({
           </Tooltip>
           <Tooltip label={t('development.icons.toolbar.refresh')}>
             <IconButton label={t('development.icons.toolbar.refresh')} size="sm" className="h-7 w-7" onClick={onRefresh}>
-              <RefreshCw size={13} className={cn(loading && 'animate-spin')} />
+              <RefreshCw size={13} className={cn(loading && 'animate-spin motion-reduce:animate-none')} />
             </IconButton>
           </Tooltip>
           <Tooltip label={t('development.icons.toolbar.settings')}>

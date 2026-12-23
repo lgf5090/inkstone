@@ -35,11 +35,13 @@ const JOB_STATUS_KEYS: Record<IconJob['status'], string> = {
 export interface UploadDialogProps {
   open: boolean
   onClose: () => void
-  onFiles: (files: FileList | File[], collectionId?: string) => Promise<void>
+  onFiles: (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void) => Promise<void>
   collections: IconCollection[]
   collectionId: string
   onCollection: (id: string) => void
 }
+
+const UPLOAD_ACCEPTED = ['.svg', '.png', '.jpg', '.jpeg', '.webp']
 
 function mergeFiles(current: File[], incoming: File[]): File[] {
   const seen = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`))
@@ -58,6 +60,14 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [error, setError] = useState('')
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const addFiles = (incoming: File[]): void => {
+    const accepted = incoming.filter((file) => UPLOAD_ACCEPTED.some((ext) => file.name.toLowerCase().endsWith(ext)))
+    const skipped = incoming.length - accepted.length
+    setError(skipped ? t('development.icons.upload.invalid_types', { count: skipped }) : '')
+    setFiles((current) => mergeFiles(current, accepted))
+  }
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.upload.title')} width={520}>
       <div className="space-y-3">
@@ -65,17 +75,26 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
           className={cn('flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--r-md)] border border-dashed p-4 text-center text-[length:var(--text-12)] text-[var(--text-secondary)]', dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-default)] hover:border-[var(--border-strong)]')}
           onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
           onDragLeave={() => setDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); setFiles((current) => mergeFiles(current, Array.from(event.dataTransfer.files))) }}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); addFiles(Array.from(event.dataTransfer.files)) }}
         >
           <Upload size={20} />
           <span>{t('development.icons.upload.drop')}</span>
-          <input type="file" multiple accept=".svg,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={(event) => setFiles((current) => mergeFiles(current, Array.from(event.target.files ?? [])))} />
+          <input type="file" multiple accept=".svg,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
         </label>
         <SelectMenu label={t('development.icons.upload.prefix')} value={collectionId} onChange={onCollection} options={[{ value: '', label: t('development.icons.sidebar.uncategorized') }, ...collections.map((item) => ({ value: item.id, label: item.name }))]} />
-        {files.length > 0 && <div className="max-h-32 overflow-auto text-[length:var(--text-11)] text-[var(--text-secondary)]">{files.map((file) => <div key={`${file.name}-${file.size}`} className="truncate">{file.name}</div>)}</div>}
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        {files.length > 0 && <div className="max-h-32 overflow-auto text-[length:var(--text-11)] text-[var(--text-secondary)]">{files.map((file, index) => <div key={`${file.name}-${file.size}-${index}`} className="truncate">{file.name}</div>)}</div>}
+        {progress && (
+          <div className="space-y-1">
+            <div className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{progress.done} / {progress.total}</div>
+            <div role="progressbar" aria-label={t('development.icons.upload.start')} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-valuetext={`${progress.done} / ${progress.total}`} className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+              <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} />
+            </div>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.upload.cancel')}</Button>
-          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); void onFiles(files, collectionId || undefined).finally(() => { setBusy(false); setFiles([]) }) }}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.upload.start')}</Button>
+          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); setError(''); setProgress({ done: 0, total: files.length }); void onFiles(files, collectionId || undefined, (done, total) => setProgress({ done, total })).finally(() => { setBusy(false); setFiles([]); setProgress(null) }) }}>{busy ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : null}{t('development.icons.upload.start')}</Button>
         </div>
       </div>
     </Modal>
@@ -99,21 +118,23 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
   useEffect(() => { setDraft(settings); setError('') }, [settings])
   useEffect(() => { setDraftLimits(limits) }, [limits])
   if (!draft) return null
-  const parsePositive = (raw: string): number => {
-    const value = Math.trunc(Number(raw))
-    return Number.isFinite(value) && value >= 1 ? value : 1
+  const parseValue = (raw: string, unit: 'MB' | 'px' | ''): number => {
+    const number = Number(raw)
+    if (!Number.isFinite(number) || number <= 0) return 1
+    return unit === 'MB' ? Math.max(1, Math.round(number * 1024 * 1024)) : Math.max(1, Math.trunc(number))
   }
-  const field = (label: string, key: keyof IconSettings) => (
+  const displayValue = (value: number, unit: 'MB' | 'px' | ''): string => unit === 'MB' ? String(Number((value / 1024 / 1024).toFixed(2))) : String(value)
+  const field = (label: string, key: keyof IconSettings, unit: 'MB' | 'px' | '') => (
     <label className="flex items-center justify-between gap-3 text-[length:var(--text-12)]">
-      <span className="text-[var(--text-secondary)]">{label}</span>
-      <Input value={String(draft[key])} onChange={(event) => setDraft({ ...draft, [key]: parsePositive(event.target.value) })} type="number" min={1} aria-label={label} className="w-32" />
+      <span className="text-[var(--text-secondary)]">{label}{unit ? ` (${unit})` : ''}</span>
+      <Input value={displayValue(draft[key], unit)} onChange={(event) => setDraft({ ...draft, [key]: parseValue(event.target.value, unit) })} type="number" min={0.01} step={unit === 'MB' ? 0.1 : 1} aria-label={`${label}${unit ? ` (${unit})` : ''}`} className="w-32" />
     </label>
   )
-  const limitField = (label: string, key: keyof IconLimits) => (
+  const limitField = (label: string, key: keyof IconLimits, unit: 'MB' | 'px' | '') => (
     <label className="flex items-center justify-between gap-3 text-[length:var(--text-12)]">
-      <span className="text-[var(--text-secondary)]">{label}</span>
+      <span className="text-[var(--text-secondary)]">{label}{unit ? ` (${unit})` : ''}</span>
       {draftLimits && (
-        <Input value={String(draftLimits[key])} onChange={(event) => setDraftLimits({ ...draftLimits, [key]: parsePositive(event.target.value) })} type="number" min={1} aria-label={label} className="w-32" />
+        <Input value={displayValue(draftLimits[key], unit)} onChange={(event) => setDraftLimits({ ...draftLimits, [key]: parseValue(event.target.value, unit) })} type="number" min={0.01} step={unit === 'MB' ? 0.1 : 1} aria-label={`${label}${unit ? ` (${unit})` : ''}`} className="w-32" />
       )}
     </label>
   )
@@ -150,18 +171,18 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
               <span>{t('development.icons.settings.usage')}</span>
               <span className={usage.overQuota ? 'text-[var(--danger)]' : ''}>{formatBytes(usage.usedBytes)} / {formatBytes(usage.quotaBytes)} ({percent}%)</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+            <div role="progressbar" aria-label={t('development.icons.settings.usage')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${percent}%`} className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
               <div className={cn('h-full rounded-full', usage.overQuota ? 'bg-[var(--danger)]' : 'bg-[var(--accent)]')} style={{ width: `${percent}%` }} />
             </div>
           </div>
         )}
-        {field(t('development.icons.settings.quota'), 'quotaBytes')}
-        {field(t('development.icons.settings.max_svg'), 'maxSvgBytes')}
-        {field(t('development.icons.settings.max_raster'), 'maxRasterBytes')}
-        {field(t('development.icons.settings.max_dimension'), 'maxDimension')}
-        {field(t('development.icons.settings.batch_limit'), 'batchLimit')}
-        {field(t('development.icons.settings.zip_limit'), 'zipLimitBytes')}
-        {field(t('development.icons.settings.zip_entries'), 'zipLimitEntries')}
+        {field(t('development.icons.settings.quota'), 'quotaBytes', 'MB')}
+        {field(t('development.icons.settings.max_svg'), 'maxSvgBytes', 'MB')}
+        {field(t('development.icons.settings.max_raster'), 'maxRasterBytes', 'MB')}
+        {field(t('development.icons.settings.max_dimension'), 'maxDimension', 'px')}
+        {field(t('development.icons.settings.batch_limit'), 'batchLimit', '')}
+        {field(t('development.icons.settings.zip_limit'), 'zipLimitBytes', 'MB')}
+        {field(t('development.icons.settings.zip_entries'), 'zipLimitEntries', '')}
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
@@ -171,13 +192,13 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
           <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
             <div className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">{t('development.icons.settings.owner_title')}</div>
             <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.icons.settings.owner_hint')}</p>
-            {limitField(t('development.icons.settings.quota'), 'hardQuotaBytes')}
-            {limitField(t('development.icons.settings.max_svg'), 'hardMaxSvgBytes')}
-            {limitField(t('development.icons.settings.max_raster'), 'hardMaxRasterBytes')}
-            {limitField(t('development.icons.settings.max_dimension'), 'hardMaxDimension')}
-            {limitField(t('development.icons.settings.batch_limit'), 'hardBatchLimit')}
-            {limitField(t('development.icons.settings.zip_limit'), 'hardZipLimitBytes')}
-            {limitField(t('development.icons.settings.zip_entries'), 'hardZipLimitEntries')}
+            {limitField(t('development.icons.settings.quota'), 'hardQuotaBytes', 'MB')}
+            {limitField(t('development.icons.settings.max_svg'), 'hardMaxSvgBytes', 'MB')}
+            {limitField(t('development.icons.settings.max_raster'), 'hardMaxRasterBytes', 'MB')}
+            {limitField(t('development.icons.settings.max_dimension'), 'hardMaxDimension', 'px')}
+            {limitField(t('development.icons.settings.batch_limit'), 'hardBatchLimit', '')}
+            {limitField(t('development.icons.settings.zip_limit'), 'hardZipLimitBytes', 'MB')}
+            {limitField(t('development.icons.settings.zip_entries'), 'hardZipLimitEntries', '')}
             <div className="flex justify-end">
               <Button size="sm" disabled={saving} onClick={() => void saveLimits()}>{t('development.icons.settings.save_global')}</Button>
             </div>
@@ -198,6 +219,8 @@ export function CollectionManager({ open, onClose, collections, onChanged, notif
 }) {
   const [name, setName] = useState('')
   const [edits, setEdits] = useState<Record<string, string>>({})
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [metaEdits, setMetaEdits] = useState<Record<string, { description: string; license: string; homepage: string; sortOrder: string }>>({})
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (open && startCreating) nameRef.current?.focus()
@@ -216,12 +239,25 @@ export function CollectionManager({ open, onClose, collections, onChanged, notif
       report(cause)
     }
   }
+  const metaFor = (collection: IconCollection) => metaEdits[collection.id] ?? { description: collection.description ?? '', license: collection.license ?? '', homepage: collection.homepage ?? '', sortOrder: String(collection.sortOrder ?? 0) }
+  const setMeta = (collection: IconCollection, patch: Partial<{ description: string; license: string; homepage: string; sortOrder: string }>): void => {
+    setMetaEdits((current) => ({ ...current, [collection.id]: { ...metaFor(collection), ...patch } }))
+  }
   const save = async (collection: IconCollection): Promise<void> => {
     const next = (edits[collection.id] ?? collection.name).trim()
-    if (!next || next === collection.name) return
+    const meta = metaEdits[collection.id]
+    if (!next || (!meta && next === collection.name)) return
     try {
-      await updateCollection(collection.id, { name: next })
+      const patch: Record<string, unknown> = { name: next }
+      if (meta) {
+        patch.description = meta.description.trim()
+        patch.license = meta.license.trim()
+        patch.homepage = meta.homepage.trim()
+        patch.sortOrder = Number.isFinite(Number(meta.sortOrder)) ? Math.trunc(Number(meta.sortOrder)) : 0
+      }
+      await updateCollection(collection.id, patch)
       setEdits((current) => { const copy = { ...current }; delete copy[collection.id]; return copy })
+      setMetaEdits((current) => { const copy = { ...current }; delete copy[collection.id]; return copy })
       await onChanged()
       notify({ title: t('development.icons.collection.updated'), tone: 'success' })
     } catch (cause) {
@@ -247,11 +283,22 @@ export function CollectionManager({ open, onClose, collections, onChanged, notif
         </div>
         <div className="max-h-80 space-y-1 overflow-auto">
           {collections.map((collection) => (
-            <div key={collection.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1">
-              <Input value={edits[collection.id] ?? collection.name} onChange={(event) => setEdits((current) => ({ ...current, [collection.id]: event.target.value }))} aria-label={t('development.icons.collection.name')} />
-              <span className="shrink-0 text-[length:var(--text-10)] text-[var(--text-tertiary)]">{collection.count ?? 0}</span>
-              <Button size="sm" variant="secondary" onClick={() => void save(collection)}>{t('development.icons.common.save')}</Button>
-              <IconButton label={t('development.icons.common.delete')} size="sm" onClick={() => void remove(collection)}><Trash2 size={12} /></IconButton>
+            <div key={collection.id} className="space-y-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1">
+              <div className="flex items-center gap-2">
+                <Input value={edits[collection.id] ?? collection.name} onChange={(event) => setEdits((current) => ({ ...current, [collection.id]: event.target.value }))} aria-label={t('development.icons.collection.name')} />
+                <span className="shrink-0 text-[length:var(--text-10)] text-[var(--text-tertiary)]">{collection.count ?? 0}</span>
+                <Button size="sm" variant="ghost" onClick={() => setExpanded((current) => { const next = new Set(current); if (next.has(collection.id)) next.delete(collection.id); else next.add(collection.id); return next })}>{t('development.icons.collection.edit')}</Button>
+                <Button size="sm" variant="secondary" onClick={() => void save(collection)}>{t('development.icons.common.save')}</Button>
+                <IconButton label={t('development.icons.common.delete')} size="sm" onClick={() => void remove(collection)}><Trash2 size={12} /></IconButton>
+              </div>
+              {expanded.has(collection.id) && (
+                <div className="grid gap-1 pb-1 sm:grid-cols-2">
+                  <Input value={metaFor(collection).description} onChange={(event) => setMeta(collection, { description: event.target.value })} placeholder={t('development.icons.collection.description')} aria-label={t('development.icons.collection.description')} />
+                  <Input value={metaFor(collection).license} onChange={(event) => setMeta(collection, { license: event.target.value })} placeholder={t('development.icons.collection.license')} aria-label={t('development.icons.collection.license')} />
+                  <Input value={metaFor(collection).homepage} onChange={(event) => setMeta(collection, { homepage: event.target.value })} placeholder={t('development.icons.collection.homepage')} aria-label={t('development.icons.collection.homepage')} />
+                  <Input value={metaFor(collection).sortOrder} onChange={(event) => setMeta(collection, { sortOrder: event.target.value })} type="number" placeholder={t('development.icons.collection.sort_order')} aria-label={t('development.icons.collection.sort_order')} />
+                </div>
+              )}
             </div>
           ))}
           {collections.length === 0 && <div className="py-4 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.icons.collection.empty')}</div>}
@@ -381,7 +428,7 @@ export function JobStrip({ jobs, onCancel, onRetry }: {
         return (
           <div key={job.id} role="status" aria-live="polite" className="pointer-events-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-sm">
             <div className="flex items-center gap-2 text-[length:var(--text-11)]">
-              {active && <Loader2 size={12} className="animate-spin" />}
+              {active && <Loader2 size={12} className="animate-spin motion-reduce:animate-none" />}
               <span className="truncate text-[var(--text-secondary)]">{t(JOB_KIND_KEYS[job.kind] as never)} · {t(JOB_MODE_KEYS[job.mode] as never)}</span>
               <span className="ml-auto text-[var(--text-tertiary)]">{t(JOB_STATUS_KEYS[job.status] as never)} {percent}%</span>
             </div>

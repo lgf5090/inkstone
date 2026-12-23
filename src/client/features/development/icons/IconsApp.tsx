@@ -535,7 +535,7 @@ export function IconsApp() {
 
         {seeding && (
           <div data-testid="icons-seeding" role="status" aria-live="polite" className="flex flex-wrap items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
-            <Loader2 size={14} className="animate-spin" />
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
             <span>{t('development.icons.seed.running')}</span>
             <span className="tabular-nums text-[var(--text-tertiary)]">{t('development.icons.seed.count')} {counts?.all ?? 0}</span>
           </div>
@@ -543,14 +543,14 @@ export function IconsApp() {
 
         {converting && (
           <div data-testid="icons-converting" role="status" aria-live="polite" className="flex items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
-            <Loader2 size={14} className="animate-spin" />
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
             <span>{t('development.icons.convert.browser')} {convertProgress}</span>
           </div>
         )}
 
         {activeImport && (activeImport.status === 'running' || activeImport.status === 'failed' || activeImport.failedItems > 0) && (
           <div data-testid="icons-import-banner" className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-raised)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
-            {activeImport.status === 'running' ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} className="text-[var(--warning)]" />}
+            {activeImport.status === 'running' ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <AlertCircle size={14} className="text-[var(--warning)]" />}
             <span className="font-medium text-[var(--text-primary)]">{activeImport.prefix}</span>
             <span className="tabular-nums">{activeImport.processedItems} / {activeImport.totalItems}</span>
             <div
@@ -585,7 +585,7 @@ export function IconsApp() {
           <span className="truncate font-medium text-[var(--text-secondary)]">{title}</span>
           <span className="tabular-nums">{total.toLocaleString()}</span>
           {filtersActive && <span className="rounded-[var(--r-full)] bg-[var(--accent-soft)] px-1.5 text-[length:var(--text-10)] text-[var(--accent)]">{t('development.icons.filter.active')}</span>}
-          {detailBusy && <Loader2 size={12} className="ml-auto animate-spin" />}
+          {detailBusy && <Loader2 size={12} className="ml-auto animate-spin motion-reduce:animate-none" />}
         </div>
 
         {error && (
@@ -726,7 +726,7 @@ export function IconsApp() {
             <div className="flex items-center justify-center gap-2 py-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
               <span>{t('development.icons.grid.loaded')} {items.length} / {total}</span>
               <Button size="sm" variant="secondary" disabled={loadingMore} onClick={() => void load(false)}>
-                {loadingMore ? <Loader2 size={13} className="animate-spin" /> : null}
+                {loadingMore ? <Loader2 size={13} className="animate-spin motion-reduce:animate-none" /> : null}
                 {t('development.icons.grid.load_more')}
               </Button>
             </div>

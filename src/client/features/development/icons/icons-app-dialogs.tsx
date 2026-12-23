@@ -32,7 +32,7 @@ export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull
         <div className="space-y-3 text-[length:var(--text-12)]">
           <div className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">{collection.name}</div>
           {busy || !stats ? (
-            <div className="flex items-center gap-2 py-6 text-[var(--text-tertiary)]"><Loader2 size={16} className="animate-spin" />{t('development.icons.grid.loading')}</div>
+            <div className="flex items-center gap-2 py-6 text-[var(--text-tertiary)]"><Loader2 size={16} className="animate-spin motion-reduce:animate-none" />{t('development.icons.grid.loading')}</div>
           ) : (
             <>
               <div className="grid grid-cols-3 gap-2">
@@ -159,7 +159,7 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
-          <Button disabled={busy || !assetIds.length} onClick={() => void start()}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.export.start')}</Button>
+          <Button disabled={busy || !assetIds.length} onClick={() => void start()}>{busy ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : null}{t('development.icons.export.start')}</Button>
         </div>
       </div>
     </Modal>

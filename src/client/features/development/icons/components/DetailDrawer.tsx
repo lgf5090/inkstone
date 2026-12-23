@@ -11,6 +11,7 @@ import { Input, Segmented, Slider } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Drawer } from '../../../../components/overlay'
 import { buildPreviewSvg, downloadBlob, extractSvgParts, inferPreviewMode, pngBlobFromSvg, viewBoxAspect, type PreviewMode } from '../lib/preview'
+import { formatBytes } from '../icons-app-support'
 
 const CODEGEN_TABS: { id: IconCodegenTab; label: string }[] = [
   { id: 'svg', label: 'development.icons.codegen.svg' },
@@ -35,12 +36,6 @@ export interface DetailDrawerProps {
   onDelete: (item: IconAssetDetail) => void
   onTags: (item: IconAssetDetail, tagIds: string[]) => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 /**
@@ -274,7 +269,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
                 </a>
                 {source && ICON_PNG_PRESETS.map((preset) => (
                   <Button key={preset} size="sm" variant="secondary" disabled={busy === `png-${preset}`} onClick={() => void downloadPng(preset)}>
-                    {busy === `png-${preset}` ? <Loader2 size={12} className="animate-spin" /> : null}{'PNG'} {preset}
+                    {busy === `png-${preset}` ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : null}{'PNG'} {preset}
                   </Button>
                 ))}
               </div>
