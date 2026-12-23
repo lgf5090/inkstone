@@ -145,6 +145,18 @@ export const GithubBatchUpsertReposSchema = z.object({
   })).min(1).max(MAX_BATCH_UPSERT_REPOS),
 })
 
+export const GithubRepoTreeQuerySchema = z.object({
+  repo: z.string().trim().min(3).max(300),
+  ref: z.string().trim().min(1).max(200).optional(),
+  path: z.string().max(512).optional(),
+})
+
+export const GithubRepoFileQuerySchema = z.object({
+  repo: z.string().trim().min(3).max(300),
+  ref: z.string().trim().min(1).max(200).optional(),
+  path: z.string().min(1).max(512),
+})
+
 export const GithubCollectionInputSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().max(500).default(''),

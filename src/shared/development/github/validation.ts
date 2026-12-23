@@ -9,3 +9,12 @@ export function isGithubUsername(value: string): boolean {
 export function isValidGistFilename(filename: string): boolean {
   return filename !== '.' && filename !== '..' && !/[/\\\u0000-\u001f\u007f]/.test(filename)
 }
+
+const REPO_PATH_SEGMENT = /^[^/\\\u0000-\u001f\u007f]{1,255}$/
+
+export function normalizeGithubRepoPath(value: string, maxLength = 512): string | null {
+  if (!value || value.length > maxLength || value.startsWith('/') || value.endsWith('/')) return null
+  const segments = value.split('/')
+  if (segments.some((segment) => !REPO_PATH_SEGMENT.test(segment) || segment === '.' || segment === '..' || segment.trim() !== segment)) return null
+  return value
+}

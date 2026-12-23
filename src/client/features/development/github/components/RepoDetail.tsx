@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, GitBranch, Globe, Heart, History, MoreHorizontal, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
+import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, Folder, GitBranch, Globe, Heart, History, MoreHorizontal, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
 import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo, GithubWarningSource } from '@shared/development/github/types'
 import { assetPlatform } from '@shared/development/github/platforms'
 import { t, type MessageKey } from '../../../../lib/i18n'
@@ -23,6 +23,7 @@ import { attachReadmeImageFallback } from '../lib/readme-images'
 import { GithubAvatar } from './GithubAvatar'
 import { TrackAppDialog, type TrackAppValues } from './TrackAppDialog'
 import { DeveloperDialog } from './DeveloperDialog'
+import { RepoFiles } from './RepoFiles'
 import { platformLabel } from './StoreSidebar'
 
 const README_RENDER_MAX_CHARS = 600_000
@@ -127,6 +128,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   const [moreOpen, setMoreOpen] = useState(false)
   const [trackOpen, setTrackOpen] = useState(false)
   const [developerOpen, setDeveloperOpen] = useState(false)
+  const [detailTab, setDetailTab] = useState<'overview' | 'files'>('overview')
   const cloneAnchor = useRef<HTMLButtonElement>(null)
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const toast = useUi((state) => state.toast)
@@ -143,6 +145,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
     setTrackOpen(false)
     setDeveloperOpen(false)
     setMoreOpen(false)
+    setDetailTab('overview')
   }, [repo?.id])
 
   const detail = useMemo(() => {
@@ -367,6 +370,15 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         </div>}
       </div>
 
+      <div className="flex gap-1 border-b border-[var(--border-subtle)] px-4 py-2" role="tablist" aria-label={repo.fullName}>
+        <Button variant={detailTab === 'overview' ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={detailTab === 'overview'} onClick={() => setDetailTab('overview')}><Package size={12} />{t('development.github.repos.overview_tab')}</Button>
+        <Button variant={detailTab === 'files' ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={detailTab === 'files'} onClick={() => setDetailTab('files')}><Folder size={12} />{t('development.github.repos.files_tab')}</Button>
+      </div>
+
+      {detailTab === 'files' ? <div className="p-4">
+        <div className="mb-2 flex items-center gap-2"><Folder size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.files_title')}</h3></div>
+        <RepoFiles repo={repo} refName={detail.defaultBranch || repo.defaultBranch || 'HEAD'} />
+      </div> : <>
       <div className="border-b border-[var(--border-subtle)] p-4">
         <div className="mb-2 flex items-center gap-2"><Package size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.releases_title')}</h3><span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.releases_count', { count: detail.releases.length })} · {t('development.github.mirrors.current', { name: mirror?.name ?? '' })}</span></div>
         {detail.releases.length === 0 ? <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-4 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{detail.warnings.some((warning) => warning.source === 'releases') ? t('development.github.repos.releases_failed') : t('development.github.repos.no_releases')}</p> : (
@@ -432,6 +444,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
         <div className="mb-2 flex items-center gap-2"><FileText size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.notes')}</h3>{!editingNotes && <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setNotesDraft(notes); setEditingNotes(true) }}><Edit3 size={11} />{t('common.edit')}</Button>}</div>
         {editingNotes ? <div className="space-y-2"><Textarea value={notesDraft} onChange={(event) => setNotesDraft(event.target.value)} placeholder={t('development.github.repos.notes_placeholder')} className="min-h-20 text-[length:var(--text-11)]" autoFocus /><div className="flex justify-end gap-1"><Button variant="secondary" size="sm" onClick={() => setEditingNotes(false)}>{t('common.cancel')}</Button><Button size="sm" onClick={() => { onUpdateNotes(notesDraft); setEditingNotes(false) }}><Save size={11} />{t('common.save')}</Button></div></div> : notes ? <p className="whitespace-pre-wrap text-[length:var(--text-11)] text-[var(--text-secondary)]">{notes}</p> : <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.no_notes')}</p>}
       </div>}
+      </>}
       <TrackAppDialog open={trackOpen} repo={repo} release={release ?? null} onClose={() => setTrackOpen(false)} onSubmit={submitTrack} />
       <DeveloperDialog open={developerOpen} login={repo.owner.login} onClose={() => setDeveloperOpen(false)} onOpenRepo={(next) => onOpenRepo?.(next)} />
     </div>

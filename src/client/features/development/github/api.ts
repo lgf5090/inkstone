@@ -26,7 +26,9 @@ import {
   type GithubMirrorSource,
   type GithubRepo,
   type GithubRepoDetail,
+  type GithubRepoFile,
   type GithubRepoDetailPart,
+  type GithubRepoTree,
   type GithubSearchParams,
   type GithubSearchResult,
   type GithubTag,
@@ -485,5 +487,16 @@ export const githubApi = {
 
   exportUrl(id: string): string {
     return `${BASE}/exports/${encodeURIComponent(id)}`
+  },
+
+  repoTree(repo: string, ref: string, path?: string, signal?: AbortSignal): Promise<GithubRepoTree> {
+    const query = new URLSearchParams({ repo, ref })
+    if (path) query.set('path', path)
+    return readData<GithubRepoTree>(`/file-tree?${query.toString()}`, { signal })
+  },
+
+  repoFile(repo: string, ref: string, path: string, signal?: AbortSignal): Promise<GithubRepoFile> {
+    const query = new URLSearchParams({ repo, ref, path })
+    return readData<GithubRepoFile>(`/file?${query.toString()}`, { signal })
   },
 }

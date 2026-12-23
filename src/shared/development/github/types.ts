@@ -154,6 +154,31 @@ export interface GithubRepoDetail {
   loaded?: GithubRepoDetailPart[]
 }
 
+export interface GithubTreeEntry {
+  path: string
+  type: 'blob' | 'tree' | 'commit'
+  size: number | null
+  sha: string
+}
+
+export interface GithubRepoTree {
+  ref: string
+  entries: GithubTreeEntry[]
+  truncated: boolean
+  total: number
+}
+
+export interface GithubRepoFile {
+  path: string
+  name: string
+  size: number
+  sha: string | null
+  encoding: 'utf8' | 'binary' | 'too_large'
+  content: string | null
+  htmlUrl: string | null
+  downloadUrl: string | null
+}
+
 export type GithubTimeRange = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'all'
 export type GithubSortKey = 'stars' | 'forks' | 'updated' | 'best-match'
 export type GithubOrder = 'desc' | 'asc'

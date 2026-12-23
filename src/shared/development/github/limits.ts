@@ -41,3 +41,6 @@ export const MAX_APP_CHECK = 30
 export const MAX_DEV_PROFILE_REPOS = 20
 export const DISCOVER_VERIFY_LIMIT = 12
 export const DISCOVER_CACHE_TTL_MS = 5 * 60_000
+export const MAX_REPO_TREE_BYTES = 4 * 1024 * 1024
+export const MAX_REPO_TREE_ENTRIES = 5000
+export const MAX_REPO_FILE_BYTES = 256 * 1024

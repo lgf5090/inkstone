@@ -1,17 +1,18 @@
 import { Hono } from 'hono'
 
-import { GithubBatchDeleteSchema, GithubBatchUpdateSchema, GithubBatchUpsertReposSchema, GithubCollectionInputSchema, GithubTagInputSchema, SavedGithubRepoInputSchema } from '@shared/development/github/schemas'
+import { GithubBatchDeleteSchema, GithubBatchUpdateSchema, GithubBatchUpsertReposSchema, GithubCollectionInputSchema, GithubRepoFileQuerySchema, GithubRepoTreeQuerySchema, GithubTagInputSchema, SavedGithubRepoInputSchema } from '@shared/development/github/schemas'
 import { MAX_GITHUB_IMAGE_URL_CHARS, checkGithubImageUrl, normalizeGithubImageUrl } from '@shared/development/github/image'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { deleteCollectionsAtomically, deleteReposAtomically, deleteTagsAtomically } from '../development/github/atomic'
 import { downloadReadmeImage } from '../cloudflare/catalog'
-import { listAccountViews } from '../development/github/accounts'
+import { listAccountViews, effectiveGithubToken } from '../development/github/accounts'
 import { listApps } from '../development/github/apps'
+import { fetchRepositoryFile, fetchRepositoryTree } from '../development/github/github-files'
 import { parseRepoFullName } from '../development/github/github-repos'
 import { listMirrors } from '../development/github/mirrors'
 import { batchUpdateRepos, batchUpsertRepos, collectDescendantTagIds, countGists, countRepos, findCollection, findMissingRepoIds, findRepo, listCollections, listGistSummaries, listGistTags, listRepos, listReposPage, listTags, upsertCollection, upsertRepo, upsertTag } from '../development/github/store'
-import { BATCH_BODY_LIMIT, BootstrapQuerySchema, PageQuerySchema, REPO_BODY_LIMIT, REPO_ID_PATTERN, SMALL_BODY_LIMIT, assertCollectionParent, assertRepoTags, assertTagNameAvailable, assertTagParent, githubNotFound, imageBudget, listBudget, parseBody, parseQuery, repoPathId, slugId, userIdOf, writeBudget } from './development-github-support'
+import { BATCH_BODY_LIMIT, BootstrapQuerySchema, PageQuerySchema, REPO_BODY_LIMIT, REPO_ID_PATTERN, SMALL_BODY_LIMIT, assertCollectionParent, assertRepoTags, assertTagNameAvailable, assertTagParent, detailBudget, githubNotFound, imageBudget, listBudget, parseBody, parseQuery, repoPathId, slugId, userIdOf, writeBudget } from './development-github-support'
 
 export function registerGithubRepoRoutes(app: Hono<AppBindings>): void {
 
@@ -272,6 +273,26 @@ app.delete('/collections/:id', async (c) => {
   }
   const removedCount = await deleteCollectionsAtomically(c.env.DB, userId, Array.from(removed))
   return c.json({ ok: true, data: { ok: true, removed: removedCount } })
+})
+
+app.get('/file-tree', async (c) => {
+  const userId = userIdOf(c)
+  await detailBudget.spend(c.env, userId)
+  const query = parseQuery(c, GithubRepoTreeQuerySchema)
+  if (!parseRepoFullName(query.repo)) throw ApiError.badRequest('A repository must be named owner/name')
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const tree = await fetchRepositoryTree(query.repo, query.ref ?? 'HEAD', query.path, token)
+  return c.json({ ok: true, data: tree })
+})
+
+app.get('/file', async (c) => {
+  const userId = userIdOf(c)
+  await detailBudget.spend(c.env, userId)
+  const query = parseQuery(c, GithubRepoFileQuerySchema)
+  if (!parseRepoFullName(query.repo)) throw ApiError.badRequest('A repository must be named owner/name')
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId)
+  const file = await fetchRepositoryFile(query.repo, query.ref, query.path, token)
+  return c.json({ ok: true, data: file })
 })
 
 }
