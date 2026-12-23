@@ -39,7 +39,10 @@ export interface AccountFormProps {
 
 export function AccountForm({ onBack, className }: AccountFormProps) {
   const selectedAccountId = usePasswordVaultStore((s) => s.selectedAccountId)
-  const decryptedAccounts = usePasswordVaultStore((s) => s.decryptedAccounts)
+  // Subscribe to the active row only: saving or decrypting another account must not re-render this form.
+  const activeAccount: DecryptedAccount | undefined = usePasswordVaultStore((s) =>
+    s.selectedAccountId ? s.decryptedAccounts[s.selectedAccountId] : undefined,
+  )
   const updateAccount = usePasswordVaultStore((s) => s.updateAccount)
   const deleteAccount = usePasswordVaultStore((s) => s.deleteAccount)
   const toggleFavorite = usePasswordVaultStore((s) => s.toggleFavorite)
@@ -48,10 +51,6 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
   const groups = usePasswordVaultStore((s) => s.groups)
   const reloadAccount = usePasswordVaultStore((s) => s.reloadAccount)
   const openGeneratorModal = usePasswordVaultStore((s) => s.openGeneratorModal)
-
-  const activeAccount: DecryptedAccount | undefined = selectedAccountId
-    ? decryptedAccounts[selectedAccountId]
-    : undefined
 
   const [formData, setFormData] = useState<DecryptedAccount | null>(null)
   const [saveStatus, setSaveStatus] = useState<
@@ -211,11 +210,11 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
       await copySecret(formData.username)
       useUi.getState().toast({
         title: t('tools.password.account.copied'),
-        description: formData.username,
+        description: t('tools.password.account.username'),
         tone: 'success',
       })
     } catch {
-      useUi.getState().toast({ title: t('preview.could_not_copy'), tone: 'danger' })
+      useUi.getState().toast({ title: t('tools.password.common.copy_failed'), tone: 'danger' })
     }
   }
 
@@ -229,32 +228,34 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
         tone: 'success',
       })
     } catch {
-      useUi.getState().toast({ title: t('preview.could_not_copy'), tone: 'danger' })
+      useUi.getState().toast({ title: t('tools.password.common.copy_failed'), tone: 'danger' })
     }
   }
 
-  const handleOpenLink = async () => {
+  const openLinkInNewTab = () => {
     if (!formData?.link) return
     let url = formData.link.trim()
     if (!/^https?:\/\//i.test(url)) {
       url = `https://${url}`
     }
-
-    // Auto write credentials to clipboard before opening URL
-    if (formData.password) {
-      try {
-        await copySecret(formData.password)
-        useUi.getState().toast({
-          title: t('tools.password.account.copied'),
-          description: `${t('tools.password.account.password')} -> ${url}`,
-          tone: 'success',
-        })
-      } catch {
-        // Best effort
-      }
-    }
-
     window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
+  /** Opens the site and copies the password only when the reader explicitly asks for both. */
+  const handleOpenLinkAndCopy = async () => {
+    if (!formData?.link) return
+    openLinkInNewTab()
+    if (!formData.password) return
+    try {
+      await copySecret(formData.password)
+      useUi.getState().toast({
+        title: t('tools.password.account.copied'),
+        description: t('tools.password.account.password'),
+        tone: 'success',
+      })
+    } catch {
+      useUi.getState().toast({ title: t('tools.password.common.copy_failed'), tone: 'danger' })
+    }
   }
 
   const handleShare = async () => {
@@ -267,7 +268,7 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
         tone: 'success',
       })
     } catch {
-      useUi.getState().toast({ title: t('preview.could_not_copy'), tone: 'danger' })
+      useUi.getState().toast({ title: t('tools.password.common.copy_failed'), tone: 'danger' })
     }
   }
 
@@ -341,7 +342,7 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
       await copySecret(accountText(current))
       useUi.getState().toast({ title: t('tools.password.account.copied'), tone: 'success' })
     } catch {
-      useUi.getState().toast({ title: t('preview.could_not_copy'), tone: 'danger' })
+      useUi.getState().toast({ title: t('tools.password.common.copy_failed'), tone: 'danger' })
     }
   }
 
@@ -813,11 +814,23 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
                   label={t('tools.password.account.open_link')}
                   size="md"
                   variant="secondary"
-                  onClick={handleOpenLink}
+                  onClick={openLinkInNewTab}
                   disabled={!formData.link}
                   data-testid="open-link-btn"
                 >
                   <ExternalLink size={15} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip label={t('tools.password.account.open_link_copy')} side="left">
+                <IconButton
+                  label={t('tools.password.account.open_link_copy')}
+                  size="md"
+                  variant="secondary"
+                  onClick={() => void handleOpenLinkAndCopy()}
+                  disabled={!formData.link}
+                  data-testid="open-copy-link-btn"
+                >
+                  <Copy size={15} />
                 </IconButton>
               </Tooltip>
             </div>

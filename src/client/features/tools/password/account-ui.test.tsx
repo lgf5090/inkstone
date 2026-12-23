@@ -465,7 +465,8 @@ describe('AccountForm', () => {
     )
   })
 
-  it('opens URL and copies password on website link button click', async () => {
+  it('opens URL without touching the clipboard, and the combined button copies the password', async () => {
+    vi.mocked(navigator.clipboard.writeText).mockClear()
     act(() => {
       root.render(createElement(AccountForm))
     })
@@ -474,9 +475,14 @@ describe('AccountForm', () => {
     await act(async () => {
       openLinkBtn.click()
     })
-
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Password123!')
     expect(window.open).toHaveBeenCalledWith('https://github.com/shuaiplus/inkstone', '_blank', 'noopener,noreferrer')
+    expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+
+    const openCopyBtn = host.querySelector<HTMLButtonElement>('[data-testid="open-copy-link-btn"]')!
+    await act(async () => {
+      openCopyBtn.click()
+    })
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('Password123!')
   })
 })
 

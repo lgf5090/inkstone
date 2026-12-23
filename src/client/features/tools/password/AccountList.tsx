@@ -26,6 +26,7 @@ export interface AccountListProps {
 /** Fixed row height, which is what lets the list virtualize without measuring every card. */
 const ROW_HEIGHT = 56
 const OVERSCAN = 8
+const LARGE_VAULT_NOTICE_THRESHOLD = 5000
 
 interface VirtualRowProps {
   account: DecryptedAccount
@@ -547,6 +548,15 @@ export function AccountList({
         <p aria-live="polite" className="sr-only" data-testid="account-list-count">
           {t('tools.password.list.result_count', { count: String(filteredAccounts.length) })}
         </p>
+        {accounts.length > LARGE_VAULT_NOTICE_THRESHOLD && (
+          <p
+            role="status"
+            data-testid="account-list-large-vault-notice"
+            className="mx-2.5 mb-2 rounded-[var(--r-sm)] bg-[var(--warning-soft)] px-2.5 py-2 text-[length:var(--text-11)] text-[var(--text-primary)]"
+          >
+            {t('tools.password.list.large_vault_notice', { count: String(accounts.length) })}
+          </p>
+        )}
         {filteredAccounts.length === 0 && accountsLoading && decryptedList.length === 0 ? (
           <div
             role="status"

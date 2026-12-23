@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { PasswordGroup } from '@shared/tools/password/types'
-import { t } from '../../../lib/i18n'
+import { t, type MessageKey } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
@@ -51,7 +51,9 @@ export function GroupIconPicker({ group, onClose }: GroupIconPickerProps) {
               key={id}
               type="button"
               aria-pressed={active}
-              aria-label={t('tools.password.group.icon_option', { name: id })}
+              aria-label={t('tools.password.group.icon_option', {
+                name: t(`tools.password.group.icon_${id}` as MessageKey),
+              })}
               data-testid={`group-icon-${id}`}
               disabled={saving}
               onClick={() => void choose(id)}
