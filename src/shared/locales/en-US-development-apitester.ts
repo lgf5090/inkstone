@@ -181,6 +181,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.import_confirm_desc": "Importing replaces the requests, environments, tags and settings in this workspace. Download a copy first if you need to keep them.",
   "development.apitester.import_data": "Import data (paste JSON)",
   "development.apitester.import_data_placeholder": "{\"nodes\":[...],\"environments\":[...],...}",
+  "development.apitester.import_ignored_fields": "Unsupported fields were skipped during import: {fields}",
   "development.apitester.import_with_scripts": "Import anyway (contains scripts)",
   "development.apitester.imported_headers_count": "{count} headers · body: {type}",
   "development.apitester.imported_name_placeholder": "Imported request",

@@ -11,7 +11,7 @@ import { t } from '../../../../lib/i18n'
 import { formatBytes } from '../../../../lib/time'
 import { fetchFileText, fileUrl, listFiles, uploadText } from '../api'
 import { deleteUploadedFile } from '../lib/uploads'
-import { detectImportFormat, importState, toPostmanCollection } from '../lib/importers'
+import { detectImportFormat, importStateWithReport, parseImportText, toPostmanCollection } from '../lib/importers'
 import { datedJsonName, downloadBlob, downloadJson } from '../lib/download'
 import { useApiTesterStore } from '../store'
 
@@ -28,6 +28,8 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [scriptWarning, setScriptWarning] = useState(false)
+  const [warnings, setWarnings] = useState<string[]>([])
+  const [reviewed, setReviewed] = useState(false)
   const [files, setFiles] = useState<ApiTesterFile[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
 
@@ -54,6 +56,8 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
     setText('')
     setError('')
     setScriptWarning(false)
+    setWarnings([])
+    setReviewed(false)
     void loadFiles()
   }, [open])
 
@@ -67,14 +71,22 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
 
   const importText = async (value: string) => {
     try {
-      const parsed = JSON.parse(value) as unknown
+      let parsed: unknown
+      try {
+        parsed = parseImportText(value)
+      } catch {
+        throw new Error(t('development.apitester.invalid_state'))
+      }
       if (!detectImportFormat(parsed)) {
         throw new Error(t('development.apitester.invalid_state'))
       }
-      const normalized = importState(parsed, workspaceId)
+      const report = importStateWithReport(parsed, workspaceId)
+      const normalized = report.state
       const hasScripts = normalized.nodes.some((node) => node.preScript?.trim() || node.tests?.trim())
-      if (hasScripts && !scriptWarning) {
-        setScriptWarning(true)
+      if (!reviewed && (hasScripts || report.warnings.length > 0)) {
+        setScriptWarning(hasScripts)
+        setWarnings(report.warnings)
+        setReviewed(true)
         return
       }
       const ok = await confirm({
@@ -138,12 +150,13 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
           </p>
           <Textarea
             value={text}
-            onChange={(event) => { setText(event.target.value); setError(''); setScriptWarning(false) }}
+            onChange={(event) => { setText(event.target.value); setError(''); setScriptWarning(false); setWarnings([]); setReviewed(false) }}
             placeholder={t('development.apitester.import_data_placeholder')}
             aria-label={t('development.apitester.import_data')}
             className="min-h-[140px] resize-y font-mono text-[length:var(--text-11)]"
             spellCheck={false}
           />
+          {warnings.length > 0 && <div className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.import_ignored_fields', { fields: warnings.join(', ') })}</div>}
           {scriptWarning && <div className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.script_warning')}</div>}
           {error && <p className="text-[length:var(--text-10-5)] text-[var(--danger)]">{error}</p>}
           <Button size="sm" disabled={!text.trim()} onClick={() => void importText(text)}>{scriptWarning ? t('development.apitester.import_with_scripts') : t('development.apitester.import')}</Button>
@@ -166,7 +179,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
                   <span className="shrink-0 text-[var(--text-tertiary)]">{formatBytes(file.size)}</span>
                   <span className="shrink-0 text-[var(--text-tertiary)]">{new Date(file.createdAt).toLocaleString()}</span>
                   {isTextFile(file) && (
-                    <Button size="sm" variant="ghost" onClick={() => void fetchFileText(file.id).then((value) => { setText(value); setScriptWarning(false); setError('') }).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)))}>
+                    <Button size="sm" variant="ghost" onClick={() => void fetchFileText(file.id).then((value) => { setText(value); setScriptWarning(false); setWarnings([]); setReviewed(false); setError('') }).catch((failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)))}>
                       {t('development.apitester.files.load')}
                     </Button>
                   )}

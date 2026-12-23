@@ -172,13 +172,17 @@ function normalizeKeyValue(raw: unknown, maxKey = MAX_KV_KEY_CHARS): KeyValue | 
     key,
     value,
     enabled: source.enabled !== false,
-    ...(source.isFile === true && fileId
+    ...(source.isFile === true
       ? {
           isFile: true,
-          fileId,
+          ...(fileId ? { fileId } : {}),
           fileName: asOptionalString(source.fileName, 200),
-          fileSize: typeof source.fileSize === 'number' && Number.isFinite(source.fileSize) ? source.fileSize : undefined,
-          fileType: asOptionalString(source.fileType, 200),
+          ...(fileId
+            ? {
+                fileSize: typeof source.fileSize === 'number' && Number.isFinite(source.fileSize) ? source.fileSize : undefined,
+                fileType: asOptionalString(source.fileType, 200),
+              }
+            : {}),
         }
       : {}),
   }

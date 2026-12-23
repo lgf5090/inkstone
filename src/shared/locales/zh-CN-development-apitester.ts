@@ -181,6 +181,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.import_confirm_desc": "导入会替换此工作区的请求、环境、标签与设置。如需保留当前内容，请先下载副本。",
   "development.apitester.import_data": "导入数据（粘贴 JSON）",
   "development.apitester.import_data_placeholder": "{\"nodes\":[...],\"environments\":[...],...}",
+  "development.apitester.import_ignored_fields": "导入时已跳过不支持的字段：{fields}",
   "development.apitester.import_with_scripts": "确认导入（含脚本）",
   "development.apitester.imported_headers_count": "{count} 个 Header · body: {type}",
   "development.apitester.imported_name_placeholder": "导入请求",
