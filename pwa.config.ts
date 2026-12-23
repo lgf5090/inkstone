@@ -287,7 +287,11 @@ function serviceWorkerSource(buildId: string, coreUrls: string[], allUrls: strin
 	const CACHE_META_URL = '/.inkstone-cache-meta'
 	const MANIFEST_META_PREFIX = '/.inkstone-offline-manifest/'
 	const CURRENT_MANIFEST_URL = MANIFEST_META_PREFIX + BUILD_ID
-	const NAVIGATION_NETWORK_TIMEOUT_MS = 1500
+	// A cached shell may only answer a navigation the network did not answer at all. The wait is long
+	// enough that a slow connection still gets the live document, because that document is what names
+	// the chunks this deployment actually has; a short timer used to swap in yesterday's shell, whose
+	// chunks are gone, on every slow load.
+	const NAVIGATION_NETWORK_TIMEOUT_MS = 10000
 	const NETWORK_ONLY_EXACT_PATHS = ['/authorize', '/mcp']
 	const NETWORK_ONLY_PATH_PREFIXES = ['/api/', '/authorize/', '/mcp/', '/oauth/', '/.well-known/']
 	// One tag for every Inkstone push, which is what keeps five schedules from leaving five notices in the
@@ -488,7 +492,16 @@ self.addEventListener('fetch', (event) => {
       const timeout = setTimeout(() => controller.abort(), NAVIGATION_NETWORK_TIMEOUT_MS)
       try {
         const response = await fetch(request, { signal: controller.signal, redirect: 'follow' })
-        if (response.ok) return response
+        // A response the server gave — including an error status — is this deployment's answer and
+        // goes straight back. Only a network that gave no response (offline, aborted, DNS) may read
+        // the cached shell; serving it after a 5xx would hand the page an older document that asks
+        // for chunks the current deployment no longer serves.
+        if (response.redirected) {
+          // Cache entries can carry a redirected response flag that navigation requests in manual mode
+          // reject; the same is true of a followed redirect arriving here.
+          return new Response(response.body, { status: response.status, statusText: response.statusText, headers: response.headers })
+        }
+        return response
       } catch {
         // Offline navigations may hang instead of rejecting, so the cached shell is the bounded fallback.
       } finally {
@@ -497,7 +510,6 @@ self.addEventListener('fetch', (event) => {
       try {
         const shell = await caches.open(SHELL_CACHE)
         const cached = await shell.match('/index.html')
-        // Cache entries can carry a redirected response flag that navigation requests in manual mode reject.
         return cached
           ? new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: cached.headers })
           : Response.error()
@@ -514,21 +526,32 @@ self.addEventListener('fetch', (event) => {
   // connection turned into a page that could never leave an old build. This one path gets the
   // document's own policy, and falls back to the cache so an offline start still has its guard.
   if (url.pathname === '/boot.js') {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        try {
-          return (await caches.match(request)) || Response.error()
-        } catch {
-          return Response.error()
-        }
-      }),
-    )
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request)
+        // The network answer is used unless it is the app document standing in for a missing file;
+        // that HTML cannot run as the guard and must not replace the cached copy either.
+        if (!isDocumentFallback(url, response)) return response
+      } catch {
+        // Offline — the cached guard below is the fallback.
+      }
+      try {
+        const cached = await caches.match(request)
+        return cached && !isDocumentFallback(url, cached) ? cached : Response.error()
+      } catch {
+        return Response.error()
+      }
+    })())
     return
   }
 
-  // Every path that reaches this branch is a cache-first asset. The answer must settle either way —
-  // a rejected respondWith turns one dropped connection into a failed FetchEvent, and the browser
-  // reports the whole navigation as a network error even though the document itself loaded.
+  // Files behind the document. A content-hashed chunk under /assets/ can only ever be the build that
+  // wrote the cache it sits in (activate deletes the previous build's caches), so a cached copy is
+  // answered directly: the current page keeps working offline and mid-deploy without waiting for a
+  // network that may answer with something else. Everything else is network-first, and the answer
+  // must settle either way — a rejected respondWith turns one dropped connection into a failed
+  // FetchEvent, and the browser reports the whole navigation as a network error even though the
+  // document itself loaded.
   event.respondWith((async () => {
     let cached
     try {
@@ -536,9 +559,21 @@ self.addEventListener('fetch', (event) => {
     } catch {
       cached = undefined
     }
+    const reusable = cached && !isDocumentFallback(url, cached) ? cached : undefined
+    if (reusable && isImmutableAsset(url.pathname)) return reusable
     try {
       const response = await fetch(request)
-      if (response.ok && OPTIONAL_URL_SET.has(url.pathname) && !isDocumentFallback(url, response)) {
+      if (isDocumentFallback(url, response) || !response.ok) {
+        // A file request answered with the app document, or with an error, is a file this deployment
+        // does not have. The HTML must never reach a module or stylesheet request — the browser
+        // refuses it on MIME grounds. Prefer a valid cached copy of the file; without one, report the
+        // miss as 404 so the app's own chunk error can recover instead of caching a page as a script.
+        if (reusable) return reusable
+        return isDocumentFallback(url, response)
+          ? new Response('', { status: 404, statusText: 'Not Found' })
+          : response
+      }
+      if (OPTIONAL_URL_SET.has(url.pathname)) {
         try {
           const assets = await caches.open(ASSET_CACHE)
           await assets.put(url.pathname, response.clone())
@@ -548,7 +583,7 @@ self.addEventListener('fetch', (event) => {
       }
       return response
     } catch {
-      if (cached && !isDocumentFallback(url, cached)) return cached
+      if (reusable) return reusable
       return Response.error()
     }
   })())
@@ -704,7 +739,14 @@ async function pruneAssetCache(cache) {
 
 async function fetchRequired(url) {
   const response = await fetch(url)
-  if (!response.ok) throw new Error('Failed to cache ' + url + ': HTTP ' + response.status)
+  if (!response.ok) {
+    const error = new Error('Failed to cache ' + url + ': HTTP ' + response.status)
+    // A core file this build names answering 404 means the edge is serving a different build than the
+    // one installing this worker. That is the same mismatch as a document instead of a chunk, and it
+    // must reject the install rather than activate a shell whose entry point is missing.
+    if (response.status === 404) error.refused = true
+    throw error
+  }
   if (isDocumentFallback(url, response)) {
     const error = new Error('Refused to cache ' + url + ': the edge answered with the app document')
     // The one failure the shell's caller must not swallow: it is the build being wrong, not the
@@ -717,13 +759,16 @@ async function fetchRequired(url) {
 }
 
 /**
- * A file this build no longer serves does not come back as a 404. The edge is configured to answer a miss
- * with HTTP 200 and the app document (not_found_handling in wrangler.toml), so response.ok cannot tell a
- * chunk from the page that replaced it, and caching that page under a .js key is the most damaging mistake
- * available to this worker: the next load reads HTML where a module script belongs, the browser refuses it
- * on MIME grounds, the entry point's dynamic import never settles, and the reader stares at an empty root
- * that survives every reload because the cache is consulted first. So a body that claims to be a document
- * while the URL asked for a file counts as a failed fetch, and the existing retry paths handle it as one.
+ * A file this build serves is never an HTML document. The asset layer now leaves a missing file as a
+ * 404 (not_found_handling = "none", with the Worker serving the app shell for document routes only),
+ * but a response that still comes back as the app document — an edge mid-rollout that has the old
+ * single-page rule, a preview deployment, a proxy error page — must be treated as a miss: response.ok
+ * cannot tell a chunk from the page that replaced it, and caching that page under a .js key is the
+ * most damaging mistake available to this worker. The next load would read HTML where a module script
+ * belongs, the browser would refuse it on MIME grounds, the entry point's dynamic import would never
+ * settle, and the reader would stare at an empty root that survives every reload because the cache is
+ * consulted first. So a body that claims to be a document while the URL asked for a file counts as a
+ * failed fetch, and the callers handle it like one.
  */
 function isDocumentFallback(url, response) {
   const type = response.headers.get('content-type') || ''

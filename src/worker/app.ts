@@ -160,6 +160,43 @@ import { INBOUND_HOOK_PATH } from '@shared/subscriptions/channels'
 import type { AppBindings } from './env'
 import { selectAttachmentStorage } from './attachments/backend'
 
+// Where the bundler emits its files. A miss under these prefixes is a missing build artifact, never
+// a client-side route that should receive the app shell.
+const STATIC_ASSET_PREFIXES = ['/assets/', '/vendor/']
+// A last segment with a short extension (`.js`, `.css`, `.woff2`) names a file, not a page.
+const FILE_EXTENSION_PATTERN = /\/[^/]*\.[A-Za-z0-9]{1,10}$/
+
+/**
+ * Whether a path belongs to the single-page app's client-side routes rather than to a missing file.
+ *
+ * `[assets]` uses `not_found_handling = "none"` so a file this deployment no longer has is a real
+ * 404. Document routes (`/webssh`, `/notes/...`) have no file behind them, so the Worker hands them
+ * the app shell; a chunk or font path must not get that shell, because the browser refuses an HTML
+ * body where a module script or stylesheet was expected and the page can never recover.
+ */
+function isAppDocumentPath(pathname: string): boolean {
+  if (STATIC_ASSET_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return false
+  return !FILE_EXTENSION_PATTERN.test(pathname)
+}
+
+/**
+ * Returns the response with `Cache-Control: no-store`.
+ *
+ * The app shell is the one file every deployment replaces. If a browser or edge stores yesterday's
+ * copy, that document requests content-hashed files today's asset manifest no longer contains,
+ * which is the start of the stale-shell failure. Some HTML pages (public collections) deliberately
+ * stay cacheable, so this is applied only to the shell the catch-all serves, not globally.
+ */
+function withoutStore(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('Cache-Control', 'no-store')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 export function createApp() {
   const app = new Hono<AppBindings>()
 
@@ -450,7 +487,24 @@ export function createApp() {
 
   app.route('/blog-runtime', blogRuntimeRoutes)
 
-  app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))
+  app.all('*', async (c) => {
+    const request = c.req.raw
+    const asset = await c.env.ASSETS.fetch(request)
+    if (asset.status !== 404) {
+      const contentType = (asset.headers.get('content-type') ?? '').toLowerCase()
+      return contentType.includes('text/html') ? withoutStore(asset) : asset
+    }
+    const url = new URL(request.url)
+    if ((request.method === 'GET' || request.method === 'HEAD') && isAppDocumentPath(url.pathname)) {
+      const shellUrl = new URL('/index.html', url)
+      const shell = await c.env.ASSETS.fetch(
+        request.method === 'HEAD' ? new Request(shellUrl, { method: 'HEAD' }) : shellUrl,
+      )
+      if (shell.status !== 404) return withoutStore(shell)
+    }
+    // A miss is never worth storing: the next deploy may have the file.
+    return withoutStore(asset)
+  })
 
   return app
 }

@@ -24,6 +24,8 @@ const startBootScript = (): BootRecovery => {
   return (window as unknown as { __inkstoneBoot: BootRecovery }).__inkstoneBoot
 }
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 const failScriptLoad = (src?: string, type = 'module'): void => {
   const script = document.createElement('script')
   script.type = type
@@ -114,7 +116,7 @@ it('uses the localized fallback when the error body is unreadable', async () => 
   expect(document.getElementById('error')!.textContent).toBe('sign-in failed fallback')
 })
 
-it('reloads once for a failed start-up, then explains itself instead of looping', () => {
+it('reloads once for a failed start-up, then explains itself instead of looping', async () => {
   document.body.innerHTML = '<div id="boot" aria-hidden="true"></div>'
   const reload = vi.fn()
   vi.stubGlobal('location', { reload })
@@ -123,13 +125,61 @@ it('reloads once for a failed start-up, then explains itself instead of looping'
   recovery.fail()
   expect(reload).toHaveBeenCalledTimes(1)
 
+  // The second failure cannot be answered by the same reload: a cached shell would come straight
+  // back. It clears the client state that keeps the old document in place, then reloads once more.
   recovery.fail()
-  expect(reload).toHaveBeenCalledTimes(1)
+  expect(sessionStorage.getItem('inkstone.boot-recovery')).toBe('2')
+  await flush()
+  expect(reload).toHaveBeenCalledTimes(2)
+
+  recovery.fail()
+  expect(reload).toHaveBeenCalledTimes(2)
   const panel = document.querySelector('#boot .boot-failure')!
   expect(panel.getAttribute('role')).toBe('alert')
   expect(panel.querySelector('.boot-failure-title')!.textContent).toBe('Inkstone could not start')
   expect(panel.querySelector('.boot-failure-action')!.textContent).toBe('Reload')
   expect(document.getElementById('boot')!.hasAttribute('aria-hidden')).toBe(false)
+})
+
+it('unregisters the service worker and drops Inkstone caches before the second reload', async () => {
+  document.body.innerHTML = '<div id="boot"></div>'
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
+  const unregister = vi.fn(async () => true)
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { getRegistrations: async () => [{ unregister }] },
+  })
+  const remove = vi.fn(async () => true)
+  vi.stubGlobal('caches', {
+    keys: async () => ['inkstone-shell-old', 'inkstone-assets-old', 'different-origin-cache'],
+    delete: remove,
+  })
+  try {
+    const recovery = startBootScript()
+    recovery.fail()
+    recovery.fail()
+    await flush()
+
+    expect(unregister).toHaveBeenCalledTimes(1)
+    expect(remove.mock.calls.map(([key]) => key)).toEqual(['inkstone-shell-old', 'inkstone-assets-old'])
+    expect(reload).toHaveBeenCalledTimes(2)
+  } finally {
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  }
+})
+
+it('still reloads for the second attempt when clearing client state is unavailable', async () => {
+  document.body.innerHTML = '<div id="boot"></div>'
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
+  vi.stubGlobal('caches', { keys: async () => { throw new Error('cache storage unavailable') } })
+  const recovery = startBootScript()
+
+  recovery.fail()
+  recovery.fail()
+  await flush()
+  expect(reload).toHaveBeenCalledTimes(2)
 })
 
 it('answers a module script that never loads before the app is up', () => {
@@ -179,7 +229,7 @@ it('keeps a same-origin file outside the build chunk list out of it too', () => 
   expect(reload).not.toHaveBeenCalled()
 })
 
-it('spends a fresh guard on the reload the visitor asked for', () => {
+it('spends a fresh guard on the reload the visitor asked for', async () => {
   document.body.innerHTML = '<div id="boot" aria-hidden="true"></div>'
   const reload = vi.fn()
   vi.stubGlobal('location', { reload })
@@ -187,14 +237,16 @@ it('spends a fresh guard on the reload the visitor asked for', () => {
 
   recovery.fail()
   recovery.fail()
-  expect(reload).toHaveBeenCalledTimes(1)
+  await flush()
+  expect(reload).toHaveBeenCalledTimes(2)
+  recovery.fail()
   const action = document.querySelector<HTMLButtonElement>('.boot-failure-action')!
   action.dispatchEvent(new Event('click'))
 
   expect(sessionStorage.getItem('inkstone.boot-recovery')).toBeNull()
-  expect(reload).toHaveBeenCalledTimes(2)
-  recovery.fail()
   expect(reload).toHaveBeenCalledTimes(3)
+  recovery.fail()
+  expect(reload).toHaveBeenCalledTimes(4)
 })
 
 it('leaves a script that fails after the app booted to the feature that loaded it', () => {

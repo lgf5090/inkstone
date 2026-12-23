@@ -175,6 +175,7 @@ const documentResponse = () => new FakeResponse(APP_DOCUMENT, {
 function bootServiceWorker(options: {
   failing?: string[]
   errors?: string[]
+  missing?: string[]
   previousShell?: boolean
   brokenCaches?: boolean
   documents?: string[]
@@ -189,6 +190,7 @@ function bootServiceWorker(options: {
   const failing = new Set(options.failing ?? [])
   const hanging = new Set(options.hanging ?? [])
   const errors = new Set(options.errors ?? [])
+  const missing = new Set(options.missing ?? [])
   const documents = new Set(options.documents ?? [])
   if (options.previousShell) caches.maps.set('inkstone-shell-previous', new FakeCache())
   for (const entry of options.poisoned ?? []) {
@@ -207,6 +209,7 @@ function bootServiceWorker(options: {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
     })
     if (failing.has(path)) throw new TypeError('Failed to fetch')
+    if (missing.has(path)) return new FakeResponse('', { status: 404 })
     if (errors.has(path)) return new FakeResponse('', { status: 503 })
     if (documents.has(path)) return documentResponse()
     const response = options.responses?.[toHref(input)] ?? options.responses?.[path]
@@ -270,8 +273,15 @@ function bootServiceWorker(options: {
     documents.clear()
     for (const path of paths) documents.add(path)
   }
+  const setMissing = (paths: string[]) => {
+    missing.clear()
+    for (const path of paths) missing.add(path)
+  }
 
-  return { install, message, requestPath, assetCache, shellCache, emailCache, fetched, statuses, setFailing, setDocuments }
+  return {
+    install, message, requestPath, assetCache, shellCache, emailCache, fetched, statuses,
+    setFailing, setDocuments, setMissing,
+  }
 }
 
 const manifestPath = async (worker: ReturnType<typeof bootServiceWorker>) => {
@@ -362,7 +372,7 @@ it('reports an error state when the cache layer fails, without rejecting', async
   expect(worker.statuses.at(-1)?.type).toBe('OFFLINE_CACHE_STATUS')
 })
 
-it('falls back to a fresh cached-shell response for failed and non-OK deep-link navigations', async () => {
+it('falls back to a fresh cached-shell response for offline deep-link navigations, but passes server errors through', async () => {
   const worker = bootServiceWorker({
     failing: ['/imgbed/help/keyboard-shortcuts'],
     errors: ['/imgbed/help/unavailable'],
@@ -378,8 +388,10 @@ it('falls back to a fresh cached-shell response for failed and non-OK deep-link 
   expect(await offline.text()).toBe(APP_DOCUMENT)
   expect(offline.redirected).toBe(false)
 
+  // A server that answered is serving this deployment; replying with the older cached document
+  // would ask for chunks that deployment no longer has.
   const unavailable = await worker.requestPath('/imgbed/help/unavailable', 'navigate') as FakeResponse
-  expect(await unavailable.text()).toBe(APP_DOCUMENT)
+  expect(unavailable.status).toBe(503)
 
   const online = await worker.requestPath('/imgbed/help/online', 'navigate') as FakeResponse
   expect(await online.text()).toBe('body:/imgbed/help/online')
@@ -392,6 +404,11 @@ it('bounds a hung deep-link navigation and serves the cached shell', async () =>
   try {
     const response = worker.requestPath('/imgbed/help/keyboard-shortcuts', 'navigate') as Promise<FakeResponse>
     await vi.advanceTimersByTimeAsync(1500)
+    expect((await Promise.race([
+      response.then(() => 'settled'),
+      Promise.resolve().then(() => 'pending'),
+    ]))).toBe('pending')
+    await vi.advanceTimersByTimeAsync(8500)
     expect(await (await response).text()).toBe('body:/index.html')
   } finally {
     vi.useRealTimers()
@@ -532,4 +549,59 @@ it('passes a non-2xx asset answer through without writing it to the cache', asyn
   const response = await worker.requestPath('/assets/notes-4.js')
   expect((response as FakeResponse).status).toBe(503)
   expect((await worker.assetCache()).has(ORIGIN + '/assets/notes-4.js')).toBe(false)
+})
+
+it('serves a cached content-hashed chunk without asking the network', async () => {
+  const worker = bootServiceWorker({ previousShell: true })
+  await worker.install()
+  const chunk = '/assets/notes-4.js'
+  expect((await worker.assetCache()).has(ORIGIN + chunk)).toBe(true)
+  const before = worker.fetched.length
+
+  const response = await worker.requestPath(chunk) as FakeResponse
+  expect(response.body).toBe(`body:${chunk}`)
+  expect(worker.fetched.length).toBe(before)
+})
+
+it('answers a missing chunk with 404 instead of the app document', async () => {
+  const worker = bootServiceWorker({ missing: ['/assets/gone-1.js'] })
+  await worker.install()
+  const response = await worker.requestPath('/assets/gone-1.js') as FakeResponse
+  expect(response.status).toBe(404)
+  expect(response.headers.get('content-type') ?? '').not.toContain('text/html')
+  expect((await worker.assetCache()).has(ORIGIN + '/assets/gone-1.js')).toBe(false)
+})
+
+it('keeps a cached non-hashed file when the server answers the file request with the app document', async () => {
+  const engine = '/vendor/excalidraw/excalidraw.production.min.js'
+  const worker = bootServiceWorker()
+  await worker.install()
+  await worker.requestPath(engine)
+  expect((await worker.assetCache()).has(ORIGIN + engine)).toBe(true)
+
+  worker.setDocuments([engine])
+  const response = await worker.requestPath(engine) as FakeResponse
+  expect(response.body).toBe(`body:${engine}`)
+})
+
+it('rejects the install when a shell chunk answers 404', async () => {
+  const worker = bootServiceWorker({ missing: ['/assets/app.js'] })
+  await expect(worker.install()).rejects.toThrow(/Failed to cache \/assets\/app\.js/)
+  expect((await worker.shellCache()).has(ORIGIN + '/assets/app.js')).toBe(false)
+})
+
+it('rebuilds a followed redirect on a navigation so the browser accepts it', async () => {
+  const path = '/imgbed/help/redirected'
+  const worker = bootServiceWorker({
+    responses: {
+      [ORIGIN + path]: new FakeResponse(APP_DOCUMENT, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        redirected: true,
+      }),
+    },
+  })
+  await worker.install()
+  const response = await worker.requestPath(path, 'navigate') as FakeResponse
+  expect(await response.text()).toBe(APP_DOCUMENT)
+  expect(response.redirected).toBe(false)
 })

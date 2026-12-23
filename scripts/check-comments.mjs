@@ -38000,6 +38000,12 @@ const allowed = new Map([
     "// Public gateway first: it authenticates with its own `gw_` bearer key, so the session middleware",
     "// on `/api/cloudflare` must never see it.",
     "// The JSON restore is another named path under the task namespace and must be claimed before `/:id`.",
+    "// Where the bundler emits its files. A miss under these prefixes is a missing build artifact, never",
+    "// a client-side route that should receive the app shell.",
+    "// A last segment with a short extension (`.js`, `.css`, `.woff2`) names a file, not a page.",
+    "/**\n * Whether a path belongs to the single-page app's client-side routes rather than to a missing file.\n *\n * `[assets]` uses `not_found_handling = \"none\"` so a file this deployment no longer has is a real\n * 404. Document routes (`/webssh`, `/notes/...`) have no file behind them, so the Worker hands them\n * the app shell; a chunk or font path must not get that shell, because the browser refuses an HTML\n * body where a module script or stylesheet was expected and the page can never recover.\n */",
+    "/**\n * Returns the response with `Cache-Control: no-store`.\n *\n * The app shell is the one file every deployment replaces. If a browser or edge stores yesterday's\n * copy, that document requests content-hashed files today's asset manifest no longer contains,\n * which is the start of the stale-shell failure. Some HTML pages (public collections) deliberately\n * stay cacheable, so this is applied only to the shell the catch-all serves, not globally.\n */",
+    "// A miss is never worth storing: the next deploy may have the file.",
   ]],
   ["src/worker/assistant/artifact-tools.ts", [
     "/** Artifact tool definitions for the assistant. */",
@@ -52879,6 +52885,8 @@ const allowed = new Map([
     "// content blocker, or by the network — the reason it fails is none of the guard's business.",
     "// The drawing engine's own file tree is copied in beside the bundler's output, not emitted by it, and",
     "// a classic script is never this document's entry point.",
+    "// The second failure cannot be answered by the same reload: a cached shell would come straight",
+    "// back. It clears the client state that keeps the old document in place, then reloads once more.",
   ]],
   ["tests/builtin-templater-bodies.test.ts", [
     "/**\n * A built-in template is the app's own advertisement of what the engine does.\n *\n * Its body is written inside a JavaScript template literal, so every escape sequence the reader sees as\n * two characters — `'\\n'` inside a script block, for example — is one newline by the time the sandbox\n * parses it, and the template fails with a syntax error the reader cannot fix from the gallery. Only\n * running the engine catches that, so this compiles each body and hands the generated program to a parser\n * that stops at the first unbalanced quote.\n */",
@@ -55242,6 +55250,8 @@ const allowed = new Map([
     "// left every build after it stuck in `installing`, never activating.",
     "// The guard must not be delivered by the thing it recovers from, so it is the one cached file this",
     "// worker asks the network for — and the cache is still what an offline start reads.",
+    "// A server that answered is serving this deployment; replying with the older cached document",
+    "// would ask for chunks that deployment no longer has.",
   ]],
   ["tests/settings-route.test.ts", [
     "// Behavioural coverage for `src/worker/routes/settings.ts` (its three D1 statements now live in",

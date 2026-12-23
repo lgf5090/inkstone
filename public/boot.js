@@ -39,12 +39,12 @@
 
 ;(function () {
   // A deploy replaces every content-hashed chunk, so a document that came out of a cache one build
-  // behind names files the server no longer has. The asset server answers a missing `.js` with the
-  // single-page shell, the module fails its MIME check, and nothing renders: the start-up overlay
-  // pulses forever. This file is a plain script the document loads before any module, so it still
-  // runs when the module graph is the thing that broke — the only place a start-up failure can be
-  // answered. One reload hands the visitor the current document; the session flag stops a genuinely
-  // broken deployment from reloading in a loop.
+  // behind names files the server no longer has. The missing module fails its MIME check, and nothing
+  // renders: the start-up overlay pulses forever. This file is a plain script the document loads
+  // before any module, so it still runs when the module graph is the thing that broke — the only place
+  // a start-up failure can be answered. A plain reload gets the current document when the shell was
+  // merely cached; when a service worker or an old build cache keeps returning the stale document, a
+  // reload alone stays on the same page for ever, so the second attempt first removes that state.
   var RECOVERY_KEY = 'inkstone.boot-recovery'
   // Where the bundler emits this build's modules — Vite's `build.assetsDir`, which the build leaves at
   // its default. A module outside it is not one of the app's chunks, whatever injected it.
@@ -95,23 +95,65 @@
     }
   }
 
-  // A browser that refuses session storage cannot prove it has not already reloaded, so it is
-  // answered with the message rather than a loop it cannot remember having started.
-  function recoveryAttempted() {
+  // 0: nothing tried yet. 1: one plain reload was tried. 2: the stale client state was cleared and
+  // the page reloaded. A browser that refuses session storage cannot prove it has already tried, so
+  // it is answered with the message rather than a loop it cannot remember having started.
+  function recoveryStage() {
     try {
-      return sessionStorage.getItem(RECOVERY_KEY) === '1'
+      var value = sessionStorage.getItem(RECOVERY_KEY)
+      return value === '1' || value === '2' ? Number(value) : 0
     } catch (e) {
-      return true
+      return 2
     }
   }
 
-  function setRecoveryAttempted(attempted) {
+  function setRecoveryStage(stage) {
     try {
-      if (attempted) sessionStorage.setItem(RECOVERY_KEY, '1')
+      if (stage) sessionStorage.setItem(RECOVERY_KEY, String(stage))
       else sessionStorage.removeItem(RECOVERY_KEY)
     } catch (e) {
 
     }
+  }
+
+  // A page that cannot boot has nothing worth preserving: the service worker that answers its
+  // navigations and the build caches that served this document are exactly what keeps the old build
+  // in place, and the worker is waiting for a page that will never run to tell it to take over. While
+  // this document is uncontrolled, unregistering the worker and dropping this origin's Inkstone caches
+  // makes the next load a network read of the current deployment. Every step is best-effort: a missing
+  // API or a rejected promise must still let the reload happen.
+  function clearStaleClientState() {
+    var jobs = []
+    try {
+      var sw = navigator.serviceWorker
+      if (sw && typeof sw.getRegistrations === 'function') {
+        jobs.push(sw.getRegistrations().then(function (registrations) {
+          return Promise.all(registrations.map(function (registration) {
+            return registration.unregister()
+          }))
+        }))
+      }
+    } catch (e) {
+
+    }
+    try {
+      if (typeof caches !== 'undefined' && caches && typeof caches.keys === 'function') {
+        jobs.push(caches.keys().then(function (keys) {
+          return Promise.all(keys.filter(function (key) {
+            return key.indexOf('inkstone-') === 0
+          }).map(function (key) {
+            return caches.delete(key)
+          }))
+        }))
+      }
+    } catch (e) {
+
+    }
+    return Promise.all(jobs).then(function () {
+
+    }, function () {
+
+    })
   }
 
   function showFailure() {
@@ -148,7 +190,7 @@
       // The guard exists to stop this page from reloading itself in a loop. A click is the visitor
       // asking for a real second try, so it has to be answered with one: left spent, the reload
       // landed straight back on this panel and the button could never do the thing it promises.
-      setRecoveryAttempted(false)
+      setRecoveryStage(0)
       location.reload()
     })
     panel.appendChild(title)
@@ -159,12 +201,22 @@
   }
 
   function fail() {
-    if (recoveryAttempted()) {
-      showFailure()
+    var stage = recoveryStage()
+    if (stage === 0) {
+      setRecoveryStage(1)
+      location.reload()
       return
     }
-    setRecoveryAttempted(true)
-    location.reload()
+    if (stage === 1) {
+      // The reload did not change the page, so the document is coming back from something this tab
+      // keeps — its service worker or a build cache. Remove that state, then load once more.
+      setRecoveryStage(2)
+      clearStaleClientState().then(function () {
+        location.reload()
+      })
+      return
+    }
+    showFailure()
   }
 
   window.__inkstoneBoot = {
@@ -176,7 +228,7 @@
       booted = true
       // Cleared once the current document rendered, so the next deploy recovers the same way
       // instead of finding this tab's guard already used.
-      setRecoveryAttempted(false)
+      setRecoveryStage(0)
     },
   }
 
