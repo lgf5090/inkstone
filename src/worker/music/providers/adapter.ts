@@ -57,7 +57,7 @@ export function searchResult(type: MusicSearchType, tracks: MusicTrack[] = [], t
 
 export function artistNames(value: string): MusicArtist[] {
   return value
-    .split(/[、,/&]/)
+    .split(/[\u3001,/&]/)
     .map((name) => name.trim())
     .filter(Boolean)
     .map((name, index) => ({ id: `${name}-${index}`, name }))

@@ -24,7 +24,7 @@ export function lyricMatchArtists(track: Pick<MusicTrack, 'artists'>): Set<strin
   return new Set(track.artists.map((artist) => normalizeLyricMatchText(artist.name)).filter(Boolean))
 }
 
-const VARIANT_PENALTY = /\b(live|dj|remix|instrumental|karaoke|acoustic|伴奏|翻唱|现场|纯音乐)\b/i
+const VARIANT_PENALTY = /\b(live|dj|remix|instrumental|karaoke|acoustic|\u4f34\u594f|\u7ffb\u5531|\u73b0\u573a|\u7eaf\u97f3\u4e50)\b/i
 
 export function scoreLyricCandidate(
   track: Pick<MusicTrack, 'title' | 'artists' | 'album' | 'durationMs'>,
