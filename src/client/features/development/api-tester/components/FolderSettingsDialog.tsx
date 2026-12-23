@@ -66,6 +66,7 @@ export function FolderSettingsDialog({
           </section>
           <ScriptField
             value={folder.preScript ?? ''}
+            kind="pre"
             placeholder={t('development.apitester.pre_script_placeholder')}
             label={t('development.apitester.pre_script')}
             hint={t('development.apitester.pre_script_hint')}
@@ -73,6 +74,7 @@ export function FolderSettingsDialog({
           />
           <ScriptField
             value={folder.tests ?? ''}
+            kind="tests"
             placeholder={t('development.apitester.tests_placeholder')}
             label={t('development.apitester.tests')}
             hint={t('development.apitester.tests_hint')}

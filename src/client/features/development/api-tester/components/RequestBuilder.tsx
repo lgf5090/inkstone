@@ -281,6 +281,7 @@ export function RequestBuilder({
         {activeTab === 'preScript' && (
           <ScriptField
             value={node.preScript ?? ''}
+            kind="pre"
             placeholder={t('development.apitester.pre_script_placeholder')}
             label={t('development.apitester.pre_script')}
             hint={t('development.apitester.pre_script_hint')}
@@ -291,6 +292,7 @@ export function RequestBuilder({
         {activeTab === 'tests' && (
           <ScriptField
             value={node.tests ?? ''}
+            kind="tests"
             placeholder={t('development.apitester.tests_placeholder')}
             label={t('development.apitester.tests')}
             hint={t('development.apitester.tests_hint')}
