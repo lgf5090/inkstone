@@ -1,4 +1,4 @@
-export type TrigMode = 'rad' | 'deg' | 'grad'
+import { EXPRESSION_MAX_TOKENS, GRAPH_EXPRESSION_VARIABLE_PATTERN } from '../contract'
 
 export type GraphNode =
   | { kind: 'number'; value: number }
@@ -154,7 +154,17 @@ function tokenize(text: string): Token[] | ParseError {
 
 class Parser {
   private index = 0
+  private depth = 0
   private readonly variables = new Set<string>()
+
+  private enter(): void {
+    this.depth += 1
+    if (this.depth > 64) throw new ParseFailure('Expression is too deeply nested', this.peek()?.position ?? 0)
+  }
+
+  private leave(): void {
+    this.depth -= 1
+  }
 
   constructor(private readonly tokens: Token[]) {}
 
@@ -209,15 +219,15 @@ class Parser {
   }
 
   private parseMultiplicative(): GraphNode {
-    let node = this.parsePower()
+    let node = this.parseUnary()
     while (true) {
       const token = this.matchOperator(['*', '/', '%'])
       if (token) {
-        node = { kind: 'binary', op: token.value, left: node, right: this.parsePower() }
+        node = { kind: 'binary', op: token.value, left: node, right: this.parseUnary() }
         continue
       }
       if (this.startsPrimary()) {
-        node = { kind: 'binary', op: '*', left: node, right: this.parsePower() }
+        node = { kind: 'binary', op: '*', left: node, right: this.parseUnary() }
         continue
       }
       break
@@ -226,18 +236,29 @@ class Parser {
   }
 
   private parsePower(): GraphNode {
-    let node = this.parseUnary()
-    while (true) {
-      const token = this.matchOperator(['^'])
-      if (!token) return node
-      node = { kind: 'binary', op: '^', left: node, right: this.parseUnary() }
+    const base = this.parsePostfix()
+    const token = this.matchOperator(['^'])
+    if (!token) return base
+    return { kind: 'binary', op: '^', left: base, right: this.parseUnary() }
+  }
+
+  private parsePostfix(): GraphNode {
+    let node = this.parsePrimary()
+    while (this.matchOperator(['!'])) {
+      node = { kind: 'call', name: 'fact', args: [node] }
     }
+    return node
   }
 
   private parseUnary(): GraphNode {
     const token = this.matchOperator(['+', '-'])
-    if (!token) return this.parsePrimary()
-    return { kind: 'unary', op: token.value, value: this.parseUnary() }
+    if (!token) return this.parsePower()
+    this.enter()
+    try {
+      return { kind: 'unary', op: token.value, value: this.parseUnary() }
+    } finally {
+      this.leave()
+    }
   }
 
   private startsPrimary(): boolean {
@@ -252,34 +273,44 @@ class Parser {
     if (token.kind === 'number') return { kind: 'number', value: Number(token.value) }
     if (token.kind === 'ident') {
       const name = token.value
-      if (this.peek()?.kind === 'lparen' && KNOWN_FUNCTIONS.has(name.toLowerCase())) {
+      if (this.peek()?.kind === 'lparen') {
+        const lower = name.toLowerCase()
+        if (!KNOWN_FUNCTIONS.has(lower)) throw new ParseFailure(`Unknown function "${name}"`, token.position)
         this.consume()
-        const args: GraphNode[] = []
-        if (this.peek()?.kind !== 'rparen') {
-          while (true) {
-            args.push(this.parseRelation())
-            if (this.matchOperator([','])) continue
-            if (this.peek()?.kind === 'comma') {
+        this.enter()
+        try {
+          const args: GraphNode[] = []
+          if (this.peek()?.kind !== 'rparen') {
+            while (true) {
+              args.push(this.parseRelation())
+              if (this.peek()?.kind !== 'comma') break
               this.consume()
-              continue
             }
-            break
           }
+          const close = this.consume()
+          if (close.kind !== 'rparen') throw new ParseFailure('Expected )', close.position)
+          return { kind: 'call', name: lower, args }
+        } finally {
+          this.leave()
         }
-        const close = this.consume()
-        if (close.kind !== 'rparen') throw new ParseFailure('Expected )', close.position)
-        if (!KNOWN_FUNCTIONS.has(name.toLowerCase())) throw new ParseFailure(`Unknown function "${name}"`, token.position)
-        return { kind: 'call', name: name.toLowerCase(), args }
       }
       if (name in CONSTANTS) return { kind: 'number', value: CONSTANTS[name] }
+      if (!GRAPH_EXPRESSION_VARIABLE_PATTERN.test(name)) {
+        throw new ParseFailure(`Invalid variable "${name}"`, token.position)
+      }
       this.variables.add(name)
       return { kind: 'variable', name }
     }
     if (token.kind === 'lparen') {
-      const node = this.parseRelation()
-      const close = this.consume()
-      if (close.kind !== 'rparen') throw new ParseFailure('Expected )', close.position)
-      return node
+      this.enter()
+      try {
+        const node = this.parseRelation()
+        const close = this.consume()
+        if (close.kind !== 'rparen') throw new ParseFailure('Expected )', close.position)
+        return node
+      } finally {
+        this.leave()
+      }
     }
     throw new ParseFailure(`Unexpected "${token.value}"`, token.position)
   }
@@ -295,6 +326,7 @@ export class ParseFailure extends Error {
 export function parseGraphExpression(text: string): ParsedExpression | ParseError {
   const tokens = tokenize(text)
   if (!Array.isArray(tokens)) return tokens
+  if (tokens.length > EXPRESSION_MAX_TOKENS) return { ok: false, message: 'Expression is too long', position: 0 }
   try {
     const parser = new Parser(tokens)
     const node = parser.parse()

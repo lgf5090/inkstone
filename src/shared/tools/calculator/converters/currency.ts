@@ -96,7 +96,8 @@ export function convertCurrencyValue(value: number, fromCode: string, toCode: st
 export function currencyRatioText(fromCode: string, toCode: string, rates: CurrencyRates | null): string {
   const ratio = convertCurrencyValue(1, fromCode, toCode, rates)
   if (!Number.isFinite(ratio)) return ''
-  return `1 ${fromCode} = ${ratio.toFixed(4)} ${toCode}`
+  const formatted = Number(ratio.toPrecision(6)).toString()
+  return `1 ${fromCode} = ${formatted} ${toCode}`
 }
 
 export function truncateCurrencyInput(input: string, code: string): string {

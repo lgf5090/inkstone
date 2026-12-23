@@ -54,7 +54,9 @@ export abstract class CalculatorEngineSession extends CalculatorEngineProgrammer
     try {
       this.resetAll()
       this.setMode(entry.mode)
-      for (const command of entry.commands) this.send(command)
+      for (const command of entry.commands) {
+        if (isReplayableCommand(command)) this.send(command)
+      }
     } finally {
       this.suppressHistory = false
     }
@@ -63,6 +65,10 @@ export abstract class CalculatorEngineSession extends CalculatorEngineProgrammer
 
   removeHistoryEntry(id: string): void {
     this.history = this.history.filter((entry) => entry.id !== id)
+  }
+
+  replaceHistory(entries: HistoryEntry[]): void {
+    this.history = entries.slice(0, HISTORY_LIMIT)
   }
 
   rememberMemory(): void {

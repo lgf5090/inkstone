@@ -1,8 +1,15 @@
-import type { GraphAnalysisResult, GraphFeatureValue, TrigMode } from '../types'
+import type { GraphAnalysisResult, GraphFeatureItem, GraphFeatureTitleKey, GraphFeatureValue, TrigMode } from '../types'
 import type { GraphNode } from './parser'
 import { containsVariable } from './plot'
 import type { GraphViewport } from './plot'
 import { evaluateNode } from './evaluate'
+
+const SAMPLE_COUNT = 2000
+const REL_TOLERANCE = 1e-6
+const STABILITY_TOLERANCE = 1e-4
+const ASYMPTOTE_JUMP_MAGNITUDE = 1e6
+const ASYMPTOTE_MAX_OFFSET = 1e9
+const MAX_RANGE_MAGNITUDE = 1e12
 
 export function formatGraphNumber(value: number, significant = 8): string {
   if (!Number.isFinite(value)) return '—'
@@ -17,7 +24,7 @@ interface Sample {
   y: number
 }
 
-function sampleFunction(node: GraphNode, viewport: GraphViewport, variables: Record<string, number>, trigMode: TrigMode, count = 2000): Sample[] {
+function sampleFunction(node: GraphNode, viewport: GraphViewport, variables: Record<string, number>, trigMode: TrigMode, count = SAMPLE_COUNT): Sample[] {
   const samples: Sample[] = []
   for (let index = 0; index <= count; index++) {
     const x = viewport.xMin + ((viewport.xMax - viewport.xMin) * index) / count
@@ -63,7 +70,7 @@ function refineExtremum(node: GraphNode, left: number, right: number, variables:
   return { x, y: evaluateNode(node, { x, vars: variables, trigMode }) }
 }
 
-function intervals(values: number[], formatter: (value: number) => string): string[] {
+function intervals<T>(values: number[], formatter: (value: number) => T): T[] {
   if (values.length === 0) return []
   const sorted = values.toSorted((a, b) => a - b)
   const unique: number[] = []
@@ -85,7 +92,7 @@ function analyzePeriodicity(node: GraphNode, viewport: GraphViewport, variables:
       const x = viewport.xMin + ((viewport.xMax - viewport.xMin) * index) / 24
       const left = evaluateNode(node, { x, vars: variables, trigMode })
       const right = evaluateNode(node, { x: x + period, vars: variables, trigMode })
-      if (!Number.isFinite(left) || !Number.isFinite(right) || Math.abs(left - right) > 1e-6 * Math.max(1, Math.abs(left))) {
+      if (!Number.isFinite(left) || !Number.isFinite(right) || Math.abs(left - right) > REL_TOLERANCE * Math.max(1, Math.abs(left))) {
         matches = false
         break
       }
@@ -95,24 +102,30 @@ function analyzePeriodicity(node: GraphNode, viewport: GraphViewport, variables:
   return null
 }
 
-function analyzeParity(node: GraphNode, viewport: GraphViewport, variables: Record<string, number>, trigMode: TrigMode): string {
+function analyzeParity(node: GraphNode, viewport: GraphViewport, variables: Record<string, number>, trigMode: TrigMode): 'even' | 'odd' | 'neither' {
   let even = true
   let odd = true
+  let compared = 0
   for (let index = 1; index <= 40; index++) {
     const x = viewport.xMin + ((viewport.xMax - viewport.xMin) * index) / 41
     const fx = evaluateNode(node, { x, vars: variables, trigMode })
     const minus = evaluateNode(node, { x: -x, vars: variables, trigMode })
     if (!Number.isFinite(fx) || !Number.isFinite(minus)) continue
-    const tolerance = 1e-6 * Math.max(1, Math.abs(fx))
+    compared++
+    const tolerance = REL_TOLERANCE * Math.max(1, Math.abs(fx))
     if (Math.abs(fx - minus) > tolerance) even = false
     if (Math.abs(fx + minus) > tolerance) odd = false
     if (!even && !odd) break
   }
+  if (compared === 0) return 'neither'
   return even ? 'even' : odd ? 'odd' : 'neither'
 }
 
-function detectAsymptotes(samples: Sample[], viewport: GraphViewport): number[] {
-  const result: number[] = []
+function detectAsymptotes(samples: Sample[], viewport: GraphViewport): { positions: number[]; sampleIndices: Set<number> } {
+  const positions: number[] = []
+  const sampleIndices = new Set<number>()
+  const span = Math.abs(viewport.yMax - viewport.yMin)
+  const jumpLimit = Math.max(span * 20, ASYMPTOTE_JUMP_MAGNITUDE)
   for (let index = 1; index < samples.length - 1; index++) {
     const previous = samples[index - 1]
     const current = samples[index]
@@ -120,19 +133,45 @@ function detectAsymptotes(samples: Sample[], viewport: GraphViewport): number[] 
     if (!Number.isFinite(current.y)) {
       const left = previous
       const right = next
-      if (Number.isFinite(left.y) && Number.isFinite(right.y) && Math.abs(left.y) > 1e6 && Math.abs(right.y) > 1e6) {
-        result.push(current.x)
+      if (Number.isFinite(left.y) && Number.isFinite(right.y) && Math.abs(left.y) > ASYMPTOTE_JUMP_MAGNITUDE && Math.abs(right.y) > ASYMPTOTE_JUMP_MAGNITUDE) {
+        positions.push(current.x)
       } else if (Number.isFinite(left.y) || Number.isFinite(right.y)) {
-        result.push(current.x)
+        positions.push(current.x)
       }
+      sampleIndices.add(index - 1)
+      sampleIndices.add(index)
+      sampleIndices.add(index + 1)
       continue
     }
-    const span = Math.abs(viewport.yMax - viewport.yMin)
-    if (Math.abs(current.y - previous.y) > span * 20 || Math.abs(next.y - current.y) > span * 20) {
-      result.push(current.x)
+    if (Math.abs(current.y - previous.y) > jumpLimit || Math.abs(next.y - current.y) > jumpLimit) {
+      positions.push(current.x)
+      sampleIndices.add(index - 1)
+      sampleIndices.add(index)
+      sampleIndices.add(index + 1)
     }
   }
-  return result
+  return { positions, sampleIndices }
+}
+
+function isLinearFunction(samples: Sample[]): boolean {
+  const unique: Sample[] = []
+  for (const sample of samples) {
+    if (!Number.isFinite(sample.y)) continue
+    const last = unique[unique.length - 1]
+    if (!last || Math.abs(sample.x - last.x) > 1e-12) unique.push(sample)
+  }
+  if (unique.length < 3) return false
+  const first = unique[0]
+  const last = unique[unique.length - 1]
+  const dx = last.x - first.x
+  if (Math.abs(dx) < 1e-12) return false
+  const slope = (last.y - first.y) / dx
+  for (let index = 1; index < unique.length; index += Math.max(1, Math.floor(unique.length / 25))) {
+    const point = unique[index]
+    const expected = first.y + slope * (point.x - first.x)
+    if (Math.abs(point.y - expected) > REL_TOLERANCE * Math.max(1, Math.abs(point.y), Math.abs(expected))) return false
+  }
+  return true
 }
 
 export function analyzeFunction(
@@ -144,21 +183,26 @@ export function analyzeFunction(
   if (containsVariable(node, 'y')) {
     return { error: 'variable_not_x', features: [] }
   }
-  for (const name of Object.keys(variables)) {
-    if (name !== 'x' && containsVariable(node, name)) {
-      // Parameters are allowed to be sliders, but a graph analysis is only defined for f(x).
-    }
-  }
   const samples = sampleFunction(node, viewport, variables, trigMode)
   const finite = samples.filter((sample) => Number.isFinite(sample.y))
   if (finite.length === 0) return { error: 'could_not_analyze', features: [] }
 
-  const xValues = finite.map((sample) => sample.x)
-  const yValues = finite.map((sample) => sample.y)
-  const xMin = xValues[0] ?? viewport.xMin
-  const xMax = xValues[xValues.length - 1] ?? viewport.xMax
-  const yMin = Math.min(...yValues)
-  const yMax = Math.max(...yValues)
+  const { positions: vertical, sampleIndices: excludedSamples } = detectAsymptotes(samples, viewport)
+  const rangeSamples = samples.filter((sample, index) => Number.isFinite(sample.y) && !excludedSamples.has(index) && Math.abs(sample.y) <= MAX_RANGE_MAGNITUDE)
+  const rangeSource = rangeSamples.length > 0 ? rangeSamples : finite
+  const yValues = rangeSource.map((sample) => sample.y)
+  const xMin = viewport.xMin
+  const xMax = viewport.xMax
+  let yMin = Infinity
+  let yMax = -Infinity
+  for (const value of yValues) {
+    if (value < yMin) yMin = value
+    if (value > yMax) yMax = value
+  }
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax)) {
+    yMin = finite[0].y
+    yMax = finite[0].y
+  }
 
   const zeros: number[] = []
   for (let index = 1; index < samples.length; index++) {
@@ -196,7 +240,7 @@ export function analyzeFunction(
     }
   }
 
-  const monotone: string[] = []
+  const monotone: GraphFeatureItem[] = []
   const critical = [...minima.map((point) => point.x), ...maxima.map((point) => point.x)].sort((a, b) => a - b)
   const boundaries = [xMin, ...critical, xMax]
   for (let index = 0; index < boundaries.length - 1; index++) {
@@ -207,10 +251,13 @@ export function analyzeFunction(
     const value = evaluateNode(node, { x: middle, vars: variables, trigMode })
     if (!Number.isFinite(value)) continue
     const delta = evaluateNode(node, { x: middle + (right - left) / 100, vars: variables, trigMode }) - value
-    monotone.push(`${formatGraphNumber(left)} – ${formatGraphNumber(right)} ${delta >= 0 ? 'increasing' : 'decreasing'}`)
+    monotone.push({
+      kind: 'monotone',
+      range: `${formatGraphNumber(left)} – ${formatGraphNumber(right)}`,
+      direction: delta >= 0 ? 'increasing' : 'decreasing',
+    })
   }
 
-  const vertical = detectAsymptotes(samples, viewport)
   const farLeft = xMin - 1e6
   const farthestLeft = xMin - 1e12
   const farRight = xMax + 1e6
@@ -220,41 +267,45 @@ export function analyzeFunction(
   const rightNear = evaluateNode(node, { x: farRight, vars: variables, trigMode })
   const rightFar = evaluateNode(node, { x: farthestRight, vars: variables, trigMode })
   const stable = (near: number, far: number): boolean =>
-    Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - far) <= 1e-3 * Math.max(1, Math.abs(near), Math.abs(far))
+    Number.isFinite(near) && Number.isFinite(far) && Math.abs(near - far) <= STABILITY_TOLERANCE * Math.max(1, Math.abs(near), Math.abs(far))
   const horizontal: number[] = []
-  if (stable(leftNear, leftFar) && Math.abs(leftNear) < 1e9) horizontal.push(leftNear)
-  if (stable(rightNear, rightFar) && Math.abs(rightNear) < 1e9) horizontal.push(rightNear)
+  if (stable(leftNear, leftFar) && Math.abs(leftNear) < ASYMPTOTE_MAX_OFFSET) horizontal.push(leftNear)
+  if (stable(rightNear, rightFar) && Math.abs(rightNear) < ASYMPTOTE_MAX_OFFSET) horizontal.push(rightNear)
   const oblique: string[] = []
-  const leftSlope = leftNear / farLeft
-  const leftSlopeFar = leftFar / farthestLeft
-  const rightSlope = rightNear / farRight
-  const rightSlopeFar = rightFar / farthestRight
-  const leftIntercept = leftNear - leftSlope * farLeft
-  const leftInterceptFar = leftFar - leftSlopeFar * farthestLeft
-  const rightIntercept = rightNear - rightSlope * farRight
-  const rightInterceptFar = rightFar - rightSlopeFar * farthestRight
-  if (Math.abs(leftSlope) > 1e-9 && stable(leftSlope, leftSlopeFar) && stable(leftIntercept, leftInterceptFar)) {
-    oblique.push(`y = ${formatGraphNumber(leftSlope)}x + ${formatGraphNumber(leftIntercept)}`)
-  }
-  if (Math.abs(rightSlope) > 1e-9 && stable(rightSlope, rightSlopeFar) && stable(rightIntercept, rightInterceptFar)) {
-    oblique.push(`y = ${formatGraphNumber(rightSlope)}x + ${formatGraphNumber(rightIntercept)}`)
+  const linear = isLinearFunction(samples)
+  if (!linear) {
+    const leftSlope = leftNear / farLeft
+    const leftSlopeFar = leftFar / farthestLeft
+    const rightSlope = rightNear / farRight
+    const rightSlopeFar = rightFar / farthestRight
+    const leftIntercept = leftNear - leftSlope * farLeft
+    const leftInterceptFar = leftFar - leftSlopeFar * farthestLeft
+    const rightIntercept = rightNear - rightSlope * farRight
+    const rightInterceptFar = rightFar - rightSlopeFar * farthestRight
+    if (Math.abs(leftSlope) > 1e-9 && stable(leftSlope, leftSlopeFar) && stable(leftIntercept, leftInterceptFar)) {
+      oblique.push(`y = ${formatGraphNumber(leftSlope)}x + ${formatGraphNumber(leftIntercept)}`)
+    }
+    if (Math.abs(rightSlope) > 1e-9 && stable(rightSlope, rightSlopeFar) && stable(rightIntercept, rightInterceptFar)) {
+      oblique.push(`y = ${formatGraphNumber(rightSlope)}x + ${formatGraphNumber(rightIntercept)}`)
+    }
   }
 
-  const feature = (titleKey: string, values: string[], isText = false): GraphFeatureValue => ({ titleKey, values, isText })
+  const feature = (titleKey: GraphFeatureTitleKey, values: GraphFeatureItem[], isText = false): GraphFeatureValue => ({ titleKey, values, isText })
+  const intercept = evaluateNode(node, { x: 0, vars: variables, trigMode })
   return {
     error: 'none',
     features: [
       feature('domain', [`${formatGraphNumber(xMin)} – ${formatGraphNumber(xMax)}`], true),
       feature('range', [`${formatGraphNumber(yMin)} – ${formatGraphNumber(yMax)}`], true),
       feature('zeros', intervals(zeros, (value) => formatGraphNumber(value)), true),
-      feature('y_intercept', Number.isFinite(evaluateNode(node, { x: 0, vars: variables, trigMode })) ? [formatGraphNumber(evaluateNode(node, { x: 0, vars: variables, trigMode }))] : [], true),
+      feature('y_intercept', Number.isFinite(intercept) ? [formatGraphNumber(intercept)] : [], true),
       feature('minima', minima.map((point) => `(${formatGraphNumber(point.x)}, ${formatGraphNumber(point.y)})`), true),
       feature('maxima', maxima.map((point) => `(${formatGraphNumber(point.x)}, ${formatGraphNumber(point.y)})`), true),
       feature('inflection', intervals(inflections, (value) => formatGraphNumber(value)), true),
       feature('vertical_asymptote', intervals(vertical, (value) => `x = ${formatGraphNumber(value)}`), true),
       feature('horizontal_asymptote', intervals(horizontal, (value) => `y = ${formatGraphNumber(value)}`), true),
       feature('oblique_asymptote', oblique, true),
-      feature('parity', [analyzeParity(node, viewport, variables, trigMode)], true),
+      feature('parity', [{ kind: 'parity', value: analyzeParity(node, viewport, variables, trigMode) }], true),
       feature('periodicity', (() => {
         const period = analyzePeriodicity(node, viewport, variables, trigMode)
         return period === null ? [] : [formatGraphNumber(period)]

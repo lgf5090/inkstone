@@ -1,6 +1,8 @@
 import type { GraphNode } from './parser'
 import type { TrigMode } from '../types'
 
+const RELATION_EPSILON = 1e-9
+
 export interface EvalContext {
   x?: number
   y?: number
@@ -69,7 +71,7 @@ export function evaluateNode(node: GraphNode, context: EvalContext): number {
       const right = evaluateNode(node.right, context)
       switch (node.op) {
         case '=':
-          return Math.abs(left - right) < 1e-12 ? 1 : 0
+          return Math.abs(left - right) < RELATION_EPSILON ? 1 : 0
         case '<':
           return left < right ? 1 : 0
         case '<=':
@@ -177,7 +179,7 @@ export function relationVisible(node: GraphNode, context: EvalContext): boolean 
   const right = evaluateNode(node.right, context)
   switch (node.op) {
     case '=':
-      return Math.abs(left - right) < 1e-9
+      return Math.abs(left - right) < RELATION_EPSILON
     case '<':
       return left < right
     case '<=':

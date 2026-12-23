@@ -1,6 +1,6 @@
 /** Scientific calculator expression parsing and evaluation methods. */
 import { CMD } from '../contract'
-import { acosValue, acoshValue, asinValue, asinhValue, atanValue, atanhValue, cosValue, coshValue, cbrtValue, dmsValue, expValue, factorialValue, lnValue, log10Value, logBaseValue, powerValue, rootValue, secValue, cscValue, cotValue, sinValue, sinhValue, sqrtValue, tanValue, tanhValue } from './bigmath'
+import { acosValue, acoshValue, asinValue, asinhValue, atanValue, atanhValue, cosValue, coshValue, cbrtValue, dmsValue, expValue, factorialValue, lnValue, log10Value, logBaseValue, MAX_RESULT_DIGITS, powerValue, rootValue, secValue, cscValue, cotValue, sinValue, sinhValue, sqrtValue, tanValue, tanhValue } from './bigmath'
 import { Rational } from './rational'
 import { opText, scientificNumberText } from './calc-engine-support'
 import type { AstNode, SciToken } from './calc-engine-support'
@@ -179,7 +179,7 @@ export abstract class CalculatorEngineScientific extends CalculatorEngineStandar
   }
 
   guardResult(value: Rational): Rational {
-    if (value.n.toString().length > 10000 || value.d.toString().length > 10000) throw new RangeError('Overflow')
+    if (value.n.toString().length > MAX_RESULT_DIGITS || value.d.toString().length > MAX_RESULT_DIGITS) throw new RangeError('Result too large')
     return value
   }
 
@@ -228,7 +228,7 @@ export abstract class CalculatorEngineScientific extends CalculatorEngineStandar
       case 'atanh':
         return atanhValue(value)
       case 'asech':
-        return asinhValue(value.inverse())
+        return acoshValue(value.inverse())
       case 'acsch':
         return asinhValue(value.inverse())
       case 'acoth':
