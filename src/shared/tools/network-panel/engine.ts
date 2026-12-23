@@ -12,6 +12,8 @@ import {
 } from './types'
 
 const MAX_SERIES_POINTS = 200
+const BYTE_LADDER_BASE = 1024
+const BITRATE_LADDER_BASE = 1000
 
 /**
  * One node address, from what the reader typed.
@@ -55,32 +57,40 @@ const UNIT_LABELS: Readonly<Record<(typeof UNIT_KINDS)[number], readonly string[
  * is why the precision is a callback rather than one fixed number: a count of five bytes is not
  * `5.00 B`, and a speed of 12.5 MB/s is not `13 MB/s`.
  */
+const DEFAULT_PRECISION: Readonly<Record<(typeof UNIT_KINDS)[number], (unitIndex: number) => number>> = {
+  bytes: (unitIndex) => (unitIndex === 0 ? 0 : unitIndex === 1 ? 0 : 2),
+  rate: (unitIndex) => (unitIndex === 0 ? 0 : unitIndex === 1 ? 1 : 2),
+  bitrate: (unitIndex) => (unitIndex === 0 ? 0 : unitIndex === 1 ? 1 : 2),
+}
+
 export function formatUnit(
   value: number,
   kind: (typeof UNIT_KINDS)[number],
-  precision: (unitIndex: number) => number = () => (kind === 'bytes' ? 0 : 1),
+  precision: (unitIndex: number) => number = DEFAULT_PRECISION[kind],
 ): string {
   if (!Number.isFinite(value) || value <= 0) return `0${UNIT_LABELS[kind][0]}`
   const labels = UNIT_LABELS[kind]
+  const base = kind === 'bitrate' ? BITRATE_LADDER_BASE : BYTE_LADDER_BASE
   let scaled = value
   let index = 0
-  while (scaled >= 1024 && index < labels.length - 1) {
-    scaled /= 1024
+  while (scaled >= base && index < labels.length - 1) {
+    scaled /= base
     index += 1
   }
   return `${scaled.toFixed(precision(index))}${labels[index]}`
 }
 
 export function formatBytes(value: number): string {
-  return formatUnit(value, 'bytes', (index) => (index === 0 ? 0 : index === 1 ? 0 : 2))
+  return formatUnit(value, 'bytes')
 }
 
 export function formatSpeed(bytesPerSecond: number): string {
-  return formatUnit(bytesPerSecond, 'rate', (index) => (index === 0 ? 0 : index === 1 ? 1 : 2))
+  return formatUnit(bytesPerSecond, 'rate')
 }
 
+/** Bandwidth uses the decimal ladder (1 Mbps = 1000 kbps) network rates are quoted in. */
 export function formatBandwidth(bytesPerSecond: number): string {
-  return formatUnit(bytesPerSecond * 8, 'bitrate', (index) => (index <= 1 ? 0 : index === 2 ? 2 : 2))
+  return formatUnit(bytesPerSecond * 8, 'bitrate')
 }
 
 /** A duration as a person says it: seconds under a minute, then minutes and seconds. */
@@ -135,23 +145,22 @@ export function capWaitMs(capBps: number, bytesUsed: number, elapsedMs: number):
 export class SpeedSeries {
   private points: SpeedSeriesPoint[] = []
   private pairWidth = 1
-  private pending: number[] = []
+  private bucket: SpeedSeriesPoint[] = []
 
   push(t: number, value: number): void {
-    this.pending.push(value)
-    while (this.pending.length >= this.pairWidth) {
-      const bucket = this.pending.splice(0, this.pairWidth)
-      const average = bucket.includes(0) ? 0 : bucket.reduce((total, entry) => total + entry, 0) / bucket.length
-      this.points.push({ t, v: average })
-    }
+    this.bucket.push({ t, v: value })
+    if (this.bucket.length < this.pairWidth) return
+    this.points.push({ t: this.bucket[this.bucket.length - 1]!.t, v: average(this.bucket) })
+    this.bucket = []
     while (this.points.length >= MAX_SERIES_POINTS) {
       const next: SpeedSeriesPoint[] = []
-      const usable = this.points.length % 2 === 0 ? this.points.length : this.points.length - 1
+      const usable = this.points.length - (this.points.length % 2)
       for (let index = 0; index < usable; index += 2) {
         const left = this.points[index]!
         const right = this.points[index + 1]!
         next.push({ t: right.t, v: (left.v + right.v) / 2 })
       }
+      if (usable < this.points.length) next.push(this.points[this.points.length - 1]!)
       this.points = next
       this.pairWidth *= 2
     }
@@ -159,14 +168,23 @@ export class SpeedSeries {
 
   reset(): void {
     this.points = []
-    this.pending = []
+    this.bucket = []
     this.pairWidth = 1
   }
 
   /** A copy, so a store subscriber cannot mutate the series in place. */
   snapshot(): SpeedSeriesPoint[] {
-    return this.points.map((point) => ({ ...point }))
+    const points = this.points.map((point) => ({ ...point }))
+    if (this.bucket.length > 0) {
+      points.push({ t: this.bucket[this.bucket.length - 1]!.t, v: average(this.bucket) })
+    }
+    return points
   }
+}
+
+function average(points: readonly SpeedSeriesPoint[]): number {
+  if (points.length === 0) return 0
+  return points.reduce((total, point) => total + point.v, 0) / points.length
 }
 
 /** The per-request payload, bounded on both sides so a hand-edited query cannot ask for a byte or a terabyte. */

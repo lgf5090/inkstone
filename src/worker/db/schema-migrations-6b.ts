@@ -537,4 +537,71 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 586,
     statements: SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION,
   },
+  {
+    // A test now stops itself after a chosen duration; SQLite cannot alter a CHECK constraint, so the
+    // runs table is rebuilt once with the widened reason list. New measurement columns arrive under
+    // their own versions below, after this rebuild, so a fresh database (whose CREATE TABLE already
+    // carries them) has them re-added instead of losing them here.
+    version: 587,
+    statements: [
+      `ALTER TABLE tools_NetworkPanel_runs RENAME TO tools_NetworkPanel_runs_v587_old`,
+      `CREATE TABLE tools_NetworkPanel_runs (
+        id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        node_label TEXT NOT NULL,
+        node_url TEXT NOT NULL,
+        bytes_used INTEGER NOT NULL DEFAULT 0,
+        avg_speed_bps REAL NOT NULL DEFAULT 0,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        threads INTEGER NOT NULL DEFAULT 1,
+        stop_reason TEXT NOT NULL CHECK (stop_reason IN ('manual','data_cap','hidden','duration','failed')),
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `INSERT INTO tools_NetworkPanel_runs
+         (id, user_id, node_label, node_url, bytes_used, avg_speed_bps, duration_ms, threads, stop_reason, created_at)
+       SELECT id, user_id, node_label, node_url, bytes_used, avg_speed_bps, duration_ms, threads, stop_reason, created_at
+         FROM tools_NetworkPanel_runs_v587_old`,
+      `DROP TABLE tools_NetworkPanel_runs_v587_old`,
+      `CREATE INDEX IF NOT EXISTS idx_tools_NetworkPanel_runs_user_time
+         ON tools_NetworkPanel_runs(user_id, created_at DESC, id DESC)`,
+    ],
+  },
+  {
+    // The default test length becomes a stored account preference; 15 seconds keeps a run bounded on
+    // a metered connection while still long enough to reach a steady reading.
+    version: 588,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_settings', column: 'duration_sec' },
+    statements: [`ALTER TABLE tools_NetworkPanel_settings ADD COLUMN duration_sec INTEGER NOT NULL DEFAULT 15`],
+  },
+  {
+    version: 589,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_settings', column: 'direction' },
+    statements: [`ALTER TABLE tools_NetworkPanel_settings ADD COLUMN direction TEXT NOT NULL DEFAULT 'download'`],
+  },
+  {
+    version: 590,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'direction' },
+    statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN direction TEXT NOT NULL DEFAULT 'download'`],
+  },
+  {
+    version: 591,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'latency_ms' },
+    statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN latency_ms REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 592,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'jitter_ms' },
+    statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN jitter_ms REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 593,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'loaded_latency_ms' },
+    statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN loaded_latency_ms REAL NOT NULL DEFAULT 0`],
+  },
+  {
+    version: 594,
+    skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'quality_score' },
+    statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN quality_score INTEGER NOT NULL DEFAULT 0`],
+  },
 ]

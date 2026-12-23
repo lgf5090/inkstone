@@ -29,7 +29,7 @@ describe('unit formatting', () => {
   it('prints a rate and a bandwidth with their own units', () => {
     expect(formatSpeed(1024 * 1024)).toBe('1.00MB/s')
     expect(formatSpeed(0)).toBe('0B/s')
-    expect(formatBandwidth(1024 * 1024)).toBe('8.00Mbps')
+    expect(formatBandwidth(1024 * 1024)).toBe('8.39Mbps')
     expect(formatBandwidth(0)).toBe('0bps')
   })
 
@@ -120,15 +120,25 @@ describe('the series', () => {
     series.reset()
     expect(series.snapshot()).toHaveLength(0)
   })
+
+  it('shows the partly filled bucket instead of dropping the latest sample', () => {
+    const series = new SpeedSeries()
+    for (let index = 0; index < 200; index += 1) series.push(index, index)
+    series.push(200, 500)
+    const points = series.snapshot()
+    expect(points[points.length - 1]).toEqual({ t: 200, v: 500 })
+    expect(points).toHaveLength(101)
+  })
 })
 
 describe('download bounds', () => {
   it('clamps a hand-edited byte request into the range the route accepts', () => {
     expect(clampDownloadBytes(null)).toBe(NETWORK_PANEL_LIMITS.downloadBytesPreferred)
     expect(clampDownloadBytes(Number.NaN)).toBe(NETWORK_PANEL_LIMITS.downloadBytesPreferred)
-    expect(clampDownloadBytes(0)).toBe(1)
-    expect(clampDownloadBytes(-5)).toBe(1)
+    expect(clampDownloadBytes(0)).toBe(NETWORK_PANEL_LIMITS.downloadBytesMin)
+    expect(clampDownloadBytes(-5)).toBe(NETWORK_PANEL_LIMITS.downloadBytesMin)
     expect(clampDownloadBytes(10_000_000_000)).toBe(NETWORK_PANEL_LIMITS.downloadBytesMax)
-    expect(clampDownloadBytes(1500)).toBe(1500)
+    expect(clampDownloadBytes(1500)).toBe(NETWORK_PANEL_LIMITS.downloadBytesMin)
+    expect(clampDownloadBytes(NETWORK_PANEL_LIMITS.downloadBytesMin + 7)).toBe(NETWORK_PANEL_LIMITS.downloadBytesMin + 7)
   })
 })
