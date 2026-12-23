@@ -103,8 +103,8 @@ describe('Prompt Optimizer settings and templates', () => {
       await call('GET', '/api/tools/prompt-optimizer/templates'),
     )
     // One edition per id: the catalogue carries both languages, the route answers with the current one.
-    expect(catalogue.data.builtin.length).toBe(60)
-    expect(new Set(catalogue.data.builtin.map((template) => template.id)).size).toBe(60)
+    expect(catalogue.data.builtin.length).toBe(63)
+    expect(new Set(catalogue.data.builtin.map((template) => template.id)).size).toBe(63)
     expect(catalogue.data.builtin.every((template) => template.metadata.language === 'zh')).toBe(true)
     expect(catalogue.data.user).toEqual([])
     const created = await json<{ data: { id: string } }>(await call('POST', '/api/tools/prompt-optimizer/templates', {
