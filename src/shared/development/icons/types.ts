@@ -190,6 +190,8 @@ export interface IconIcoJobOptions {
 export interface IconSpriteSvgJobOptions {
   kind: 'sprite_svg'
   padding: number
+  prefix?: string
+  sort?: 'original' | 'name'
 }
 
 export interface IconSpritePngJobOptions {
@@ -197,6 +199,9 @@ export interface IconSpritePngJobOptions {
   padding: number
   scales: IconSpriteScale[]
   scss: boolean
+  prefix?: string
+  sort?: 'original' | 'name'
+  template?: 'css' | 'scss' | 'less' | 'styled' | 'react'
 }
 
 export type IconJobOptions =

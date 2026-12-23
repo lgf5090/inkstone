@@ -17,7 +17,7 @@ import {
 } from './store'
 import { encodeIco, icoSizesToken } from './ico'
 import { rasterRasterToPng, rasterizeSvg } from './raster'
-import { buildPngSprite, buildSvgSymbolSprite } from './sprite'
+import { buildPngSprite, buildSvgSymbolSprite, prepareSpriteAssets } from './sprite'
 import { deleteIconObject, getIconObject, putIconObject, spriteObjectUrl, userShard } from './r2'
 import { sanitizeSvgText } from './svg-sanitize'
 
@@ -168,7 +168,7 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
   let outputs: Record<string, string>
 
   if (job.options.kind === 'sprite_svg') {
-    const sprite = buildSvgSymbolSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId)
+    const sprite = buildSvgSymbolSprite(prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), job.options.prefix, job.options.sort), spriteId)
     const base = `development/icons/sprite/u${shard}/${setHash}`
     const svgBytes = new TextEncoder().encode(sprite.svg)
     const jsonBytes = new TextEncoder().encode(JSON.stringify(sprite.json, null, 2))
@@ -181,7 +181,9 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
   } else {
     const options = job.options as Extract<IconJobOptions, { kind: 'sprite_png' }>
     const base = `development/icons/sprite/u${shard}/${setHash}`
-    const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss, options.scales.includes(2))
+    const spriteAssets = prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort)
+    const template = options.template ?? 'css'
+    const rendered = await buildPngSprite(spriteAssets, spriteId, options.padding, 1, options.scss || template === 'scss', options.scales.includes(2), template)
     const pngBytes = rendered.png
     const jsonBytes = new TextEncoder().encode(JSON.stringify(rendered.json, null, 2))
     const cssBytes = new TextEncoder().encode(rendered.css)
@@ -194,13 +196,18 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
       css: spriteObjectUrl(shard, setHash, 'sprite.css'),
     }
     if (options.scales.includes(2)) {
-      const high = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 2, false)
+      const high = await buildPngSprite(spriteAssets, spriteId, options.padding, 2, false)
       addFile(files, budget, { name: 'sprite2x', key: `${base}/sprite@2x.png`, bytes: high.png, contentType: 'image/png', public: true })
       outputs.png2x = spriteObjectUrl(shard, setHash, 'sprite@2x.png')
     }
     if (rendered.scss) {
       addFile(files, budget, { name: 'scss', key: `${base}/sprite.scss`, bytes: new TextEncoder().encode(rendered.scss), contentType: 'text/x-scss', public: true })
       outputs.scss = spriteObjectUrl(shard, setHash, 'sprite.scss')
+    }
+    if (rendered.templateFile) {
+      const file = rendered.templateFile
+      addFile(files, budget, { name: 'template', key: `${base}/${file.name}`, bytes: new TextEncoder().encode(file.content), contentType: file.contentType, public: true })
+      outputs.template = spriteObjectUrl(shard, setHash, file.name)
     }
   }
 
@@ -350,19 +357,25 @@ export async function buildExportArtifacts(
     const spriteId = `sprite-${setHash.slice(0, 12)}`
     const base = `development/icons/sprite/u${shard}/${setHash}`
     if (options.kind === 'sprite_svg') {
-      const sprite = buildSvgSymbolSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId)
+      const sprite = buildSvgSymbolSprite(prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort), spriteId)
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.svg`, bytes: new TextEncoder().encode(sprite.svg), contentType: 'image/svg+xml', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(sprite.json, null, 2)), contentType: 'application/json', public: true })
     } else {
-      const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss, options.scales.includes(2))
+      const spriteAssets = prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort)
+      const template = options.template ?? 'css'
+      const rendered = await buildPngSprite(spriteAssets, spriteId, options.padding, 1, options.scss || template === 'scss', options.scales.includes(2), template)
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.png`, bytes: rendered.png, contentType: 'image/png', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(rendered.json, null, 2)), contentType: 'application/json', public: true })
       addFile(files, budget, { name: 'css', key: `${base}/sprite.css`, bytes: new TextEncoder().encode(rendered.css), contentType: 'text/css', public: true })
       if (options.scales.includes(2)) {
-        const high = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 2, false)
+        const high = await buildPngSprite(spriteAssets, spriteId, options.padding, 2, false)
         addFile(files, budget, { name: 'sprite2x', key: `${base}/sprite@2x.png`, bytes: high.png, contentType: 'image/png', public: true })
       }
       if (rendered.scss) addFile(files, budget, { name: 'scss', key: `${base}/sprite.scss`, bytes: new TextEncoder().encode(rendered.scss), contentType: 'text/x-scss', public: true })
+      if (rendered.templateFile) {
+        const file = rendered.templateFile
+        addFile(files, budget, { name: 'template', key: `${base}/${file.name}`, bytes: new TextEncoder().encode(file.content), contentType: file.contentType, public: true })
+      }
     }
     for (const file of files) shared[file.name] = file.key
     return { files, perAsset, shared }

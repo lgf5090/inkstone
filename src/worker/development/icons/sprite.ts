@@ -1,5 +1,5 @@
 import { ICON_SPRITE_CELL, ICON_SPRITE_MAX_CANVAS } from '@shared/development/icons/limits'
-import { iconSlug, scopeSvgIds, spriteSheetCss, spriteSheetScss, uniqueSlugs } from '@shared/development/icons/sprite-utils'
+import { iconSlug, scopeSvgIds, spriteSheetCss, spriteSheetLess, spriteSheetReact, spriteSheetScss, spriteSheetStyled, uniqueSlugs } from '@shared/development/icons/sprite-utils'
 import { encodePngRgba } from './png'
 
 export { iconSlug, uniqueSlugs }
@@ -55,6 +55,12 @@ export function svgInner(svg: string): string {
   return withoutHeader.slice(openEnd, close)
 }
 
+export function prepareSpriteAssets(assets: readonly SpriteAsset[], prefix?: string, sort?: 'original' | 'name'): SpriteAsset[] {
+  const ordered = sort === 'name' ? [...assets].sort((a, b) => a.name.localeCompare(b.name)) : [...assets]
+  const cleanPrefix = (prefix ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+  return ordered.map((asset) => ({ ...asset, name: cleanPrefix ? `${cleanPrefix}-${asset.name}` : asset.name }))
+}
+
 export function buildSvgSymbolSprite(assets: readonly SpriteAsset[], spriteId: string): { svg: string; json: SpriteJson; icons: SpriteIcon[] } {
   const slugs = uniqueSlugs(assets.map((asset) => asset.name))
   const symbols = assets.map((asset, index) => {
@@ -87,6 +93,7 @@ export interface PngSpriteResult {
   json: SpriteJson
   css: string
   scss: string
+  templateFile: { name: string; content: string; contentType: string } | null
 }
 
 function gridFor(count: number, cell: number): { columns: number; rows: number; width: number; height: number } {
@@ -103,6 +110,7 @@ export async function buildPngSprite(
   scale: 1 | 2,
   scss: boolean,
   hasHigh = false,
+  template: 'css' | 'scss' | 'less' | 'styled' | 'react' = 'css',
 ): Promise<PngSpriteResult> {
   const { rasterizeSvgPixels } = await import('./raster')
   const slugs = uniqueSlugs(assets.map((asset) => asset.name))
@@ -149,10 +157,21 @@ export async function buildPngSprite(
     height: grid.height,
     icons,
   }
+  const styleInput = { icons, cell, width: grid.width, height: grid.height, hasHigh }
+  const templateFile = template === 'less'
+    ? { name: 'sprite.less', content: spriteSheetLess(styleInput), contentType: 'text/x-less' }
+    : template === 'styled'
+      ? { name: 'sprite.styled.ts', content: spriteSheetStyled(styleInput), contentType: 'text/typescript' }
+      : template === 'react'
+        ? { name: 'useIconSprite.ts', content: spriteSheetReact(styleInput), contentType: 'text/typescript' }
+        : template === 'scss'
+          ? { name: 'sprite.scss', content: spriteSheetScss(styleInput), contentType: 'text/x-scss' }
+          : null
   return {
     png: encodePngRgba(grid.width, grid.height, sheet),
     json,
-    css: spriteSheetCss({ icons, cell, width: grid.width, height: grid.height, hasHigh }),
-    scss: scss ? spriteSheetScss({ icons, cell, width: grid.width, height: grid.height, hasHigh }) : '',
+    css: spriteSheetCss(styleInput),
+    scss: scss ? spriteSheetScss(styleInput) : '',
+    templateFile,
   }
 }

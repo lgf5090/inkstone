@@ -67,6 +67,33 @@ export function spriteSheetCss(input: SpriteSheetStyleInput): string {
   return lines.join('\n')
 }
 
+export function spriteSheetLess(input: SpriteSheetStyleInput): string {
+  const lines = [
+    "@sprite-url: 'sprite.png';",
+    `@sprite-size: ${input.width}px ${input.height}px;`,
+    `.icon-sprite{display:inline-block;width:${input.cell}px;height:${input.cell}px;background-image:url(@sprite-url);background-repeat:no-repeat}`,
+    ...input.icons.map((icon) => positionRule(icon, 1)),
+  ]
+  if (input.hasHigh) {
+    lines.push(
+      '@media (-webkit-min-device-pixel-ratio:2),(min-resolution:2dppx){',
+      "  .icon-sprite{background-image:url('sprite@2x.png');background-size:@sprite-size}",
+      ...input.icons.map((icon) => `  ${positionRule(icon, 2)}`),
+      '}',
+    )
+  }
+  return `${lines.join('\n')}\n`
+}
+
+export function spriteSheetStyled(input: SpriteSheetStyleInput): string {
+  const css = spriteSheetCss(input).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
+  return `export const spriteCss = \`${css}\`\nexport function spriteClass(iconId: string): string { return \`icon-sprite icon-\${iconId}\` }\n`
+}
+
+export function spriteSheetReact(input: SpriteSheetStyleInput): string {
+  return `export function useIconSprite(): { spriteCss: string; spriteClass: (iconId: string) => string } {\n  return { spriteCss: \`${spriteSheetCss(input).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')}\`, spriteClass: (iconId: string) => \`icon-sprite icon-\${iconId}\` }\n}\n`
+}
+
 export function spriteSheetScss(input: SpriteSheetStyleInput): string {
   const lines = [
     "$sprite-url: 'sprite.png';",

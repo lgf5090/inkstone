@@ -199,12 +199,17 @@ const IconJobOptionsSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('sprite_svg'),
     padding: z.number().int().min(0).max(ICON_SPRITE_PADDING_MAX).default(ICON_SPRITE_PADDING_DEFAULT),
+    prefix: z.string().trim().max(32).regex(/^[a-z0-9_-]*$/i).default(''),
+    sort: z.enum(['original', 'name']).default('original'),
   }),
   z.object({
     kind: z.literal('sprite_png'),
     padding: z.number().int().min(0).max(ICON_SPRITE_PADDING_MAX).default(ICON_SPRITE_PADDING_DEFAULT),
     scales: z.array(SpriteScale).min(1).max(ICON_SPRITE_SCALES.length).default([1]),
     scss: z.boolean().default(false),
+    prefix: z.string().trim().max(32).regex(/^[a-z0-9_-]*$/i).default(''),
+    sort: z.enum(['original', 'name']).default('original'),
+    template: z.enum(['css', 'scss', 'less', 'styled', 'react']).default('css'),
   }),
 ]).superRefine((value, context) => {
   if ('sizes' in value && new Set(value.sizes).size !== value.sizes.length) {
