@@ -240,6 +240,14 @@ describe('lists', () => {
     expect(soon.map((entry) => entry.name)).toEqual(['B', 'A'])
   })
 
+  it('leaves a paused subscription out of upcoming renewals and the yearly commitment', () => {
+    const paused = item({ id: 'p', expiryDate: '2026-05-25T00:00:00Z', pausedUntil: '2026-06-01T00:00:00Z', amount: 60, periodUnit: 'month', periodValue: 1 })
+    const active = item({ id: 'a', expiryDate: '2026-05-25T00:00:00Z', amount: 60, periodUnit: 'month', periodValue: 1 })
+    expect(getUpcomingRenewals([paused, active], SHANGHAI, NOW).map((entry) => entry.id)).toEqual(['a'])
+    expect(annualisedCost([paused, active], FALLBACK_RATES, NOW.getTime())).toBe(720)
+    expect(annualisedCost([paused], FALLBACK_RATES, Date.parse('2026-06-02T00:00:00Z'))).toBe(720)
+  })
+
   it('groups by type and by category, splitting a shared category', () => {
     const items = [
       item({ id: 'sub-1', customType: 'streaming', category: 'family,work' }),
@@ -394,6 +402,28 @@ describe('the price changes in a receipt history', () => {
       payment({ amount: 120, periodCount: 2, paidAt: Date.parse('2026-05-10T00:00:00Z') }),
       payment({ amount: 60, periodCount: 1, paidAt: Date.parse('2026-04-10T00:00:00Z') }),
     ])).toEqual([])
+  })
+
+  it('says nothing when a multi-period renewal costs more without being dearer', () => {
+    expect(findPriceChanges([item()], [
+      payment({ amount: 30, periodCount: 3, paidAt: Date.parse('2026-05-10T00:00:00Z') }),
+      payment({ amount: 10, periodCount: 1, paidAt: Date.parse('2026-04-10T00:00:00Z') }),
+    ])).toEqual([])
+  })
+
+  it('sees a price change when the same total now buys a different number of periods', () => {
+    const down = findPriceChanges([item()], [
+      payment({ amount: 60, periodCount: 2, paidAt: Date.parse('2026-05-10T00:00:00Z') }),
+      payment({ amount: 60, periodCount: 1, paidAt: Date.parse('2026-04-10T00:00:00Z') }),
+    ])
+    expect(down).toHaveLength(1)
+    expect(down[0]).toMatchObject({ previous: 60, current: 30, change: -50 })
+    const steeper = findPriceChanges([item()], [
+      payment({ amount: 6, periodCount: 1, paidAt: Date.parse('2026-05-10T00:00:00Z') }),
+      payment({ amount: 20, periodCount: 2, paidAt: Date.parse('2026-04-10T00:00:00Z') }),
+    ])
+    expect(steeper).toHaveLength(1)
+    expect(steeper[0]).toMatchObject({ previous: 10, current: 6, change: -40 })
   })
 
   it('says nothing when the two newest receipts are in different currencies', () => {

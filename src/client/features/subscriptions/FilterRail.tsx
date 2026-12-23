@@ -152,7 +152,7 @@ export function FilterRail({
             {enabled.length === 0 ? t('subscriptions.channel.none_enabled') : t('subscriptions.channel.enabled_count', { count: enabled.length })}
           </span>
           {failing.length > 0 && (
-            <Tooltip label={t('subscriptions.channel.test_failed', { error: '' })} side="right">
+            <Tooltip label={t('subscriptions.channel.test_failed_count', { count: failing.length })} side="right">
               <span className="size-1.5 rounded-full bg-[var(--danger)]" />
             </Tooltip>
           )}

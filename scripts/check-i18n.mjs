@@ -223,6 +223,7 @@ const inputVocabularyConstants = new Set(['SCATTER_HEADER_WORDS', 'EMOJI_ICON_CA
     // the vocabulary has to hold whatever they or their spreadsheet wrote, whatever language the app
     // happens to be in when the file is read back.
     'CSV_YES_WORDS',
+    'CSV_NO_WORDS',
     // Password vault CSV/TXT import column vocabulary
     'PASSWORD_CSV_HEADERS',
     'IMPORT_TXT_VOCABULARY',

@@ -314,13 +314,11 @@ export async function listChannelsWithConfig(env: Env, db: D1Database, userId: s
     .bind(userId)
     .all<ChannelRow>()
   const byKind = new Map(results.map((row) => [row.kind, row]))
-  const states: ChannelState[] = []
-  for (const kind of Object.keys(CHANNEL_KIND_ORDER) as ChannelKind[]) {
+  return Promise.all((Object.keys(CHANNEL_KIND_ORDER) as ChannelKind[]).map(async (kind) => {
     const row = byKind.get(kind)
-    const stored = row ? await readChannelConfig(env, db, userId, kind) : null
-    states.push(channelState(kind, row, stored?.config))
-  }
-  return states
+    const config = row?.config_ciphertext ? await decryptChannelConfig(env, row.id, row.config_ciphertext) : null
+    return channelState(kind, row, config ?? undefined)
+  }))
 }
 
 function channelState(kind: ChannelKind, row: ChannelRow | undefined, config?: Record<string, unknown>): ChannelState {

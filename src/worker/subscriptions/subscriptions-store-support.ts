@@ -13,6 +13,15 @@ export interface StoreContext {
   now?: number
 }
 
+export type CreateManyFailure =
+  | { index: number; kind: 'invalid'; error: unknown }
+  | { index: number; kind: 'storage' }
+
+export interface CreateManyOutcome {
+  created: number
+  failures: CreateManyFailure[]
+}
+
 export interface ItemRow {
   user_id: string
   id: string

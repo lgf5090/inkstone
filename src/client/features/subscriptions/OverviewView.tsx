@@ -621,11 +621,12 @@ function ShareDoughnut({ shares, currency, kind, label }: {
   label: string
 }): ReactElement {
   const identityOf = useLabelIdentity()
+  const locale = useLocale()
   const positive = shares.filter((share) => share.amount > 0)
   const faces = positive.map((share) => shareFace(identityOf, kind, share.label))
   // The chart rebuilds when a number or a colour moves, not when the dashboard re-renders: a fresh
   // `build` each render would tear the canvas down on every keystroke elsewhere on the page.
-  const signature = `${kind}|${shares.map((share, index) => `${share.label}:${share.amount}:${faces[index]!.color}`).join('|')}`
+  const signature = `${kind}|${positive.map((share, index) => `${share.label}:${share.amount}:${faces[index]!.color}`).join('|')}`
   const build = useMemo(() => (colors: ChartColors): ChartConfiguration<'doughnut'> => ({
     type: 'doughnut',
     data: {
@@ -650,7 +651,7 @@ function ShareDoughnut({ shares, currency, kind, label }: {
           callbacks: {
             label: (item) => {
               const face = faces[item.dataIndex]
-              const share = shares[item.dataIndex]
+              const share = positive[item.dataIndex]
               if (!face || !share) return ''
               return ` ${face.name} ${formatAmount(share.amount, currency)} · ${share.percentage}%`
             },
@@ -658,7 +659,7 @@ function ShareDoughnut({ shares, currency, kind, label }: {
         },
       },
     },
-  }), [signature, currency])
+  }), [signature, currency, locale])
   return <div className="size-32 shrink-0 self-center sm:self-auto" data-share-ring=""><ChartCanvas height="h-full" label={label} build={build} /></div>
 }
 

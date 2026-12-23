@@ -85,7 +85,8 @@ export function buildNotificationBody(
     lines.push(`${subject.isTrial ? copy.trialEndsLabel : copy.expiryLabel}: ${formatLocalDate(subject.targetDate, settings.timezone, 'date')}`)
 
     if (settings.showLunar) {
-      const parts2 = getTimezoneDateParts(item.expiryDate, settings.timezone)
+      const lunarTarget = Date.parse(subject.targetDate)
+      const parts2 = getTimezoneDateParts(Number.isFinite(lunarTarget) ? lunarTarget : item.expiryDate, settings.timezone)
       const lunar = solar2lunar(parts2.year, parts2.month, parts2.day)
       if (lunar) lines.push(`${copy.lunarLabel}: ${lunar.fullStr}`)
     }

@@ -147,22 +147,8 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
       this.clearAcknowledgementsStatement(id),
     ])
     if ((results[1]?.meta.changes ?? 0) === 0) return null
-    const detail = await this.get(id, context)
-    return detail?.item ?? null
-  }
-
-  /** Every rule the account owns, grouped by subscription, for a sweep that must not query per item. */
-  async allRules(): Promise<Map<string, ReminderRule[]>> {
-    const { results } = await this.db.prepare(
-      `SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1 ORDER BY value DESC`,
-    ).bind(this.userId).all<RuleRow>()
-    const grouped = new Map<string, ReminderRule[]>()
-    for (const row of results) {
-      const list = grouped.get(row.subscription_id) ?? []
-      list.push(toRule(row))
-      grouped.set(row.subscription_id, list)
-    }
-    return grouped
+    const updated: ItemRow = { ...existing, start_date: lastStart, expiry_date: expiry, last_payment_date: now, paused_until: null, updated_at: now }
+    return this.toItem(updated, context, now, undefined, [])
   }
 
   async addRefund(id: string, input: { date: string; amount: number; currency?: string; note: string }, context: StoreContext): Promise<SubscriptionDetail | null> {
@@ -258,7 +244,8 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
   async replaceRules(id: string, rules: readonly ReminderRuleInput[]): Promise<ReminderRule[] | null> {
     const existing = await this.itemRow(id)
     if (!existing) return null
-    const normalized = rules.slice(0, RULES_LIMIT).map((rule) => normalizeRule(rule, newId))
+    if (rules.length > RULES_LIMIT) throw new Error('too_many_rules')
+    const normalized = rules.map((rule) => normalizeRule(rule, newId))
     await this.db.batch([
       this.db.prepare(`DELETE FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),
       ...normalized.map((rule) => this.insertRuleStatement(id, rule)),
@@ -266,11 +253,11 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
     return normalized
   }
 
-  async addRule(id: string, input: ReminderRuleInput): Promise<ReminderRule | null> {
+  async addRule(id: string, input: ReminderRuleInput): Promise<'not_found' | 'limit' | ReminderRule> {
     const existing = await this.itemRow(id)
-    if (!existing) return null
+    if (!existing) return 'not_found'
     const current = await this.ruleRows(id)
-    if (current.length >= RULES_LIMIT) return null
+    if (current.length >= RULES_LIMIT) return 'limit'
     const rule = normalizeRule(input, newId)
     await this.insertRuleStatement(id, rule).run()
     return rule
@@ -350,14 +337,21 @@ export abstract class SubscriptionsStorePayments extends SubscriptionsStoreItems
    * decorated must keep its face when another subscription starts using it.
    */
   async registerLabels(kind: LabelKind, raw: string | null | undefined): Promise<void> {
-    const names = labelNamesOf(raw, kind)
-    if (!names.length) return
+    const statements = this.labelInsertStatements(kind, [raw], Date.now())
+    if (statements.length) await this.db.batch(statements)
+  }
+
+  labelInsertStatements(kind: LabelKind, raws: ReadonlyArray<string | null | undefined>, now: number): D1PreparedStatement[] {
+    const names = new Set<string>()
+    for (const raw of raws) {
+      for (const name of labelNamesOf(raw, kind)) names.add(name.slice(0, LABEL_MAX))
+    }
+    if (!names.size) return []
     const table = SubscriptionsStorePayments.labelTable(kind)
-    const statements = names.map((name) => this.db.prepare(
+    return [...names].map((name) => this.db.prepare(
       `INSERT INTO ${table} (user_id, name, icon, color, created_at) VALUES (?1, ?2, '', '', ?3)
        ON CONFLICT DO NOTHING`,
-    ).bind(this.userId, name.slice(0, LABEL_MAX), Date.now()))
-    await this.db.batch(statements)
+    ).bind(this.userId, name, now))
   }
 
   /**

@@ -7,7 +7,8 @@ import { errorResponse, errorLogContext } from '../src/worker/lib/errors'
 import type { AppBindings } from '../src/worker/env'
 import { subscriptionRoutes } from '../src/worker/routes/subscriptions'
 import { enabledChannels } from '../src/worker/subscriptions/settings'
-import { BULK_LIMIT, TREND_MONTHS } from '../src/shared/subscriptions/model'
+import { BULK_LIMIT, NAME_MAX, TREND_MONTHS } from '../src/shared/subscriptions/model'
+import { formatDateInputInTimezone, parseDateInputInTimezone } from '../src/shared/subscriptions/time'
 import { makeD1 } from './doubles/d1-sqlite'
 
 const ALICE = 'user-alice'
@@ -70,10 +71,55 @@ async function json<T>(response: Response): Promise<T> {
   return await response.json() as T
 }
 
+function instrumentDb(inner: D1Database) {
+  const stats = { queries: 0, batches: 0 }
+  let inBatch = false
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => new Proxy(statement, {
+    get(target, prop) {
+      if (prop === 'bind') {
+        return (...args: unknown[]) => {
+          const bound = (target as { bind: (...values: unknown[]) => D1PreparedStatement }).bind(...args)
+          return wrap(bound)
+        }
+      }
+      if (prop === 'first' || prop === 'all' || prop === 'run' || prop === 'raw') {
+        return (...args: unknown[]) => {
+          if (!inBatch) stats.queries++
+          const method = (target as unknown as Record<string, (...values: unknown[]) => unknown>)[prop as string]!
+          return method.apply(target, args)
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (value as (...values: unknown[]) => unknown).bind(target) : value
+    },
+  })
+  const database = new Proxy(inner, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) => wrap(target.prepare(sql))
+      }
+      if (prop === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          stats.batches++
+          inBatch = true
+          try {
+            return await target.batch(statements)
+          } finally {
+            inBatch = false
+          }
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (value as (...values: unknown[]) => unknown).bind(target) : value
+    },
+  })
+  return { db: database, stats }
+}
+
 const DAY = 86_400_000
 
 function inDays(days: number): string {
-  return new Date(Date.now() + days * DAY).toISOString()
+  return formatDateInputInTimezone(Date.now() + days * DAY, 'Asia/Shanghai')
 }
 
 async function create(overrides: Record<string, unknown> = {}) {
@@ -142,6 +188,25 @@ describe('creating a subscription', () => {
     expect(response.status).toBe(400)
   })
 
+  it('refuses dates that are not strict calendar days', async () => {
+    for (const expiryDate of ['2026-1-1', 'Dec 1 2026', '2026-02-30']) {
+      const response = await send('POST', '/', { name: 'Bad date', expiryDate })
+      expect(response.status).toBe(400)
+    }
+  })
+
+  it('refuses a period past the cap instead of clamping it', async () => {
+    const response = await send('POST', '/', { name: 'Long cycle', expiryDate: inDays(5), periodValue: 9999 })
+    expect(response.status).toBe(400)
+  })
+
+  it('accepts a zero amount and keeps the amount error accurate', async () => {
+    const detail = await create({ amount: 0 })
+    expect(detail.item.amount).toBe(0)
+    const response = await send('POST', '/', { name: 'Too much', expiryDate: inDays(5), amount: 2_000_000_000 })
+    expect(response.status).toBe(400)
+  })
+
   it('refuses an unknown currency', async () => {
     const response = await send('POST', '/', { name: 'X', expiryDate: inDays(3), currency: 'BTC' })
     expect(response.status).toBe(400)
@@ -150,7 +215,7 @@ describe('creating a subscription', () => {
   it('refuses a lunar date outside the table', async () => {
     const response = await send('POST', '/', {
       name: 'Old',
-      expiryDate: '1850-01-01T00:00:00.000Z',
+      expiryDate: '1850-01-01',
       useLunar: true,
       periodValue: 1,
       periodUnit: 'year',
@@ -188,6 +253,14 @@ describe('the bundle', () => {
     expect(response.overview.monthly.amount).toBe(120)
     expect(response.overview.timezone).toBe('Asia/Shanghai')
     expect(response.items).toBeUndefined()
+  })
+
+  it('does not report a multi-period renewal as a price rise', async () => {
+    const created = await create({ amount: 10, periodValue: 1, periodUnit: 'month' })
+    const renewed = await send('POST', `/${created.item.id}/renew`, { paymentDate: inDays(1), periodMultiplier: 3 })
+    expect(renewed.status).toBe(200)
+    const body = await json<any>(await send('GET', '/overview'))
+    expect(body.overview.priceChanges).toEqual([])
   })
 
   it('counts the month the receipt was written in', async () => {
@@ -228,7 +301,7 @@ describe('updating', () => {
     const detail = await json<any>(await send('PUT', `/${created.item.id}`, {
       name: 'Netflix',
       amount: 88,
-      expiryDate: created.item.expiryDate,
+      expiryDate: formatDateInputInTimezone(created.item.expiryDate, 'Asia/Shanghai'),
     }))
     expect(detail.item.amount).toBe(88)
     expect(detail.payments).toHaveLength(1)
@@ -238,13 +311,14 @@ describe('updating', () => {
   it('keeps an expired subscription expired when only its metadata is edited', async () => {
     const created = await create()
     const past = inDays(-5)
-    sqlite.prepare('UPDATE sub_item SET expiry_date = ? WHERE id = ?').run(Date.parse(past), created.item.id)
+    const pastMs = parseDateInputInTimezone(past, 'Asia/Shanghai').getTime()
+    sqlite.prepare('UPDATE sub_item SET expiry_date = ? WHERE id = ?').run(pastMs, created.item.id)
     const detail = await json<any>(await send('PUT', `/${created.item.id}`, {
       name: 'Netflix renamed',
       amount: 60,
       expiryDate: past,
     }))
-    expect(detail.item.expiryDate).toBe(new Date(past).toISOString())
+    expect(detail.item.expiryDate).toBe(new Date(pastMs).toISOString())
     expect(detail.payments).toHaveLength(1)
   })
 
@@ -344,6 +418,42 @@ describe('reminder rules', () => {
   it('refuses a rule that does not exist', async () => {
     const created = await create()
     expect((await send('DELETE', `/${created.item.id}/reminders/nope`)).status).toBe(404)
+  })
+
+  it('refuses malformed rule lists instead of normalising them', async () => {
+    const created = await create()
+    for (const rules of [
+      [null],
+      [42],
+      [{ type: 'bogus', value: 1, unit: 'days' }],
+      [{ type: 'before_expiry', value: -1, unit: 'days' }],
+      [{ type: 'before_expiry', value: 1, unit: 'weeks' }],
+    ]) {
+      const response = await send('PUT', `/${created.item.id}/reminders`, { rules })
+      expect(response.status).toBe(400)
+    }
+    const detail = await json<any>(await send('GET', `/${created.item.id}`))
+    expect(detail.rules).toHaveLength(4)
+  })
+
+  it('refuses more rules than the cap instead of truncating them', async () => {
+    const created = await create()
+    const rules = Array.from({ length: 13 }, (_, index) => ({ type: 'before_expiry', value: index + 1, unit: 'days' }))
+    expect((await send('PUT', `/${created.item.id}/reminders`, { rules })).status).toBe(400)
+    expect((await send('PUT', `/${created.item.id}/reminders`, { rules: rules.slice(0, 10) })).status).toBe(200)
+    expect((await send('POST', `/${created.item.id}/reminders`, { type: 'on_expiry', value: 0, unit: 'days' })).status).toBe(409)
+  })
+
+  it('separates a missing subscription from a full rule list', async () => {
+    const missing = await send('POST', '/sub-missing/reminders', { type: 'on_expiry', value: 0, unit: 'days' })
+    expect(missing.status).toBe(404)
+  })
+
+  it('refuses an invalid rule on the single-rule endpoints', async () => {
+    const created = await create()
+    expect((await send('POST', `/${created.item.id}/reminders`, { type: 'bogus' })).status).toBe(400)
+    const [rule] = (await json<any>(await send('GET', `/${created.item.id}/reminders`))).rules
+    expect((await send('PUT', `/${created.item.id}/reminders/${rule.id}`, { value: -3 })).status).toBe(400)
   })
 })
 
@@ -531,11 +641,112 @@ describe('bulk actions', () => {
     expect((await json<any>(response)).changed).toBe(2)
   })
 
+  it('rewrites the category of one plan, and of several, with the timestamp still a timestamp', async () => {
+    const before = Date.now()
+    const only = await create({ name: 'Only', category: '旧分类' })
+    const manyFirst = await create({ name: 'Many first', category: '旧分类' })
+    const manySecond = await create({ name: 'Many second', category: '旧分类' })
+
+    const single = await send('POST', '/bulk', { action: 'set_category', ids: [only.item.id, 'missing-id'], category: ' 影音 ' })
+    expect(single.status).toBe(200)
+    expect((await json<any>(single)).changed).toBe(1)
+    const onlyDetail = await json<any>(await send('GET', `/${only.item.id}`))
+    expect(onlyDetail.item.category).toBe('影音')
+    expect(onlyDetail.item.updatedAt).not.toBe(only.item.id)
+    expect(onlyDetail.item.updatedAt).not.toBe('影音')
+    expect(Date.parse(onlyDetail.item.updatedAt)).toBeGreaterThanOrEqual(before)
+
+    const several = await send('POST', '/bulk', { action: 'set_category', ids: [manyFirst.item.id, manySecond.item.id], category: '影音' })
+    expect(several.status).toBe(200)
+    expect((await json<any>(several)).changed).toBe(2)
+    const bundle = await json<any>(await send('GET', '/'))
+    const byName = new Map(bundle.items.map((item: any) => [item.name, item]))
+    expect(byName.get('Many first')?.category).toBe('影音')
+    expect(byName.get('Many second')?.category).toBe('影音')
+    expect(Date.parse(byName.get('Many first')?.updatedAt ?? '')).toBeGreaterThanOrEqual(before)
+  })
+
   it('refuses a list past the cap instead of quietly doing the first two hundred', async () => {
     const ids = Array.from({ length: BULK_LIMIT + 1 }, (_, index) => `sub-${index}`)
     const response = await send('POST', '/bulk', { action: 'deactivate', ids })
     expect(response.status).toBe(400)
     expect((await json<any>(response)).error.message).toContain(String(BULK_LIMIT))
+  })
+})
+
+describe('importing rows', () => {
+  it('stores fifty rows with a handful of D1 round trips and full receipts and rules', async () => {
+    const instrumented = instrumentDb(db)
+    db = instrumented.db
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      name: `Plan ${index + 1}`,
+      customType: index % 2 === 0 ? '流媒体' : '工具',
+      category: `分类${index % 3}`,
+      amount: 10 + index,
+      currency: 'CNY',
+      expiryDate: inDays(10 + index),
+      periodValue: 1,
+      periodUnit: 'month',
+    }))
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.9' })
+    expect(response.status).toBe(200)
+    const result = await json<{ created: number; skipped: unknown[] }>(response)
+    expect(result).toEqual({ created: 50, skipped: [] })
+    expect(instrumented.stats.batches).toBeLessThanOrEqual(6)
+    expect(instrumented.stats.queries).toBeLessThanOrEqual(8)
+
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items).toHaveLength(50)
+    expect(bundle.items.every((item: any) => item.paymentCount === 1 && item.reminderRules.length === 4)).toBe(true)
+    expect(bundle.types.map((label: any) => label.name).sort()).toEqual(['工具', '流媒体'])
+    expect(bundle.categories.map((label: any) => label.name).sort()).toEqual(['分类0', '分类1', '分类2'])
+  })
+
+  it('keeps the good rows of a mixed file and names each rejected line', async () => {
+    const rows: unknown[] = [
+      { name: 'Good one', amount: 10, currency: 'CNY', expiryDate: inDays(10) },
+      { name: '', amount: 10, currency: 'CNY', expiryDate: inDays(10) },
+      'not a row',
+      { name: 'Good two', amount: 20, currency: 'CNY', expiryDate: inDays(12), customType: 'AI', category: '工具' },
+      { name: 'Bad date', amount: 5, currency: 'CNY', expiryDate: '2026-13-45' },
+      { name: 'x'.repeat(200), amount: 5, currency: 'CNY', expiryDate: inDays(5) },
+      { name: 'Good three', amount: 30, currency: 'CNY', expiryDate: inDays(14), useLunar: true, category: '娱乐' },
+    ]
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.10' })
+    expect(response.status).toBe(200)
+    const result = await json<any>(response)
+    expect(result.created).toBe(3)
+    expect(result.skipped).toEqual([
+      { row: 2, reason: 'A name is required' },
+      { row: 3, reason: 'Not a row' },
+      { row: 5, reason: 'Expiry date is not a date' },
+      { row: 6, reason: `Name is longer than ${NAME_MAX} characters` },
+    ])
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name).sort()).toEqual(['Good one', 'Good three', 'Good two'])
+    expect(bundle.items.every((item: any) => item.paymentCount === 1 && item.reminderRules.length === 4)).toBe(true)
+  })
+
+  it('rolls back a failed chunk, reports its lines, and still writes later chunks', async () => {
+    sqlite.exec(`CREATE TRIGGER fail_one BEFORE INSERT ON sub_item WHEN NEW.name = 'Boom' BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+    const rows = Array.from({ length: 22 }, (_, index) => ({
+      name: index === 4 ? 'Boom' : `Plan ${index + 1}`,
+      amount: 10,
+      currency: 'CNY',
+      expiryDate: inDays(10),
+      periodValue: 1,
+      periodUnit: 'month',
+    }))
+    const response = await send('POST', '/import', { rows }, { 'CF-Connecting-IP': '203.0.113.11' })
+    expect(response.status).toBe(200)
+    const result = await json<any>(response)
+    expect(result.created).toBe(7)
+    expect(result.skipped.map((entry: any) => entry.row)).toEqual(Array.from({ length: 15 }, (_, index) => index + 1))
+    expect(result.skipped.every((entry: any) => entry.reason === 'The row could not be saved')).toBe(true)
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name).sort()).toEqual(
+      Array.from({ length: 7 }, (_, index) => `Plan ${index + 16}`).sort(),
+    )
   })
 })
 
@@ -696,6 +907,23 @@ describe('logs', () => {
       timezone: 'Asia/Shanghai', hour: '09', hours: ['08', '09'], inWindow: true, detail: 'Checked two rules',
     })
   })
+
+  it('keeps the overview scheduler history to bounded summaries without detail', async () => {
+    const now = Date.now()
+    const insert = sqlite.prepare(`INSERT INTO sub_schedule_log
+      (user_id, id, started_at, finished_at, timezone, hour, hours, in_window, checked_count, matched_count,
+       deduped_count, sent_count, renewed_count, status, reason, detail)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    for (let index = 0; index < 10; index += 1) {
+      insert.run(ALICE, `schedule-${index}`, now - index * 60_000, now, 'Asia/Shanghai', '09', '[]', 1, 3, 1, 0, 1, 0, 'ok', `${index}:${'r'.repeat(499)}`, 'd'.repeat(4000))
+    }
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.overview.history).toHaveLength(8)
+    expect(bundle.overview.scheduler).toEqual(expect.objectContaining({ id: 'schedule-0', sentCount: 1, inWindow: true }))
+    expect(bundle.overview.history[0].detail).toBeUndefined()
+    expect(bundle.overview.history[0].timezone).toBeUndefined()
+    expect(bundle.overview.history[0].reason).toHaveLength(160)
+  })
 })
 
 describe('the label registry', () => {
@@ -843,6 +1071,16 @@ describe('the trash', () => {
     expect((await send('GET', `/${created.item.id}`)).status).toBe(404)
   })
 
+  it('refuses to purge a live subscription and leaves it alone', async () => {
+    const created = await create({ name: 'Still live' })
+    const refused = await send('DELETE', `/${created.item.id}/purge`)
+    expect(refused.status).toBe(404)
+    expect((await json<any>(refused)).error.message).toBe('Only trashed subscriptions can be purged')
+    expect((await send('GET', `/${created.item.id}`)).status).toBe(200)
+    const bundle = await json<any>(await send('GET', '/'))
+    expect(bundle.items.map((item: any) => item.name)).toContain('Still live')
+  })
+
   it('empties the trash in one go', async () => {
     const first = await create({ name: 'One' })
     const second = await create({ name: 'Two' })
@@ -875,6 +1113,24 @@ describe('the global search over subscriptions', () => {
       const answer = await json<any>(await send('GET', `/search?q=${encodeURIComponent(q)}`))
       expect(answer.items.map((item: any) => item.name), `"${q}" should have matched`).toEqual(['Netflix'])
     }
+  })
+
+  it('treats LIKE wildcards literally and folds non-ASCII case', async () => {
+    await create({ name: '100% Plan' })
+    await create({ name: '1000 Plan' })
+    await create({ name: 'a_b' })
+    await create({ name: 'axb' })
+    await create({ name: 'C:\\temp' })
+    await create({ name: 'C: temp' })
+    await create({ name: 'Café Ünïque' })
+    const found = async (q: string) => {
+      const answer = await json<any>(await send('GET', `/search?q=${encodeURIComponent(q)}`))
+      return answer.items.map((item: any) => item.name)
+    }
+    expect(await found('100%')).toEqual(['100% Plan'])
+    expect(await found('a_b')).toEqual(['a_b'])
+    expect(await found('\\temp')).toEqual(['C:\\temp'])
+    expect(await found('üNÏQUE')).toEqual(['Café Ünïque'])
   })
 
   it('answers nothing for an empty query, because the reader has not asked yet', async () => {

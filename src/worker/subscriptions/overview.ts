@@ -33,15 +33,17 @@ import {
   type PaymentSample,
   type RateTable,
 } from '@shared/subscriptions/currency'
-import { SOON_DAYS, TREND_MONTHS, type SubscriptionOverview, type SubscriptionSettings } from '@shared/subscriptions/model'
-import { recentScheduleLogs } from './logs'
+import { isPausedAt, SOON_DAYS, TREND_MONTHS, type SubscriptionOverview, type SubscriptionSettings } from '@shared/subscriptions/model'
+import { recentScheduleSummaries } from './logs'
 import { SubscriptionsStore } from './store'
 
 const RATES_KEY = 'subscriptions:rates-v2'
 const RATES_TTL_MS = 24 * 60 * 60 * 1000
+const RATES_FAILURE_TTL_MS = 10 * 60 * 1000
 const RATES_ENDPOINT = 'https://api.frankfurter.dev/v1/latest?base=CNY'
 const RATES_TIMEOUT_MS = 10_000
 const rateRefreshes = new Map<string, Promise<RatesResult>>()
+const rateLoads = new Map<string, Promise<RatesResult>>()
 
 /**
  * The day's rates against CNY, and how much they can be trusted.
@@ -66,13 +68,35 @@ export interface RatesResult {
   at: number | null
 }
 
-export async function loadRates(env: Env, now = Date.now()): Promise<RatesResult> {
+function isRateTable(value: unknown): value is RateTable {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (entries.length === 0) return false
+  if ((value as Record<string, unknown>).CNY !== 1) return false
+  return entries.every(([code, rate]) => code.length > 0 && typeof rate === 'number' && Number.isFinite(rate) && rate > 0)
+}
+
+function startRateLoad(env: Env, now: number): Promise<RatesResult> {
+  const load = loadRatesUncached(env, now).finally(() => {
+    if (rateLoads.get(RATES_ENDPOINT) === load) rateLoads.delete(RATES_ENDPOINT)
+  })
+  rateLoads.set(RATES_ENDPOINT, load)
+  return load
+}
+
+export function loadRates(env: Env, now = Date.now()): Promise<RatesResult> {
+  return rateLoads.get(RATES_ENDPOINT) ?? startRateLoad(env, now)
+}
+
+async function loadRatesUncached(env: Env, now: number): Promise<RatesResult> {
+  const approximate: RatesResult = { table: mergeCnyRates(null), source: 'approximate', at: null }
   try {
     const cached = await getMeta(env.DB, RATES_KEY)
     if (cached) {
-      const parsed = JSON.parse(cached) as { at?: number; rates?: unknown }
-      if (typeof parsed.at === 'number' && now - parsed.at < RATES_TTL_MS && parsed.rates) {
-        return { table: parsed.rates as RateTable, source: 'feed', at: parsed.at }
+      const parsed = JSON.parse(cached) as { at?: unknown; failedAt?: unknown; rates?: unknown }
+      if (typeof parsed.failedAt === 'number' && now - parsed.failedAt < RATES_FAILURE_TTL_MS) return approximate
+      if (typeof parsed.at === 'number' && now - parsed.at < RATES_TTL_MS && isRateTable(parsed.rates)) {
+        return { table: parsed.rates, source: 'feed', at: parsed.at }
       }
     }
   } catch {
@@ -84,13 +108,17 @@ export async function loadRates(env: Env, now = Date.now()): Promise<RatesResult
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(RATES_TIMEOUT_MS),
     })
-    if (!response.ok) return { table: mergeCnyRates(null), source: 'approximate', at: null }
+    if (!response.ok) throw new Error(`rates_http_${response.status}`)
     const body = await response.json() as { rates?: unknown }
     const rates = mergeCnyRates(body.rates)
     await setMeta(env.DB, RATES_KEY, JSON.stringify({ at: now, rates }))
     return { table: rates, source: 'feed', at: now }
-  } catch {
-    return { table: mergeCnyRates(null), source: 'approximate', at: null }
+  } catch (error) {
+    console.warn('[inkstone] subscription rates fetch failed:', error instanceof Error ? error.message : String(error))
+    await setMeta(env.DB, RATES_KEY, JSON.stringify({ failedAt: now })).catch((writeError: unknown) => {
+      console.warn('[inkstone] subscription rates failure cache write failed:', writeError instanceof Error ? writeError.message : String(writeError))
+    })
+    return approximate
   }
 }
 
@@ -105,7 +133,7 @@ export function refreshRates(env: Env, now = Date.now()): Promise<RatesResult> {
   if (running) return running
   const refresh = (async () => {
     await setMeta(env.DB, RATES_KEY, '')
-    return loadRates(env, now)
+    return startRateLoad(env, now)
   })()
   rateRefreshes.set(RATES_ENDPOINT, refresh)
   void refresh.then(() => {
@@ -125,10 +153,10 @@ export async function buildOverview(
 ): Promise<SubscriptionOverview> {
   const store = new SubscriptionsStore(db, userId)
   const [items, payments, ratesToday, history] = await Promise.all([
-    store.list({ timezone: settings.timezone, paymentLimit: settings.paymentHistoryLimit, now }),
+    store.list({ timezone: settings.timezone, paymentLimit: settings.paymentHistoryLimit, now }, 'live', { paymentTotals: false }),
     store.allPayments(),
     loadRates(env, now),
-    recentScheduleLogs(db, userId, 50),
+    recentScheduleSummaries(db, userId, 8),
   ])
   // The feed is one answer for everybody; the pins are this account's, and the base is applied last.
   const cnyRates = applyRateOverrides(ratesToday.table, settings.rateOverrides)
@@ -147,6 +175,7 @@ export async function buildOverview(
     amount: payment.amount,
     currency: payment.currency as PaymentSample['currency'],
     note: payment.note,
+    periodCount: payment.periodCount,
   }))
   const at = new Date(now)
   const active = items.filter((item) => item.isActive)
@@ -166,7 +195,7 @@ export async function buildOverview(
     active: {
       active: active.length,
       total: items.length,
-      expiringSoon: active.filter((item) => item.daysRemaining >= 0 && item.daysRemaining <= SOON_DAYS).length,
+      expiringSoon: active.filter((item) => !isPausedAt(item, now) && item.daysRemaining >= 0 && item.daysRemaining <= SOON_DAYS).length,
     },
     recentPayments: getRecentPayments(items, samples, settings.timezone, at),
     upcoming: getUpcomingRenewals(items, settings.timezone, at),
@@ -185,7 +214,7 @@ export async function buildOverview(
       over: settings.budgetMonthly !== null && settings.budgetMonthly > 0 && monthly.amount > settings.budgetMonthly,
     },
     yearlyBudget: yearlyBudgetOf(yearly, settings.budgetYearly, settings.timezone, at),
-    committedYearly: annualisedCost(items, rates),
+    committedYearly: annualisedCost(items, rates, now),
     trials: trialsEnding(items, settings.timezone, at),
     priceChanges: findPriceChanges(items, samples),
     rates: {

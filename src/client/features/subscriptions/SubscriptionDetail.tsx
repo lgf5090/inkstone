@@ -74,7 +74,10 @@ export function SubscriptionDetail({
     : ''
 
   return (
-    <div className="no-scrollbar flex h-full min-h-0 flex-col overflow-y-auto">
+    <form
+      className="no-scrollbar flex h-full min-h-0 flex-col overflow-y-auto"
+      onSubmit={(event) => event.preventDefault()}
+    >
       <header className="sticky top-0 z-10 flex items-start gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -278,7 +281,7 @@ export function SubscriptionDetail({
               </ol>
             )}
       </section>
-    </div>
+    </form>
   )
 }
 

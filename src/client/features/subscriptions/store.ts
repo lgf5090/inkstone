@@ -86,7 +86,7 @@ interface SubscriptionsState {
   refreshingRates: boolean
 
   load: () => Promise<void>
-  select: (id: string | null) => Promise<void>
+  select: (id: string | null) => Promise<SubscriptionDetail | null>
   openDetail: (id: string) => Promise<void>
   closeDetail: () => Promise<void>
   setDetailDrawerOpen: (open: boolean) => void
@@ -122,7 +122,7 @@ interface SubscriptionsState {
   deletePayment: (id: string, paymentId: string) => Promise<SubscriptionDetail | null>
 
   saveSettings: (patch: SettingsPatch) => Promise<boolean>
-  saveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<boolean>
+  saveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<ChannelState | null>
   clearChannel: (kind: ChannelKind) => Promise<boolean>
   testChannel: (kind: ChannelKind) => Promise<void>
   rotateInboundToken: () => Promise<{ token: string; hint: string } | null>
@@ -193,8 +193,13 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     try {
       const bundle = await api.subscriptions.bundle()
       if (generation !== refreshGeneration) return
+      const previousDetail = get().detail
       applyBundle(set, bundle)
-      if (selectedId && get().selectedId === selectedId) await get().select(selectedId)
+      if (!selectedId || get().selectedId !== selectedId) return
+      const refreshed = bundle.items.find((item) => item.id === selectedId)
+      if (!refreshed) return
+      if (previousDetail?.item.id === selectedId && previousDetail.item.updatedAt === refreshed.updatedAt) return
+      await get().select(selectedId)
     } catch (error) {
       if (generation === refreshGeneration) report(error, 'subscriptions.error.load')
     }
@@ -236,28 +241,33 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     const generation = ++selectGeneration
     if (!id) {
       set({ selectedId: null, detail: null, detailLoading: false })
-      return
+      return null
     }
     set({ selectedId: id, detailLoading: true })
     try {
       const detail = await api.subscriptions.detail(id)
-      if (generation === selectGeneration && get().selectedId === id) set({ detail, detailLoading: false })
+      if (generation === selectGeneration && get().selectedId === id) {
+        set({ detail, detailLoading: false })
+        return detail
+      }
+      return null
     } catch (error) {
       if (generation === selectGeneration && get().selectedId === id) {
         set({ detail: null, detailLoading: false })
         report(error, 'subscriptions.error.load')
       }
+      return null
     }
   },
 
-  openDetail(id) {
+  async openDetail(id) {
     set({ detailDrawerOpen: true })
-    return get().select(id)
+    await get().select(id)
   },
 
-  closeDetail() {
+  async closeDetail() {
     set({ detailDrawerOpen: false })
-    return get().select(null)
+    await get().select(null)
   },
 
   setDetailDrawerOpen(open) {
@@ -553,10 +563,10 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
     try {
       const { channel } = await api.subscriptions.saveChannel(kind, input)
       set({ channels: get().channels.map((entry) => (entry.kind === kind ? channel : entry)) })
-      return true
+      return channel
     } catch (error) {
       report(error, 'subscriptions.error.save')
-      return false
+      return null
     }
   },
 
@@ -690,15 +700,10 @@ export const useSubscriptions = create<SubscriptionsState>()((set, get) => ({
   async bulk(action, category) {
     const ids = get().selection
     if (!ids.length) return 0
-    try {
-      const { changed } = await api.subscriptions.bulk(ids, action, category)
-      set({ selection: [] })
-      await get().refresh()
-      return changed
-    } catch (error) {
-      report(error, 'subscriptions.error.save')
-      throw error
-    }
+    const { changed } = await api.subscriptions.bulk(ids, action, category)
+    set({ selection: [] })
+    await get().refresh()
+    return changed
   },
 
   async importRows(rows) {

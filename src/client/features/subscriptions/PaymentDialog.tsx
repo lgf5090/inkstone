@@ -5,7 +5,7 @@
  * moving a receipt's dates would silently move the subscription's expiry with it, and a reader fixing a
  * typo in an amount should not have to reason about that.
  */
-import { useState, type ReactElement } from 'react'
+import { useId, useState, type ReactElement } from 'react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
 import { Field, Input, Select } from '../../components/form'
@@ -29,6 +29,7 @@ export function PaymentDialog({
   onSubmit: (patch: { date: string; amount: number; currency: CurrencyCode; note: string }) => Promise<boolean>
   refund?: boolean
 }): ReactElement {
+  const formId = useId()
   const [date, setDate] = useState(formatDateInputInTimezone(payment?.paidAt ?? Date.now(), timezone))
   const [amount, setAmount] = useState(payment ? String(Math.abs(payment.amount)) : '')
   const [currency, setCurrency] = useState<CurrencyCode>(payment?.currency ?? 'CNY')
@@ -54,11 +55,15 @@ export function PaymentDialog({
       footer={(
         <div className="flex w-full items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('subscriptions.cancel')}</Button>
-          <Button variant="primary" loading={saving} onClick={() => void submit()}>{t('subscriptions.save')}</Button>
+          <Button variant="primary" type="submit" form={formId} loading={saving}>{t('subscriptions.save')}</Button>
         </div>
       )}
     >
-      <div className="space-y-3">
+      <form
+        id={formId}
+        onSubmit={(event) => { event.preventDefault(); void submit() }}
+        className="space-y-3"
+      >
         <div className="grid grid-cols-2 gap-2.5">
           <Field label={t('subscriptions.renew.date')}>
             <DatePicker label={t('subscriptions.renew.date')} value={date} onChange={setDate} timezone={timezone} />
@@ -80,7 +85,7 @@ export function PaymentDialog({
             <Input value={note} onChange={(event) => setNote(event.target.value)} />
           </Field>
         </div>
-      </div>
+      </form>
     </Modal>
   )
 }

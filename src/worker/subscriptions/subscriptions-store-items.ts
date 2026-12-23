@@ -2,12 +2,17 @@
 import type { SubscriptionDetail, SubscriptionExpiry, SubscriptionExpiryPage, SubscriptionItem, SubscriptionInput, ReminderRule } from '@shared/subscriptions/model'
 import { BULK_LIMIT, defaultPresetRules, normalizeRule, roundMoney, RULES_LIMIT, type BulkAction, type CurrencyCode } from '@shared/subscriptions/model'
 import { spendingByYear, type SpendingInput } from '@shared/subscriptions/currency'
+import { normalizeSearchText, SUBSCRIPTION_SEARCH_LIMIT, SUBSCRIPTION_SEARCH_MAX } from '@shared/subscriptions/search'
 import { getNextFireTime, soonestFire } from '@shared/subscriptions/reminder-engine'
 import { calendarDayBounds } from '@shared/calendar/day-bounds'
 import { newId } from '../lib/id'
+import { errorLogContext } from '../lib/errors'
 import { DEFAULT_EXPIRY_LIMIT, ITEM_COLUMNS, PAYMENT_COLUMNS, PURGE_CHUNK, RULE_COLUMNS, SUBSCRIPTION_EXPIRY_LIMIT, encodeExpiryCursor, expiryCursor, toIso, toMs, toPayment, toRule } from './subscriptions-store-support'
-import type { ItemRow, PaidTotals, RuleRow, StoreContext } from './subscriptions-store-support'
+import type { CreateManyFailure, CreateManyOutcome, ItemRow, PaidTotals, RuleRow, StoreContext } from './subscriptions-store-support'
 import { SubscriptionsStoreBase } from './subscriptions-store-base'
+
+const IMPORT_BATCH_STATEMENTS = 90
+
 export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
 
   /**
@@ -17,44 +22,79 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
    * for, which is what keeps a trashed subscription from renewing itself or sending reminders while
    * nobody is looking at it.
    */
-  async list(context: StoreContext, view: 'live' | 'trash' = 'live'): Promise<SubscriptionItem[]> {
+  async list(context: StoreContext, view: 'live' | 'trash' = 'live', options: { paymentTotals?: boolean } = {}): Promise<SubscriptionItem[]> {
     const now = context.now ?? Date.now()
     const shelf = view === 'trash' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'
     const order = view === 'trash' ? 'deleted_at DESC' : 'expiry_date'
+    const paymentsQuery: Promise<{ results: Array<{ subscription_id: string; currency: string; count: number; total: number | null }> }> = options.paymentTotals === false
+      ? Promise.resolve({ results: [] })
+      : this.db.prepare(
+        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
+           FROM sub_payment WHERE user_id = ?1 GROUP BY subscription_id, currency`,
+      ).bind(this.userId).all<{ subscription_id: string; currency: string; count: number; total: number | null }>()
     const [items, payments, rules] = await Promise.all([
       this.db.prepare(`SELECT ${ITEM_COLUMNS} FROM sub_item WHERE user_id = ?1 AND ${shelf} ORDER BY ${order}`)
         .bind(this.userId).all<ItemRow>(),
-      this.db.prepare(
-        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
-           FROM sub_payment WHERE user_id = ?1 GROUP BY subscription_id, currency`,
-      ).bind(this.userId).all<{ subscription_id: string; currency: string; count: number; total: number | null }>(),
+      paymentsQuery,
       this.db.prepare(`SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1`)
         .bind(this.userId).all<RuleRow>(),
     ])
 
+    return this.hydrateItems(items.results, payments.results, rules.results, context, now)
+  }
+
+  async searchRows(context: StoreContext, query: string, limit: number): Promise<SubscriptionItem[]> {
+    const wanted = normalizeSearchText(query.slice(0, SUBSCRIPTION_SEARCH_MAX))
+    if (!wanted) return []
+    const capped = Math.min(Math.max(1, Math.trunc(Number.isFinite(limit) ? limit : SUBSCRIPTION_SEARCH_LIMIT)), 20)
+    if (/[\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff]/.test(wanted)) return this.list(context)
+    const now = context.now ?? Date.now()
+    const pattern = `%${wanted.replace(/[\\%_]/g, '\\$&')}%`
+    const { results } = await this.db.prepare(
+      `SELECT ${ITEM_COLUMNS} FROM sub_item
+        WHERE user_id = ?1 AND deleted_at IS NULL
+          AND (name LIKE ?2 ESCAPE '\\' OR custom_type LIKE ?2 ESCAPE '\\'
+            OR category LIKE ?2 ESCAPE '\\' OR notes LIKE ?2 ESCAPE '\\')
+        ORDER BY expiry_date, id LIMIT ?3`,
+    ).bind(this.userId, pattern, capped * 2).all<ItemRow>()
+    if (!results.length) return []
+    const ids = results.map((row) => row.id)
+    const placeholders = ids.map((_, index) => `?${index + 2}`).join(', ')
+    const [payments, rules] = await Promise.all([
+      this.db.prepare(
+        `SELECT subscription_id, currency, COUNT(*) AS count, SUM(amount) AS total
+           FROM sub_payment WHERE user_id = ?1 AND subscription_id IN (${placeholders}) GROUP BY subscription_id, currency`,
+      ).bind(this.userId, ...ids).all<{ subscription_id: string; currency: string; count: number; total: number | null }>(),
+      this.db.prepare(
+        `SELECT ${RULE_COLUMNS} FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id IN (${placeholders})`,
+      ).bind(this.userId, ...ids).all<RuleRow>(),
+    ])
+    return this.hydrateItems(results, payments.results, rules.results, context, now)
+  }
+
+  private hydrateItems(
+    items: readonly ItemRow[],
+    payments: ReadonlyArray<{ subscription_id: string; currency: string; count: number; total: number | null }>,
+    rules: readonly RuleRow[],
+    context: StoreContext,
+    now: number,
+  ): SubscriptionItem[] {
     // Per currency, never across them: a dollar receipt on a yuan plan is a second figure the reader has
     // to see, not an amount that belongs in the yuan total.
     const paid = new Map<string, PaidTotals>()
-    for (const row of payments.results) {
+    for (const row of payments) {
       const entry = paid.get(row.subscription_id) ?? { count: 0, byCurrency: [] }
       entry.count += row.count
       entry.byCurrency.push({ currency: row.currency as CurrencyCode, amount: roundMoney(row.total ?? 0) })
       paid.set(row.subscription_id, entry)
     }
     const bySubscription = new Map<string, ReminderRule[]>()
-    for (const row of rules.results) {
+    for (const row of rules) {
       const list = bySubscription.get(row.subscription_id) ?? []
       list.push(toRule(row))
       bySubscription.set(row.subscription_id, list)
     }
-
-    return items.results.map((row) => this.toItem(
-      row,
-      context,
-      now,
-      paid.get(row.id),
-      bySubscription.get(row.id) ?? [],
-    ))
+    return items.map((row) => this.toItem(row, context, now, paid.get(row.id), bySubscription.get(row.id) ?? []))
   }
 
   async listExpiring(
@@ -140,9 +180,7 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
     }
   }
 
-  async create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail> {
-    const now = context.now ?? Date.now()
-    const id = newId()
+  createStatementsFor(id: string, input: SubscriptionInput, context: StoreContext, now: number): D1PreparedStatement[] {
     const expiry = this.resolveExpiry(input, context, now)
     const amount = input.amount === undefined || input.amount === null ? null : roundMoney(input.amount)
     const currency = input.currency ?? 'CNY'
@@ -211,11 +249,70 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
             normalizeRule({ type: 'before_trial_end', value: 3, unit: 'days' }, newId, now),
           ]
     for (const rule of rules) statements.push(this.insertRuleStatement(id, rule))
+    return statements
+  }
 
-    await this.db.batch(statements)
+  async create(input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail> {
+    const now = context.now ?? Date.now()
+    const id = newId()
+    await this.db.batch(this.createStatementsFor(id, input, context, now))
     await this.registerLabels('type', input.customType)
     await this.registerLabels('category', input.category)
     return (await this.get(id, context))!
+  }
+
+  async createMany(inputs: readonly SubscriptionInput[], context: StoreContext): Promise<CreateManyOutcome> {
+    const now = context.now ?? Date.now()
+    const failures: CreateManyFailure[] = []
+    const built: Array<{ index: number; input: SubscriptionInput; statements: D1PreparedStatement[] }> = []
+    inputs.forEach((input, index) => {
+      try {
+        built.push({ index, input, statements: this.createStatementsFor(newId(), input, context, now) })
+      } catch (error) {
+        failures.push({ index, kind: 'invalid', error })
+      }
+    })
+
+    const chunks: Array<typeof built> = []
+    let current: typeof built = []
+    let statementsInChunk = 0
+    for (const entry of built) {
+      if (current.length > 0 && statementsInChunk + entry.statements.length > IMPORT_BATCH_STATEMENTS) {
+        chunks.push(current)
+        current = []
+        statementsInChunk = 0
+      }
+      current.push(entry)
+      statementsInChunk += entry.statements.length
+    }
+    if (current.length > 0) chunks.push(current)
+
+    let created = 0
+    const types: Array<string | null | undefined> = []
+    const categories: Array<string | null | undefined> = []
+    for (const chunk of chunks) {
+      try {
+        await this.db.batch(chunk.flatMap((entry) => entry.statements))
+        created += chunk.length
+        for (const entry of chunk) {
+          types.push(entry.input.customType)
+          categories.push(entry.input.category)
+        }
+      } catch (error) {
+        console.error('[inkstone] Subscription import chunk failed:', chunk[0]!.index + 1, errorLogContext(error))
+        for (const entry of chunk) failures.push({ index: entry.index, kind: 'storage' })
+      }
+    }
+
+    const labelStatements = [
+      ...this.labelInsertStatements('type', types, now),
+      ...this.labelInsertStatements('category', categories, now),
+    ]
+    for (let offset = 0; offset < labelStatements.length; offset += IMPORT_BATCH_STATEMENTS) {
+      await this.db.batch(labelStatements.slice(offset, offset + IMPORT_BATCH_STATEMENTS))
+    }
+    failures.sort((left, right) => left.index - right.index)
+    return { created, failures }
   }
 
   async update(id: string, input: SubscriptionInput, context: StoreContext): Promise<SubscriptionDetail | null> {
@@ -306,7 +403,7 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
   /** Erase a subscription and everything under it. This is the one that cannot be undone. */
   async purge(id: string): Promise<boolean> {
     const existing = await this.itemRow(id)
-    if (!existing) return false
+    if (!existing || existing.deleted_at === null) return false
     await this.db.batch([
       this.db.prepare(`DELETE FROM sub_payment WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),
       this.db.prepare(`DELETE FROM sub_reminder_rule WHERE user_id = ?1 AND subscription_id = ?2`).bind(this.userId, id),
@@ -348,24 +445,30 @@ export abstract class SubscriptionsStoreItems extends SubscriptionsStoreBase {
     const unique = [...new Set(ids)].filter(Boolean).slice(0, BULK_LIMIT)
     if (!unique.length) return 0
     const now = Date.now()
-    const placeholders = unique.map((_, index) => `?${index + 2}`).join(', ')
+    const idPlaceholders = unique.map((_, index) => `?${index + 2}`).join(', ')
     const nowPlaceholder = unique.length + 2
     if (action === 'trash') {
       const result = await this.db.prepare(
         `UPDATE sub_item SET deleted_at = ?${nowPlaceholder}, updated_at = ?${nowPlaceholder}
-          WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`,
+          WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
       ).bind(this.userId, ...unique, now).run()
       return result.meta.changes ?? 0
     }
-    const set = action === 'activate' ? 'is_active = 1'
-      : action === 'deactivate' ? 'is_active = 0'
-        : 'category = ?3'
-    const result = action === 'set_category'
-      ? await this.db.prepare(`UPDATE sub_item SET ${set}, updated_at = ?4 WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`)
-        .bind(this.userId, (options.category ?? '').trim(), now, ...unique).run()
-      : await this.db.prepare(`UPDATE sub_item SET ${set}, updated_at = ?${nowPlaceholder} WHERE user_id = ?1 AND id IN (${placeholders}) AND deleted_at IS NULL`)
-        .bind(this.userId, ...unique, now).run()
-    if (action === 'set_category') await this.registerLabels('category', options.category ?? '')
+    if (action === 'set_category') {
+      const category = (options.category ?? '').trim()
+      const categoryPlaceholder = nowPlaceholder + 1
+      const result = await this.db.prepare(
+        `UPDATE sub_item SET category = ?${categoryPlaceholder}, updated_at = ?${nowPlaceholder}
+          WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
+      ).bind(this.userId, ...unique, now, category).run()
+      const changed = result.meta.changes ?? 0
+      if (changed > 0) await this.registerLabels('category', category)
+      return changed
+    }
+    const set = action === 'activate' ? 'is_active = 1' : 'is_active = 0'
+    const result = await this.db.prepare(
+      `UPDATE sub_item SET ${set}, updated_at = ?${nowPlaceholder} WHERE user_id = ?1 AND id IN (${idPlaceholders}) AND deleted_at IS NULL`,
+    ).bind(this.userId, ...unique, now).run()
     return result.meta.changes ?? 0
   }
 

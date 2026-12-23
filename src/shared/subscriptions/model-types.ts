@@ -101,6 +101,10 @@ export type BulkAction = (typeof BULK_ACTIONS)[number]
 
 export const BULK_LIMIT = 200
 
+export const IMPORT_LIMIT = 500
+
+export const IMPORT_MAX_BYTES = 512 * 1024
+
 export const PAYMENT_LIMIT_MIN = 10
 
 export const PAYMENT_LIMIT_MAX = 1000
@@ -118,6 +122,8 @@ export const PERIOD_VALUE_MAX = 120
 export const PERIOD_MULTIPLIER_MAX = 120
 
 export const PAYMENT_NOTE_MAX = 200
+
+export const AMOUNT_MAX = 1_000_000_000
 
 export const RULE_VALUE_MAX = 3650
 
@@ -428,6 +434,8 @@ export interface ScheduleLogEntry {
   detail: string
 }
 
+export type ScheduleLogSummary = Omit<ScheduleLogEntry, 'finishedAt' | 'timezone' | 'hour' | 'hours' | 'detail'>
+
 export interface SubscriptionOverview {
   monthly: { amount: number; trend: number; direction: 'up' | 'down' | 'flat' }
   yearly: { amount: number; monthlyAverage: number }
@@ -440,8 +448,8 @@ export interface SubscriptionOverview {
   /** The last `HEAT_WEEKS` weeks, day by day, for the grid that shows when the money actually left. */
   daily: DayExpense[]
   timezone: string
-  scheduler: ScheduleLogEntry | null
-  history: ScheduleLogEntry[]
+  scheduler: ScheduleLogSummary | null
+  history: ScheduleLogSummary[]
   /** What this month has cost against the ceiling the reader set. `limit` null means no budget. */
   budget: { limit: number | null; amount: number; over: boolean }
   /**

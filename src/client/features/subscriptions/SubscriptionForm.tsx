@@ -8,7 +8,7 @@
  * counted on their fingers, and the line under it says what that date means in days and in the lunar
  * calendar when that is switched on.
  */
-import { useMemo, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { Calculator, Plus, Sparkles } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
@@ -137,6 +137,7 @@ export function SubscriptionForm({
   onSubmit: (input: SubscriptionInput) => Promise<boolean>
 }): ReactElement {
   const [draft, setDraft] = useState<Draft>(() => draftOf(detail, timezone))
+  const formId = useId()
   const [touched, setTouched] = useState(false)
   // Which template was applied, so the form can say out loud which two labels it chose on the reader's
   // behalf. Nothing is remembered about the amount, because nothing is chosen about it.
@@ -158,6 +159,7 @@ export function SubscriptionForm({
 
   const nameInvalid = touched && !draft.name.trim()
   const expiryInvalid = touched && !draft.expiryDate
+  const trialBeforeStart = Boolean(draft.trialEndsAt && draft.startDate && draft.trialEndsAt < draft.startDate)
 
   const hint = useMemo(() => {
     if (!draft.expiryDate) return ''
@@ -238,12 +240,16 @@ export function SubscriptionForm({
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={onClose}>{t('subscriptions.cancel')}</Button>
-            <Button variant="primary" loading={saving} onClick={() => void submit()}>{t('subscriptions.save')}</Button>
+            <Button variant="primary" type="submit" form={formId} loading={saving}>{t('subscriptions.save')}</Button>
           </div>
         </div>
       )}
     >
-      <div className="space-y-4">
+      <form
+        id={formId}
+        onSubmit={(event) => { event.preventDefault(); void submit() }}
+        className="space-y-4"
+      >
         <section className="space-y-2.5">
           <h3 className="text-[length:var(--text-11)] font-medium uppercase tracking-wide text-[var(--text-quaternary)]">{t('subscriptions.form.section_basic')}</h3>
           {/* Only when nothing is being corrected: a template overwrites the name, the two labels and the
@@ -354,6 +360,11 @@ export function SubscriptionForm({
               timezone={timezone}
             />
           </Field>
+          {trialBeforeStart && (
+            <p role="status" className="text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+              {t('subscriptions.form.trial_before_start')}
+            </p>
+          )}
           <Field label={t('subscriptions.form.payment_method')}>
             <Input value={draft.paymentMethod} maxLength={80} onChange={(event) => set('paymentMethod', event.target.value)} />
           </Field>
@@ -481,7 +492,7 @@ export function SubscriptionForm({
         <Field label={t('subscriptions.form.notes')}>
           <Textarea rows={3} value={draft.notes} placeholder={t('subscriptions.form.notes_placeholder')} onChange={(event) => set('notes', event.target.value)} />
         </Field>
-      </div>
+      </form>
     </Modal>
   )
 }

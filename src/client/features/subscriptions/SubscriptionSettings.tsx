@@ -7,13 +7,13 @@
  * empty keeps it — the only arrangement that lets a reader change a webhook address without retyping a
  * token they cannot see.
  */
-import { useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, Copy, ExternalLink, Send, Trash2 } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { Button, IconButton, SectionLabel } from '../../components/primitives'
 import { Field, Input, Segmented, Select, Switch, Textarea, CommitNumberInput } from '../../components/form'
-import { CHANNEL_DEFINITIONS, channelLabelKey, INBOUND_HOOK_PATH, type ChannelDefinition, type ChannelField } from '@shared/subscriptions/channels'
+import { CHANNEL_DEFINITIONS, channelLabelKey, INBOUND_HOOK_PATH, secretFields, type ChannelDefinition, type ChannelField } from '@shared/subscriptions/channels'
 import { copyText } from '../../lib/clipboard'
 import { useUi } from '../../store/ui'
 import { FALLBACK_RATES } from '@shared/subscriptions/currency'
@@ -61,7 +61,7 @@ export function SubscriptionSettings({
   categories: readonly string[]
   onClose: () => void
   onSaveSettings: (patch: Record<string, unknown>) => Promise<boolean>
-  onSaveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown> }) => Promise<boolean>
+  onSaveChannel: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown> }) => Promise<ChannelState | null>
   onClearChannel: (kind: ChannelKind) => Promise<boolean>
   onTestChannel: (kind: ChannelKind) => Promise<void>
   onRotateToken: () => Promise<{ token: string; hint: string } | null>
@@ -78,6 +78,22 @@ export function SubscriptionSettings({
     Object.fromEntries(Object.entries(settings.budgetCategories).map(([name, value]) => [name, String(value)])))
   const [token, setToken] = useState<string | null>(null)
   const [calendarToken, setCalendarToken] = useState<string | null>(null)
+  const [syncTick, setSyncTick] = useState(0)
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  const hoursDirty = useRef(false)
+  const ratesDirty = useRef(false)
+  const budgetsDirty = useRef(false)
+
+  useEffect(() => {
+    if (!hoursDirty.current) setHours(settings.notificationHours.join(', '))
+    if (!ratesDirty.current) {
+      setRates(Object.fromEntries(Object.entries(settings.rateOverrides).map(([code, value]) => [code, String(value)])))
+    }
+    if (!budgetsDirty.current) {
+      setBudgets(Object.fromEntries(Object.entries(settings.budgetCategories).map(([name, value]) => [name, String(value)])))
+    }
+  }, [settings, syncTick])
   // Built once: the address the copy button puts on the clipboard and the line that shows it to the reader
   // must not be two strings that can drift.
   const inboundAddress = token ? `${location.origin}${INBOUND_HOOK_PATH}/${token}` : ''
@@ -98,7 +114,21 @@ export function SubscriptionSettings({
       const numeric = Number(trimmed)
       if (Number.isFinite(numeric) && numeric > 0) patch[code] = numeric
     }
-    await onSaveSettings({ rateOverrides: patch })
+    const ok = await onSaveSettings({ rateOverrides: patch })
+    if (ok) {
+      ratesDirty.current = false
+      setRates(Object.fromEntries(Object.entries(settingsRef.current.rateOverrides).map(([code, value]) => [code, String(value)])))
+      setSyncTick((value) => value + 1)
+    }
+  }
+
+  const saveHours = async (): Promise<void> => {
+    const ok = await onSaveSettings({ notificationHours: hours })
+    if (ok) {
+      hoursDirty.current = false
+      setHours(settingsRef.current.notificationHours.join(', '))
+      setSyncTick((value) => value + 1)
+    }
   }
 
   /**
@@ -115,7 +145,12 @@ export function SubscriptionSettings({
       const numeric = Number(trimmed)
       if (Number.isFinite(numeric) && numeric > 0) ceilings[name] = numeric
     }
-    await onSaveSettings({ budgetCategories: ceilings })
+    const ok = await onSaveSettings({ budgetCategories: ceilings })
+    if (ok) {
+      budgetsDirty.current = false
+      setBudgets(Object.fromEntries(Object.entries(settingsRef.current.budgetCategories).map(([name, value]) => [name, String(value)])))
+      setSyncTick((value) => value + 1)
+    }
   }
 
   const saveGeneral = async (patch: Record<string, unknown>): Promise<void> => {
@@ -146,8 +181,8 @@ export function SubscriptionSettings({
               <Input
                 value={hours}
                 placeholder={t('subscriptions.settings.hours_placeholder')}
-                onChange={(event) => setHours(event.target.value)}
-                onBlur={() => void saveGeneral({ notificationHours: hours })}
+                onChange={(event) => { hoursDirty.current = true; setHours(event.target.value) }}
+                onBlur={() => void saveHours()}
               />
             </Field>
             <Field label={t('subscriptions.settings.digest')} hint={t('subscriptions.settings.digest_hint')}>
@@ -235,7 +270,7 @@ export function SubscriptionSettings({
                     inputMode="decimal"
                     value={rates[code] ?? ''}
                     placeholder={FALLBACK_RATES[code] === undefined ? '' : String(FALLBACK_RATES[code])}
-                    onChange={(event) => setRates((current) => ({ ...current, [code]: event.target.value }))}
+                    onChange={(event) => { ratesDirty.current = true; setRates((current) => ({ ...current, [code]: event.target.value })) }}
                     onBlur={() => void saveRates(rates)}
                   />
                 </Field>
@@ -248,7 +283,7 @@ export function SubscriptionSettings({
                     value=""
                     onChange={(event) => {
                       const picked = event.target.value
-                      if (picked) setRates((current) => ({ ...current, [picked]: '' }))
+                      if (picked) { ratesDirty.current = true; setRates((current) => ({ ...current, [picked]: '' })) }
                     }}
                   >
                     <option value="">{t('subscriptions.settings.rate_add_placeholder')}</option>
@@ -264,7 +299,7 @@ export function SubscriptionSettings({
                 size="sm"
                 variant="ghost"
                 className="mt-2"
-                onClick={() => { setRates({}); void saveRates({}) }}
+                onClick={() => { ratesDirty.current = true; setRates({}); void saveRates({}) }}
               >
                 {t('subscriptions.settings.rates_clear')}
               </Button>
@@ -288,7 +323,7 @@ export function SubscriptionSettings({
                     inputMode="decimal"
                     value={budgets[name]}
                     placeholder={t('subscriptions.settings.budget_placeholder')}
-                    onChange={(event) => setBudgets((current) => ({ ...current, [name]: event.target.value }))}
+                    onChange={(event) => { budgetsDirty.current = true; setBudgets((current) => ({ ...current, [name]: event.target.value })) }}
                     onBlur={() => void saveBudgets(budgets)}
                   />
                 </Field>
@@ -301,7 +336,7 @@ export function SubscriptionSettings({
                     value=""
                     onChange={(event) => {
                       const picked = event.target.value
-                      if (picked) setBudgets((current) => ({ ...current, [picked]: '' }))
+                      if (picked) { budgetsDirty.current = true; setBudgets((current) => ({ ...current, [picked]: '' })) }
                     }}
                   >
                     <option value="">{t('subscriptions.settings.category_budget_add_placeholder')}</option>
@@ -317,7 +352,7 @@ export function SubscriptionSettings({
                 size="sm"
                 variant="ghost"
                 className="mt-2"
-                onClick={() => { setBudgets({}); void saveBudgets({}) }}
+                onClick={() => { budgetsDirty.current = true; setBudgets({}); void saveBudgets({}) }}
               >
                 {t('subscriptions.settings.category_budgets_clear')}
               </Button>
@@ -454,7 +489,7 @@ function ChannelPanel({
   definition: ChannelDefinition
   state: ChannelState | undefined
   timezone: string
-  onSave: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<boolean>
+  onSave: (kind: ChannelKind, input: { enabled?: boolean; config: Record<string, unknown>; clearFields?: string[] }) => Promise<ChannelState | null>
   onClear: (kind: ChannelKind) => Promise<boolean>
   onTest: (kind: ChannelKind) => Promise<void>
 }): ReactElement {
@@ -465,6 +500,10 @@ function ChannelPanel({
   const [enabled, setEnabled] = useState(state?.enabled ?? false)
   const [busy, setBusy] = useState(false)
   const [toggling, setToggling] = useState(false)
+
+  useEffect(() => {
+    if (!toggling) setEnabled(state?.enabled ?? false)
+  }, [state?.enabled, toggling])
 
   const configured = state?.configured ?? false
   // A channel with fields cannot send until they are filled in; one with none is ready as soon as it is
@@ -479,10 +518,18 @@ function ChannelPanel({
   const save = async (): Promise<void> => {
     setBusy(true)
     try {
-      const ok = await onSave(kind, { enabled, config, clearFields })
-      if (ok) {
-        setConfig({})
+      const saved = await onSave(kind, { enabled, config, clearFields })
+      if (saved) {
+        const secret = new Set(secretFields(kind))
+        const next: Record<string, unknown> = {}
+        for (const field of fields) {
+          if (secret.has(field.key)) continue
+          const value = saved.config[field.key]
+          if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') next[field.key] = value
+        }
+        setConfig(next)
         setClearFields([])
+        setEnabled(saved.enabled)
       }
     } finally {
       setBusy(false)
@@ -492,8 +539,8 @@ function ChannelPanel({
   const toggle = async (next: boolean): Promise<void> => {
     setToggling(true)
     setEnabled(next)
-    const ok = await onSave(kind, { enabled: next, config: {}, clearFields: [] })
-    if (!ok) setEnabled(!next)
+    const saved = await onSave(kind, { enabled: next, config: {}, clearFields: [] })
+    if (!saved) setEnabled(!next)
     setToggling(false)
   }
 

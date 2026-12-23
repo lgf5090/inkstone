@@ -16,7 +16,9 @@
  * hands out a new URL. That is correct — an old URL that still worked after a restore would be a
  * second, undocumented way into the account.
  */
-import { normalizeNotificationHours, normalizeRateOverrides, normalizeBudgetCategories, clampPaymentLimit, isCurrencyCode, isPeriodUnit, isSubscriptionMode, isDigestFrequency, normalizeDigestHour, LABEL_MAX, NAME_MAX, NOTES_MAX, PERIOD_MULTIPLIER_MAX } from '@shared/subscriptions/model'
+import { DEFAULT_TIMEZONE, normalizeNotificationHours, normalizeRateOverrides, normalizeBudgetCategories, clampPaymentLimit, isCurrencyCode, isPeriodUnit, isSubscriptionMode, isDigestFrequency, normalizeDigestHour, roundMoney, LABEL_MAX, NAME_MAX, NOTES_MAX, PERIOD_MULTIPLIER_MAX, REPEAT_INTERVAL_MAX, AMOUNT_MAX } from '@shared/subscriptions/model'
+import { normalizeColor, normalizeIcon } from '@shared/subscriptions/identity'
+import { isValidTimezone } from '@shared/subscriptions/time'
 import { nextDigestAt } from './settings'
 import { newId } from '../lib/id'
 
@@ -120,7 +122,7 @@ export async function applyBackupSubscriptions(
       name: bounded(String(row.name).trim(), NAME_MAX),
       custom_type: bounded(String(row.custom_type ?? ''), LABEL_MAX),
       category: bounded(String(row.category ?? ''), LABEL_MAX * 4),
-      amount: numberOrNull(row.amount),
+      amount: moneyOrNull(row.amount),
       currency: isCurrencyCode(row.currency) ? row.currency : 'CNY',
       start_date: numberOrNull(row.start_date),
       expiry_date: numberOrNull(row.expiry_date) ?? numberOrNull(row.start_date) ?? Date.now(),
@@ -137,7 +139,7 @@ export async function applyBackupSubscriptions(
       management_url: safeManagementUrl(row.management_url),
       paused_until: numberOrNull(row.paused_until),
       fixed_term: truthy(row.fixed_term) ? 1 : 0,
-      intro_price: numberOrNull(row.intro_price),
+      intro_price: moneyOrNull(row.intro_price),
       deleted_at: numberOrNull(row.deleted_at),
       created_at: numberOrNull(row.created_at) ?? Date.now(),
       updated_at: numberOrNull(row.updated_at) ?? Date.now(),
@@ -149,7 +151,7 @@ export async function applyBackupSubscriptions(
       id: bounded(String(row.id), 64),
       subscription_id: bounded(String(row.subscription_id), 64),
       paid_at: numberOrNull(row.paid_at) ?? Date.now(),
-      amount: numberOrNull(row.amount) ?? 0,
+      amount: moneyOrNull(row.amount) ?? 0,
       currency: isCurrencyCode(row.currency) ? row.currency : 'CNY',
       kind: ['initial', 'manual', 'auto', 'refund'].includes(String(row.kind)) ? row.kind : 'manual',
       note: bounded(String(row.note ?? ''), 200),
@@ -160,30 +162,33 @@ export async function applyBackupSubscriptions(
     })), 'payment')
   const rules = uniqueById(cleanRows(source.rules, MAX_RULES, 'reminder rules')
     .filter((row) => ids.has(bounded(String(row.subscription_id ?? ''), 64)))
-    .map((row) => ({
-      id: bounded(String(row.id), 64),
-      subscription_id: bounded(String(row.subscription_id), 64),
-      kind: ['before_expiry', 'before_trial_end', 'on_expiry', 'after_expiry'].includes(String(row.kind)) ? row.kind : 'before_expiry',
-      value: intAtLeast(row.value, 0, 3650),
-      unit: row.unit === 'hours' ? 'hours' : 'days',
-      repeat_interval: numberOrNull(row.repeat_interval),
-      repeat_until: ['renewed', 'acknowledged', 'never'].includes(String(row.repeat_until)) ? row.repeat_until : 'renewed',
-      acknowledged_at: numberOrNull(row.acknowledged_at),
-      enabled: truthy(row.enabled) ? 1 : 0,
-      created_at: numberOrNull(row.created_at) ?? Date.now(),
-    })), 'reminder rule')
+    .map((row) => {
+      const kind = ['before_expiry', 'before_trial_end', 'on_expiry', 'after_expiry'].includes(String(row.kind)) ? String(row.kind) : 'before_expiry'
+      return {
+        id: bounded(String(row.id), 64),
+        subscription_id: bounded(String(row.subscription_id), 64),
+        kind,
+        value: intAtLeast(row.value, 0, 3650),
+        unit: row.unit === 'hours' ? 'hours' : 'days',
+        repeat_interval: kind === 'after_expiry' ? intAtLeast(row.repeat_interval, 1, REPEAT_INTERVAL_MAX) : null,
+        repeat_until: ['renewed', 'acknowledged', 'never'].includes(String(row.repeat_until)) ? row.repeat_until : 'renewed',
+        acknowledged_at: numberOrNull(row.acknowledged_at),
+        enabled: truthy(row.enabled) ? 1 : 0,
+        created_at: numberOrNull(row.created_at) ?? Date.now(),
+      }
+    }), 'reminder rule')
   const categories = cleanRows(source.categories, MAX_LABELS, 'categories')
-    .map((row) => ({ name: bounded(String(row.name ?? '').trim(), LABEL_MAX), icon: bounded(String(row.icon ?? ''), 40), color: bounded(String(row.color ?? ''), 7), created_at: numberOrNull(row.created_at) ?? Date.now() }))
+    .map((row) => ({ name: bounded(String(row.name ?? '').trim(), LABEL_MAX), icon: normalizeIcon(row.icon) ?? '', color: normalizeColor(row.color) ?? '', created_at: numberOrNull(row.created_at) ?? Date.now() }))
     .filter((row) => row.name)
   const types = cleanRows(source.types, MAX_LABELS, 'types')
-    .map((row) => ({ name: bounded(String(row.name ?? '').trim(), LABEL_MAX), icon: bounded(String(row.icon ?? ''), 40), color: bounded(String(row.color ?? ''), 7), created_at: numberOrNull(row.created_at) ?? Date.now() }))
+    .map((row) => ({ name: bounded(String(row.name ?? '').trim(), LABEL_MAX), icon: normalizeIcon(row.icon) ?? '', color: normalizeColor(row.color) ?? '', created_at: numberOrNull(row.created_at) ?? Date.now() }))
     .filter((row) => row.name)
 
   const sourceSettings = source.settings
   const settingsRow = sourceSettings && typeof sourceSettings === 'object' ? sourceSettings as Record<string, unknown> : null
   const settings = settingsRow
     ? {
-        timezone: bounded(String(settingsRow.timezone ?? 'Asia/Shanghai'), 64),
+        timezone: isValidTimezone(settingsRow.timezone) ? settingsRow.timezone : DEFAULT_TIMEZONE,
         notification_hours: JSON.stringify(normalizeNotificationHours(carriedField(settingsRow.notification_hours))),
         digest: isDigestFrequency(settingsRow.digest) ? settingsRow.digest : 'off',
         digest_hour: normalizeDigestHour(settingsRow.digest_hour),
@@ -285,6 +290,7 @@ export async function applyBackupSubscriptions(
     rules: rules.length,
     labels: categories.length + types.length,
   }
+}
 
 function uniqueById<T extends { id: string }>(rows: T[], label: string): T[] {
   const seen = new Set<string>()
@@ -293,7 +299,6 @@ function uniqueById<T extends { id: string }>(rows: T[], label: string): T[] {
     seen.add(row.id)
     return true
   })
-}
 }
 
 /** Everything the account has now, gone. The token columns go with it, which is the intent. */
@@ -359,6 +364,12 @@ function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null
   const numeric = Number(value)
   return Number.isFinite(numeric) ? numeric : null
+}
+
+function moneyOrNull(value: unknown): number | null {
+  const numeric = numberOrNull(value)
+  if (numeric === null) return null
+  return roundMoney(Math.min(AMOUNT_MAX, Math.max(0, numeric)))
 }
 
 function intAtLeast(value: unknown, min: number, max: number): number {

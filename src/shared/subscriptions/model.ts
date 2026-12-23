@@ -1,5 +1,5 @@
 
-import type { PeriodUnit, SubscriptionMode, ReminderKind, ReminderUnit, RepeatUntil, ChannelKind, SubscriptionStatus, DigestFrequency, ReminderRule, ReminderRuleInput, SubscriptionSettings } from './model-types'
+import type { PeriodUnit, SubscriptionMode, ReminderKind, ReminderUnit, RepeatUntil, ChannelKind, SubscriptionStatus, DigestFrequency, ReminderRule, ReminderRuleInput, SubscriptionItem, SubscriptionSettings } from './model-types'
 import { PERIOD_UNITS, SUBSCRIPTION_MODES, REMINDER_KINDS, REPEAT_UNTIL, CHANNEL_KINDS, SOON_DAYS, PAYMENT_LIMIT_MIN, PAYMENT_LIMIT_MAX, PAYMENT_LIMIT_DEFAULT, RULE_VALUE_MAX, REPEAT_INTERVAL_MAX, DIGEST_FREQUENCIES, DIGEST_HOUR_DEFAULT, PRESET_RULE_DRAFTS } from './model-types'
 export * from './model-types'
 
@@ -87,8 +87,14 @@ export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100
 }
 
+export function isPausedAt(item: Pick<SubscriptionItem, 'pausedUntil'>, now = Date.now()): boolean {
+  return item.pausedUntil !== null && Date.parse(item.pausedUntil) > now
+}
+
+export const DEFAULT_TIMEZONE = 'Asia/Shanghai'
+
 export const DEFAULT_SETTINGS: SubscriptionSettings = {
-  timezone: 'Asia/Shanghai',
+  timezone: DEFAULT_TIMEZONE,
   notificationHours: [],
   digest: 'off',
   digestHour: DIGEST_HOUR_DEFAULT,
