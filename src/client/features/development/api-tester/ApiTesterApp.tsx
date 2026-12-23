@@ -20,6 +20,7 @@ import { Resizer } from '../../shell/Resizer'
 import { EnvironmentDialog } from './components/EnvironmentDialog'
 import { WorkspaceManagerDialog } from './components/WorkspaceManagerDialog'
 import { HistoryDialog } from './components/HistoryDialog'
+import { ApiDocsDialog } from './components/ApiDocsDialog'
 import { CookieJarDialog } from './components/CookieJarDialog'
 import { CurlImportDialog } from './components/CurlImportDialog'
 import { ImportExportDialog } from './components/ImportExportDialog'
@@ -151,6 +152,7 @@ export function ApiTesterApp() {
       run: () => useApiTesterStore.getState().patchSettings({ sidebarCollapsed: !sidebarCollapsed }),
     },
     { id: 'history', label: t('development.apitester.toolbar.history'), run: () => setDialog('history') },
+    { id: 'docs', label: t('development.apitester.toolbar.docs'), run: () => setDialog('docs') },
     { id: 'env', label: t('development.apitester.toolbar.environments'), run: () => setDialog('env') },
     { id: 'tags', label: t('development.apitester.toolbar.tags'), run: () => setDialog('tags') },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), run: () => setDialog('cookies') },
@@ -275,6 +277,7 @@ export function ApiTesterApp() {
       <EnvironmentDialog open={dialog === 'env'} onClose={() => setDialog(null)} />
       <WorkspaceManagerDialog open={dialog === 'workspaces'} onClose={() => setDialog(null)} />
       <HistoryDialog open={dialog === 'history'} onClose={() => setDialog(null)} />
+      <ApiDocsDialog open={dialog === 'docs'} onClose={() => setDialog(null)} />
       <CookieJarDialog open={dialog === 'cookies'} onClose={() => setDialog(null)} />
       <CurlImportDialog
         open={dialog === 'curl'}

@@ -5,6 +5,7 @@ import {
   Briefcase,
   Columns2,
   Command,
+  FileText,
   Globe,
   History,
   Layers,
@@ -28,7 +29,7 @@ import { cn } from '../../../../lib/cn'
 import { TIMEOUT_OPTIONS } from '@shared/development/api-tester/limits'
 import { useApiTesterStore } from '../store'
 
-export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'io' | 'cookies' | 'workspaces'
+export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'io' | 'cookies' | 'workspaces' | 'docs'
 
 export function AppToolbar({
   compact,
@@ -107,6 +108,7 @@ export function AppToolbar({
     { id: 'tags', label: t('development.apitester.toolbar.tags'), icon: <Tag size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('tags') } },
     { id: 'curl', label: t('development.apitester.toolbar.curl'), icon: <Code2 size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('curl') } },
     { id: 'history', label: t('development.apitester.toolbar.history'), icon: <History size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('history') } },
+    { id: 'docs', label: t('development.apitester.toolbar.docs'), icon: <FileText size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('docs') } },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), icon: <Cookie size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('cookies') } },
     { id: 'mock', label: t('development.apitester.toolbar.mock'), icon: <Sparkles size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('mock') } },
     { id: 'io', label: t('development.apitester.toolbar.io'), icon: <Upload size={14} />, separatorBefore: true, onSelect: () => { setSettingsOpen(false); onOpen('io') } },
