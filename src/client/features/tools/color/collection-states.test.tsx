@@ -13,7 +13,7 @@ import { ConfirmHost } from '../../../components/overlay'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { initI18n, t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { useColorStudioStore } from './store'
+import { __resetColorReadsForTests, useColorStudioStore } from './store'
 import { FavoritesView } from './views/FavoritesView'
 import { colorApi } from './api'
 
@@ -59,6 +59,7 @@ beforeEach(async () => {
   rendered = null
   document.body.innerHTML = ''
   vi.clearAllMocks()
+  __resetColorReadsForTests()
   listFavorites.mockResolvedValue([])
   listPalettes.mockResolvedValue([])
   await initI18n()

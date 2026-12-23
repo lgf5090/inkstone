@@ -33,16 +33,13 @@ export function ColorApp() {
   const activeColorView = useToolsStore((s) => s.activeColorView)
 
   const fetchSettings = useColorStudioStore((s) => s.fetchSettings)
-  const fetchFavorites = useColorStudioStore((s) => s.fetchFavorites)
-  const fetchPalettes = useColorStudioStore((s) => s.fetchPalettes)
-  const fetchHistory = useColorStudioStore((s) => s.fetchHistory)
 
+  // Settings drive every view, so they load with the app. The saved collection belongs to the favourites
+  // panel: it asks for it when the panel opens, so mounting the app no longer reads three lists nobody
+  // is looking at yet.
   useEffect(() => {
     fetchSettings()
-    fetchFavorites()
-    fetchPalettes()
-    fetchHistory()
-  }, [fetchSettings, fetchFavorites, fetchPalettes, fetchHistory])
+  }, [fetchSettings])
 
   const renderActiveView = () => {
     switch (activeColorView) {

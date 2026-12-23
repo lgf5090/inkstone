@@ -190,6 +190,31 @@ function isConflictError(error: unknown): boolean {
  */
 const BACKUP_WRITE_CONCURRENCY = 4
 
+type ReadKey = 'settings' | 'favorites' | 'palettes' | 'history'
+const inFlightReads = new Map<ReadKey, Promise<void>>()
+
+/**
+ * A read that is already on the wire is shared, not repeated.
+ *
+ * The app shell and the favourites panel can both ask for the same collection within a frame; the second
+ * caller waits on the first request instead of opening another one. Once it settles the next call reads
+ * again, so retries and refreshes still reach the server.
+ */
+function shareInFlight(key: ReadKey, task: () => Promise<void>): Promise<void> {
+  const existing = inFlightReads.get(key)
+  if (existing) return existing
+  const run = task().finally(() => {
+    if (inFlightReads.get(key) === run) inFlightReads.delete(key)
+  })
+  inFlightReads.set(key, run)
+  return run
+}
+
+/** Drops shared reads between tests: one that never settles in a test must not answer the next test. */
+export function __resetColorReadsForTests(): void {
+  inFlightReads.clear()
+}
+
 /** The list with `id` moved `delta` places, or null when it is already at that end. */
 function movedBefore<T extends { id: string }>(list: T[], id: string, delta: number): T[] | null {
   const index = list.findIndex((item) => item.id === id)
@@ -276,15 +301,16 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   setTraditionalTab: (tab: 'chinese' | 'nippon') => set({ traditionalTab: tab }),
   setColorHuntTagFilter: (tag: string) => set({ colorHuntTagFilter: tag }),
 
-  fetchSettings: async () => {
-    try {
-      const settings = await colorApi.getSettings()
-      set({ settings })
-    } catch (error: unknown) {
-      // Best effort: without the server copy the studio keeps the local defaults above and stays usable.
-      console.debug('[tools/color] settings fetch failed', error)
-    }
-  },
+  fetchSettings: () =>
+    shareInFlight('settings', async () => {
+      try {
+        const settings = await colorApi.getSettings()
+        set({ settings })
+      } catch (error: unknown) {
+        // Best effort: without the server copy the studio keeps the local defaults above and stays usable.
+        console.debug('[tools/color] settings fetch failed', error)
+      }
+    }),
 
   updateSettings: async (partial: Partial<ColorSettings>) => {
     try {
@@ -305,17 +331,18 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
   },
 
-  fetchFavorites: async () => {
-    set({ isLoadingFavorites: true })
-    try {
-      const favorites = await colorApi.listFavorites()
-      set({ favorites, isLoadingFavorites: false, favoritesLoadFailed: false })
-    } catch {
-      // Swallowing the reason silently showed "nothing saved yet" over a failed request, which reads as
-      // the collection being gone. The panel names the failure and offers the same fetch again.
-      set({ isLoadingFavorites: false, favoritesLoadFailed: true })
-    }
-  },
+  fetchFavorites: () =>
+    shareInFlight('favorites', async () => {
+      set({ isLoadingFavorites: true })
+      try {
+        const favorites = await colorApi.listFavorites()
+        set({ favorites, isLoadingFavorites: false, favoritesLoadFailed: false })
+      } catch {
+        // Swallowing the reason silently showed "nothing saved yet" over a failed request, which reads as
+        // the collection being gone. The panel names the failure and offers the same fetch again.
+        set({ isLoadingFavorites: false, favoritesLoadFailed: true })
+      }
+    }),
 
   addFavorite: async (hex: string, name = '', tags: string[] = []) => {
     try {
@@ -380,15 +407,16 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
   },
 
-  fetchPalettes: async () => {
-    set({ isLoadingPalettes: true })
-    try {
-      const palettes = await colorApi.listPalettes()
-      set({ palettes, isLoadingPalettes: false, palettesLoadFailed: false })
-    } catch {
-      set({ isLoadingPalettes: false, palettesLoadFailed: true })
-    }
-  },
+  fetchPalettes: () =>
+    shareInFlight('palettes', async () => {
+      set({ isLoadingPalettes: true })
+      try {
+        const palettes = await colorApi.listPalettes()
+        set({ palettes, isLoadingPalettes: false, palettesLoadFailed: false })
+      } catch {
+        set({ isLoadingPalettes: false, palettesLoadFailed: true })
+      }
+    }),
 
   savePalette: async (
     title: string,
@@ -568,17 +596,18 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     return { favorites, palettes, duplicates, failed }
   },
 
-  fetchHistory: async () => {
-    set({ isLoadingHistory: true })
-    try {
-      const history = await colorApi.listHistory(COLOR_HISTORY_WINDOW)
-      set({ history, isLoadingHistory: false, historyLoadFailed: false })
-    } catch (error: unknown) {
-      // A failed read must not pass for an empty trail; the panel names it and offers the same fetch again.
-      set({ isLoadingHistory: false, historyLoadFailed: true })
-      console.debug('[tools/color] history fetch failed', error)
-    }
-  },
+  fetchHistory: () =>
+    shareInFlight('history', async () => {
+      set({ isLoadingHistory: true })
+      try {
+        const history = await colorApi.listHistory(COLOR_HISTORY_WINDOW)
+        set({ history, isLoadingHistory: false, historyLoadFailed: false })
+      } catch (error: unknown) {
+        // A failed read must not pass for an empty trail; the panel names it and offers the same fetch again.
+        set({ isLoadingHistory: false, historyLoadFailed: true })
+        console.debug('[tools/color] history fetch failed', error)
+      }
+    }),
 
   clearHistory: async () => {
     try {
