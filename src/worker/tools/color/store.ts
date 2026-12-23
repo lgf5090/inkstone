@@ -4,7 +4,7 @@
  * multi-color palettes, history, settings, and assets.
  */
 
-import { COLOR_HISTORY_WINDOW, COLOR_LIST_LIMIT, DEFAULT_UI_TAB, type ColorHistorySource } from '@shared/tools/color/contract'
+import { COLOR_HISTORY_WINDOW, COLOR_LIST_LIMIT, DEFAULT_UI_TAB, isUiTab, type ColorHistorySource } from '@shared/tools/color/contract'
 import { hexToRgb, normalizeHex, rgbToCmyk, rgbToLab } from '@shared/tools/color/spaces'
 import type {
   ColorHistoryItem,
@@ -50,7 +50,8 @@ export class ColorStore {
     return {
       stripHash: Boolean(row.strip_hash),
       defaultFormat: (row.default_format as ColorSettings['defaultFormat']) || 'hex',
-      defaultUiTab: row.default_ui_tab || DEFAULT_UI_TAB,
+      // Older rows were seeded with `flat_ui`, which matches no tab; fall back to the shared default.
+      defaultUiTab: isUiTab(row.default_ui_tab) ? row.default_ui_tab : DEFAULT_UI_TAB,
       autoSaveHistory: Boolean(row.auto_save_history),
       updatedAt: row.updated_at,
     }

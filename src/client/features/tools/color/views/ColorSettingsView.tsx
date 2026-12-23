@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { UI_TABS } from '@shared/tools/color/contract'
 import type { ColorSettings } from '@shared/tools/color/types'
 import { Select, SettingRow, Switch } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
@@ -7,7 +8,7 @@ import { useColorStudioStore } from '../store'
 const FORMAT_OPTIONS: Array<ColorSettings['defaultFormat']> = ['hex', 'rgb', 'hsl', 'cmyk', 'lab']
 
 /** The tabs `UiPaletteView` can open on; a stored value outside this list falls back to the first. */
-const UI_TAB_OPTIONS = ['tailwind', 'antd', 'fluent', 'flat', 'open_color', 'material'] as const
+const UI_TAB_OPTIONS = UI_TABS
 
 export function ColorSettingsView() {
   const settings = useColorStudioStore((s) => s.settings)

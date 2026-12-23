@@ -146,9 +146,10 @@ describe('Color Assistant Settings Routes', () => {
   it('handles GET and PUT /settings', async () => {
     const getRes = await call('GET', '/api/tools/color/settings')
     expect(getRes.status).toBe(200)
-    const initial = await getRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string } }>()
+    const initial = await getRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string; defaultUiTab: string } }>()
     expect(initial.data.stripHash).toBe(false)
     expect(initial.data.defaultFormat).toBe('hex')
+    expect(initial.data.defaultUiTab).toBe('tailwind')
 
     const putRes = await call('PUT', '/api/tools/color/settings', {
       body: { stripHash: true, defaultFormat: 'rgb' },
@@ -157,6 +158,21 @@ describe('Color Assistant Settings Routes', () => {
     const updated = await putRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string } }>()
     expect(updated.data.stripHash).toBe(true)
     expect(updated.data.defaultFormat).toBe('rgb')
+  })
+
+  it('falls back to the shared default tab for a legacy drifted stored value', async () => {
+    sqlite
+      .prepare(
+        `INSERT INTO tools_color_settings
+          (user_id, strip_hash, default_format, default_ui_tab, auto_save_history, updated_at)
+         VALUES (?, 0, 'hex', 'flat_ui', 1, ?)`,
+      )
+      .run(USER_A, Date.now())
+
+    const res = await call('GET', '/api/tools/color/settings')
+    expect(res.status).toBe(200)
+    const body = await res.json<{ ok: boolean; data: { defaultUiTab: string } }>()
+    expect(body.data.defaultUiTab).toBe('tailwind')
   })
 })
 

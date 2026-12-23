@@ -68,6 +68,14 @@ export const DEFAULT_SEED_HEX = '#627486'
  */
 export const DEFAULT_UI_TAB = 'tailwind'
 
+/** The UI-palette tabs the settings view can store. Shared so the server can reject drifted values. */
+export const UI_TABS = ['tailwind', 'antd', 'fluent', 'flat', 'open_color', 'material'] as const
+export type UiTab = (typeof UI_TABS)[number]
+
+export function isUiTab(value: unknown): value is UiTab {
+  return typeof value === 'string' && (UI_TABS as readonly string[]).includes(value)
+}
+
 /**
  * Largest poster the module will store, decoded.
  *
