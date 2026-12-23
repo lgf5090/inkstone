@@ -11,7 +11,7 @@ export interface CountryValidationRule {
 export const ADDRESS_VALIDATION_RULES: Readonly<Record<AddressCountryCode, CountryValidationRule>> = {
   us: { postalPattern: /^\d{5}$/, phonePattern: /^\+1-\d{3}-555-01\d{2}$/, requiresDistrict: false },
   ca: { postalPattern: /^[A-Z]\d[A-Z] \d[A-Z]\d$/, phonePattern: /^\+1-\d{3}-555-01\d{2}$/, requiresDistrict: false },
-  gb: { postalPattern: /^[A-Z]{2}\d \d[A-Z]{2}$/, phonePattern: /^\+44-7700-900\d{3}$/, requiresDistrict: false },
+  gb: { postalPattern: /^[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}$/, phonePattern: /^\+44-7700-900\d{3}$/, requiresDistrict: false },
   au: { postalPattern: /^\d{4}$/, phonePattern: /^\+61-2-5550-\d{4}$/, requiresDistrict: false },
   de: { postalPattern: /^\d{5}$/, phonePattern: /^\+49-\d+-\d{7}$/, requiresDistrict: false },
   fr: { postalPattern: /^\d{5}$/, phonePattern: /^\+33-\d+-\d{7}$/, requiresDistrict: false },
