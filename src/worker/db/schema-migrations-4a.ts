@@ -455,7 +455,8 @@ export const SCHEMA_MIGRATIONS_4_A: readonly SchemaMigration[] = [
       `CREATE INDEX IF NOT EXISTS idx_tools_compare_runs_created
          ON tools_compare_runs(created_at)`,
     ],
-  }
+  },
+  {
     // Prompt records now carry provenance (manual save, rewrite, feedback optimization, import) and
     // an optional version label. Guarded for databases that already ran the fresh table shape.
     version: 604,
