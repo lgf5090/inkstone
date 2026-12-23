@@ -383,6 +383,14 @@ describe('read route throttles', () => {
     expect(created.status).toBe(429)
   })
 
+  it('throttles PUT /workspaces/:id through the same write budget', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-workspaces:${USER}`, WORKSPACE_WRITE_RATE_LIMIT.maxAttempts)
+
+    const renamed = await call('PUT', `/workspaces/${workspace!.id}`, { name: 'Burst' })
+    expect(renamed.status).toBe(429)
+  })
+
   it('keeps the throttle per account', async () => {
     const [workspace] = await workspacesOf()
     lockBudget(`apitester-state-read:${USER}`, STATE_READ_RATE_LIMIT.maxAttempts)

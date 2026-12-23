@@ -90,8 +90,13 @@ developmentApiTesterRoutes.post('/workspaces', async (c) => {
 })
 
 developmentApiTesterRoutes.put('/workspaces/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many workspace changes',
+  )
   const input = await parseBody(c, UpdateWorkspaceSchema, 4 * 1024)
-  return c.json(await updateWorkspace(c.env.DB, userIdOf(c), c.req.param('id'), input))
+  return c.json(await updateWorkspace(c.env.DB, userId, c.req.param('id'), input))
 })
 
 developmentApiTesterRoutes.delete('/workspaces/:id', async (c) => {
