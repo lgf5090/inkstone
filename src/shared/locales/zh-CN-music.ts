@@ -267,6 +267,7 @@ export const ZH_CN_MUSIC = {
   'music.song.play': '播放',
   'music.song.download_device': '下载到本机',
   'music.song.preview_only': '这首歌只提供试听片段，无法下载完整版',
+  'music.song.tag_export_too_large': '文件超过 200 MB，无法写入标签，请改用原文件下载。',
   'music.song.transfer_r2': '转存到 R2',
   'music.song.transfer_webdav': '转存到 WebDAV',
   'music.song.transfer_alist': '转存到 Alist',
@@ -315,7 +316,7 @@ export const ZH_CN_MUSIC = {
   'music.m3u.failed': 'M3U 导入失败',
 
   'music.edit.title': '编辑歌曲信息',
-  'music.edit.description': '只修改本部署保存的曲目信息，不改变音频文件或来源。',
+  'music.edit.description': '只修改曲库保存的曲目信息；下载 MP3 时会写入标题、封面和歌词标签，不改云端音频文件。',
   'music.edit.title_label': '标题',
   'music.edit.artist_label': '歌手（用 / 分隔）',
   'music.edit.album_label': '专辑',

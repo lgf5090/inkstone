@@ -267,6 +267,7 @@ export const EN_US_MUSIC = {
   'music.song.play': 'Play',
   'music.song.download_device': 'Download to this device',
   'music.song.preview_only': 'Only a preview is available, so the full song cannot be downloaded',
+  'music.song.tag_export_too_large': 'This file is over 200 MB and cannot be tagged; download the original file instead.',
   'music.song.transfer_r2': 'Save to R2',
   'music.song.transfer_webdav': 'Save to WebDAV',
   'music.song.transfer_alist': 'Save to Alist',
@@ -315,7 +316,7 @@ export const EN_US_MUSIC = {
   'music.m3u.failed': 'M3U import failed',
 
   'music.edit.title': 'Edit track info',
-  'music.edit.description': 'Only the snapshot this deployment saved changes; the audio file and its source stay as they are.',
+  'music.edit.description': 'Only the library snapshot changes here; MP3 device downloads receive title, cover and lyric tags, while the cloud audio file stays unchanged.',
   'music.edit.title_label': 'Title',
   'music.edit.artist_label': 'Artists (separate with /)',
   'music.edit.album_label': 'Album',
