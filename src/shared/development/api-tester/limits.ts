@@ -1,4 +1,4 @@
-export const API_TESTER_STATE_VERSION = 1
+export const API_TESTER_STATE_VERSION = 2
 
 export const HISTORY_LIMIT = 100
 export const HISTORY_ENTRY_MAX_BYTES = 64_000

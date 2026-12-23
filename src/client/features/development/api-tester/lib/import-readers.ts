@@ -191,8 +191,12 @@ function authFrom(raw: unknown, request: HttpRequestConfig): boolean {
   if (!isRecord(raw)) return false
   const type = text(raw.type)
   // `inherit` is Postman's spelling for "take the folder auth"; a request left at the module's
-  // default `none` inherits folder auth, so no local auth is written.
-  if (!type || type === 'inherit' || type === 'noauth') return false
+  // default `inherit` follows the same rule. `noauth` is an explicit override to send no auth.
+  if (!type || type === 'inherit') return false
+  if (type === 'noauth') {
+    request.auth = { ...request.auth, type: 'none' }
+    return true
+  }
   const entries = asArray(raw[type]).map((entry) => (isRecord(entry) ? entry : {}))
   const read = (key: string) => text(entries.find((entry) => text(entry.key) === key)?.value)
   if (type === 'bearer') {

@@ -87,7 +87,7 @@ export function defaultRequest(): HttpRequestConfig {
     bodyType: 'none',
     body: '',
     formFields: [],
-    auth: emptyAuth(),
+    auth: { ...emptyAuth(), type: 'inherit' },
     graphqlQuery: '',
     graphqlVariables: '{\n  \n}',
   }
@@ -128,7 +128,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 }
 
 const BODY_TYPES: readonly BodyType[] = ['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary']
-const AUTH_TYPES: readonly AuthType[] = ['none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2']
+const AUTH_TYPES: readonly AuthType[] = ['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2']
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -208,11 +208,11 @@ function normalizeOAuth2(raw: unknown): OAuth2Config {
   }
 }
 
-function normalizeAuth(raw: unknown): AuthConfig {
+function normalizeAuth(raw: unknown, fallback: AuthType = 'inherit'): AuthConfig {
   const source = asRecord(raw)
   const type = typeof source.type === 'string' && AUTH_TYPES.includes(source.type as AuthType)
     ? source.type as AuthType
-    : 'none'
+    : fallback
   return {
     type,
     token: asString(source.token, '', 16_384),
@@ -340,7 +340,7 @@ function normalizeNode(raw: unknown): CollectionNode | null {
     description: asOptionalString(source.description, MAX_DESCRIPTION_CHARS),
     preScript: asOptionalString(source.preScript, MAX_SCRIPT_CHARS),
     tests: asOptionalString(source.tests, MAX_SCRIPT_CHARS),
-    auth: type === 'folder' && source.auth !== undefined ? normalizeAuth(source.auth) : undefined,
+    auth: type === 'folder' && source.auth !== undefined ? normalizeAuth(source.auth, 'none') : undefined,
     variables: type === 'folder' && Array.isArray(source.variables) ? normalizeKeyValueList(source.variables) : undefined,
     lastStatus: typeof source.lastStatus === 'number' ? source.lastStatus : undefined,
     updatedAt: typeof source.updatedAt === 'number' ? source.updatedAt : Date.now(),
@@ -445,11 +445,27 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
 /**
  * How a stored state is brought up to `API_TESTER_STATE_VERSION`.
  *
- * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table
- * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a
- * gap in the chain is something a reader can see instead of guess at.
+ * Keyed by the version being replaced, applied in order. Version 2 split `none` into `inherit`
+ * (follow the parent folder) and `none` (explicitly send no auth); before that every `none` on a
+ * request meant "inherit", so version 1 requests are converted accordingly.
  */
-export const STATE_MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {}
+export const STATE_MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {
+  1: (data) => {
+    if (!Array.isArray(data.nodes)) return data
+    const nodes = data.nodes.map((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+      const node = raw as Record<string, unknown>
+      if (node.type !== 'request' || !node.request || typeof node.request !== 'object' || Array.isArray(node.request)) return raw
+      const request = node.request as Record<string, unknown>
+      const auth = request.auth && typeof request.auth === 'object' && !Array.isArray(request.auth)
+        ? request.auth as Record<string, unknown>
+        : null
+      if (!auth || auth.type !== 'none') return raw
+      return { ...node, request: { ...request, auth: { ...auth, type: 'inherit' } } }
+    })
+    return { ...data, nodes }
+  },
+}
 
 /** The `version` a raw payload declares. A payload without one is taken to be current. */
 export function stateVersionOf(raw: unknown): number {

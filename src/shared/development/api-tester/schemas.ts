@@ -116,7 +116,7 @@ const SettingsSchema = z.object({
 
 const HttpMethodSchema = z.enum(HTTP_METHODS)
 const BodyTypeSchema = z.enum(['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary'])
-const AuthTypeSchema = z.enum(['none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2'])
+const AuthTypeSchema = z.enum(['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2'])
 
 const OAuth2ConfigSchema = z.object({
   authUrl: z.string().max(MAX_URL_CHARS).optional(),

@@ -263,7 +263,7 @@ describe('Postman scripts, auth and extensions', () => {
     expect(upload?.tests).toContain('pm.test')
     expect(upload?.request?.bodyType).toBe('form-data')
     expect(upload?.request?.formFields.find((field) => field.key === 'file')).toMatchObject({ isFile: true, fileName: 'a.png' })
-    expect(inherit?.request?.auth.type).toBe('none')
+    expect(inherit?.request?.auth.type).toBe('inherit')
     expect(gql?.kind).toBe('graphql')
     expect(gql?.request?.graphqlQuery).toBe('{ me { id } }')
     expect(gql?.request?.graphqlVariables).toBe('{"a":1}')

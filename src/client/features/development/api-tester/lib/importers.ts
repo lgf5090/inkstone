@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml'
+import { API_TESTER_STATE_VERSION } from '@shared/development/api-tester/limits'
 import { defaultRequest, normalizeState } from '@shared/development/api-tester/state'
 import type {
   ApiTesterState,
@@ -65,7 +66,7 @@ export function detectImportFormat(value: unknown): ImportFormat | null {
 
 function emptyState() {
   return {
-    version: 1,
+    version: API_TESTER_STATE_VERSION,
     nodes: [] as CollectionNode[],
     environments: [] as Environment[],
     globalVariables: [] as EnvVariable[],
@@ -122,7 +123,8 @@ function exportHeaders(rows: KeyValue[]): Array<{ key: string; value: string; di
 }
 
 function exportAuth(auth: AuthConfig | undefined): unknown {
-  if (!auth || auth.type === 'none') return undefined
+  if (!auth || auth.type === 'inherit') return undefined
+  if (auth.type === 'none') return { type: 'noauth' }
   const entry = (key: string, value: string) => ({ key, value, type: 'string' })
   if (auth.type === 'bearer') return { type: 'bearer', bearer: [entry('token', auth.token)] }
   if (auth.type === 'basic') {

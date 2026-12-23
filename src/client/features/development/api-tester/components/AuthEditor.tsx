@@ -23,18 +23,26 @@ export function AuthEditor({
   onChange,
   variables = [],
   inheritedAuthFrom,
+  context = 'request',
 }: {
   auth: AuthConfig
   onChange: (auth: AuthConfig) => void
   variables?: readonly AutocompleteVariable[]
-  /** The parent folder whose auth applies while this one stays `none`. */
+  /** The parent folder whose auth applies while this request stays on `inherit`. */
   inheritedAuthFrom?: string
+  /** Requests can inherit or explicitly disable auth; folders only choose no auth or a scheme. */
+  context?: 'request' | 'folder'
 }) {
   const id = useId()
   const [showSensitive, setShowSensitive] = useState(false)
 
   const options: Array<{ value: AuthType; label: string }> = [
-    { value: 'none', label: t('development.apitester.no_auth') },
+    ...(context === 'folder'
+      ? [{ value: 'none' as const, label: t('development.apitester.no_auth') }]
+      : [
+          { value: 'inherit' as const, label: t('development.apitester.auth_inherit') },
+          { value: 'none' as const, label: t('development.apitester.auth_none_override') },
+        ]),
     { value: 'bearer', label: t('development.apitester.bearer_token') },
     { value: 'basic', label: t('development.apitester.basic_auth') },
     { value: 'apikey-header', label: t('development.apitester.api_key_header') },
@@ -62,7 +70,7 @@ export function AuthEditor({
         ))}
       </Select>
 
-      {auth.type === 'none' && inheritedAuthFrom && (
+      {auth.type === 'inherit' && inheritedAuthFrom && (
         <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
           {t('development.apitester.auth_inherited_from', { name: inheritedAuthFrom })}
         </p>

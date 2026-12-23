@@ -110,7 +110,7 @@ export function toCodegenRequest(
   }
 
   const auth: CodegenRequest['auth'] =
-    request.auth.type === 'none'
+    request.auth.type === 'none' || request.auth.type === 'inherit'
       ? undefined
       : request.auth.type === 'bearer'
         ? { type: 'bearer', token: resolve(request.auth.token) }

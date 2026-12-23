@@ -8,7 +8,8 @@ export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'DELET
 
 export type BodyType = 'none' | 'json' | 'form-urlencoded' | 'form-data' | 'raw' | 'binary'
 
-export type AuthType = 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2'
+/** `inherit` follows the parent folder; `none` is an explicit "send no auth" override. */
+export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2'
 
 export type RequestKind = 'rest' | 'graphql' | 'websocket'
 

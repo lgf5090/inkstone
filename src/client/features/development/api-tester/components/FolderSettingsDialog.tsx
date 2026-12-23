@@ -59,8 +59,9 @@ export function FolderSettingsDialog({
               {t('development.apitester.auth')}
             </h3>
             <AuthEditor
-              auth={folder.auth ?? defaultRequest().auth}
+              auth={folder.auth ?? { ...defaultRequest().auth, type: 'none' }}
               variables={variables}
+              context="folder"
               onChange={(auth) => update({ auth })}
             />
           </section>
