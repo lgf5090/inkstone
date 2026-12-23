@@ -71,7 +71,7 @@ export function ColorWheel({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId)
     } catch {
-      // Ignored if capture already lost
+      // Best effort: the pointer capture may already be gone (pointer cancelled or released off-element).
     }
   }
 

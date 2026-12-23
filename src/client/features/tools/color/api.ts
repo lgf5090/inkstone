@@ -39,7 +39,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
         errorMsg = data.error || data.message || errorMsg
       }
     } catch {
-      // Ignored
+      // Best effort: a non-JSON error body (gateway HTML, empty response) keeps the HTTP status message above.
     }
     // The status travels with the error so callers can tell "already saved" (409) from a real failure.
     throw Object.assign(new Error(errorMsg), { status: res.status })
