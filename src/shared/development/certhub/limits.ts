@@ -32,6 +32,8 @@ export const CERTHUB_LIMITS = {
   apiIssuesPerMinute: 5,
   apiIssuesPerDay: 20,
   renewScanPerTick: 20,
+  renewMaxAttempts: 5,
+  renewBackoffMs: [6 * 60 * 60_000, 12 * 60 * 60_000, 24 * 60 * 60_000, 48 * 60 * 60_000, 72 * 60 * 60_000],
   cleanupPerTick: 500,
   eventRetentionDays: 180,
   issuedReuseWindowMs: 7 * 24 * 60 * 60 * 1000,

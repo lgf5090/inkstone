@@ -456,6 +456,54 @@ async function failOrder(env: Env, db: D1Database, userId: string, order: OrderR
     domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
     order.renew_from_order_id ? 'renew_failed' : 'failed',
   )
+  if (order.renew_from_order_id) {
+    await recordRenewalFailure(env, db, userId, order.renew_from_order_id, message, false)
+  }
+}
+
+/**
+ * Pushes a failed renewal back with exponential cooldown on the source certificate.
+ *
+ * Without this, a failed or canceled renewal child stops blocking `listDueRenewals` and the next
+ * one-minute cron tick creates another order, burning CA limits and the user's quota.
+ */
+export async function recordRenewalFailure(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  sourceOrderId: string,
+  message: string,
+  notify = true,
+): Promise<void> {
+  const source = await findOrder(db, userId, sourceOrderId)
+  if (!source) return
+  const attempts = (source.renew_attempts ?? 0) + 1
+  const exhausted = attempts >= CERTHUB_LIMITS.renewMaxAttempts
+  const backoff = CERTHUB_LIMITS.renewBackoffMs[Math.min(attempts - 1, CERTHUB_LIMITS.renewBackoffMs.length - 1)]!
+  const at = now()
+  const changed = await updateOrder(db, userId, source.id, {
+    renew_attempts: attempts,
+    renew_at: exhausted ? null : at + backoff,
+    auto_renew: exhausted ? 0 : source.auto_renew,
+    failure_code: exhausted ? 'renew_exhausted' : 'renew_failed',
+    failure_message: message.slice(0, 160),
+    updated_at: at,
+    version: source.version + 1,
+  }, source.version)
+  if (!changed) return
+  await record(db, userId, source.id, 'system', 'renew.failed', 'renew.failed', 'error', undefined, {
+    attempts,
+    exhausted,
+  })
+  if (!notify) return
+  const domains = await listDomains(db, userId, source.id)
+  await notifyFromOrder(
+    env,
+    db,
+    source,
+    domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
+    'renew_failed',
+  )
 }
 
 export async function renewOrder(
@@ -494,6 +542,7 @@ export async function renewOrder(
     key_purged_at: null,
     failure_code: null,
     failure_message: null,
+    renew_attempts: 0,
     attempts: 0,
     last_attempt_at: null,
     lock_owner: null,
@@ -609,6 +658,16 @@ export async function cancelOrder(
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being canceled')
+  if (order.renew_from_order_id) {
+    // Canceling a renewal child must not hand the source straight back to the next cron tick.
+    const source = await findOrder(db, userId, order.renew_from_order_id)
+    if (source) {
+      await updateOrder(db, userId, source.id, {
+        renew_at: now() + CERTHUB_LIMITS.renewBackoffMs[0]!,
+        updated_at: now(),
+      })
+    }
+  }
   await record(db, userId, order.id, actor, 'order.canceled', 'order.canceled', 'warn')
   return (await findOrder(db, userId, orderId))!
 }

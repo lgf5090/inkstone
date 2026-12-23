@@ -447,6 +447,13 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     statements: PROJECT_TIME_SCHEMA_STATEMENTS,
   },
   {
+    // Renewals retry with backoff; the attempt counter lives on the source certificate so a failed
+    // renewal child no longer causes a new order on every cron tick.
+    version: 395,
+    skipIfColumnExists: { table: 'development_certhub_orders', column: 'renew_attempts' },
+    statements: ['ALTER TABLE development_certhub_orders ADD COLUMN renew_attempts INTEGER NOT NULL DEFAULT 0'],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

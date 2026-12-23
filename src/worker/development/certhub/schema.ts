@@ -34,6 +34,7 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     subject_json TEXT NOT NULL DEFAULT '{}',
     auto_renew INTEGER NOT NULL DEFAULT 1,
     renew_at INTEGER,
+    renew_attempts INTEGER NOT NULL DEFAULT 0,
     order_expires_at INTEGER,
     acme_order_url TEXT NOT NULL DEFAULT '',
     finalize_url TEXT NOT NULL DEFAULT '',
@@ -318,7 +319,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
   ],
   development_certhub_orders: [
     'user_id', 'id', 'account_id', 'ca', 'environment', 'key_algorithm', 'status', 'subject_json',
-    'auto_renew', 'renew_at', 'order_expires_at', 'acme_order_url', 'finalize_url', 'csr_object_key',
+    'auto_renew', 'renew_at', 'renew_attempts', 'order_expires_at', 'acme_order_url', 'finalize_url', 'csr_object_key',
     'cert_object_key', 'chain_object_key', 'key_object_key', 'key_fingerprint', 'serial_number',
     'issuer', 'cert_not_before', 'cert_not_after', 'issued_at', 'revoked_at', 'revoke_reason',
     'key_purged_at', 'failure_code', 'failure_message', 'attempts', 'last_attempt_at', 'lock_owner',

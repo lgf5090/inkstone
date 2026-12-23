@@ -32,6 +32,7 @@ export interface OrderRow {
   subject_json: string
   auto_renew: number
   renew_at: number | null
+  renew_attempts: number
   order_expires_at: number | null
   acme_order_url: string
   finalize_url: string
@@ -119,7 +120,7 @@ export interface JobRow {
 }
 
 export const ORDER_SELECT = `o.user_id, o.id, o.account_id, o.ca, o.environment, o.key_algorithm, o.status,
-  o.subject_json, o.auto_renew, o.renew_at, o.order_expires_at, o.acme_order_url, o.finalize_url,
+  o.subject_json, o.auto_renew, o.renew_at, o.renew_attempts, o.order_expires_at, o.acme_order_url, o.finalize_url,
   o.csr_object_key, o.cert_object_key, o.chain_object_key, o.key_object_key, o.key_fingerprint,
   o.serial_number, o.issuer, o.cert_not_before, o.cert_not_after, o.issued_at, o.revoked_at,
   o.revoke_reason, o.key_purged_at, o.failure_code, o.failure_message, o.attempts, o.last_attempt_at,

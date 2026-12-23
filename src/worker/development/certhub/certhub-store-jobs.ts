@@ -199,13 +199,14 @@ export async function listDueRenewals(db: D1Database, limit: number): Promise<Or
   const { results } = await db.prepare(`SELECT ${ORDER_SELECT} FROM development_certhub_orders o
     WHERE o.deleted_at IS NULL AND o.status IN ('issued','expired') AND o.auto_renew = 1
       AND o.renew_at IS NOT NULL AND o.renew_at <= ?1
+      AND o.renew_attempts < ?3
       AND NOT EXISTS (
         SELECT 1 FROM development_certhub_orders n
         WHERE n.user_id = o.user_id AND n.renew_from_order_id = o.id AND n.deleted_at IS NULL
           AND n.status NOT IN ('failed','canceled')
       )
     ORDER BY o.renew_at ASC LIMIT ?2`)
-    .bind(Date.now(), limit).all<OrderRow>()
+    .bind(Date.now(), limit, CERTHUB_LIMITS.renewMaxAttempts).all<OrderRow>()
   return results
 }
 

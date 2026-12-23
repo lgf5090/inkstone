@@ -1,7 +1,7 @@
 import type { Env } from '../../env'
 import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { advanceOrder, renewOrder } from './state-machine'
+import { advanceOrder, recordRenewalFailure, renewOrder } from './state-machine'
 import {
   appendEvent,
   claimJobForOrder,
@@ -116,30 +116,7 @@ async function renewCertificates(env: Env, db: D1Database): Promise<void> {
       await renewOrder(env, db, order.user_id, order.id)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'renewal failed'
-      await updateOrder(db, order.user_id, order.id, {
-        renew_at: Date.now() + 6 * 60 * 60_000,
-        failure_code: 'renew_failed',
-        failure_message: message.slice(0, 160),
-        updated_at: Date.now(),
-      })
-      await appendEvent(db, {
-        userId: order.user_id,
-        orderId: order.id,
-        actor: 'system',
-        kind: 'renew.failed',
-        level: 'error',
-        messageCode: 'renew.failed',
-        detail: { message: message.slice(0, 160) },
-      })
-      const domains = await listDomains(db, order.user_id, order.id)
-      await notifyCerthub(env, db, {
-        userId: order.user_id,
-        orderId: order.id,
-        event: 'renew_failed',
-        ca: order.ca,
-        domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
-        notAfter: order.cert_not_after,
-      })
+      await recordRenewalFailure(env, db, order.user_id, order.id, message)
     }
   }
 }

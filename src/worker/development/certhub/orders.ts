@@ -72,6 +72,7 @@ export async function createOrderForUser(
     subject_json: JSON.stringify(subjectFromInput(body.subject)),
     auto_renew: body.autoRenew === false ? 0 : 1,
     renew_at: null,
+    renew_attempts: 0,
     order_expires_at: null,
     acme_order_url: '',
     finalize_url: '',
