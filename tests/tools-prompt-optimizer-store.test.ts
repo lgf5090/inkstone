@@ -45,6 +45,14 @@ const { apiMock } = vi.hoisted(() => ({
       timing: { durationMs: 1, modelLabel: 'test', inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheMissTokens: 0 },
       evaluation: {},
     })),
+    rewrite: vi.fn(async (_body: Record<string, unknown>) => ({
+      text: 'rewritten',
+      modelLabel: 'test',
+      templateId: 'test',
+      usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheMissTokens: 0 },
+    })),
+    saveSettings: vi.fn(async () => ({})),
+    stats: vi.fn(async () => ({})),
   },
 }))
 
@@ -147,6 +155,7 @@ describe('Prompt Optimizer workspace switching', () => {
     usePromptOptimizerStore.getState().updateDraft({
       prompt: 'baseline prompt',
       optimized: 'candidate prompt',
+      modelId: 'draft-model',
       testGroups: [
         { id: 'g1', input: 'baseline input', output: 'baseline output', reasoning: '', toolCalls: [], status: 'done', variant: 'baseline', modelId: '' },
         { id: 'g2', input: 'candidate input', output: 'candidate output', reasoning: '', toolCalls: [], status: 'done', variant: 'candidate', modelId: '' },
@@ -155,11 +164,17 @@ describe('Prompt Optimizer workspace switching', () => {
     await usePromptOptimizerStore.getState().evaluate('compare')
     const body = apiMock.evaluate.mock.calls[0]![0] as unknown as {
       testInput: string
+      modelId?: string
       compare: { prompt: string; input: string; variant: string }[]
     }
     expect(body.testInput).toBe('candidate input')
+    expect(body.modelId).toBeUndefined()
     expect(body.compare[0]).toMatchObject({ prompt: 'baseline prompt', input: 'baseline input', variant: 'baseline' })
     expect(body.compare[1]).toMatchObject({ prompt: 'candidate prompt', input: 'candidate input', variant: 'candidate' })
+    usePromptOptimizerStore.setState({ evaluations: { score: 60, verdict: 'ok', feedback: '', strengths: [], weaknesses: [], suggestions: [], raw: '{"score":{}}', timing: { durationMs: 1, modelLabel: 'test', inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, cacheMissTokens: 0 } } })
+    await usePromptOptimizerStore.getState().rewrite()
+    const rewriteBody = apiMock.rewrite.mock.calls[0]![0] as unknown as { modelId?: string }
+    expect(rewriteBody.modelId).toBeUndefined()
   })
 
   it('surfaces a 409 conflict to the conflict dialog state', async () => {

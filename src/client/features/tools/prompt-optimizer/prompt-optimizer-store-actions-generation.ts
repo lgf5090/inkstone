@@ -272,7 +272,6 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
           testInput: primary?.input ?? '',
           testOutput: primary?.output ?? draft.testOutput,
           focus: draft.focus,
-          ...(draft.modelId ? { modelId: draft.modelId } : {}),
           ...(compare?.length ? { compare } : {}),
         } as never)
         set({ evaluations: result })
@@ -307,7 +306,6 @@ export function createPromptOptimizerGenerationActions(ctx: PromptOptimizerActio
           originalPrompt: draft.prompt,
           optimizedPrompt: draft.optimized,
           feedback: evaluation.raw,
-          ...(draft.modelId ? { modelId: draft.modelId } : {}),
         })
         patchDraft(state.workspace, { optimized: result.text })
         toast(t('tools.prompt_optimizer.workspace.rewrite'), 'success')
