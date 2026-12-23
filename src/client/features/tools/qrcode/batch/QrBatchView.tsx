@@ -57,11 +57,15 @@ export const QrBatchView: React.FC = () => {
     setCsvData(parsed)
     const contentIdx = Math.max(
       0,
-      parsed.headers.findIndex((h) => /^(content|data|url|text|内容|网址|链接)$/i.test(h.trim())),
+      parsed.headers.findIndex((h) =>
+        /^(content|data|url|text|\u5185\u5bb9|\u7f51\u5740|\u94fe\u63a5)$/i.test(h.trim()),
+      ),
     )
     const filenameIdx = Math.max(
       0,
-      parsed.headers.findIndex((h) => /^(filename|name|file|文件名|名称)$/i.test(h.trim())),
+      parsed.headers.findIndex((h) =>
+        /^(filename|name|file|\u6587\u4ef6\u540d|\u540d\u79f0)$/i.test(h.trim()),
+      ),
     )
     const contentHeader = parsed.headers[contentIdx] || '1'
     const filenameHeader = parsed.headers[filenameIdx] || contentHeader
@@ -260,14 +264,14 @@ export const QrBatchView: React.FC = () => {
                   <Input
                     value={csvContentTemplate}
                     onChange={(e) => setCsvContentTemplate(e.target.value)}
-                    placeholder="{{列名}}"
+                    placeholder={t('tools.qrcode.batch.csv_template_placeholder')}
                   />
                 </Field>
                 <Field label={t('tools.qrcode.batch.csv_filename_template')}>
                   <Input
                     value={csvFilenameTemplate}
                     onChange={(e) => setCsvFilenameTemplate(e.target.value)}
-                    placeholder="{{列名}}"
+                    placeholder={t('tools.qrcode.batch.csv_template_placeholder')}
                   />
                 </Field>
                 {csvData.headers.length > 0 && (

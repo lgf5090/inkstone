@@ -119,11 +119,11 @@ export function parseCsv(text: string): ParsedCsv {
   row.push(cell.trim())
   if (row.some((value) => value.length > 0)) rows.push(row)
   if (rows.length === 0) return { headers: [], rows: [] }
-  const headers = rows[0].map((h, i) => h || `列${i + 1}`)
+  const headers = rows[0].map((h, i) => h || `Column ${i + 1}`)
   return { headers, rows: rows.slice(1) }
 }
 
-/** Replaces `{{列名}}` placeholders with values from the current CSV row. */
+/** Replaces double-brace column placeholders with values from the current CSV row. */
 export function resolveCsvTemplate(template: string, headers: string[], row: string[]): string {
   return template.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, rawName: string) => {
     const name = rawName.trim()

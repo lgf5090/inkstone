@@ -32,7 +32,6 @@ export function MeCardContentForm() {
             type="email"
             value={mecardContent.email || ''}
             onChange={(e) => setMecardContent({ email: e.target.value })}
-            placeholder="name@example.com"
             leading={<Mail size={15} className="text-[var(--text-tertiary)]" />}
           />
         </Field>
