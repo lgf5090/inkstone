@@ -4,7 +4,7 @@
 
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
-import { COLOR_ASSET_MAX_BYTES, COLOR_HISTORY_WINDOW } from '@shared/tools/color/contract'
+import { COLOR_ASSET_MAX_BYTES, COLOR_ASSET_MAX_ENCODED_CHARS, COLOR_HISTORY_WINDOW } from '@shared/tools/color/contract'
 import {
   AddColorHistorySchema,
   AiPaletteGenerateSchema,
@@ -19,13 +19,14 @@ import {
 } from '@shared/tools/color/schemas'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { generateAiPalette, interpretAiPoeticColors } from '../tools/color/ai'
 import {
   colorAssetLooksValid,
   deleteColorAssetFromR2,
   getColorContentType,
+  normalizeColorFormat,
   readColorAssetFromR2,
   uploadColorAssetToR2,
 } from '../tools/color/r2'
@@ -36,15 +37,21 @@ export const toolsColorRoutes = new Hono<AppBindings>()
 toolsColorRoutes.use('*', requireAuth)
 
 /**
- * Per-isolate brakes on the two endpoints that cost something to someone else.
+ * Per-account brakes on the two endpoints that cost something to someone else.
  *
  * The assistant's daily ceiling already meters the model itself; these keep one browser tab from holding
- * twenty-five-second streams or multi-megabyte poster writes open at once.
+ * twenty-five-second streams or multi-megabyte poster writes open at once. The counter lives in D1 so every
+ * isolate and PoP shares one window — an in-memory map let a caller multiply its budget by hitting
+ * different isolates.
  */
 const AI_CALLS_PER_MINUTE = 6
 const ASSET_UPLOADS_PER_MINUTE = 10
-const takeAiBudget = createMinuteBudget(AI_CALLS_PER_MINUTE, 'That is as many color requests as this account makes in a minute.')
-const takeUploadBudget = createMinuteBudget(ASSET_UPLOADS_PER_MINUTE, 'That is as many posters as this account uploads in a minute.')
+const AI_BUDGET_MESSAGE = 'That is as many color requests as this account makes in a minute.'
+const UPLOAD_BUDGET_MESSAGE = 'That is as many posters as this account uploads in a minute.'
+
+async function takeMinuteBudget(c: Context<AppBindings>, scope: string, limit: number, message: string): Promise<void> {
+  await consumeD1MinuteBudget(c.env.DB, scope, getUserId(c), limit, message)
+}
 
 function getUserId(c: Context<AppBindings>): string {
   const user = c.get('user')
@@ -57,6 +64,17 @@ function getUserId(c: Context<AppBindings>): string {
 
 function getStore(c: Context<AppBindings>): ColorStore {
   return new ColorStore(c.env.DB, getUserId(c))
+}
+
+/** Path ids and query enums are checked before they reach a query; a malformed one is a 400, not a 404. */
+const RouteIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{3,39}$/i, 'Must be 4-40 letters, digits, _ or -')
+const PaletteSourceTypeSchema = z.enum(['custom', 'colorhunt', 'mycolorspace', 'ai', 'image', 'harmony'])
+const HistoryLimitSchema = z.coerce.number().int().min(1).max(COLOR_HISTORY_WINDOW)
+
+function routeId(c: Context<AppBindings>): string {
+  const parsed = RouteIdSchema.safeParse(c.req.param('id'))
+  if (!parsed.success) throw ApiError.badRequest('Invalid id')
+  return parsed.data
 }
 
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
@@ -82,18 +100,38 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
  * content type and echoed back on download, which let a caller with a session turn an application-origin
  * URL into any document type it liked.
  */
+const MAX_DATA_URL_LENGTH = COLOR_ASSET_MAX_ENCODED_CHARS
+
+function payloadTooLarge(): ApiError {
+  return ApiError.tooLarge(`Color assets are limited to ${Math.floor(COLOR_ASSET_MAX_BYTES / 1024 / 1024)} MB`)
+}
+
 function decodeBase64OrDataUrl(data: string): Uint8Array {
-  if (data.includes('<svg') && !data.startsWith('data:')) {
-    return new TextEncoder().encode(data)
+  // Refuse an oversized payload before decoding it into a second, larger string.
+  if (data.length > MAX_DATA_URL_LENGTH) {
+    throw payloadTooLarge()
   }
 
-  const match = /^data:[^;,]+;base64,(.*)$/s.exec(data)
-  const raw = match ? match[1] : data
+  if (data.includes('<svg') && !data.startsWith('data:')) {
+    const bytes = new TextEncoder().encode(data)
+    if (bytes.byteLength > COLOR_ASSET_MAX_BYTES) throw payloadTooLarge()
+    return bytes
+  }
+
+  let raw = data
+  if (data.startsWith('data:')) {
+    // Parameters before `;base64` (`;charset=utf-8`, for instance) are legal and must not hide the payload.
+    const comma = data.indexOf(',')
+    if (comma < 0) throw ApiError.badRequest('Invalid data URL payload')
+    const meta = data.slice('data:'.length, comma)
+    if (!/;base64$/i.test(meta)) throw ApiError.badRequest('Color assets must be a base64 data URL')
+    raw = data.slice(comma + 1)
+  }
 
   try {
     const binary = atob(raw.trim())
     if (binary.length > COLOR_ASSET_MAX_BYTES) {
-      throw ApiError.tooLarge(`Color assets are limited to ${Math.floor(COLOR_ASSET_MAX_BYTES / 1024 / 1024)} MB`)
+      throw payloadTooLarge()
     }
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
@@ -165,7 +203,7 @@ toolsColorRoutes.put('/favorites/-/order', async (c) => {
 
 toolsColorRoutes.put('/favorites/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const body = await parseBody(c, UpdateColorFavoriteSchema)
   const updated = await store.updateFavorite(id, body)
   if (!updated) {
@@ -176,7 +214,7 @@ toolsColorRoutes.put('/favorites/:id', async (c) => {
 
 toolsColorRoutes.delete('/favorites/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const ok = await store.deleteFavorite(id)
   if (!ok) {
     throw ApiError.notFound('Favorite color not found')
@@ -190,7 +228,15 @@ toolsColorRoutes.delete('/favorites/:id', async (c) => {
 
 toolsColorRoutes.get('/palettes', async (c) => {
   const store = getStore(c)
-  const sourceType = c.req.query('sourceType')
+  const rawSourceType = c.req.query('sourceType')
+  let sourceType: z.infer<typeof PaletteSourceTypeSchema> | undefined
+  if (rawSourceType) {
+    const parsed = PaletteSourceTypeSchema.safeParse(rawSourceType)
+    if (!parsed.success) {
+      throw ApiError.badRequest(`sourceType must be one of ${PaletteSourceTypeSchema.options.join(', ')}`)
+    }
+    sourceType = parsed.data
+  }
   const tag = c.req.query('tag')
   const onlyFavorites = c.req.query('onlyFavorites') === 'true'
 
@@ -223,7 +269,7 @@ toolsColorRoutes.put('/palettes/-/order', async (c) => {
 
 toolsColorRoutes.put('/palettes/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const body = await parseBody(c, UpdateColorPaletteSchema)
   const updated = await store.updatePalette(id, body)
   if (!updated) {
@@ -234,7 +280,7 @@ toolsColorRoutes.put('/palettes/:id', async (c) => {
 
 toolsColorRoutes.delete('/palettes/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const ok = await store.deletePalette(id)
   if (!ok) {
     throw ApiError.notFound('Palette not found')
@@ -244,7 +290,7 @@ toolsColorRoutes.delete('/palettes/:id', async (c) => {
 
 toolsColorRoutes.post('/palettes/:id/favorite', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const existing = await store.getPalette(id)
   if (!existing) {
     throw ApiError.notFound('Palette not found')
@@ -260,7 +306,15 @@ toolsColorRoutes.post('/palettes/:id/favorite', async (c) => {
 
 toolsColorRoutes.get('/history', async (c) => {
   const store = getStore(c)
-  const limit = Number(c.req.query('limit')) || COLOR_HISTORY_WINDOW
+  const rawLimit = c.req.query('limit')
+  let limit = COLOR_HISTORY_WINDOW
+  if (rawLimit !== undefined) {
+    const parsed = HistoryLimitSchema.safeParse(rawLimit)
+    if (!parsed.success) {
+      throw ApiError.badRequest(`limit must be an integer between 1 and ${COLOR_HISTORY_WINDOW}`)
+    }
+    limit = parsed.data
+  }
   const history = await store.listHistory(limit)
   return c.json({ ok: true, data: history })
 })
@@ -284,7 +338,7 @@ toolsColorRoutes.delete('/history', async (c) => {
 
 toolsColorRoutes.post('/ai/generate', async (c) => {
   const userId = getUserId(c)
-  takeAiBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-ai', AI_CALLS_PER_MINUTE, AI_BUDGET_MESSAGE)
   const body = await parseBody(c, AiPaletteGenerateSchema)
   const result = await generateAiPalette(c.env, userId, body)
   return c.json({ ok: true, data: result })
@@ -292,7 +346,7 @@ toolsColorRoutes.post('/ai/generate', async (c) => {
 
 toolsColorRoutes.post('/ai/interpret', async (c) => {
   const userId = getUserId(c)
-  takeAiBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-ai', AI_CALLS_PER_MINUTE, AI_BUDGET_MESSAGE)
   const body = await parseBody(c, AiPoeticInterpretSchema)
   const result = await interpretAiPoeticColors(c.env, userId, body.colors, body.theme)
   return c.json({ ok: true, data: result })
@@ -305,7 +359,7 @@ toolsColorRoutes.post('/ai/interpret', async (c) => {
 toolsColorRoutes.post('/assets/upload', async (c) => {
   const store = getStore(c)
   const userId = getUserId(c)
-  takeUploadBudget(userId)
+  await takeMinuteBudget(c, 'tools-color-upload', ASSET_UPLOADS_PER_MINUTE, UPLOAD_BUDGET_MESSAGE)
   const body = await parseBody(c, UploadColorAssetSchema)
 
   const assetId = crypto.randomUUID()
@@ -345,7 +399,7 @@ toolsColorRoutes.post('/assets/upload', async (c) => {
 
 toolsColorRoutes.get('/assets/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const asset = await store.getAsset(id)
   if (!asset) {
     throw ApiError.notFound('Asset not found')
@@ -357,23 +411,27 @@ toolsColorRoutes.get('/assets/:id', async (c) => {
   }
 
   const contentType = getColorContentType(asset.fileFormat)
-  return new Response(file.data, {
-    status: 200,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Length': String(file.data.byteLength),
-      // The rest of the API answers `no-store`; this one said `public, immutable` for a per-user object
-      // behind a session cookie, which let a shared cache hold a reader's poster for a year — and keep
-      // serving it after the delete that was supposed to take it away.
-      'Cache-Control': 'private, max-age=86400',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  })
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'Content-Length': String(file.data.byteLength),
+    // The rest of the API answers `no-store`; this one said `public, immutable` for a per-user object
+    // behind a session cookie, which let a shared cache hold a reader's poster for a year — and keep
+    // serving it after the delete that was supposed to take it away.
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+  }
+  // Posters are fetched through `<img>` or downloaded, never navigated to. An SVG is still a document if a
+  // browser opens it directly, so the response locks it down and turns direct navigation into a download.
+  if (normalizeColorFormat(asset.fileFormat) === 'svg') {
+    headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+    headers['Content-Disposition'] = 'attachment; filename="asset.svg"'
+  }
+  return new Response(file.data, { status: 200, headers })
 })
 
 toolsColorRoutes.delete('/assets/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const r2Key = await store.deleteAsset(id)
   if (!r2Key) {
     throw ApiError.notFound('Asset not found')

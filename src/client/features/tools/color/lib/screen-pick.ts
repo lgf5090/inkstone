@@ -32,6 +32,7 @@ export async function pickColorFromScreen(): Promise<string | null> {
     const picked = await new window.EyeDropper().open()
     return picked?.sRGBHex ?? null
   } catch {
+    // Best effort: Escape or a denied permission both mean "no colour chosen", which is not an error.
     return null
   }
 }

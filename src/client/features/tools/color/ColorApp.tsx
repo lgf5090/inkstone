@@ -21,28 +21,37 @@ const GradientStudioView = lazy(() => import('./views/GradientStudioView').then(
 const ColorHuntPalettesView = lazy(() => import('./views/ColorHuntPalettesView').then((m) => ({ default: m.ColorHuntPalettesView })))
 const FavoritesView = lazy(() => import('./views/FavoritesView').then((m) => ({ default: m.FavoritesView })))
 const ColorSettingsView = lazy(() => import('./views/ColorSettingsView').then((m) => ({ default: m.ColorSettingsView })))
+// The export dialog carries eleven format builders; it loads on first open instead of with the studio.
+const ExportPaletteModal = lazy(() =>
+  import('./components/modals/ExportPaletteModal').then((m) => ({ default: m.ExportPaletteModal })),
+)
 
 // Global Modals
 import { ContrastCheckerModal } from './components/modals/ContrastCheckerModal'
 import { TokenScaleModal } from './components/modals/TokenScaleModal'
 import { ColorBlindnessModal } from './components/modals/ColorBlindnessModal'
 import { CreateCustomPaletteModal } from './components/modals/CreateCustomPaletteModal'
-import { ExportPaletteModal } from './components/modals/ExportPaletteModal'
+
+/**
+ * Exhaustiveness guard for the view switch: adding a `ColorNavView` without a case fails the type check,
+ * and an impossible runtime value fails loudly instead of silently showing the studio.
+ */
+function assertNever(value: never): never {
+  throw new Error(`Unhandled color view: ${String(value)}`)
+}
 
 export function ColorApp() {
   const activeColorView = useToolsStore((s) => s.activeColorView)
+  const isExportPaletteModalOpen = useColorStudioStore((s) => s.isExportPaletteModalOpen)
 
   const fetchSettings = useColorStudioStore((s) => s.fetchSettings)
-  const fetchFavorites = useColorStudioStore((s) => s.fetchFavorites)
-  const fetchPalettes = useColorStudioStore((s) => s.fetchPalettes)
-  const fetchHistory = useColorStudioStore((s) => s.fetchHistory)
 
+  // Settings drive every view, so they load with the app. The saved collection belongs to the favourites
+  // panel: it asks for it when the panel opens, so mounting the app no longer reads three lists nobody
+  // is looking at yet.
   useEffect(() => {
     fetchSettings()
-    fetchFavorites()
-    fetchPalettes()
-    fetchHistory()
-  }, [fetchSettings, fetchFavorites, fetchPalettes, fetchHistory])
+  }, [fetchSettings])
 
   const renderActiveView = () => {
     switch (activeColorView) {
@@ -67,7 +76,7 @@ export function ColorApp() {
       case 'settings':
         return <ColorSettingsView />
       default:
-        return <ColorStudioView />
+        return assertNever(activeColorView)
     }
   }
 
@@ -86,7 +95,11 @@ export function ColorApp() {
       <TokenScaleModal />
       <ColorBlindnessModal />
       <CreateCustomPaletteModal />
-      <ExportPaletteModal />
+      {isExportPaletteModalOpen && (
+        <Suspense fallback={null}>
+          <ExportPaletteModal />
+        </Suspense>
+      )}
     </div>
   )
 }

@@ -6,9 +6,10 @@ import type { GradientConfig } from '@shared/tools/color/types'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import { useUi } from '../../../../store/ui'
 import { useColorStudioStore } from '../store'
 import { GradientBarController } from '../components/GradientBarController'
+import { SwatchOverlay } from '../components/SwatchOverlay'
+import { useTransientValue } from '../lib/use-transient-value'
 
 export function GradientStudioView() {
   const [gradientConfig, setGradientConfig] = useState<GradientConfig>({
@@ -23,30 +24,16 @@ export function GradientStudioView() {
 
   const [activeStopId, setActiveStopId] = useState<string>('1')
   const [selectedTag, setSelectedTag] = useState<string>('all')
-  const [hasCopied, setHasCopied] = useState<boolean>(false)
+  const [hasCopied, flashCopied] = useTransientValue<true>()
 
   const savePalette = useColorStudioStore((s) => s.savePalette)
+  const copyText = useColorStudioStore((s) => s.copyText)
 
   const cssCode = `background: ${buildCssGradient(gradientConfig)};`
 
   const handleCopyCss = async () => {
-    try {
-      await navigator.clipboard.writeText(cssCode)
-      setHasCopied(true)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t('tools.color.gradient.format'),
-          value: cssCode.slice(0, 30) + '...',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setHasCopied(false), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(cssCode, t('tools.color.gradient.format'), cssCode.slice(0, 30) + '...')
+    if (copied) flashCopied(true)
   }
 
   const handleLoadPreset = (preset: GradientPresetItem) => {
@@ -96,22 +83,22 @@ export function GradientStudioView() {
         {/* Live Preview Stage */}
         <div className="lg:col-span-5 flex flex-col space-y-3">
           <div
-            className="relative flex h-72 sm:h-80 w-full items-center justify-center rounded-[var(--radius-xl)] border border-[var(--border-subtle)] shadow-md transition-all"
+            className="relative flex h-72 sm:h-80 w-full items-center justify-center rounded-[var(--r-xl)] border border-[var(--border-subtle)] shadow-md transition-all"
             style={{ backgroundImage: buildCssGradient(gradientConfig) }}
           >
-            <div className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-white text-[length:var(--text-12)] font-mono">
+            <div className="absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-[var(--scrim-strong)] px-3 py-1 text-[var(--on-scrim)] text-[length:var(--text-12)] font-mono">
               <span>{t(`tools.color.gradient.type.${gradientConfig.type}`)}</span>
               {gradientConfig.type !== 'radial' && <span>{gradientConfig.angle}°</span>}
               {gradientConfig.useOklabInterpolation && (
-                // The pill is always `bg-black/70`, so the accent is not a safe ink for it: with a custom
-                // accent this read 1.9:1 in Chromium. Its siblings are white; so is this.
-                <span className="font-semibold text-white">{'OKLab'}</span>
+                // The pill sits on the shared scrim token, so the accent is not a safe ink for it: with a
+                // custom accent this read 1.9:1 in Chromium. Its siblings use the on-scrim ink; so is this.
+                <span className="font-semibold text-[var(--on-scrim)]">{'OKLab'}</span>
               )}
             </div>
           </div>
 
           {/* Quick CSS Code Output */}
-          <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+          <div className="flex items-center justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
             <code className="truncate font-mono text-[length:var(--text-12)] text-[var(--text-secondary)] pr-2">
               {cssCode}
             </code>
@@ -127,7 +114,7 @@ export function GradientStudioView() {
         </div>
 
         {/* Studio Controls */}
-        <div className="lg:col-span-7 flex flex-col justify-between rounded-[var(--radius-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
+        <div className="lg:col-span-7 flex flex-col justify-between rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
           <div className="space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
               <span className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
@@ -184,7 +171,7 @@ export function GradientStudioView() {
             return (
               <div
                 key={preset.id}
-                className="group flex flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-all hover:border-[var(--accent)] hover:shadow-xs"
+                className="group flex flex-col overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-all hover:border-[var(--accent)] hover:shadow-xs"
               >
                 <button
                   type="button"
@@ -193,11 +180,11 @@ export function GradientStudioView() {
                   style={{ backgroundImage: previewCss }}
                   onClick={() => handleLoadPreset(preset)}
                 >
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/60 transition-opacity">
-                    <span className="text-[length:var(--text-11)] font-semibold text-white bg-black/75 px-2 py-0.5 rounded-full">
+                  <SwatchOverlay>
+                    <span className="text-[length:var(--text-11)] font-semibold text-[var(--on-scrim)]">
                       {t('tools.color.gradient.apply')}
                     </span>
-                  </div>
+                  </SwatchOverlay>
                 </button>
                 <div className="p-2 flex items-center justify-between">
                   <span className="truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
@@ -209,14 +196,7 @@ export function GradientStudioView() {
                       label={t('tools.color.gradient.copy_css')}
                       onClick={() => {
                         const code = `background: ${previewCss};`
-                        navigator.clipboard.writeText(code)
-                        useUi.getState().toast({
-                          title: t('tools.color.toast.copied', {
-                            label: preset.name,
-                            value: code.slice(0, 30) + '...',
-                          }),
-                          tone: 'success',
-                        })
+                        void copyText(code, preset.name, code.slice(0, 30) + '...')
                       }}
                     >
                       <Copy size={12} />

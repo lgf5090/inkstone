@@ -14,15 +14,17 @@ import {
   type ExportFormatId,
 } from '../../lib/export-engine'
 import { useColorStudioStore } from '../../store'
+import { useTransientValue } from '../../lib/use-transient-value'
 
 export function ExportPaletteModal() {
   const isOpen = useColorStudioStore((s) => s.isExportPaletteModalOpen)
   const onClose = useColorStudioStore((s) => s.closeExportPaletteModal)
   const targetPalette = useColorStudioStore((s) => s.exportTargetPalette)
   const currentHex = useColorStudioStore((s) => s.currentHex)
+  const copyText = useColorStudioStore((s) => s.copyText)
 
   const [activeFormat, setActiveFormat] = useState<ExportFormatId>('css')
-  const [hasCopied, setHasCopied] = useState(false)
+  const [hasCopied, flashCopied] = useTransientValue<true>()
 
   // A closed modal has no work to do: the preview box walks the whole palette and the swatch strip
   // rebuilds, and all five modals used to do that on every step of a hue drag.
@@ -44,23 +46,8 @@ export function ExportPaletteModal() {
   const handleCopy = async () => {
     if (format.binary) return
     const code = getCodePreview()
-    try {
-      await navigator.clipboard.writeText(code)
-      setHasCopied(true)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', {
-          label: t(format.labelKey),
-          value: code.slice(0, 30) + '...',
-        }),
-        tone: 'success',
-      })
-      setTimeout(() => setHasCopied(false), 2000)
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    const copied = await copyText(code, t(format.labelKey), code.slice(0, 30) + '...')
+    if (copied) flashCopied(true)
   }
 
   const handleDownload = () => {
@@ -108,7 +95,7 @@ export function ExportPaletteModal() {
     >
       <div className="space-y-4">
         {/* Swatches preview strip */}
-        <div className="flex h-10 w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] shadow-xs">
+        <div className="flex h-10 w-full overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] shadow-xs">
           {paletteData.colors.map((hex, i) => (
             <div
               key={i}
@@ -135,7 +122,7 @@ export function ExportPaletteModal() {
         </Field>
 
         {/* Code Preview Box */}
-        <div className="relative rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+        <div className="relative rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
           <pre className="max-h-56 overflow-auto font-mono text-[length:var(--text-12)] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
             {getCodePreview()}
           </pre>

@@ -166,10 +166,10 @@ export function GradientBarController({
 
       {/* Selected stop inspector */}
       {activeStop && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
           <div className="flex items-center gap-3">
             <div
-              className="h-8 w-8 rounded-[var(--radius-sm)] border border-black/10 shadow-xs"
+              className="h-8 w-8 rounded-[var(--r-sm)] border border-black/10 shadow-xs"
               style={{ backgroundColor: activeStop.color }}
             />
             <div className="flex items-center gap-2">
@@ -247,13 +247,13 @@ export function GradientBarController({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
         {/* Type & Angle */}
         <div className="flex items-center gap-3">
-          <div className="flex rounded-[var(--radius-sm)] border border-[var(--border-subtle)] p-0.5 bg-[var(--bg-surface)]">
+          <div className="flex rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-0.5 bg-[var(--bg-surface)]">
             {(['linear', 'radial', 'conic'] as GradientType[]).map((type) => (
               <button
                 key={type}
                 type="button"
                 onClick={() => onChange({ ...config, type })}
-                className={`px-3 py-1 text-[length:var(--text-12)] font-medium capitalize rounded-[var(--radius-sm)] transition-colors ${
+                className={`px-3 py-1 text-[length:var(--text-12)] font-medium capitalize rounded-[var(--r-sm)] transition-colors ${
                   config.type === type
                     ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

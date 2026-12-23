@@ -96,16 +96,59 @@ describe('import', () => {
       note: 'buttons',
     })
     expect(createPalette).toHaveBeenCalledTimes(1)
-    expect(result).toEqual({ favorites: 2, palettes: 1, skipped: 0 })
+    expect(result).toEqual({ favorites: 2, palettes: 1, duplicates: 0, failed: 0 })
   })
 
-  it('counts a refused row as skipped and carries on', async () => {
-    createFavorite.mockRejectedValueOnce(new Error('That color id is already saved'))
+  it('counts a row the server already holds (409) as a duplicate and carries on', async () => {
+    createFavorite.mockRejectedValueOnce(Object.assign(new Error('That color id is already saved'), { status: 409 }))
 
     const result = await useColorStudioStore.getState().importBackup(file)
 
-    expect(result).toEqual({ favorites: 1, palettes: 1, skipped: 1 })
+    expect(result).toEqual({ favorites: 1, palettes: 1, duplicates: 1, failed: 0 })
     expect(createFavorite).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a refused write apart from a duplicate, so a failed row can be imported again', async () => {
+    createFavorite.mockRejectedValueOnce(Object.assign(new Error('Upstream unavailable'), { status: 503 }))
+
+    const result = await useColorStudioStore.getState().importBackup(file)
+
+    expect(result).toEqual({ favorites: 1, palettes: 1, duplicates: 0, failed: 1 })
+  })
+
+  it('writes rows a few at a time and reports progress while the restore runs', async () => {
+    const rows = Array.from({ length: 10 }, (_, index) => ({
+      id: `fav_a${String(index).padStart(3, '0')}`,
+      hex: '#22aa33',
+      name: '',
+      tags: [],
+      note: '',
+      sort: index,
+    }))
+    const big = buildColorBackup({ favorites: rows, palettes: [] })
+    let active = 0
+    let peak = 0
+    createFavorite.mockImplementation(async () => {
+      active++
+      peak = Math.max(peak, active)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      active--
+      return { id: 'fav', hex: '#22aa33' } as never
+    })
+
+    const pending = useColorStudioStore.getState().importBackup(big)
+
+    expect(useColorStudioStore.getState().backupImportProgress).toEqual({ done: 0, total: 10 })
+    expect(createFavorite).toHaveBeenCalledTimes(4)
+
+    const result = await pending
+
+    expect(result).toEqual({ favorites: 10, palettes: 0, duplicates: 0, failed: 0 })
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(4)
+    expect(useColorStudioStore.getState().backupImportProgress).toBeNull()
+    expect(listFavorites).toHaveBeenCalled()
+    expect(listPalettes).toHaveBeenCalled()
   })
 
   it('ends by reading the server back, not by trusting the file', async () => {
@@ -125,7 +168,7 @@ describe('import', () => {
 })
 
 describe('export', () => {
-  it('writes the loaded collection to a dated file and reports what went into it', () => {
+  it('writes the loaded collection to a dated file and reports what went into it', async () => {
     useColorStudioStore.setState({
       favorites: [
         { id: 'fav_a001', hex: '#22aa33', name: 'Fern', rgb: { r: 34, g: 170, b: 51 }, tags: [], note: '', sort: 0, createdAt: 1, updatedAt: 1 },
@@ -148,7 +191,7 @@ describe('export', () => {
       ],
     })
 
-    useColorStudioStore.getState().exportBackup()
+    await useColorStudioStore.getState().exportBackup()
 
     const [body, name, mime] = vi.mocked(triggerDownload).mock.calls[0]!
     expect(mime).toBe('application/json')

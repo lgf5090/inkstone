@@ -55,7 +55,7 @@ export function ColorBlindnessModal() {
             return (
               <div
                 key={def.type}
-                className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 space-y-3"
+                className="flex flex-col overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 space-y-3"
               >
                 <div className="flex items-center justify-between">
                   <div>
@@ -71,7 +71,7 @@ export function ColorBlindnessModal() {
                 {/* Swatch & Simulated Hex */}
                 <div className="flex items-center gap-3">
                   <div
-                    className="h-12 w-16 shrink-0 rounded-[var(--radius-md)] border border-black/10 shadow-xs"
+                    className="h-12 w-16 shrink-0 rounded-[var(--r-md)] border border-black/10 shadow-xs"
                     style={{ backgroundColor: simulatedHex }}
                   />
                   <div>
@@ -86,7 +86,7 @@ export function ColorBlindnessModal() {
 
                 {/* Mini Mockup Demo */}
                 <div
-                  className="rounded-[var(--radius-md)] p-2.5 text-center text-[length:var(--text-11)] font-semibold border border-black/5"
+                  className="rounded-[var(--r-md)] p-2.5 text-center text-[length:var(--text-11)] font-semibold border border-black/5"
                   style={{
                     backgroundColor: simulatedHex,
                     color: recommendedTextColor(simulatedHex),

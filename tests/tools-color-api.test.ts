@@ -146,9 +146,10 @@ describe('Color Assistant Settings Routes', () => {
   it('handles GET and PUT /settings', async () => {
     const getRes = await call('GET', '/api/tools/color/settings')
     expect(getRes.status).toBe(200)
-    const initial = await getRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string } }>()
+    const initial = await getRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string; defaultUiTab: string } }>()
     expect(initial.data.stripHash).toBe(false)
     expect(initial.data.defaultFormat).toBe('hex')
+    expect(initial.data.defaultUiTab).toBe('tailwind')
 
     const putRes = await call('PUT', '/api/tools/color/settings', {
       body: { stripHash: true, defaultFormat: 'rgb' },
@@ -157,6 +158,21 @@ describe('Color Assistant Settings Routes', () => {
     const updated = await putRes.json<{ ok: boolean; data: { stripHash: boolean; defaultFormat: string } }>()
     expect(updated.data.stripHash).toBe(true)
     expect(updated.data.defaultFormat).toBe('rgb')
+  })
+
+  it('falls back to the shared default tab for a legacy drifted stored value', async () => {
+    sqlite
+      .prepare(
+        `INSERT INTO tools_color_settings
+          (user_id, strip_hash, default_format, default_ui_tab, auto_save_history, updated_at)
+         VALUES (?, 0, 'hex', 'flat_ui', 1, ?)`,
+      )
+      .run(USER_A, Date.now())
+
+    const res = await call('GET', '/api/tools/color/settings')
+    expect(res.status).toBe(200)
+    const body = await res.json<{ ok: boolean; data: { defaultUiTab: string } }>()
+    expect(body.data.defaultUiTab).toBe('tailwind')
   })
 })
 
@@ -299,5 +315,25 @@ describe('Color Assistant AI & Assets Routes', () => {
     expect(getAssetRes.headers.get('content-type')).toContain('image/svg+xml')
     const text = await getAssetRes.text()
     expect(text).toContain('<svg')
+  })
+})
+
+describe('Color route parameter validation', () => {
+  it('answers 400 for a sourceType outside the palette enum', async () => {
+    const res = await call('GET', '/api/tools/color/palettes?sourceType=<script>')
+    expect(res.status).toBe(400)
+  })
+
+  it('answers 400 for a history limit outside the window', async () => {
+    expect((await call('GET', '/api/tools/color/history?limit=0')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=abc')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=101')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=10')).status).toBe(200)
+  })
+
+  it('answers 400 for a malformed path id instead of querying the database', async () => {
+    expect((await call('DELETE', '/api/tools/color/favorites/a')).status).toBe(400)
+    expect((await call('PUT', '/api/tools/color/palettes/<bad%20id>', { body: { title: 'x' } })).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/assets/%20%20')).status).toBe(400)
   })
 })

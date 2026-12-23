@@ -8,7 +8,7 @@ export const TOOLS_COLOR_SCHEMA_STATEMENTS: readonly string[] = [
     user_id TEXT NOT NULL,
     strip_hash INTEGER NOT NULL DEFAULT 0,
     default_format TEXT NOT NULL DEFAULT 'hex',
-    default_ui_tab TEXT NOT NULL DEFAULT 'flat_ui',
+    default_ui_tab TEXT NOT NULL DEFAULT 'tailwind',
     auto_save_history INTEGER NOT NULL DEFAULT 1,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id)

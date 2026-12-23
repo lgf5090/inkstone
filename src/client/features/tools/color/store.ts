@@ -6,10 +6,13 @@ import { create } from 'zustand'
 import { getColorSpaceValues, normalizeHex } from '@shared/tools/color/spaces'
 import { COLOR_HISTORY_WINDOW, DEFAULT_SEED_HEX, DEFAULT_UI_TAB, type ColorHistorySource } from '@shared/tools/color/contract'
 import type {
+  AiPaletteRequest,
+  AiPaletteResult,
   ColorHistoryItem,
   ColorSettings,
   ColorSpaceValues,
   PaletteColorItem,
+  PoeticInterpretResult,
   UserColorFavorite,
   UserColorPalette,
 } from '@shared/tools/color/types'
@@ -17,7 +20,7 @@ import { useUi } from '../../../store/ui'
 import { t } from '../../../lib/i18n'
 import { colorApi } from './api'
 import { buildColorBackup, parseColorBackup } from '@shared/tools/color/backup'
-import { triggerDownload } from './lib/export-engine'
+import { writeClipboardText } from './lib/clipboard'
 
 /**
  * Family helper for dynamic translation key resolution.
@@ -36,9 +39,16 @@ export interface ColorStudioState {
   history: ColorHistoryItem[]
   isLoadingFavorites: boolean
   isLoadingPalettes: boolean
+  isLoadingHistory: boolean
   /** Which collection panel could not be read — an empty list and a failed one look the same otherwise. */
   favoritesLoadFailed: boolean
   palettesLoadFailed: boolean
+  historyLoadFailed: boolean
+
+  /** Busy flags for the calls that leave the browser, owned here so views only read state and dispatch. */
+  isGeneratingAiPalette: boolean
+  isInterpretingColors: boolean
+  isUploadingPoster: boolean
 
   // Modals visibility
   isContrastModalOpen: boolean
@@ -54,13 +64,19 @@ export interface ColorStudioState {
 
   // Actions
   setCurrentHex: (hex: string, source?: ColorHistorySource) => void
-  setCurrentColor: (hex: string, source?: ColorHistorySource) => void
-  copyColor: (value: string, label?: string) => Promise<void>
+  copyColor: (value: string, label?: string) => Promise<boolean>
+  /** Writes arbitrary text (CSS snippets, token files) and toasts the outcome; `preview` shortens the toast. */
+  copyText: (text: string, label: string, preview?: string) => Promise<boolean>
   setTraditionalTab: (tab: 'chinese' | 'nippon') => void
   setColorHuntTagFilter: (tag: string) => void
 
+  generateAiPalette: (input: AiPaletteRequest) => Promise<AiPaletteResult | null>
+  interpretColors: (colors: string[], theme?: string) => Promise<PoeticInterpretResult | null>
+  uploadPoster: (dataUrl: string) => Promise<{ id: string } | null>
+
   fetchSettings: () => Promise<void>
-  updateSettings: (partial: Partial<ColorSettings>) => Promise<void>
+  /** Resolves true when the server accepted the change; on failure the stored settings stay untouched. */
+  updateSettings: (partial: Partial<ColorSettings>) => Promise<boolean>
 
   fetchFavorites: () => Promise<void>
   addFavorite: (hex: string, name?: string, tags?: string[]) => Promise<void>
@@ -85,8 +101,13 @@ export interface ColorStudioState {
   movePalette: (id: string, delta: number) => Promise<void>
 
   /** The loaded collection as a file, and that file back in. See `backupHint` for what "loaded" means. */
-  exportBackup: () => void
-  importBackup: (text: string) => Promise<{ favorites: number; palettes: number; skipped: number }>
+  exportBackup: () => Promise<void>
+  /** `duplicates` are rows the server already holds (409); `failed` are rows that could not be written. */
+  importBackup: (
+    text: string,
+  ) => Promise<{ favorites: number; palettes: number; duplicates: number; failed: number }>
+  /** While a restore is running: how many rows are done out of the file's total, or null when idle. */
+  backupImportProgress: { done: number; total: number } | null
   fetchHistory: () => Promise<void>
   clearHistory: () => Promise<void>
 
@@ -112,39 +133,130 @@ const DEFAULT_HEX = DEFAULT_SEED_HEX
 /** How long the pointer has to rest before the color lands in the history. */
 const HISTORY_IDLE_MS = 600
 
+interface HistoryQueue {
+  schedule(hex: string, source: ColorHistorySource): void
+  /** Forget the last written colour, so clearing the trail lets the same colour be recorded again. */
+  forgetLast(): void
+  /** Drop the pending timer and remembered colour — used between tests and if the module reloads. */
+  dispose(): void
+}
+
 /**
  * The pending history write, held outside the store on purpose.
  *
  * A drag of the hue slider calls `setCurrentHex` once per step, and each of those used to POST a row and
  * then GET the whole list back — thirty-one steps measured twenty writes and twenty reads. Nothing in the
- * interface shows a timer, so the schedule lives in module scope rather than in render-visible state, and
- * only the last color of a burst is kept: the intermediate ones were never what the reader meant to pick.
+ * interface shows a timer, so the schedule lives in its own queue instance rather than in render-visible
+ * state, and only the last color of a burst is kept: the intermediate ones were never what the reader meant
+ * to pick. Keeping the state inside a factory (instead of module-level variables) means a reload or a test
+ * starts from a clean queue without reaching into the module.
  */
-let pendingHistory: { hex: string, source: ColorHistorySource } | null = null
-let historyTimer: ReturnType<typeof setTimeout> | null = null
-let lastLoggedHex: string | null = null
+function createHistoryQueue(idleMs: number): HistoryQueue {
+  let pending: { hex: string; source: ColorHistorySource } | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastLogged: string | null = null
 
-function queueHistoryWrite(hex: string, source: ColorHistorySource): void {
-  pendingHistory = { hex, source }
-  if (historyTimer) return
+  return {
+    schedule(hex, source) {
+      pending = { hex, source }
+      if (timer) return
 
-  historyTimer = setTimeout(() => {
-    historyTimer = null
-    const entry = pendingHistory
-    pendingHistory = null
-    if (!entry || entry.hex === lastLoggedHex) return
+      timer = setTimeout(() => {
+        timer = null
+        const entry = pending
+        pending = null
+        if (!entry || entry.hex === lastLogged) return
 
-    lastLoggedHex = entry.hex
-    colorApi.addHistory(entry.hex, entry.source).then(() => {
-      useColorStudioStore.getState().fetchHistory()
-    }).catch((error: unknown) => {
-      // A history row is a convenience trail, not reader data: losing one must not interrupt picking
-      // colors. The hex is released so the next change over that color retries rather than being
-      // silently remembered as already saved.
-      lastLoggedHex = null
-      console.debug('[tools/color] history write failed', entry.hex, error)
-    })
-  }, HISTORY_IDLE_MS)
+        lastLogged = entry.hex
+        colorApi
+          .addHistory(entry.hex, entry.source)
+          .then(() => {
+            useColorStudioStore.getState().fetchHistory()
+          })
+          .catch((error: unknown) => {
+            // A history row is a convenience trail, not reader data: losing one must not interrupt picking
+            // colors. The hex is released so the next change over that color retries rather than being
+            // silently remembered as already saved.
+            lastLogged = null
+            console.debug('[tools/color] history write failed', entry.hex, error)
+          })
+      }, idleMs)
+    },
+    forgetLast() {
+      lastLogged = null
+    },
+    dispose() {
+      if (timer) clearTimeout(timer)
+      timer = null
+      pending = null
+      lastLogged = null
+    },
+  }
+}
+
+let historyQueue = createHistoryQueue(HISTORY_IDLE_MS)
+
+/** Replaces the queue between tests: a pending timer from one test must not write during the next. */
+export function __resetHistoryQueueForTests(): void {
+  historyQueue.dispose()
+  historyQueue = createHistoryQueue(HISTORY_IDLE_MS)
+}
+
+/**
+ * Settings PUTs run one after another.
+ *
+ * Flipping two switches quickly used to send two requests in parallel; whichever answered last replaced
+ * the whole settings object, so a slow first answer could undo the second edit. A promise chain keeps the
+ * server order equal to the click order.
+ */
+let settingsWriteChain: Promise<void> = Promise.resolve()
+
+function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = settingsWriteChain.then(task, task)
+  settingsWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+/** When a row was already saved the server answers 409, which is the row already being there. */
+function isConflictError(error: unknown): boolean {
+  return (error as { status?: number } | null)?.status === 409
+}
+
+/**
+ * Backup rows are written a few at a time.
+ *
+ * A whole backup is up to `COLOR_BACKUP_MAX_ROWS` rows per collection, and sending them one after another
+ * left the panel looking frozen for the length of hundreds of round trips. Small batches keep a handful of
+ * writes in flight without opening a request per row all at once.
+ */
+const BACKUP_WRITE_CONCURRENCY = 4
+
+type ReadKey = 'settings' | 'favorites' | 'palettes' | 'history'
+const inFlightReads = new Map<ReadKey, Promise<void>>()
+
+/**
+ * A read that is already on the wire is shared, not repeated.
+ *
+ * The app shell and the favourites panel can both ask for the same collection within a frame; the second
+ * caller waits on the first request instead of opening another one. Once it settles the next call reads
+ * again, so retries and refreshes still reach the server.
+ */
+function shareInFlight(key: ReadKey, task: () => Promise<void>): Promise<void> {
+  const existing = inFlightReads.get(key)
+  if (existing) return existing
+  const run = task().finally(() => {
+    if (inFlightReads.get(key) === run) inFlightReads.delete(key)
+  })
+  inFlightReads.set(key, run)
+  return run
+}
+
+/** Drops shared reads between tests: one that never settles in a test must not answer the next test. */
+export function __resetColorReadsForTests(): void {
+  inFlightReads.clear()
 }
 
 /** The list with `id` moved `delta` places, or null when it is already at that end. */
@@ -177,8 +289,13 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   history: [],
   isLoadingFavorites: false,
   isLoadingPalettes: false,
+  isLoadingHistory: false,
   favoritesLoadFailed: false,
   palettesLoadFailed: false,
+  historyLoadFailed: false,
+  isGeneratingAiPalette: false,
+  isInterpretingColors: false,
+  isUploadingPoster: false,
 
   isContrastModalOpen: false,
   isTokenScaleModalOpen: false,
@@ -187,6 +304,7 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   isCreatePaletteModalOpen: false,
   isExportPaletteModalOpen: false,
   exportTargetPalette: null,
+  backupImportProgress: null,
   editingFavoriteId: null,
   editingPaletteId: null,
 
@@ -197,11 +315,17 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
       colorSpaceValues: getColorSpaceValues(norm),
     })
 
-    if (get().settings.autoSaveHistory) queueHistoryWrite(norm, source)
+    if (get().settings.autoSaveHistory) historyQueue.schedule(norm, source)
   },
 
-  setCurrentColor: (hex: string, source?: ColorHistorySource) => {
-    get().setCurrentHex(hex, source)
+  copyText: async (text: string, label: string, preview?: string) => {
+    const ok = await writeClipboardText(text)
+    useUi.getState().toast(
+      ok
+        ? { title: t('tools.color.toast.copied', { label, value: preview ?? text }), tone: 'success' }
+        : { title: t('tools.color.toast.copy_failed'), tone: 'danger' },
+    )
+    return ok
   },
 
   copyColor: async (value: string, label?: string) => {
@@ -214,60 +338,118 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
 
     const displayLabel = label || t('tools.color.studio.seed_color')
-    try {
-      await navigator.clipboard.writeText(textToCopy)
-      useUi.getState().toast({
-        title: t('tools.color.toast.copied', { label: displayLabel, value: textToCopy }),
-        tone: 'success',
-      })
-    } catch {
-      useUi.getState().toast({
-        title: t('tools.color.toast.copy_failed'),
-        tone: 'danger',
-      })
-    }
+    return get().copyText(textToCopy, displayLabel)
   },
 
   setTraditionalTab: (tab: 'chinese' | 'nippon') => set({ traditionalTab: tab }),
   setColorHuntTagFilter: (tag: string) => set({ colorHuntTagFilter: tag }),
 
-  fetchSettings: async () => {
+  generateAiPalette: async (input) => {
+    set({ isGeneratingAiPalette: true })
     try {
-      const settings = await colorApi.getSettings()
-      set({ settings })
-    } catch {
-      // Best effort
+      const data = await colorApi.generateAiPalette(input)
+      if (data.degraded) {
+        useUi.getState().toast({
+          title: t('tools.color.ai.degraded_notice', {
+            reason: t(('tools.color.ai.reason.' + (data.reason ?? 'upstream')) as Parameters<typeof t>[0]),
+          }),
+          tone: 'warning',
+        })
+      }
+      return data
+    } catch (e: unknown) {
+      const err = e as Error
+      useUi.getState().toast({
+        title: err.message || t('tools.color.toast.ai_failed'),
+        tone: 'danger',
+      })
+      return null
+    } finally {
+      set({ isGeneratingAiPalette: false })
     }
   },
 
+  interpretColors: async (colors, theme) => {
+    set({ isInterpretingColors: true })
+    try {
+      const result = await colorApi.interpretColors(colors, theme)
+      useUi.getState().toast({
+        title: result.degraded
+          ? t('tools.color.image.ai_namer_fallback')
+          : t('tools.color.toast.ai_success'),
+        tone: result.degraded ? 'warning' : 'success',
+      })
+      return result
+    } catch {
+      useUi.getState().toast({ title: t('tools.color.toast.ai_failed'), tone: 'danger' })
+      return null
+    } finally {
+      set({ isInterpretingColors: false })
+    }
+  },
+
+  uploadPoster: async (dataUrl) => {
+    set({ isUploadingPoster: true })
+    try {
+      return await colorApi.uploadAsset({
+        assetType: 'palette_poster',
+        fileFormat: 'png',
+        data: dataUrl,
+      })
+    } catch (e: unknown) {
+      const err = e as Error
+      useUi.getState().toast({
+        title: err.message || t('tools.color.poster.save_failed'),
+        tone: 'danger',
+      })
+      return null
+    } finally {
+      set({ isUploadingPoster: false })
+    }
+  },
+
+  fetchSettings: () =>
+    shareInFlight('settings', async () => {
+      try {
+        const settings = await colorApi.getSettings()
+        set({ settings })
+      } catch (error: unknown) {
+        // Best effort: without the server copy the studio keeps the local defaults above and stays usable.
+        console.debug('[tools/color] settings fetch failed', error)
+      }
+    }),
+
   updateSettings: async (partial: Partial<ColorSettings>) => {
     try {
-      const updated = await colorApi.updateSettings(partial)
+      const updated = await enqueueSettingsWrite(() => colorApi.updateSettings(partial))
       set({ settings: updated })
       useUi.getState().toast({
         title: t('tools.color.toast.settings_updated'),
         tone: 'success',
       })
+      return true
     } catch (e: unknown) {
       const err = e as Error
       useUi.getState().toast({
         title: err.message || t('tools.color.toast.settings_update_failed'),
         tone: 'danger',
       })
+      return false
     }
   },
 
-  fetchFavorites: async () => {
-    set({ isLoadingFavorites: true })
-    try {
-      const favorites = await colorApi.listFavorites()
-      set({ favorites, isLoadingFavorites: false, favoritesLoadFailed: false })
-    } catch {
-      // Swallowing the reason silently showed "nothing saved yet" over a failed request, which reads as
-      // the collection being gone. The panel names the failure and offers the same fetch again.
-      set({ isLoadingFavorites: false, favoritesLoadFailed: true })
-    }
-  },
+  fetchFavorites: () =>
+    shareInFlight('favorites', async () => {
+      set({ isLoadingFavorites: true })
+      try {
+        const favorites = await colorApi.listFavorites()
+        set({ favorites, isLoadingFavorites: false, favoritesLoadFailed: false })
+      } catch {
+        // Swallowing the reason silently showed "nothing saved yet" over a failed request, which reads as
+        // the collection being gone. The panel names the failure and offers the same fetch again.
+        set({ isLoadingFavorites: false, favoritesLoadFailed: true })
+      }
+    }),
 
   addFavorite: async (hex: string, name = '', tags: string[] = []) => {
     try {
@@ -332,15 +514,16 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
   },
 
-  fetchPalettes: async () => {
-    set({ isLoadingPalettes: true })
-    try {
-      const palettes = await colorApi.listPalettes()
-      set({ palettes, isLoadingPalettes: false, palettesLoadFailed: false })
-    } catch {
-      set({ isLoadingPalettes: false, palettesLoadFailed: true })
-    }
-  },
+  fetchPalettes: () =>
+    shareInFlight('palettes', async () => {
+      set({ isLoadingPalettes: true })
+      try {
+        const palettes = await colorApi.listPalettes()
+        set({ palettes, isLoadingPalettes: false, palettesLoadFailed: false })
+      } catch {
+        set({ isLoadingPalettes: false, palettesLoadFailed: true })
+      }
+    }),
 
   savePalette: async (
     title: string,
@@ -439,8 +622,10 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     }
   },
 
-  exportBackup: () => {
+  exportBackup: async () => {
     const { favorites, palettes } = get()
+    // Loaded on demand: the eleven export builders are only needed when a reader asks for a file.
+    const { triggerDownload } = await import('./lib/export-engine')
     const name = `inkstone-colors-${new Date().toISOString().slice(0, 10)}.json`
     triggerDownload(buildColorBackup({ favorites, palettes }), name, 'application/json')
     useUi.getState().toast({
@@ -454,67 +639,102 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     if (!backup) {
       throw new Error(t('tools.color.backup.rejected'))
     }
+
+    const total = backup.favorites.length + backup.palettes.length
+    let done = 0
     let favorites = 0
     let palettes = 0
-    let skipped = 0
-    // Rows arrive in small parallel batches: a whole backup is hundreds of requests, and one at a time
-    // would look like a frozen panel.
-    for (const row of backup.favorites) {
-      try {
-        await colorApi.createFavorite({
-          id: row.id,
-          hex: row.hex,
-          name: row.name,
-          tags: row.tags,
-          note: row.note,
+    let duplicates = 0
+    let failed = 0
+    set({ backupImportProgress: { done, total } })
+
+    const track = (write: () => Promise<unknown>, onCreated: () => void) =>
+      write()
+        .then(onCreated)
+        .catch((error: unknown) => {
+          if (isConflictError(error)) duplicates++
+          else {
+            failed++
+            console.debug('[tools/color] backup row failed', error)
+          }
         })
-        favorites++
-      } catch {
-        // The same file imported twice answers 409, which is the row already being there.
-        skipped++
-      }
-    }
-    for (const row of backup.palettes) {
-      try {
-        await colorApi.createPalette({
-          id: row.id,
-          title: row.title,
-          colors: row.colors,
-          sourceType: row.sourceType,
-          description: row.description,
-          tags: row.tags,
-          isFavorite: row.isFavorite,
+        .finally(() => {
+          done++
+          set({ backupImportProgress: { done, total } })
         })
-        palettes++
-      } catch {
-        skipped++
+
+    const jobs = [
+      ...backup.favorites.map((row) => () =>
+        track(
+          () =>
+            colorApi.createFavorite({
+              id: row.id,
+              hex: row.hex,
+              name: row.name,
+              tags: row.tags,
+              note: row.note,
+            }),
+          () => favorites++,
+        ),
+      ),
+      ...backup.palettes.map((row) => () =>
+        track(
+          () =>
+            colorApi.createPalette({
+              id: row.id,
+              title: row.title,
+              colors: row.colors,
+              sourceType: row.sourceType,
+              description: row.description,
+              tags: row.tags,
+              isFavorite: row.isFavorite,
+            }),
+          () => palettes++,
+        ),
+      ),
+    ]
+
+    try {
+      for (let i = 0; i < jobs.length; i += BACKUP_WRITE_CONCURRENCY) {
+        await Promise.all(jobs.slice(i, i + BACKUP_WRITE_CONCURRENCY).map((job) => job()))
       }
+      await Promise.all([get().fetchFavorites(), get().fetchPalettes()])
+    } finally {
+      set({ backupImportProgress: null })
     }
-    await Promise.all([get().fetchFavorites(), get().fetchPalettes()])
-    return { favorites, palettes, skipped }
+    return { favorites, palettes, duplicates, failed }
   },
 
-  fetchHistory: async () => {
-    try {
-      const history = await colorApi.listHistory(COLOR_HISTORY_WINDOW)
-      set({ history })
-    } catch {
-      // Best effort
-    }
-  },
+  fetchHistory: () =>
+    shareInFlight('history', async () => {
+      set({ isLoadingHistory: true })
+      try {
+        const history = await colorApi.listHistory(COLOR_HISTORY_WINDOW)
+        set({ history, isLoadingHistory: false, historyLoadFailed: false })
+      } catch (error: unknown) {
+        // A failed read must not pass for an empty trail; the panel names it and offers the same fetch again.
+        set({ isLoadingHistory: false, historyLoadFailed: true })
+        console.debug('[tools/color] history fetch failed', error)
+      }
+    }),
 
   clearHistory: async () => {
     try {
       await colorApi.clearHistory()
-      set({ history: [] })
+      set({ history: [], historyLoadFailed: false })
       // The trail is empty now, so the next color is worth recording even if it was the last one logged.
-      lastLoggedHex = null
+      historyQueue.forgetLast()
       useUi.getState().toast({
         title: t('tools.color.toast.history_cleared'),
         tone: 'default',
       })
-    } catch {
-      // Best effort
+    } catch (error: unknown) {
+      // The reader asked for this, so a failure has to be said out loud; the rows stay where they are.
+      console.debug('[tools/color] history clear failed', error)
+      useUi.getState().toast({
+        title: t('tools.color.toast.history_clear_failed'),
+        tone: 'danger',
+      })
     }
   },
 

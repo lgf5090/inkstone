@@ -62,7 +62,7 @@ describe('the gradient stage badge', () => {
     const badge = /useOklabInterpolation && \(([\s\S]{0,400}?)\)\}/.exec(source)
     expect(badge, 'the OKLab badge moved').toBeTruthy()
     expect(badge![1], 'the accent is not readable on a black pill').not.toContain('var(--accent)')
-    expect(badge![1]).toContain('text-white')
+    expect(badge![1], 'the OKLab badge uses the on-scrim ink token').toContain('var(--on-scrim)')
   })
 })
 

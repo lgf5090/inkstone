@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef } from 'react'
 import { hslToRgb, rgbToHex } from '@shared/tools/color/spaces'
 import { t } from '../../../../lib/i18n'
 import { drawWheel } from '../lib/color-wheel'
@@ -22,12 +22,16 @@ export function ColorWheel({
 }: ColorWheelProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const isDraggingRef = useRef(false)
+  const hintId = useId()
 
   // Draw the circular color disk on canvas
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    drawWheel(canvas, size, lightness)
+    // One paint per frame: dragging the lightness slider changes it once per step, and the field only
+    // needs the value that is current when the browser actually draws.
+    const frame = requestAnimationFrame(() => drawWheel(canvas, size, lightness))
+    return () => cancelAnimationFrame(frame)
   }, [size, lightness])
 
   const updateFromPointer = useCallback(
@@ -68,7 +72,7 @@ export function ColorWheel({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId)
     } catch {
-      // Ignored if capture already lost
+      // Best effort: the pointer capture may already be gone (pointer cancelled or released off-element).
     }
   }
 
@@ -114,10 +118,17 @@ export function ColorWheel({
   const currentColorHex = rgbToHex(hslToRgb({ h: hue, s: saturation, l: lightness }), true)
 
   return (
-    <div
+    <>
+      {/* This is a two-dimensional control; the single slider value tracks hue and the hint names the
+          vertical axis so screen readers announce both axes. */}
+      <span id={hintId} className="sr-only">
+        {t('tools.color.studio.color_wheel_hint')}
+      </span>
+      <div
       role="slider"
       tabIndex={disabled ? -1 : 0}
       aria-label={t('tools.color.studio.color_wheel')}
+      aria-describedby={hintId}
       aria-disabled={disabled || undefined}
       aria-valuenow={Math.round(hue)}
       aria-valuemin={0}
@@ -148,6 +159,7 @@ export function ColorWheel({
         }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-white shadow-[0_2px_6px_rgba(0,0,0,0.4)] pointer-events-none transition-transform duration-75"
       />
-    </div>
+      </div>
+    </>
   )
 }

@@ -641,6 +641,7 @@ const allowed = new Map([
     "/** Marks the panel itself, so a feature's own stylesheet can reach its header chrome — the close\n        button lives outside `bodyClassName`'s subtree. */",
     "/** Actions that stay visible while the body scrolls: save, batch delete and the like. */",
     "/** Modal, confirmation, prompt, and drawer components. */",
+    "/** A pixel width (clamped to the viewport) or any CSS width such as `min(760px, 100vw)`. */",
   ]],
   ["src/client/components/overlay-hooks.ts", [
     "/**\n * A field that gives Escape its own meaning — cancelling a rename should not be the gesture that\n * closes the panel holding it. Such a field marks itself and the overlay layers stand aside.\n */",
@@ -678,6 +679,7 @@ const allowed = new Map([
     "/**\n * Whether some element of this subtree paints a solid background across the whole box. A floating\n * panel is only readable when it does — and because the chrome can sit on the panel itself or on a\n * wrapper one or two levels in, checking one node's own style is not enough.\n */",
     "// An empty panel has nothing to hide behind, so there is nothing to warn about.",
     "/**\n * How far a submenu flyout rides above the menu that opened it. A caller that raises the menu raises\n * its flyout with it, so the gap between the two tiers is the only number here — and it is the scale's\n * own gap (`--z-submenu` minus `--z-pop`), not a fifth picked beside it.\n */",
+    "/** Partially applied state for a checkbox row: some targets have it, some do not. */",
   ]],
   ["src/client/components/overlay-menu.tsx", [
     "/** The id a caller already points its trigger's `aria-controls` at. */",
@@ -1450,17 +1452,30 @@ const allowed = new Map([
     "// the article the editor has open. Rebuilt only when one of those changes, so opening the dock does",
     "// not re-attach a chip the reader already took off.",
     "/* The expanded column stays mounted while it fades, but `inert` and `aria-hidden` take it out of\n            the tab order and the accessibility tree: the rail is then the only navigation a reader can reach. */",
+    "/** A malformed percent escape in the address bar must not throw while routing. */",
+  ]],
+  ["src/client/features/blog-admin/CalendarPanel.tsx", [
+    "// Bucket and grid keys must both use the site time zone, otherwise posts land on the",
+    "// wrong cell whenever the browser's zone differs from the blog's configured zone.",
   ]],
   ["src/client/features/blog-admin/CommentsPanel.tsx", [
     "/* On a phone the table is a sideways scroll; each comment becomes a card with the same\n              selection and moderation controls. */",
+  ]],
+  ["src/client/features/blog-admin/DashboardPanel.tsx", [
+    "/* The bar chart is visual only; screen readers get the same series as text. */",
   ]],
   ["src/client/features/blog-admin/FriendsAdminPanel.tsx", [
     "/**\n * The friend-link manager is the nav app, scoped by selecting the reserved category. Applications\n * arrive in their own reserved category; moving an edited link into the friends category approves it.\n */",
   ]],
   ["src/client/features/blog-admin/MediaPanel.tsx", [
-    "/** One selection uploads at most this many files; the rest wait for a second selection. */",
     "// A failed file has to be selectable again: the browser fires no change event for the same path",
     "// unless the input was reset, and the upload button's loading state is already back to idle.",
+    "/** Re-exported so the existing upload-batch test keeps its import path. */",
+    "// One batch at a time: a drop landing mid-upload would otherwise reset the shared counter.",
+  ]],
+  ["src/client/features/blog-admin/PageEditor.tsx", [
+    "// Native beforeunload is the only reliable unsaved-changes hook across browsers; the app's own",
+    "// dialog cannot block navigation, so this wrapper is the sanctioned exception.",
   ]],
   ["src/client/features/blog-admin/PostEditor.tsx", [
     "/**\n   * Metadata lives only in the publish panel until \"Save details\" is pressed, so a route change asks in\n   * the app's own dialog before leaving. A tab the browser throws away gets no dialog at all in this app:\n   * `pagehide` is the last moment that still runs, so it saves the pending details best-effort and logs a\n   * refusal instead of raising the browser's leave-page prompt.\n   */",
@@ -1474,12 +1489,28 @@ const allowed = new Map([
     "/** Lets the editor know that leaving would drop metadata the reader has not saved. */",
     "// The post row is the write that can be refused (a slug another article already uses), so it",
     "// goes first: the frontmatter tags are only written once the row has accepted the rest.",
+    "// Keep the editor's command handles current without mutating refs during render (React may",
+    "// discard or replay a render before commit).",
   ]],
   ["src/client/features/blog-admin/PostsPanel.tsx", [
     "/* Below `md` a 920px table is a horizontal scrollbar over the page title; the same rows become\n              cards so status, date and the action menu stay reachable without dragging sideways. */",
   ]],
   ["src/client/features/blog-admin/PreviewLinkSection.tsx", [
     "/**\n * The draft's preview links.\n *\n * A generated token is shown once, because only its hash is stored; the list below is what survives\n * a reload, and its revoke action is what makes a leaked link stop working before its hour is up.\n */",
+  ]],
+  ["src/client/features/blog-admin/RedirectsPanel.tsx", [
+    "// Saving is an upsert keyed by `from`; renaming therefore leaves the old rule behind.",
+  ]],
+  ["src/client/features/blog-admin/SettingsPanel.tsx", [
+    "// Load the library only when the music section asks for it, not on every settings visit.",
+    "// Refresh each domain from the server only when the reader has no unsaved edits in it, so",
+    "// saving one section never discards work in another; the saved domain is always refreshed.",
+    "// Native beforeunload is the only reliable unsaved-guard across browsers; the app's own dialog",
+    "// cannot block navigation, so this wrapper is the sanctioned exception.",
+  ]],
+  ["src/client/features/blog-admin/media-upload.ts", [
+    "/** One selection uploads at most this many files; the rest wait for a second selection. */",
+    "/** MIME types the media library accepts; the picker and the library page share one list. */",
   ]],
   ["src/client/features/blog-admin/save-details.ts", [
     "/**\n * The order two separate writes have to happen in.\n *\n * A post row and its frontmatter tags cannot be written in one request from here. The post row is\n * the one that can be refused (a slug another article already uses), so it goes first; writing tags\n * first would leave a half-saved post whenever the row loses that race.\n */",
@@ -1489,6 +1520,7 @@ const allowed = new Map([
     "/** Null until the note has a blog projection, which is the state the first draft is made in. */",
     "/** The note's own folder, so \"what am I editing\" is not answered by a title alone. */",
     "/** Approved comments already on the published article. */",
+    "// Invalidate in-flight responses when deps change or the consumer unmounts.",
   ]],
   ["src/client/features/blog/publish.test.ts", [
     "/**\n * \"Update\" publishes what the reader sees.\n *\n * The editor keeps unsaved keystrokes in the notes store, so a refresh that read the server copy\n * would re-publish the previous paragraph. These cases pin the store-first read and the flush that\n * makes the server agree with it.\n */",
@@ -14640,12 +14672,16 @@ const allowed = new Map([
   ["src/client/features/quickadd/token-help.tsx", [
     "/**\n * The token cheat sheet, and the one place the QuickAdd grammar is spelled out for the author.\n *\n * Each row shows the token as it is typed and what the *same formatter* makes of it right now, so the\n * table cannot disagree with the engine the way a hand-written example eventually does.\n */",
   ]],
+  ["src/client/features/reading/EmptyShelf.tsx", [
+    "/**\n * The first-run shelf.\n *\n * It names the two formats that actually work rather than every format the reference product reads,\n * because a reader who drops a MOBI in here gets a rejection with a reason, and would have been better\n * served by being told up front.\n */",
+  ]],
+  ["src/client/features/reading/LibraryHeader.tsx", [
+    "/**\n * The shelf header: the count, the primary add button, the import/export tools and, on a narrow\n * screen, the More menu that holds them. Below it sits the batch toolbar when books are being selected.\n */",
+  ]],
   ["src/client/features/reading/LibraryView.tsx", [
     "/**\n * The shelf.\n *\n * What a reader looks for on a bookshelf is the cover and where they stopped, so the card is a cover\n * first and a caption second (see `ShelfCard`). The shelf itself is per device — see\n * `store/library.ts` for why the files cannot live on the server — so the export/import pair here is\n * what carries a reader's marks and positions to another machine.\n */",
-    "/**\n * The first-run shelf.\n *\n * It names the two formats that actually work rather than every format the reference product reads,\n * because a reader who drops a MOBI in here gets a rejection with a reason, and would have been better\n * served by being told up front.\n */",
     "// The parsed archive is cached for the session so returning to a book is instant; deleting one",
     "// has to drop that too, or its bytes stay reachable until the tab closes.",
-    "/** The four shelf layouts, in the order the toolbar offers them. */",
     "/** One book's facts, so the grid, the cover wall and the list cannot disagree about what they show. */",
     "/** The menu's own new-group flow: name it, then put this book straight into it. */",
     "/**\n   * A book the reader found on Project Gutenberg, by its number or the page's address.\n   *\n   * The bytes come from this deployment rather than the mirror directly, because the app's content\n   * policy lets the page talk only to its own origin; the number is checked here only so a pasted URL\n   * works, and the route checks it again before it becomes a path.\n   */",
@@ -14662,6 +14698,8 @@ const allowed = new Map([
     "/**\n * The reading app: a shelf, and one book at a time.\n *\n * The tab rail gives this container its own address, so a book gets a child of it. That is what makes\n * a `↩` in a reading note a normal link the app already knows how to follow, rather than a custom\n * scheme the note renderer would have to learn about.\n *\n * The assistant's column sits beside the shelf or the page, the way it does in the calendar: the reader\n * asks \"what am I reading\" or \"what did I mark here\" without leaving the book. What the dock is told is\n * the screen's own facts — the open filter on the shelf, the book, chapter, page and progress while\n * reading — because a dock that only knew it was \"reading\" would answer about the wrong book after a\n * tab switch.\n */",
     "// deleted since. The shelf is the only honest answer, but the first pull may still be bringing that",
     "// book down, so wait for it before deciding the link is stale.",
+    "// Parsed archives belong to the account that opened them and cost megabytes each: a different",
+    "// reader, or leaving the app for good, starts from an empty cache.",
   ]],
   ["src/client/features/reading/ShelfCard.tsx", [
     "/**\n * One book on the shelf.\n *\n * The cover carries the progress: a reader scanning a shelf is asking \"where was I?\", and a bar drawn\n * on the cover's own edge answers it in the same glance that finds the book. The caption holds only\n * what the cover cannot say, and the count of marked passages is what makes a book look worth opening\n * again rather than merely unread.\n */",
@@ -14682,6 +14720,10 @@ const allowed = new Map([
     "/** The three-dot affordance, drawn rather than imported so it matches the grid card's. */",
     "/** The chapter or page the reader stopped on, in the book's own words. */",
     "// Same rule as the card: a cover that will not decode is the placeholder's job, not a broken picture.",
+  ]],
+  ["src/client/features/reading/ShelfToolbar.tsx", [
+    "/**\n * The shelf's filter row: free-text search, reading-state filter, layout choice and sort order.\n */",
+    "/** The four shelf layouts, in the order the toolbar offers them. */",
   ]],
   ["src/client/features/reading/SyncLine.tsx", [
     "/**\n * What the shelf is doing on the wire.\n *\n * A book is tens of megabytes, so an upload without a moving bar reads as a hung app. This is the one\n * place the reader learns whether their notes are on the server yet — including the honest case, which is\n * that they are not.\n */",
@@ -14709,12 +14751,14 @@ const allowed = new Map([
     "/**\n * A cover that is not a picture is no cover at all.\n *\n * An EPUB's cover href commonly points at the XHTML *page* that draws the cover rather than at an image,\n * and its href is often extensionless, so nothing about it announces that it is HTML. Keeping those bytes\n * made a shelf tile of a broken image and put 1 kB of markup in storage under an image name — which is\n * what a real reader's novel did here. Dropping it leaves the honest placeholder.\n */",
   ]],
   ["src/client/features/reading/engine/book-search.ts", [
-    "/**\n * Finding a word in a book.\n *\n * The index is the prose of every chapter, read once and kept for the session. That is a real cost —\n * a thousand-page book takes a second or two to walk — so it is paid lazily: the first query builds it\n * in the background and reports progress, and every later query is instant. A reader searching for a\n * name in a novel is asking a question the whole book has to answer, so there is no useful partial\n * index.\n */",
     "/** Offset into that chapter's text, which is what a jump needs. */",
     "/** The plain prose of one chapter, without markup, styles or the image references a page needs. */",
     "/**\n * Every occurrence of a phrase, in reading order, capped so a one-character query cannot lock the tab.\n *\n * Matching is case-folded but otherwise literal. Unsegmented scripts are the reason: a reader typing a\n * few characters of a name expects the substring, not a word boundary.\n */",
     "// The walk yields every chapter so a long book leaves the main thread free to paint the page the",
     "// reader is still looking at.",
+    "/**\n * Finding a word in a book.\n *\n * The index is the prose of every chapter, read once and kept for the session. That is a real cost —\n * a thousand-page book takes a second or two to walk — so it is paid lazily: the first query builds it\n * in the background and reports progress, and every later query is instant. A reader searching for a\n * name in a novel is asking a question the whole book has to answer, so there is no useful partial\n * index. Cached chapter text is bounded to a small LRU window so a long book does not keep its whole\n * prose in memory after the search panel closes.\n */",
+    "/** Keep a chapter's prose with least-recently-used eviction once the window is full. */",
+    "// Refresh recency: Map iterates in insertion order, so re-insertion moves this chapter to the young end.",
   ]],
   ["src/client/features/reading/engine/chapter.ts", [
     "/**\n * Turning one spine item into something safe to put on the page.\n *\n * A book's XHTML is untrusted input: it can carry script, event handlers, `javascript:` targets and\n * references to files that are not in the archive. So every chapter goes through DOMPurify before it\n * reaches the DOM, and only then does this module rewrite its references — sanitising first means the\n * rewriter never has to reason about hostile markup, and the rewriting it does is the boring kind\n * (a path inside the archive becomes a blob URL the browser is allowed to load).\n *\n * Blob URLs are the only way a file inside the archive can reach an `<img>` under this app's CSP, and\n * each one leaks until it is revoked, so everything minted here is registered with a pool the caller\n * owns and tears down when the chapter goes away.\n */",
@@ -14742,6 +14786,14 @@ const allowed = new Map([
     "// resolved or took the element out of the page. Nothing about the chapter reads worse than a picture",
     "// at one resolution instead of several.",
     "/** A cloned node tree for direct mounting without parsing the serialized HTML again. */",
+    "/** Every `url(...)` inside a style attribute's text, quotes removed. */",
+    "/** A reference that names a member of the archive rather than a scheme, a fragment or an external host. */",
+    "/** Blob URL already minted for a package-relative URL, or null when it cannot be loaded. */",
+    "/**\n * Reduce an element's `style` attribute to declarations that cannot phone home or cover the reader.\n *\n * DOMPurify keeps `style`, so an EPUB can otherwise carry `background-image: url(https://…)` past the\n * external-image switch, and `position: fixed; z-index: 99999` past the reader's own layering. A\n * declaration that names a blocked URL is dropped whole rather than patched to `none`, so the rest of\n * the shorthand (`no-repeat center/cover`) cannot keep painting something the author did not intend.\n */",
+    "/** Prepare one element's inline style: mint blob URLs for in-archive references, then sanitise. */",
+    "// A missing ornament: the declaration that named it is dropped below, never left as a live URL.",
+    "// Legacy presentational attribute: paints a remote image with no CSS involved, and no book needs it",
+    "// when a stylesheet can say the same thing through the sanitised path below.",
   ]],
   ["src/client/features/reading/engine/css-scope.ts", [
     "/**\n * Making a book's stylesheet safe to put on the same page as the app.\n *\n * The CSP this app serves forbids `frame-src`, so an EPUB cannot be rendered in an iframe the way\n * most web readers do. The alternative is to render the chapter in the document and quarantine its\n * CSS by prefixing every selector with the reader's own container — which is what this file does,\n * because a book's `body { position: fixed }` or `* { font-family: serif }` would otherwise reach\n * straight through to the app's chrome.\n *\n * The scanner is hand-written rather than `CSSStyleSheet`-based for two reasons: the reader has to\n * work before a document is in the DOM, and `cssRules` silently drops every rule a browser does not\n * understand, which is exactly the set of rules a book's author cared about.\n */",
@@ -14763,6 +14815,8 @@ const allowed = new Map([
     "/**\n * What the page is painted with is the reader's setting, not the author's.\n *\n * An EPUB that says `body { color: #222 }` is written for a white page, and this app renders the chapter\n * on whatever palette the reader picked — so an author colour left in place puts dark ink on a night page\n * and light ink on a paper one. A `background` that carries an image is kept, because that is ornament\n * rather than palette; `border-color` and friends stay, since they cannot make the prose unreadable.\n */",
     "/**\n * What the chapter's own box is, as opposed to what is inside it.\n *\n * A rule written against `body` describes the page the author had, which in this app is the column box\n * the reader sets the margins, the measure and the page height of. The same rule on any element inside\n * the chapter is left alone, because there it is layout rather than furniture.\n */",
     "/**\n * The two things a reader sets for their *eyes*, which an author's sheet may also set.\n *\n * Leading and an absolute type size are dropped wherever they appear, not only on the chapter's own box,\n * because a book that writes `p { line-height: 1.9; font-size: 14px }` is the common case rather than the\n * exception, and a reader who moves the leading slider would see nothing change. A heading sized in `em`\n * is left alone: it scales with the reader's choice, which is the relationship it was written to have.\n */",
+    "/** The highest `z-index` a chapter's own element may ask for before it could cover the reader's chrome. */",
+    "/**\n * Keep a chapter's element inside the reader's layering.\n *\n * A book element pinned `position: fixed` or lifted far above the page paints over the HUD and panels,\n * which are the app's furniture rather than the book's. Confinement by selector is not enough for this:\n * an ordinary `p` carrying `position: fixed` still escapes the page box visually.\n */",
   ]],
   ["src/client/features/reading/engine/epub-package.ts", [
     "/**\n * Reading an EPUB's package document.\n *\n * An EPUB is a ZIP holding one XML table of contents — `META-INF/container.xml` points at an OPF,\n * and the OPF names every file in the book (the manifest), the order they are read (the spine) and\n * the reader's own contents list (a nav document, or an NCX in older books). All three are parsed\n * here into plain data, because everything downstream — pagination, the contents panel, in-book\n * search, the cover — asks the same questions of the same shape.\n *\n * Paths are the fiddly part. An OPF's `href` values are relative to the OPF, URI-encoded, and may\n * carry a `#fragment` naming an element inside the chapter; the ZIP member names are whatever the\n * archiver wrote. `resolvePackagePath` is the one place that reconciles them.\n */",
@@ -14802,6 +14856,14 @@ const allowed = new Map([
     "/** Highlights that could not be placed at all in this chapter. */",
     "/**\n * Wrap the marked ranges in spans.\n *\n * The work is done per text node and in two passes — first deciding the cut points, then replacing the\n * node — because splitting a node while walking the index would invalidate the very offsets being used.\n * Overlapping highlights are stacked rather than merged: the topmost one paints the background, and\n * every id the segment belongs to is recorded on it, so clicking an overlap still offers both.\n */",
     "/** The colours a note and a page both have to agree on. */",
+  ]],
+  ["src/client/features/reading/engine/offset-snapshot.ts", [
+    "/**\n * Where each text node sits along the reading axis, captured once per layout.\n *\n * Reading the offset of every text node on every scroll frame is what made long chapters scroll\n * badly: a layout read per node, per frame. Layout only changes on a relayout, so the positions are\n * snapshotted then — and because document order and axis position agree in a laid-out chapter, the\n * lookup for a pixel limit becomes a binary search instead of a walk over every node.\n */",
+    "/** Character offset where the node's text begins. */",
+    "/** Pixel position along the reading axis: `offsetLeft` when paged, `offsetTop - doc.offsetTop` when scrolling. */",
+    "/** Length of the chapter's whole text, returned when no node has moved past the limit. */",
+    "/**\n * Snapshot each text node's axis position.\n *\n * `offsetTop` is relative to the node's offset parent, so in scroll mode the document's own top is\n * taken off to put every position in the stage's scroll coordinates.\n */",
+    "/**\n * The offset of the first character that has not moved past `limit` — the linear scan over every node,\n * with the walk replaced by a binary search. Returns the end of the text when no node qualifies.\n */",
   ]],
   ["src/client/features/reading/engine/page-url-cache.ts", [
     "/**\n * A small LRU of blob URLs for archive pages.\n *\n * The loader does the format-specific reading; this class only owns the URLs. Equal paths share one\n * in-flight read, and clearing the cache invalidates reads that have not finished so a late result can\n * never leave a blob URL behind.\n */",
@@ -14854,7 +14916,16 @@ const allowed = new Map([
     "/** The chapter's whole visible text, which is what a stored offset indexes into. */",
     "/**\n * The chapter offset of a DOM point, or -1 when the point is not in this index.\n *\n * A selection that straddles an existing highlight still lands on text nodes the index holds, because\n * splitting a node into segments preserves the concatenation: the caller rebuilds the index after\n * painting marks and the numbers keep meaning the same thing.\n */",
     "/** The DOM point for a chapter offset. The end of the chapter maps into the last node, not past it. */",
-    "/** The element a point sits in, which is what a page turn has to scroll to. */",
+  ]],
+  ["src/client/features/reading/engine/txt-import.ts", [
+    "/**\n * Split a text book into chapters lazily. The EPUB builder consumes one chapter at a time, so a long\n * novel never has every chapter's markup in memory at once.\n */",
+    "/** A streaming zip: each chapter is deflated as it is produced and its source can then be released. */",
+  ]],
+  ["src/client/features/reading/engine/unit-weights.ts", [
+    "/**\n * How much prose each spine item of an EPUB holds.\n *\n * Progress and percentages are shares of the reading, not shares of the spine: a one-page preface\n * and a forty-page chapter are not equal slices. The lengths are measured once at import — cheaply,\n * by stripping markup from each chapter's source — and stored beside the book so old records without\n * them simply fall back to equal weights.\n */",
+    "/** Approximate visible prose length of one chapter's markup. */",
+    "/**\n * One weight per spine item, in spine order; undefined when every chapter is empty (nothing useful to\n * weight by). A chapter that cannot be read counts as zero so the rest of the book still weighs fairly.\n */",
+    "// An unreadable chapter has no measurable prose; the others still carry the weights.",
   ]],
   ["src/client/features/reading/engine/zip.ts", [
     "/**\n * A read-only ZIP container.\n *\n * The books this app opens (EPUB, CBZ) are ZIP archives, and the whole reason to hold the file in\n * IndexedDB rather than on a server is that a reader's library never leaves the device — so the\n * archive has to be walked here. The central directory is the only thing parsed eagerly: a 40 MB\n * illustrated EPUB should cost a few hundred microseconds to open, not a pass over every member.\n *\n * `DecompressionStream('deflate-raw')` does the inflating. It is the platform's own copy of zlib,\n * available in every browser this app supports, which keeps a ~30 KB decompressor out of the\n * reader's bundle.\n */",
@@ -14915,6 +14986,9 @@ const allowed = new Map([
     "/** How far through a book a position is, on the same weighted scale `positionFromFraction` inverts. */",
     "/**\n * What a reader types into the \"go to\" box: `42%`, `128` (a page or location number), or nothing at\n * all when the text is neither.\n */",
     "/**\n * Where the reader stopped, in the book's own words.\n *\n * A shelf row that says only \"read today\" answers when but not where, and \"where\" is what decides\n * whether to open this book now. The chapter's own title is the label a reader recognises, so it is\n * read out of the contents the import cached rather than numbered.\n */",
+    "/**\n * Book share of a chapter-local share (0…1), weighted by prose length when the weights are known.\n *\n * This is the forward direction of `positionFromFraction`: a chapter's own percentage contributes\n * in proportion to its weight, not as an equal slice of the spine.\n */",
+    "/** A scrolling chapter's own share: the top is 0 and the bottom is 1; a chapter that cannot scroll is 0. */",
+    "/** Whether a scrolling stage has reached the bottom, within a few pixels of rounding slack. */",
   ]],
   ["src/client/features/reading/reader/AppearancePanel.tsx", [
     "/**\n * The appearance panel: the same settings as the app's own appearance section, reached from inside a\n * book because that is where a reader notices the type is wrong.\n *\n * Every control writes through to the store immediately and the page re-lays out live — a setting that\n * only applied on close would have to be imagined rather than tried.\n */",
@@ -14939,9 +15013,6 @@ const allowed = new Map([
     "/**\n   * A scrolling reader reaches the end of a chapter and keeps going.\n   *\n   * The neighbour is loaded only within a few pixels of the bottom, so a tall image or a late font\n   * cannot pull the chapter forward while the reader is still looking at text.\n   */",
     "/** Land on a share of the whole book, ending on the page that shows it. */",
     "/** Tap-zone and swipe paging, so a thumb works the way every other book app teaches it. */",
-    "// How far through the chapter is a share of its prose, not of its page count: a chapter that fits",
-    "// on one page would otherwise read as finished the moment it opened, and the scrubber could not",
-    "// round-trip through it.",
     "/**\n   * Reading hands-free.\n   *\n   * Driven by elapsed time rather than by a fixed pixel step per frame, so the page moves the same\n   * distance per second whether the display refreshes at 60 or 120 Hz. It stops by itself at the end\n   * of a chapter: a reader who is not watching should arrive at a chapter break, not be scrolled past\n   * it into the next one.\n   */",
     "/**\n   * Which way the last page came in, which is what the stylesheet's slide reads.\n   *\n   * It is dropped for a frame before being set again, because changing an attribute alone does not\n   * restart a CSS animation, and a reader who turns twice in quick succession should see two turns.\n   */",
     "/**\n   * One turn of the page, in the direction the reader asked for.\n   *\n   * Paged mode moves a column; scroll mode moves a screenful and only crosses into the neighbouring\n   * chapter once the reader is already at the end of this one, because a Space bar that jumps a whole\n   * chapter in scroll mode reads as a lost page.\n   */",
@@ -14968,6 +15039,14 @@ const allowed = new Map([
     "// A scroll chapter keeps one page before and after layout, so `report`'s identity does not change when",
     "// its text arrives. Publish once the new chapter is mounted; paged mode already reports via page count.",
     "// Prefetch is only an optimization; the normal chapter load reports a real failure.",
+    "/** Prose length per chapter when known, so a share of the book lands fairly across uneven chapters. */",
+    "/** Node positions along the reading axis, valid until the next layout or mark paint. */",
+    "/** Paragraph spans, measured on the same layout the snapshot describes. */",
+    "/** A scroll frame already queued, so a burst of scroll events measures the page once. */",
+    "// A new geometry invalidates the measured positions of every text node and paragraph.",
+    "// A scrolling chapter is finished only when its own bottom is reached; a chapter shorter than the",
+    "// viewport has no bottom to scroll to and must not read as finished the moment it opens.",
+    "// Weighted books map a share of the prose to a chapter and offset on the same scale progress is read in.",
   ]],
   ["src/client/features/reading/reader/FixedStage.tsx", [
     "/**\n * A book that arrives as pages rather than as prose.\n *\n * A PDF is a page description, so the reader keeps each page as the source of visual truth: PDF.js\n * paints it to a canvas and its own transparent text layer goes over the top, which is what makes the\n * words selectable, searchable and markable without rebuilding the page. A scan has no such layer, and\n * the reader says so by refusing the actions that need words rather than marking the wrong ones.\n *\n * A CBZ shares the machinery with one difference: its pages are pictures, so it always takes the\n * scan path.\n */",
@@ -15002,6 +15081,8 @@ const allowed = new Map([
     "/** Read every page's text once and hand it to the account's knowledge base. */",
     "/** Crop the painted page and hand the picture to the composer, never the whole page by accident. */",
     "/** A CBZ keeps only member names until a visible page asks for its picture. */",
+    "// The zoom control scales the comic page on the same axis as a PDF page, so a reader who",
+    "// zoomed in sees the same enlargement whichever fixed-layout format they opened.",
   ]],
   ["src/client/features/reading/reader/FootnotePopover.tsx", [
     "/**\n * The note a footnote reference points at, without leaving the page.\n *\n * A reader hovers a superscript to ask \"what is this?\" and the answer has to appear where their eyes\n * already are, so the card is placed against the reference's own box and kept inside the window by\n * clipping to its scrollable ancestor — the same rule the rest of the reader's floating parts follow.\n * The card is not a tooltip: it holds a paragraph, a reader may need to select from it, and it stays\n * until they say otherwise.\n */",
@@ -15013,6 +15094,7 @@ const allowed = new Map([
   ]],
   ["src/client/features/reading/reader/HighlightsPanel.tsx", [
     "/**\n * Everything the reader has marked in this book.\n *\n * Grouped by chapter rather than by colour, because the question a reader brings to this panel is\n * \"where did I write something?\", and the chapter heading is what lets them decide whether to jump.\n */",
+    "/* Every highlight can carry a note, not only the ones that already have one: a highlight made\n                  in one tap must be annotatable later from the list, or there is no way back to it. */",
   ]],
   ["src/client/features/reading/reader/LookupCard.tsx", [
     "/**\n * The word card.\n *\n * It opens where the selection was, because a reader who is mid-sentence does not want to look for the\n * answer somewhere else, and it closes on the next tap rather than owning a dismiss button. The engine it\n * used is shown: an AI answer and a plain translation are different kinds of confident, and the reader\n * deserves to know which one they are copying.\n */",
@@ -15020,9 +15102,20 @@ const allowed = new Map([
   ["src/client/features/reading/reader/MarksPanel.tsx", [
     "/**\n * Named places in the book.\n *\n * A location mark is not a highlight: it says \"come back here\", not \"this sentence matters\", so it is\n * stored as a position with a label rather than as a range of text, and it survives a reflow of the\n * edition unchanged.\n */",
   ]],
+  ["src/client/features/reading/reader/PageRegionCapture.tsx", [
+    "/**\n * The drag-a-rectangle layer over a fixed-layout page.\n *\n * Pointer drag is the quick way. The same rectangle can also be placed, moved (arrows), resized\n * (Alt+arrows) and confirmed (Enter) from the keyboard, because capturing part of a scanned page or a\n * comic panel is a real path into a note, and a pointer-only layer would put it out of reach for\n * keyboard and switch users.\n */",
+    "// Seed a rectangle in the middle of the page and take focus, so the layer can be operated before any drag.",
+  ]],
   ["src/client/features/reading/reader/PageStatus.tsx", [
     "/**\n * Where the reader is, and a way to name somewhere else.\n *\n * The number is a page and a percentage at once because the two answer different questions: the page is\n * what the reader can see, the percentage is what they can compare against the whole book. The jump box\n * takes either, or a chapter number, which is what a reader holding a paper copy of the same book types.\n */",
     "/** The reader's own pace turned into a guess; null until there is enough of a history to guess from. */",
+  ]],
+  ["src/client/features/reading/reader/ReaderBottomBar.tsx", [
+    "/**\n * The reader's lower chrome: page turn controls, the scrubber's neighbours, and the quiet overlays\n * that report progress (dimming, remote download, the bottom progress rail).\n */",
+    "/* A book this device never held arrives over the wire; the shelf's bar is not on this screen, so\n          the page says so itself rather than showing a spinner with no reason. */",
+  ]],
+  ["src/client/features/reading/reader/ReaderOverlayLayer.tsx", [
+    "/**\n * Everything that floats above the open page: the side panel, the selection toolbar, the lookup card,\n * the comment card and the More menu. Kept apart from the reading surface itself so the page layout\n * and pagination code stay focused on text.\n */",
   ]],
   ["src/client/features/reading/reader/ReaderPanel.tsx", [
     "/**\n * A reader panel: the contents, the search box, the settings.\n *\n * It is deliberately *not* the app's `Drawer`. A drawer is modal — it locks the page behind it and takes\n * the focus — and both of those are wrong here: a reader adjusting type size has to see the page change,\n * and a reader picking a chapter out of the contents wants to preview the jump. So this is a floating\n * card over the page, closable by Escape, the backdrop or its own button, and nothing else.\n */",
@@ -15032,10 +15125,13 @@ const allowed = new Map([
     "// theirs from these variables — so re-declaring them here is what lets a slider or a switch",
     "// keep its normal styling on a night page instead of going dark-on-dark.",
   ]],
+  ["src/client/features/reading/reader/ReaderTopBar.tsx", [
+    "/**\n * The reader's top bar.\n *\n * Thin and floating over the page: a back way out, the title, and the actions a reader takes while\n * reading. On a narrow screen the secondary tools move into the More menu so the title keeps its room.\n */",
+    "/** Null for flowing books; the fixed-layout zoom percentage otherwise. */",
+    "/** The scrubber a reader drags across the bottom of the page; the ref lives with the view that owns it. */",
+  ]],
   ["src/client/features/reading/reader/ReaderView.tsx", [
     "/**\n * One open book.\n *\n * The chrome is deliberately thin and paired: a bar above the page for the actions a reader takes\n * while reading, a bar below for where they are. Both float over the page rather than reserving a row,\n * because reserving one would re-paginate the book every time they appear — which reads as the text\n * jumping under the reader's finger.\n */",
-    "// No dependency list on purpose: the handler reads the current panel, selection and book each",
-    "// time, and a stale one would turn a page in a chapter the reader has already left.",
     "/**\n   * A `?p=` in the address wins over the saved position, because the reader followed a link that named\n   * a place. It is read once and then removed: a reload of the address should resume the book rather\n   * than teleport back to a link the reader has already acted on.\n   */",
     "// A fixed-layout book reports its own failures from inside its stage; the package handle has",
     "// nothing useful to say about a file it was never asked to open.",
@@ -15046,13 +15142,8 @@ const allowed = new Map([
     "// where the progress readout lands — a slider that reported somewhere else would fight the finger.",
     "/**\n   * \"How much longer\" is answered from the reader's own pace rather than a words-per-minute constant:\n   * the time already spent on this book divided by how far through it they are. A first-time reader\n   * with no elapsed time gets nothing, because a guess from page count would be a made-up number.\n   */",
     "/**\n   * The slider follows the book, but not while the reader is holding it: a page turn that lands\n   * somewhere else mid-drag would yank the handle out from under the finger.\n   */",
-    "/**\n   * Keys the reader can use without looking for a button.\n   *\n   * Dispatched from the same table the shortcut sheet renders, and it bows out when the keystroke\n   * started in a control that consumes Space or Escape — the rule the command palette follows.\n   */",
     "/**\n   * Walking the reader's own marks.\n   *\n   * The list is ordered by chapter then offset rather than by when each was made, because a reader\n   * pressing J wants the next passage further into the book, not the next one they happened to mark.\n   * A step is taken from the mark the reader is standing on rather than from the top of the page: two\n   * marks can share a page, and a key that stops moving is a key they will call broken. The cursor is\n   * dropped the moment the page under it changes, which is the reader having moved on their own.\n   */",
     "/** The step whose page has not been reported yet, which also answers for a step that stayed on it. */",
-    "// A field owns its keystrokes. The exception is Escape while something is open over the page:",
-    "// that is the reader saying \"get me out of here\", and without it the search box would be a trap.",
-    "// With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.",
-    "/* A book this device never held arrives over the wire; the shelf's bar is not on this screen, so\n          the page says so itself rather than showing a spinner with no reason. */",
     "// A card pinned to a word that has just moved off the page is a card about nothing.",
     "// Unreachable rejection, not a swallowed one: `exitFullscreen()` refuses only when the document is",
     "// not fullscreen, which the line above has just established it is. The reader's own request — the",
@@ -15071,6 +15162,8 @@ const allowed = new Map([
   ["src/client/features/reading/reader/SelectionToolbar.tsx", [
     "/**\n * The bar that follows a selection.\n *\n * It is placed by measuring the selection's own rectangle and clamping it into the viewport, because a\n * bar that lands off-screen at the top of a page — or over the reader's thumb on a phone — is worse than\n * no bar. The first action is the reader's usual colour, so the common case is one tap.\n */",
     "/** The colours that did not fit the bar. They are one tap away, not hidden behind a second gesture. */",
+    "// The overflow menu must not offer the colour the bar already leads with: with a red or purple",
+    "// default the same swatch would appear twice under the same accessible name.",
   ]],
   ["src/client/features/reading/reader/ShortcutsPanel.tsx", [
     "/**\n * The shortcut sheet.\n *\n * Everything the reader can do without looking for a button, in one place, listed from the same table\n * the key handler reads — so a shortcut cannot be added to one and forgotten in the other.\n */",
@@ -15084,10 +15177,13 @@ const allowed = new Map([
     "// The nav and NCX walkers descend to whatever depth the book nests, so TOC levels have",
     "// no ceiling to clamp to; the `min-w-0` label absorbs the indent the way every other",
     "// tree row in the app does.",
+    "// An EPUB's entries resolve against the open package (fragments and all); a PDF or comic has no",
+    "// package to ask, so its outline — imported into `book.toc` as fixed page positions — is the contents.",
   ]],
   ["src/client/features/reading/reader/reader-view-helpers.ts", [
     "/** What the narrow bar's single menu holds: the same actions, one tap deeper. */",
     "/** A title that fits the bar without hiding the controls that share it. */",
+    "/** The narrow bar's single menu: the same actions the wide bar shows as buttons, one tap deeper. */",
   ]],
   ["src/client/features/reading/reader/reader-view-hooks.ts", [
     "/** Once per session: the migration is news, not a modal that follows the reader around. */",
@@ -15100,10 +15196,24 @@ const allowed = new Map([
     "/** Panel toggles need to know which panel they are reopening. */",
     "/** The keys that must keep working while a panel has focus, because they close it. */",
     "/**\n * Whether a keystroke still reaches the handler while a panel is open.\n *\n * A panel keeps its own keys, because the reader who opened the contents with T expects T to close it;\n * the others are held back so a letter typed into the panel's own field does not turn the page behind\n * it. Escape and the sheet answer to everything, since they are how the reader gets out.\n */",
+    "/** Keys that activate, scroll or move focus inside a focused control rather than turning the page. */",
+    "/**\n * Whether the focused element — not the reader's page — is the one answering this keystroke.\n *\n * A text field owns every key. A button, link or other interactive control owns the keys that are how a\n * keyboard user presses it or moves within it (Space, Enter, Home/End, PgUp/PgDn and arrows): a reader\n * tabbed onto the back button and pressing Space means \"go back\", not \"next page\". Letters are left to\n * the reader, so switching a panel with T still works while a button has focus.\n */",
   ]],
   ["src/client/features/reading/reader/use-auto-reading-note.ts", [
     "/** Long enough for a comment edit to settle, short enough to feel like part of the same action. */",
     "/**\n * Keep the book's generated note in step with its highlights.\n *\n * The first change creates and links the note; later changes rewrite its generated section. The store is\n * read when the debounce fires so a burst of edits writes the latest marks, not the render that queued\n * them. Changing books or turning the setting off cancels work that has not started.\n */",
+  ]],
+  ["src/client/features/reading/reader/use-book-indexing.ts", [
+    "/**\n * Building a search index for the open book, with one job at a time and a way to cancel it.\n */",
+  ]],
+  ["src/client/features/reading/reader/use-reader-shortcuts.ts", [
+    "/**\n * The reader's keyboard shortcuts.\n *\n * Dispatched from the same table the shortcut sheet renders, and it bows out when the keystroke started\n * in a control that consumes Space or Escape — the rule the command palette follows. The handler reads\n * the current panel, selection and book on every render, but the window listener is bound once: the ref\n * carries the latest handler to the stable listener.\n */",
+    "/** True when something floats over the page that Escape should close. */",
+    "// Another handler already acted on this keystroke — respecting that is how a widget inside the",
+    "// reader (a menu, a dialog's own shortcuts) keeps its keys.",
+    "// A field owns its keystrokes. The exception is Escape while something is open over the page:",
+    "// that is the reader saying \"get me out of here\", and without it the search box would be a trap.",
+    "// With nothing open, Escape belongs to the field itself — the page-number box uses it to cancel.",
   ]],
   ["src/client/features/reading/reader/useEpubHandle.ts", [
     "/**\n * Opening one book.\n *\n * Parsing an archive's directory and its package document costs tens of milliseconds on a large book,\n * which is long enough to feel like a hang when a reader goes back to the shelf and returns. So the\n * parsed archive is kept for the session — the blob URLs a chapter mints are not, because those belong\n * to a mounted view and would leak the moment the reader closed the book.\n */",
@@ -15112,6 +15222,11 @@ const allowed = new Map([
     "// every picture of every book this tab has opened alive until the tab closes.",
     "/** The selector a chapter's own stylesheet is confined to. */",
     "/** Forget a cached archive, which is what a deleted book needs so its bytes can be collected. */",
+    "/** How many parsed archives the session keeps. Parsing is tens of milliseconds, memory is megabytes. */",
+    "/**\n * The cache key for a parsed archive.\n *\n * A book's id is derived from its file name and size, so two accounts on the same browser can hold\n * different books under the same id. The account is part of the key so one reader's parsed bytes can\n * never answer another reader's open.\n */",
+    "// Map keeps insertion order, so re-inserting a hit makes the oldest key the least recently used.",
+    "// A failed open must not stay cached, or every retry of the same book gets the same rejection.",
+    "/** Forget every cached archive — when the account changes or the reading app goes away. */",
   ]],
   ["src/client/features/reading/reader/usePointerPaging.ts", [
     "/**\n * Turning a page with a thumb.\n *\n * A reader on a phone expects to tap the right edge to go forward and to swipe, because that is what\n * every book app they have used does; the arrows in the bar are the fallback, not the gesture. So this\n * hook owns the two and stays out of everything else: a drag that was really a selection, a tap that\n * landed on a link or a mark, and a second finger coming down mid-gesture all end with the reader's\n * intent intact and no page turned.\n *\n * Mouse pointers are deliberately ignored. A click on a page with a mouse usually means \"put my caret\n * here\" or \"clear this selection\", and turning the page under it reads as the app misbehaving.\n */",
@@ -15164,9 +15279,12 @@ const allowed = new Map([
     "/** Store writer exposed to reading library action factories. */",
     "/** Store reader exposed to reading library action factories. */",
     "/** Shared write helpers passed into reading library domain factories. */",
+    "/** Persist locally now but only push stats to the cloud on the slow stats cadence. */",
   ]],
   ["src/client/features/reading/store/library-actions-entry.ts", [
     "/** Build one domain slice of the reading library store. */",
+    "// Reading time ticks every 15 seconds; each tick still lands on disk at once, but the cloud copy",
+    "// only follows on its own slow timer — a full-shelf PUT per tick was 240 PUTs an hour.",
   ]],
   ["src/client/features/reading/store/library-actions-group.ts", [
     "/** Build one domain slice of the reading library store. */",
@@ -15219,6 +15337,14 @@ const allowed = new Map([
     "// waits for this exchange so an offline empty shelf can never erase a populated cloud shelf.",
     "// The row and bytes still go away server-side when the request succeeds, but the tombstone above",
     "// is the durable deletion signal: a failed or offline DELETE cannot let an older pull revive it.",
+    "/** The shelf as the server wants it: everything the cloud copy holds and nothing that stays local. */",
+    "/** Fingerprint of the last shelf that reached the server; a matching shelf is not sent again. */",
+    "/** Epoch of an account that was written to while its push was on the wire. */",
+    "/** Reading time is synced on its own slower cadence than a highlight or a note. */",
+    "// Coming back to the tab is frequent; pulling the whole shelf each time is not free, so a pull",
+    "// only follows when the last one is older than the interval.",
+    "// Something was written while this push is on the wire: the push re-runs once it lands so the",
+    "// new state is not left waiting for the next debounce.",
   ]],
   ["src/client/features/reading/store/reader-settings.ts", [
     "/**\n * How the reader wants its page to look and behave.\n *\n * These are device settings rather than account settings: type size and column count belong to the\n * screen a reader is holding, not to the person, and a phone should not inherit a desktop's 2-column\n * spread. The one thing that does travel is what the reader writes — highlights and the reading note —\n * and that lives in the library store.\n *\n * Imported font files are the exception to the localStorage rule. A face is megabytes of binary, so\n * it goes to IndexedDB and comes back as a `data:` URL, which is what this app's content policy lets a\n * page load a font from (`blob:` is not in `font-src`).\n */",
@@ -15250,12 +15376,17 @@ const allowed = new Map([
     "// it, so the reader's choice is applied whatever this write answers; a failure leaves bytes in the",
     "// cache under a key the font list no longer names.",
     "/** Allow HTTP(S) images embedded by a book; off by default so reading cannot be tracked. */",
+    "// The remote value has to land in the same record `readStored()` reads on the next launch, with",
+    "// the remote timestamp kept as the sync watermark — otherwise a reload restores the old local",
+    "// record and its newer watermark makes the store refuse the remote copy forever.",
   ]],
   ["src/client/features/reading/sync-merge.ts", [
     "/** Everything the shelf syncs except the book bytes themselves. */",
     "/** Remove one live/deleted conflict without mutating the persisted snapshot. */",
-    "/** The PUT route takes one timestamp per entity rather than one timestamp per tombstone. */",
     "/**\n * Merge a server shelf into the device's shelf.\n *\n * The server is a merge of snapshots, not a authoritative replacement: omitted rows stay on the device,\n * a live row wins only with a newer version, and a tombstone loses to a newer local row. A deleted book\n * owns its children, so its tombstone also clears those rows and removes it from every group.\n */",
+    "/**\n * The PUT route takes one timestamp per tombstone, plus the legacy per-entity summary.\n *\n * `updatedAt` is the newest deletion in the entity (what the previous wire format carried for all ids);\n * `items` keeps each id's own time so an old deletion is never re-stamped as new when a later one on the\n * same entity is pushed. `ids` stays as the plain id list older servers read.\n */",
+    "/**\n * A cheap summary of everything a push would send, used to skip a push that would change nothing.\n *\n * Every field a push carries contributes its id, version and user-visible payload; list order does not\n * matter (parts are sorted), so a map rebuilt in a different order is not mistaken for a change.\n */",
+    "/**\n * Forget tombstones that are older than the retention window relative to the newest thing in the shelf.\n *\n * Tombstones exist only to beat a stale copy still held offline; past the window no device is expected\n * to carry the deleted row, and keeping them forever makes every push and every pull grow. The window is\n * measured from the shelf's own newest timestamp rather than the wall clock, so a device whose clock is\n * behind prunes nothing.\n */",
   ]],
   ["src/client/features/reading/themes.ts", [
     "/**\n * The reading surface's palettes.\n *\n * A book page is the one place in this app where the reader chooses the colours rather than the\n * deployment, so the themes are their own layer: they paint the page, not the chrome around it. Each\n * one carries the pair the page actually needs (paper and ink) plus the two tints that follow from\n * them, and `auto` hands the decision back to the app's own theme.\n *\n * Every entry is checked for contrast by `tests/reading-theme-contrast.test.ts`, because a warm-paper\n * theme that quietly drops to 3.1:1 is the kind of regression nobody notices until they read a whole\n * chapter with a headache.\n */",
@@ -15284,6 +15415,7 @@ const allowed = new Map([
     "/** Last local or remote change to this shelf row; older snapshots must not replace it. */",
     "/** Older local imports may exceed the cloud limit; they remain readable but are never uploaded. */",
     "/** Per-book link versions, so unlinking and relinking participate in the same merge as other rows. */",
+    "/**\n   * Prose length of each unit, used to weight progress when chapters differ in size. Older imports\n   * have none, in which case every unit counts equally.\n   */",
   ]],
   ["src/client/features/reading/vocabulary.ts", [
     "/**\n * The vocabulary note.\n *\n * One note per account holds every word a reader looked up, newest section last, each with the sentence\n * it came from and a link back into the book. A list of words with no context is a list nobody reviews,\n * which is why the entry carries the sentence and the position rather than just the translation.\n */",
@@ -15537,6 +15669,12 @@ const allowed = new Map([
     "/**\n * Handing the article to the browser's print dialogue, which is where a PDF comes from.\n *\n * The reference reader runs inside Electron and calls `printToPDF`. This app runs in a browser, and\n * a browser's own \"Save as PDF\" is the same facility asked for a different way — so what the app has\n * to contribute is the *paper*: the reading pane alone, at full width, on white, with the whole\n * article in flow rather than clipped to a scroll box. Those rules live in `rss.css` under\n * `@media print`, keyed off the class set here.\n *\n * The class is removed on `afterprint` and again on a timer, because a browser that never fires the\n * event would otherwise leave the app printing chrome-less for the rest of the session.\n */",
     "/** Backstop for the browser that never fires `afterprint`, which would otherwise leave the app printing chrome-less. */",
   ]],
+  ["src/client/features/rss/reader-ai-run.test.ts", [
+    "/**\n * An answer in flight belongs to the article, not to the scroll position.\n *\n * The reader stores its scroll position once per animation frame, and the effect that resets the\n * pane when the article changes used to depend on that stored position. Scrolling therefore\n * cancelled the model call, dropped the answer pane and undid \"show images\" — on every frame.\n * These tests drive the rendered reader through a scroll while an answer is pending, through\n * stopping the answer, and through leaving the article.\n */",
+    "/** A model call that stays pending until the test settles it, and rejects like a real abort. */",
+    "/** Press the toolbar's summarise button and let the bootstrap microtask run. */",
+    "// Images start hidden by the setting; the reader asks for them on this article.",
+  ]],
   ["src/client/features/rss/reader-surface.test.ts", [
     "/**\n * Two things the reader pane must do that only the rendered pane can say.\n *\n * The first is the attribution line a bridged WeChat article carries: `remoteContentKey` is tested\n * as a pure function, and the branch that uses it is JSX — an expression that never renders is\n * exactly as invisible as one that was never written.\n *\n * The second is an article that left the channel it was opened from. The list is a filter, so\n * marking the only unread item read takes its own row away; the page the reader is looking at must\n * not go blank with it.\n */",
     "// The reader cleared its cache for this feed: the remembered article is gone, and the pane has",
@@ -15742,6 +15880,13 @@ const allowed = new Map([
     "// One label for where the reader is, shown beside the one app title rather than as a second title",
     "// inside the rail. It follows the same query the list does.",
     "// A blocked storage area only costs the preference, not the toggle.",
+    "// The address has already moved (back/forward or a pasted link) while the reader chose to stay",
+    "// on the open snippet; put the address back so a refresh does not lose the selection.",
+    "// Leave the shortcut to the browser while the reader is typing in a field, where Ctrl/Cmd+K",
+    "// is the address bar and stealing it would swallow a keystroke mid-edit.",
+  ]],
+  ["src/client/features/scriptshub/SnippetEditorFeedback.tsx", [
+    "/** Set once the reader picks a language by hand, which then outranks the file-name extension. */",
   ]],
   ["src/client/features/scriptshub/api.ts", [
     "/**\n * The ScriptsHub API client.\n *\n * A thin mapping over `request`, one function per route, so the screens never assemble a URL or a\n * query by hand. The mutation functions return the row the server wrote rather than a bare `ok`,\n * which is what lets an editor replace its detail without a second read.\n */",
@@ -15751,14 +15896,21 @@ const allowed = new Map([
   ]],
   ["src/client/features/scriptshub/code-image.ts", [
     "/**\n * A snippet as a shareable picture.\n *\n * The card is drawn on a canvas rather than a DOM screenshot so it needs no layout pass, works on a\n * phone, and follows the reader's current theme tokens. Only the first 48 lines are drawn; the card\n * says how many were left rather than pretending the picture is the file.\n */",
+    "// Firefox and Safari can cancel a download whose blob URL is revoked in the same task.",
   ]],
   ["src/client/features/scriptshub/import-dialog.tsx", [
     "/**\n * Importing a snippet library from another tool.\n *\n * The parsers are shared with the tests and run before anything is sent: a file that cannot be read\n * is refused here, with the reason, rather than becoming a partial import the server has to unwind.\n * The conflict policy is asked before the button is pressed because \"overwrite\" is destructive and\n * the reader is choosing it for every duplicate at once.\n */",
+    "// The server refuses bodies over 8 MB; checking here keeps an oversized file from being read",
+    "// into memory whole before that refusal arrives.",
+    "// Clearing the value lets the same file be chosen again after a failed read.",
   ]],
   ["src/client/features/scriptshub/language-icon.tsx", [
     "/**\n * One language glyph, drawn inline.\n *\n * The shape and colour are data about a language rather than theme tokens: a Python file keeps its\n * blue-and-yellow mark in either theme, exactly as the extension it wears does. No bitmap or icon\n * font is shipped, so there is no licence to carry and no extra request when a list of forty files\n * draws forty of these.\n */",
     "/** Two brand colours, drawn as the plate and the glyph. */",
     "/** The letters a compact square mark carries, when it is not a drawn shape. */",
+  ]],
+  ["src/client/features/scriptshub/publications-page.tsx", [
+    "/**\n * The all-publications screen: every distribution across snippets in one list.\n *\n * Each row shows where the file is served, its visibility and live state, and the one action a\n * reader most often needs — copy the URL, pause/resume, open the page, or unpublish. Tokens are\n * only available from this session's memory; a token-gated row without one says so instead of\n * silently copying an address that cannot be downloaded.\n */",
   ]],
   ["src/client/features/scriptshub/publish-panel.tsx", [
     "/**\n * The distribution cards beside a snippet.\n *\n * A publication belongs to one file: two files in the same snippet can sit at two unrelated paths,\n * with their own tokens, pauses and expiries. The card lists every file, says which are serving,\n * and opens one editor per file so a reader never has to guess which file a path belongs to.\n */",
@@ -15774,6 +15926,8 @@ const allowed = new Map([
     "// The view lives for the component's lifetime; everything that changes is a compartment below.",
     "// The new file's text is dispatched in the effect below; restoring after that dispatch has laid",
     "// the document out is what keeps a tab's own scroll position rather than the top of the new one.",
+    "// A failed chunk must not poison the cache: the next retry gets a fresh import.",
+    "// `attempt` re-runs the load after the reader asks to retry a failed chunk.",
   ]],
   ["src/client/features/scriptshub/sidebar-tree.tsx", [
     "// The notebook's own order: rename, the child action, then the reading actions, the colour board,",
@@ -15792,10 +15946,22 @@ const allowed = new Map([
     "/**\n * One snippet's editor.\n *\n * The draft is local until Save: every file tab, the description, the tags and the folder are edited\n * here and written together, so a version is a version of the whole snippet rather than of whichever\n * text box happened to be focused. The right column holds the facts that are not code — source,\n * notes, publication, assets and history — and it is the same column on a phone, below the editor.\n */",
     "// A row's \"version history\" or \"publication\" menu item selects the snippet and asks the editor to",
     "// open that surface; it is handled once and then cleared so a later selection starts on the code.",
+    "/** `afterDelete` skips the unsaved-draft prompt because the confirm already discarded the snippet. */",
+    "// A language the reader picked explicitly wins over the extension; otherwise a recognised",
+    "// extension supplies the language and an unknown one keeps the dialog's current choice.",
   ]],
   ["src/client/features/scriptshub/snippet-list-rows.tsx", [
     "// A title is part of a version, so the rename goes through the same save the editor uses:",
     "// otherwise restoring the latest content would quietly bring the old title back with it.",
+    "// Right-clicking opens the menu for this row without silently changing the bulk selection.",
+  ]],
+  ["src/client/features/scriptshub/snippet-list-support.ts", [
+    "// A same-task revoke can cancel the download in Firefox and Safari.",
+    "/** The public address of a publication, carrying its access token when this session still holds it. */",
+    "/** A token-gated publication cannot be copied correctly without plaintext token still in memory. */",
+    "/** Enabled and not past its expiry: the only state that counts as live in badges and dots. */",
+    "/** Local calendar date (`YYYY-MM-DD`) for a timestamp, matching what `<input type=\"date\">` shows. */",
+    "/** Local end of the chosen day, so an expiry shown as 12-22 stays valid through 12-22 locally. */",
   ]],
   ["src/client/features/scriptshub/snippet-list.tsx", [
     "/**\n * The snippet list between the rail and the editor.\n *\n * Every row carries what a reader decides with: the language, a line of the code itself, its tags,\n * how much there is and when it last moved. Search settles after a pause because every keystroke is\n * a server query; the density switch is the list's own, kept per device. The row menu is the same\n * `Menu` the notebook uses, so arrows, Enter, Esc and Shift+F10 behave identically.\n */",
@@ -15811,8 +15977,7 @@ const allowed = new Map([
     "/**\n   * A duplicate is a new snippet, not a second pointer at the same files: the copy gets its own id\n   * and its own history, and the original keeps its publications. Its publication paths are not\n   * copied — two rows cannot own the same path.\n   */",
     "/**\n * Keep the sidebar's counters in step with a change the list already made.\n *\n * Every mutation ends with a fresh overview, but that read is a round trip; a move that leaves the\n * folder's badge one beat behind reads as \"it did not work\". Shifting the counts here makes the\n * first paint after the click correct, and `refreshOverview` then confirms them against D1. The\n * arithmetic is only for folders and tags that already exist — a stale count is better than a\n * created row the server has not returned yet.\n */",
     "/** Apply the field a patch will change to the list row and the open detail, so the click lands now. */",
-    "// Sequential inserts: each call shifts the rows after its slot, so sending them at once would",
-    "// race for the same positions. A handful of siblings costs a handful of writes.",
+    "/** Plaintext access tokens returned by this session; the server only ever shows them once. */",
   ]],
   ["src/client/features/scriptshub/tag-color-menu.tsx", [
     "/**\n * The tag colour board, the same one the notebook paints for tags and folders.\n *\n * The presets are `ORGANIZER_COLORS` — the ramp folders, note tags and QuickAdd already share — so a\n * reader who picked \"red\" in one module sees the same red here. The first sixteen are the deep tones\n * the app shipped with and the last eight are the same hues one step brighter; the grid draws them in\n * that order rather than inventing a second palette. The last row keeps the custom wheel and hex\n * field, guarded against a colour that would disappear into the panel behind it.\n */",
@@ -15829,6 +15994,10 @@ const allowed = new Map([
   ]],
   ["src/client/features/scriptshub/tag-pill.tsx", [
     "/**\n * Tag chips for a snippet row.\n *\n * The chip's colour is the tag's own when it has one, otherwise a hash of its name into the app's\n * existing colour tokens. The text stays on the theme's secondary token so the label clears AA in\n * both themes; only the frame and the dot carry the hue. Overflow folds into `+N`, whose menu lists\n * every tag so none becomes unreachable.\n */",
+  ]],
+  ["src/client/features/scriptshub/use-snippet-draft-sync.ts", [
+    "// The store publishes the saved detail before the editor's save handler has cleared `dirty`.",
+    "// While a save is in flight that revision bump is our own write, not a conflicting remote edit.",
   ]],
   ["src/client/features/settings/AppearanceSettings.tsx", [
     "/**\n * The sidebar calendar's own switches, kept in Appearance because every one of them changes what the\n * heat grid paints and nothing else. They live in local storage beside the year-grid column count,\n * so a reader's almanac preference travels with the device they read it on.\n */",
@@ -20931,10 +21100,24 @@ const allowed = new Map([
     "/* Active Sub-view */",
     "/* Global Modals */",
     "/**\n * One chunk per view, because only one view is on screen.\n *\n * All ten used to be static imports, so opening the studio also parsed the four preset families, the\n * ColorHunt data, the two traditional-colour dictionaries and the image quantizer — 80 KB of source that\n * the first screen never touches. The studio stays eager because it is where the tool opens; a lazy studio\n * would show a spinner instead of a colour wheel.\n */",
+    "// The export dialog carries eleven format builders; it loads on first open instead of with the studio.",
+    "/**\n * Exhaustiveness guard for the view switch: adding a `ColorNavView` without a case fails the type check,\n * and an impossible runtime value fails loudly instead of silently showing the studio.\n */",
+    "// Settings drive every view, so they load with the app. The saved collection belongs to the favourites",
+    "// panel: it asks for it when the panel opens, so mounting the app no longer reads three lists nobody",
+    "// is looking at yet.",
+  ]],
+  ["src/client/features/tools/color/ai-actions.test.ts", [
+    "/**\n * The views hand AI and upload work to the store; the store owns the busy flag and the toast so no panel\n * calls the API directly.\n */",
+  ]],
+  ["src/client/features/tools/color/ai-poster-modal.test.tsx", [
+    "/**\n * The poster dialog draws a 1080x1440 bitmap and only then enables its two buttons.\n *\n * The image load had no `onerror`, so a picture the browser could not decode left the spinner running and\n * both buttons disabled forever. The effect also listed the colour arrays themselves, which the parent\n * rebuilds on every render — every unrelated parent render re-decoded the image and repainted the canvas.\n */",
+    "// A new array with the same contents is what a parent re-render hands over; it must not repaint.",
+  ]],
+  ["src/client/features/tools/color/api-error-status.test.ts", [
+    "/**\n * A failed request keeps its HTTP status so callers can react to what went wrong, not just that it did.\n */",
   ]],
   ["src/client/features/tools/color/api.ts", [
     "/**\n * Color Assistant Client REST API\n */",
-    "// Ignored",
     "// Settings",
     "// Favorites",
     "// Palettes (Multi-color palette sets)",
@@ -20942,9 +21125,16 @@ const allowed = new Map([
     "// AI",
     "// Assets (R2)",
     "/**\n   * Save the order the reader put the collection in, as the whole list of ids from first to last.\n   *\n   * One request rather than one per moved row: two writes for a swap would land in whatever order the\n   * network chose, and the list would end up sorted by arrival instead of by the reader's drag.\n   */",
+    "// Best effort: a non-JSON error body (gateway HTML, empty response) keeps the HTTP status message above.",
+    "// The status travels with the error so callers can tell \"already saved\" (409) from a real failure.",
+    "// A 200 with `ok: false` is still a failure; the old code handed the envelope back as if it were data.",
+    "// DELETE endpoints answer `{ ok: true, message }` without a data field; callers type them accordingly.",
   ]],
   ["src/client/features/tools/color/backup-store.test.ts", [
     "/**\n * Restoring is not a delete in reverse.\n *\n * The same file may be handed back twice — a reader restoring onto a half-finished restore — so the rows\n * that are already there have to be counted as skipped rather than as an error, and the panel has to end up\n * showing what the server holds rather than what the file claimed.\n */",
+  ]],
+  ["src/client/features/tools/color/clipboard-copy.test.tsx", [
+    "/**\n * Copy buttons must report what the clipboard actually did.\n *\n * The preset copy button used to fire `navigator.clipboard.writeText` without waiting for it and toast\n * success on the same tick, so a refused write looked like a copy.\n */",
   ]],
   ["src/client/features/tools/color/collection-edit.test.tsx", [
     "/**\n * A saved colour is not write-once.\n *\n * The name, tags, note and order columns were in the table from the first migration, the update endpoints\n * were written, and nothing in the interface could reach any of them — so a colour saved from a swatch was\n * stuck with the label that button happened to send, in creation order, forever.\n */",
@@ -20967,6 +21157,9 @@ const allowed = new Map([
     "// a nameless stop on the tab ring is a trap. The import-backup button beside it is the control.",
     "// Single click must only open the question.",
     "/** The short lines a panel offers when it has nothing to show — not the whole body text. */",
+  ]],
+  ["src/client/features/tools/color/color-app-fetch.test.tsx", [
+    "/**\n * Opening the colour assistant on the favourites tab should read each list once, not once per mount layer.\n */",
   ]],
   ["src/client/features/tools/color/color-studio.test.tsx", [
     "// Reset Zustand store state to defaults",
@@ -21004,6 +21197,9 @@ const allowed = new Map([
     "// Label under swatch: Poetic name",
     "// Label under swatch: HEX",
     "// 5. Footer Watermark",
+    "// The parent hands over fresh arrays on every render; the poster only needs to redraw when the colours,",
+    "// the names beside them or the title actually change.",
+    "// Without this the spinner never stopped and both buttons stayed disabled forever.",
   ]],
   ["src/client/features/tools/color/components/ColorHuntCard.tsx", [
     "// Classic Color Hunt vertical proportions",
@@ -21021,10 +21217,13 @@ const allowed = new Map([
     "// 0-100",
     "// 0-100, default 50",
     "// Draw the circular color disk on canvas",
-    "// Ignored if capture already lost",
     "// Accessible keyboard navigation",
     "// Thumb position",
     "/* Thumb handle */",
+    "// One paint per frame: dragging the lightness slider changes it once per step, and the field only",
+    "// needs the value that is current when the browser actually draws.",
+    "// Best effort: the pointer capture may already be gone (pointer cancelled or released off-element).",
+    "/* This is a two-dimensional control; the single slider value tracks hue and the hint names the\n          vertical axis so screen readers announce both axes. */",
   ]],
   ["src/client/features/tools/color/components/GradientBarController.tsx", [
     "/* Interactive track with stop markers */",
@@ -21048,10 +21247,28 @@ const allowed = new Map([
   ["src/client/features/tools/color/components/SwatchActions.tsx", [
     "/**\n * The small controls that sit on top of a color swatch.\n *\n * Every swatch surface used to write this markup itself, and the copies disagreed in ways only a pointer\n * could find: the harmony strip's overlay covered the whole swatch and answered the click with nothing, so\n * the swatch's own \"use this color\" button never fired; the UI palette grid lost its top strip the same\n * way; and because `group-hover` compiles inside `@media (hover: hover)`, a touch reader never saw the\n * controls at all. The wrapper therefore stays transparent to pointers and only the buttons answer, and\n * visibility is driven by hover, focus and a no-hover media query instead of hover alone.\n */",
   ]],
+  ["src/client/features/tools/color/components/SwatchOverlay.tsx", [
+    "/**\n * The dimmed layer that covers a colour swatch and reveals its action on hover or focus.\n *\n * Four swatch surfaces used to write `bg-black/60` and `text-white` themselves. The colours now come from\n * the shared scrim tokens (`--scrim-strong` / `--on-scrim`) so this overlay follows both themes like every\n * other modal or overlay in the app.\n */",
+  ]],
   ["src/client/features/tools/color/components/TraditionalColorCard.tsx", [
     "/* Color Top Banner */",
     "/* Info Section */",
     "/**\n * The plate a solar-term chip sits on, chosen against the ink the swatch earned.\n *\n * A 10% black veil left the 10px label at 3.86–4.11:1 on the mid-tone traditional colours (measured in\n * Chromium over the whole 634-colour set), which is under the floor `AGENTS.md` rule 13 sets. An\n * almost-opaque plate of the ink's own family clears 4.5 whatever is painted underneath: black on 86% white\n * is 15.2:1 against the worst substrate, white on 62% black is 6.3:1.\n */",
+  ]],
+  ["src/client/features/tools/color/components/favorites/FavoritesColorsTab.tsx", [
+    "/** The saved single colors tab: swatches with edit, reorder, copy, delete and \"use as seed\". */",
+    "// A favorite is the only copy: there is no trash and no export, so deletion asks first.",
+  ]],
+  ["src/client/features/tools/color/components/favorites/FavoritesHistoryTab.tsx", [
+    "/** The recent colors tab: quick swatches and a guarded clear action. */",
+  ]],
+  ["src/client/features/tools/color/components/favorites/FavoritesPalettesTab.tsx", [
+    "/** The saved palettes tab: swatch strips, favorite toggle, health summary, reorder, export and delete. */",
+    "/* Swatch Strip */",
+    "/* Palette details */",
+  ]],
+  ["src/client/features/tools/color/components/favorites/LoadFailed.tsx", [
+    "/**\n * A list the server refused, shown apart from a list that came back empty.\n *\n * Both used to render \"nothing saved yet\", which tells a reader on a flaky connection that their colors\n * are gone — and invites them to save the same hex a second time.\n */",
   ]],
   ["src/client/features/tools/color/components/modals/ColorBlindnessModal.tsx", [
     "/* Swatch & Simulated Hex */",
@@ -21101,6 +21318,9 @@ const allowed = new Map([
     "// The value the model is asked for stays the English keyword the prompt is written with.",
     "// The fallback row is what the studio's own export button meets: a single colour, no saved title.",
   ]],
+  ["src/client/features/tools/color/export-download.test.ts", [
+    "/**\n * A download link has to outlive the click that starts it: revoking the object URL in the same tick can\n * cancel the download before the browser has read the blob.\n */",
+  ]],
   ["src/client/features/tools/color/health-summary.test.tsx", [
     "/**\n * The findings have to be readable, not just computed.\n *\n * A scheme that blurs together for a green-blind reader is a fact about the palette the tool already knew\n * how to measure and never said — this is the line that says it, and the list behind it that names the pair.\n */",
     "// Named inside the disclosure, not in the one-line verdict: the summary stays readable on a phone.",
@@ -21129,6 +21349,10 @@ const allowed = new Map([
     "// The browser compares values: leaving the rejected name in place means a second pick of the same file",
     "// fires no change event, and the panel stays showing the picture the reader already replaced.",
   ]],
+  ["src/client/features/tools/color/lib/clipboard.ts", [
+    "/**\n * Clipboard access for the Color Assistant.\n *\n * `navigator.clipboard.writeText` rejects when the document is not focused, the permission is denied, or\n * the page is not a secure context. Callers need a plain yes/no answer so the toast can say what really\n * happened instead of claiming success over a refused write.\n */",
+    "// A refused write is a normal browser answer, not an exception worth propagating; the caller reports it.",
+  ]],
   ["src/client/features/tools/color/lib/color-format.ts", [
     "/**\n * The spaces the studio shows, in the order the panel lists them.\n *\n * The formatting used to live in the panel while `getColorSpaceValues` built the same strings again in a\n * different shape, so the value a reader copied was not the value the shared module had computed.\n */",
     "/** The item a copy action should produce for the reader's chosen default format. */",
@@ -21139,6 +21363,9 @@ const allowed = new Map([
     "/** Radius inset that keeps the disk off the canvas edge, so the border never clips a color. */",
     "/**\n * Sizes the blit.\n *\n * The backing store carries the device pixels; the drawing itself stays in CSS units under a `dpr` scale,\n * which is the only way the disk ends up filling the box the pointer math already assumes.\n */",
     "/**\n * Paints the wheel into `canvas` at the device's own resolution.\n *\n * The field is computed at CSS size and then scaled up by `drawImage`, which is the one canvas call that\n * honours the transform. Computing it at device size instead would quadruple a per-pixel HSL conversion on\n * every lightness change, and a hue field has no detail for the extra samples to resolve.\n */",
+    "/**\n * The field is computed at most at 180 px and scaled up by `drawImage`.\n *\n * A hue/saturation disk has no fine detail for extra samples to resolve, and at the default 240 px box the\n * per-pixel HSL conversion was doing almost twice the work for a picture the eye reads identically.\n */",
+    "/** Rounded lightness values the slider passes through most often; the cache is bounded to this many fields. */",
+    "/**\n * The pixel field for a size and lightness, cached by rounded lightness.\n *\n * Dragging the lightness slider walks through the same integer values again and again; a cached field\n * saves rebuilding tens of thousands of HSL conversions for a frame that differs by less than one step.\n */",
   ]],
   ["src/client/features/tools/color/lib/display-names.ts", [
     "/**\n * The reader's own words for the schemes the colour engine computes.\n *\n * The harmony families and the algorithmic palettes used to carry English names and one-line descriptions\n * inside `@shared/tools/color`, which meant a Chinese interface showed prose nobody had translated between\n * two swatches — and the same strings were written into saved palettes. Both datasets now ship a machine\n * id only, and these four lookups are the single place that maps it to copy.\n */",
@@ -21195,6 +21422,9 @@ const allowed = new Map([
     "// Adobe's swatch file is bytes: nothing here builds its text, and the dialog says what the file is.",
     "/** Every format id, in the order the dialog lists them. */",
     "/** The name a format's file gets: the slug decides the stem, the suffix keeps two formats apart. */",
+    "// GIMP reads the header line by line: a title carrying a line break would inject its own fields.",
+    "/** How long the download URL stays alive after the click; see `triggerDownload`. */",
+    "// Revoking in the same tick can cancel the download before the browser has read the blob.",
   ]],
   ["src/client/features/tools/color/lib/hex-input.ts", [
     "/**\n * Parses what a reader actually types into a hex field.\n *\n * `normalizeHex` is the module's internal normalizer and it never fails: anything it cannot read becomes\n * `#000000`. That is the right answer for a color already stored and the wrong one for a text box, where a\n * typo used to be evaluated as pure black — the contrast checker reported a mistyped value as a 21:1 pass.\n * This returns null so the caller can say \"that is not a color\" instead.\n */",
@@ -21203,6 +21433,27 @@ const allowed = new Map([
     "/**\n * Picking a colour off the screen.\n *\n * The studio's button and the command palette both need this, and only Chromium implements `EyeDropper`:\n * everywhere else the caller has to say so rather than appear to do nothing.\n */",
     "// The property can exist as `undefined` on a browser that never shipped the API, so ask for a constructor.",
     "/**\n * The colour under the cursor, or null.\n *\n * Escape rejects the promise exactly the way a missing permission would; both answers are \"no colour was\n * chosen\", so the caller shows nothing rather than an error the reader did not ask about.\n */",
+    "// Best effort: Escape or a denied permission both mean \"no colour chosen\", which is not an error.",
+  ]],
+  ["src/client/features/tools/color/lib/use-image-palette.ts", [
+    "// Pre-packaged SVG sample image for quick testing",
+    "// The quantizer samples a histogram, not every pixel, so a larger bitmap buys nothing but decode time.",
+    "// The preview is held as a data URL in component state, so the picker stops where the server's asset",
+    "// endpoint stops instead of inventing a second ceiling.",
+    "/** A refusal the panel can show: which message, and what it has to name to be useful. */",
+    "/**\n * Why a file cannot become an extraction source, or null when it can.\n *\n * `accept` is a filter the picker offers, not a check the app runs: a dragged-in file never passes through\n * it at all. Only raster formats the browser can decode without running a document are accepted — an SVG\n * from outside stays refused (the shipped sample is trusted, inline markup). The byte ceiling is what stops\n * a pathological drawing.\n */",
+    "/**\n * State and side effects behind the image palette panel: file admission, decoding, extraction, naming,\n * saving and the poster modal flag. The view only renders what this hook returns.\n */",
+    "// The decoded picture, keyed by source: the count slider used to re-decode a multi-megabyte file once",
+    "// per step, and a slow decode of an earlier image could answer after a later one.",
+    "// Which pick is the latest one: a slow decode of an earlier file must not replace a later picture.",
+    "// Constrain processing dimensions for performance",
+    "// A picture from another origin taints the canvas; the sample and every local file do not.",
+    "// Decode before swapping the preview: a file that cannot become pixels must leave the picture the",
+    "// reader was already working with in place, and say why instead of failing silently.",
+    "// The same file picked twice must re-run: without the reset the change event never fires.",
+  ]],
+  ["src/client/features/tools/color/lib/use-transient-value.ts", [
+    "/**\n * A short-lived \"just copied\" marker for buttons that swap their icon for a moment.\n *\n * The old hand-rolled `setTimeout(() => setState(null), 2000)` calls were never cleared: clicking twice\n * left the first timer running, and unmounting the view left a timer writing to a dead component. This\n * clears the pending timer on every re-flash and on unmount.\n */",
   ]],
   ["src/client/features/tools/color/modal-work.test.tsx", [
     "/**\n * What the dialogs do while nobody is looking at them.\n *\n * `ColorApp` keeps all five modals mounted for the life of the tool and each one subscribes to\n * `currentHex`, so a single step of the hue slider re-ran `generateTokenScale`, five\n * `simulateColorBlindness` calls, a WCAG evaluation and the whole export preview. The measurements are\n * fractions of a millisecond each — the point of these tests is that the work happens on open and not\n * at all while closed, which a DOM assertion cannot see because `Modal` already renders nothing.\n */",
@@ -21227,23 +21478,25 @@ const allowed = new Map([
     "// Several seeds on purpose: a color whose rounded HSL happens to survive the round trip would pass",
     "// either implementation, and the rounded one is the bug this pins.",
   ]],
+  ["src/client/features/tools/color/read-dedupe.test.ts", [
+    "/**\n * Two panels asking for the same list in the same frame should open one request, not two.\n */",
+  ]],
   ["src/client/features/tools/color/settings-view.test.tsx", [
     "// Views other than the studio arrive as their own chunk, so the panel has to be awaited.",
     "// ColorApp refetches settings on mount, so the value under test has to come from the server.",
+    "// The second edit waits for the first write instead of racing it.",
   ]],
   ["src/client/features/tools/color/store.ts", [
     "/**\n * Reactive state machine for Color Assistant (`tools/color`).\n */",
     "/**\n * Family helper for dynamic translation key resolution.\n */",
     "// Modals visibility",
     "// Actions",
-    "// Best effort",
     "// If copying hex and stripHash is enabled, remove leading #",
     "/** Which collection panel could not be read — an empty list and a failed one look the same otherwise. */",
     "/** The row whose editor is open, by id: the list stays the single source of what it says. */",
     "/** The loaded collection as a file, and that file back in. See `backupHint` for what \"loaded\" means. */",
     "// Modals controls",
     "/** How long the pointer has to rest before the color lands in the history. */",
-    "/**\n * The pending history write, held outside the store on purpose.\n *\n * A drag of the hue slider calls `setCurrentHex` once per step, and each of those used to POST a row and\n * then GET the whole list back — thirty-one steps measured twenty writes and twenty reads. Nothing in the\n * interface shows a timer, so the schedule lives in module scope rather than in render-visible state, and\n * only the last color of a burst is kept: the intermediate ones were never what the reader meant to pick.\n */",
     "// A history row is a convenience trail, not reader data: losing one must not interrupt picking",
     "// colors. The hex is released so the next change over that color retries rather than being",
     "// silently remembered as already saved.",
@@ -21251,10 +21504,25 @@ const allowed = new Map([
     "// Swallowing the reason silently showed \"nothing saved yet\" over a failed request, which reads as",
     "// the collection being gone. The panel names the failure and offers the same fetch again.",
     "// Optimistic: a reorder that waits for the server before it paints looks like the click did nothing.",
-    "// Rows arrive in small parallel batches: a whole backup is hundreds of requests, and one at a time",
-    "// would look like a frozen panel.",
-    "// The same file imported twice answers 409, which is the row already being there.",
     "// The trail is empty now, so the next color is worth recording even if it was the last one logged.",
+    "/** Busy flags for the calls that leave the browser, owned here so views only read state and dispatch. */",
+    "/** Writes arbitrary text (CSS snippets, token files) and toasts the outcome; `preview` shortens the toast. */",
+    "/** Resolves true when the server accepted the change; on failure the stored settings stay untouched. */",
+    "/** `duplicates` are rows the server already holds (409); `failed` are rows that could not be written. */",
+    "/** While a restore is running: how many rows are done out of the file's total, or null when idle. */",
+    "/** Forget the last written colour, so clearing the trail lets the same colour be recorded again. */",
+    "/** Drop the pending timer and remembered colour — used between tests and if the module reloads. */",
+    "/**\n * The pending history write, held outside the store on purpose.\n *\n * A drag of the hue slider calls `setCurrentHex` once per step, and each of those used to POST a row and\n * then GET the whole list back — thirty-one steps measured twenty writes and twenty reads. Nothing in the\n * interface shows a timer, so the schedule lives in its own queue instance rather than in render-visible\n * state, and only the last color of a burst is kept: the intermediate ones were never what the reader meant\n * to pick. Keeping the state inside a factory (instead of module-level variables) means a reload or a test\n * starts from a clean queue without reaching into the module.\n */",
+    "/** Replaces the queue between tests: a pending timer from one test must not write during the next. */",
+    "/**\n * Settings PUTs run one after another.\n *\n * Flipping two switches quickly used to send two requests in parallel; whichever answered last replaced\n * the whole settings object, so a slow first answer could undo the second edit. A promise chain keeps the\n * server order equal to the click order.\n */",
+    "/** When a row was already saved the server answers 409, which is the row already being there. */",
+    "/**\n * Backup rows are written a few at a time.\n *\n * A whole backup is up to `COLOR_BACKUP_MAX_ROWS` rows per collection, and sending them one after another\n * left the panel looking frozen for the length of hundreds of round trips. Small batches keep a handful of\n * writes in flight without opening a request per row all at once.\n */",
+    "/**\n * A read that is already on the wire is shared, not repeated.\n *\n * The app shell and the favourites panel can both ask for the same collection within a frame; the second\n * caller waits on the first request instead of opening another one. Once it settles the next call reads\n * again, so retries and refreshes still reach the server.\n */",
+    "/** Drops shared reads between tests: one that never settles in a test must not answer the next test. */",
+    "// Best effort: without the server copy the studio keeps the local defaults above and stays usable.",
+    "// Loaded on demand: the eleven export builders are only needed when a reader asks for a file.",
+    "// A failed read must not pass for an empty trail; the panel names it and offers the same fetch again.",
+    "// The reader asked for this, so a failure has to be said out loud; the rows stay where they are.",
   ]],
   ["src/client/features/tools/color/views/AiPaletteView.tsx", [
     "/* Header */",
@@ -21283,6 +21551,8 @@ const allowed = new Map([
     "/** The tabs `UiPaletteView` can open on; a stored value outside this list falls back to the first. */",
     "// The server answers the settings fetch after mount, so the form follows it until the reader touches a",
     "// control; from then on their edits win, otherwise a slow response would overwrite what they just set.",
+    "// The server is the source of truth. A refused write puts the control back where it was instead of",
+    "// leaving the form showing a value that will silently disappear on the next load.",
   ]],
   ["src/client/features/tools/color/views/ColorSpaceAlgorithmView.tsx", [
     "/* Header Banner */",
@@ -21291,7 +21561,6 @@ const allowed = new Map([
     "/* Wraps on a phone: seed chip plus two buttons measured 362px inside a 330px column at 420px. */",
   ]],
   ["src/client/features/tools/color/views/ColorStudioView.tsx", [
-    "// Slider gradients",
     "/* Studio Header Toolbar */",
     "/* Main Color Picker Card */",
     "/* Left: 360 Color Wheel */",
@@ -21306,19 +21575,15 @@ const allowed = new Map([
     "// The interface reads `--accent` from the cascade, so this writes the setting the same",
     "// way the appearance panel does and lets the derivation make it readable.",
     "/**\n * The seed color's hex box.\n *\n * It used to be re-mounted on every committed color (`key={currentHex}`), which took the caret away the\n * moment the sixth digit landed and threw away anything half-typed. The draft now lives here and only\n * follows the store while the field is not being edited, and a value that is not a color says so instead\n * of being ignored.\n */",
+    "// Slider gradients. The hue track is a fixed rainbow spectrum, not a themed surface: a design token would",
+    "// make the slider show theme colours instead of the hues it actually selects.",
   ]],
   ["src/client/features/tools/color/views/FavoritesView.tsx", [
     "/* Header */",
     "/* Tab switcher */",
-    "/* Tab 1: Colors */",
-    "/* Tab 2: Palettes */",
-    "/* Swatch Strip */",
-    "/* Palette details */",
-    "/* Tab 3: History */",
-    "/**\n * A list the server refused, shown apart from a list that came back empty.\n *\n * Both used to render \"nothing saved yet\", which tells a reader on a flaky connection that their colors\n * are gone — and invites them to save the same hex a second time.\n */",
-    "// A favorite is the only copy: there is no trash and no export, so deletion asks first.",
     "/* A favourite is the only copy of itself, so the panel has to be able to hand it over. */",
     "/* The editors are reached only from these cards, so they live with the panel that opens them. */",
+    "/** The saved collections shell: header, tab switcher, backup actions and the active tab. */",
   ]],
   ["src/client/features/tools/color/views/GradientStudioView.tsx", [
     "// Tags filter",
@@ -21330,12 +21595,10 @@ const allowed = new Map([
     "/* Preset Inspirations Gallery */",
     "/* Tag filters */",
     "/* Grid of presets */",
-    "// The pill is always `bg-black/70`, so the accent is not a safe ink for it: with a custom",
-    "// accent this read 1.9:1 in Chromium. Its siblings are white; so is this.",
+    "// The pill sits on the shared scrim token, so the accent is not a safe ink for it: with a",
+    "// custom accent this read 1.9:1 in Chromium. Its siblings use the on-scrim ink; so is this.",
   ]],
   ["src/client/features/tools/color/views/ImagePaletteView.tsx", [
-    "// Pre-packaged SVG sample image for quick testing",
-    "// Constrain processing dimensions for performance",
     "/* Hidden processing canvas */",
     "/* Header */",
     "/* Upload & Preview Layout */",
@@ -21345,15 +21608,6 @@ const allowed = new Map([
     "/* Dominant color hero card */",
     "/* Palette grid */",
     "/* Wallpaper Poster Modal */",
-    "// The quantizer samples a histogram, not every pixel, so a larger bitmap buys nothing but decode time.",
-    "// The preview is held as a data URL in component state, so the picker stops where the server's asset",
-    "// endpoint stops instead of inventing a second ceiling.",
-    "/** A refusal the panel can show: which message, and what it has to name to be useful. */",
-    "/**\n * Why a file cannot become an extraction source, or null when it can.\n *\n * `accept` is a filter the picker offers, not a check the app runs: a dragged-in file never passes through\n * it at all. An SVG stays allowed because the sample picture this panel ships is one, and a file handed to\n * `<img>` runs no scripts — the byte ceiling is what stops a pathological drawing.\n */",
-    "// The decoded picture, keyed by source: the count slider used to re-decode a multi-megabyte file once",
-    "// per step, and a slow decode of an earlier image could answer after a later one.",
-    "// A picture from another origin taints the canvas; the sample and every local file do not.",
-    "// The same file picked twice must re-run: without the reset the change event never fires.",
     "// Not `hidden`: a `display:none` input cannot open a picker in every engine, and the drop zone",
     "// above is the control the reader actually uses, so this stays out of the tab order and the tree.",
     "/* Four labelled buttons: measured 494px inside a 372px card at 420px, so they wrap. */",
@@ -34805,6 +35059,7 @@ const allowed = new Map([
     "/**\n * How far ahead \"expiring soon\" reaches.\n *\n * The list filter, the sidebar count and the dashboard badge all read this one number, because a\n * window that means seven days in one place and fourteen in another makes a share appear in a\n * category its own count says it is not in.\n */",
     "/** Days without a single open before the hub calls a public link stale (SH-70). Zero turns the report off. */",
     "/**\n   * Calendar subscription feeds one to-do account may keep live at once.\n   *\n   * Each feed is a public address that spends a D1 read per poll and holds its own credential row, so\n   * ten is already more addresses than a calendar list can stay readable with. Revoked feeds leave\n   * the count; expired ones still count until they are revoked or swept.\n   */",
+    "/**\n   * How long a deletion record is kept before both ends may forget it. It has to outlast any device\n   * that might come back online still holding the deleted row, or that device would re-upload it; a\n   * quarter of a year is the compromise between that and an ever-growing sync payload.\n   */",
   ]],
   ["src/shared/constants-editor.ts", [
     "/** Appearance, editor, preview and dragger option vocabularies. */",
@@ -36143,6 +36398,9 @@ const allowed = new Map([
     "/**\n * What to do with a title that is already in the library.\n *\n * Kept pure and shared so the import dialog can explain the policy and the store can apply it with\n * one rule; the store still asks the database for the numbered name, because only it knows which\n * suffixes are already taken.\n */",
     "/** masscode's native snippet array, including fragment names so file identity survives a round trip. */",
     "/** VS Code snippets hold one body, so each source file becomes a distinctly named snippet. */",
+    "// Exports are not held to the import ceilings: a library may hold more snippets or longer files",
+    "// than one import request is allowed to carry, and refusing to export it would strand the reader's",
+    "// own data. The parser still enforces its limits when such an export is imported back in pieces.",
   ]],
   ["src/shared/scriptshub/languages.ts", [
     "/**\n * The language catalogue a snippet can be written in.\n *\n * One row per language, and every place that has to answer \"which language is this\" — the file-name\n * extension, the picker, the icon, the `Content-Type` a published script is served with — reads the\n * same row. Splitting those answers is how a `.sh` file ends up highlighted as shell, copied as shell\n * and served as `text/plain`.\n *\n * The icon is a name rather than a component: this module is shared with the Worker, which must not\n * import React. The client maps the name to an inline SVG in its own language-icon component.\n */",
@@ -36180,6 +36438,7 @@ const allowed = new Map([
     "/** The first instant in the window, in seconds, for the event table's `at` column. */",
     "/**\n * The range arithmetic the statistics screen and its routes share.\n *\n * A range is one of three named windows, never an arbitrary pair of dates: the SQL and the chart\n * labels have to agree on how many buckets a window holds, and an unbounded input would turn a\n * dashboard request into a full-table scan. Event timestamps stay in UTC; the requested IANA time\n * zone is applied only when daily buckets are built, so the chart follows the reader's calendar.\n */",
     "/** The share of published snippets, rounded to a whole percent and guarded against a zero denominator. */",
+    "/**\n * The zone's offset from UTC in seconds at an instant, rounded to whole seconds. SQL daily buckets\n * shift event seconds by this offset so grouping happens in the database; zones with daylight\n * saving use the offset in force at the request instant, which moves only the DST transition hour.\n */",
   ]],
   ["src/shared/scriptshub/types.ts", [
     "/**\n * What the ScriptsHub screens and routes exchange.\n *\n * Timestamps are milliseconds, the same unit every other D1-backed store in this app writes, so a\n * client never has to guess whether a number is seconds. A publication's token never appears here:\n * the plaintext is returned once by the rotation route and only its hash stays in the database.\n */",
@@ -36191,6 +36450,13 @@ const allowed = new Map([
     "/** One row per published file; a snippet publishes files independently. */",
     "/** Zero-based slot among the parent's children; omission keeps the folder where it is. */",
     "/** Generic exports keep the folder path so an atomic import can recreate the hierarchy. */",
+    "/** True only when the short link is truly reachable: public, enabled, unexpired and minted. */",
+    "/**\n * Metadata-only patch. `title` and `description` are part of the revision snapshot, so changing\n * them has to go through a full save; letting PATCH edit them would produce revisions that do not\n * match what a restore brings back.\n */",
+    "/** Target flag for favorite/pin/deprecate batches; defaults to true. */",
+  ]],
+  ["src/shared/scriptshub/validation.ts", [
+    "// `title` and `description` live in the revision snapshot; PATCH only carries metadata that a",
+    "// snapshot does not capture, so a rename has to go through PUT /snippets/:id.",
   ]],
   ["src/shared/settings-coercion.ts", [
     "/** Coercion helpers for reading untrusted settings values. */",
@@ -37202,6 +37468,7 @@ const allowed = new Map([
     "/**\n * Largest poster the module will store, decoded.\n *\n * A 1080×1440 PNG is comfortably under this; the ceiling exists because the payload arrives as base64\n * inside a JSON body that the isolate has to hold whole, and an uncapped string turns a poster button into\n * a memory leak with no limit but the platform's request size.\n */",
     "/** The same ceiling on the wire, where base64 costs four bytes for every three. */",
     "/**\n * Why a model-backed answer fell back to the algorithm.\n *\n * The reader needs this to know whether the palette on screen was designed or computed: a fallback that\n * arrives without a label is a feature reporting success while not running.\n */",
+    "/** The UI-palette tabs the settings view can store. Shared so the server can reject drifted values. */",
   ]],
   ["src/shared/tools/color/harmonies.ts", [
     "/**\n * Returns all color harmonies for a given base color\n */",
@@ -41469,6 +41736,9 @@ const allowed = new Map([
     "/**\n * Whether this deployment can sign a music link.\n *\n * `requireBlogProxy` accepts any non-empty proxy key, so the signer must accept the same key: a length\n * check here once rejected a real deployment's short key and silently dropped every R2 track while the\n * admin still counted them as playable.\n */",
     "/**\n * Resolve the configured scope and say why it has no tracks.\n *\n * The counts come from the same predicates the public list uses, so the status cannot disagree with\n * the entries the admin card counted.\n */",
   ]],
+  ["src/worker/blog/pages.ts", [
+    "/** Omitted on update keeps the page's current publish state. */",
+  ]],
   ["src/worker/blog/post-projection.ts", [
     "/**\n * Replaces the media library's view of what one published article uses.\n *\n * The ids arrive from the owner's snapshot, but the table is still the trust boundary: every id is\n * checked against the owner's assets so a snapshot cannot make a post claim (and thereby pin) someone\n * else's file. An id that no longer exists is dropped; the body already carries a placeholder.\n */",
   ]],
@@ -43449,6 +43719,8 @@ const allowed = new Map([
     "/**\n * The reader's shelf: how much of the account's book budget is gone, and whether more fits.\n *\n * Covers are counted with the books. They are small, but a shelf of five hundred is not, and a usage\n * figure that quietly left them out would be a number nobody could reconcile against the bucket.\n */",
     "/**\n * Refuse a file that would take the shelf over its budget.\n *\n * `replacingBytes` is the size the book being overwritten already counts for, so re-uploading a corrected\n * copy of a book costs the difference rather than the whole file.\n */",
     "/** Reserve an upload before R2 is touched so concurrent uploads cannot oversubscribe the account. */",
+    "/** How long an upload reservation may sit unfinished before it is treated as abandoned. */",
+    "/** Delete reservations left behind by uploads that never finished, returning their bytes to the quota. */",
   ]],
   ["src/worker/db/reader-schema.ts", [
     "/**\n * The reader's own tables, all prefixed `reader_` so they are recognisable in the D1 console and never\n * collide with the note tables.\n *\n * The book binaries are not here: they live in R2 under `reader/<user>/<id>.<ext>`, and `reader_books`\n * holds the key alongside the metadata. Every table is keyed on `user_id` first because the routes read\n * one account's shelf at a time, and a query that forgot the column would hand another reader's notes\n * over — the shape a `PRIMARY KEY (user_id, …)` makes impossible to write by accident.\n */",
@@ -44252,6 +44524,9 @@ const allowed = new Map([
     "// isolate restarts.",
     "// Staged-upload quota accounting no longer lists R2 on each upload; declared transfer sizes live",
     "// in D1 until the transfer completes, is cancelled, or ages out with the staging window.",
+    "// The store checks publication paths with `lower(path)` while the original unique index was",
+    "// case-sensitive, letting two rows that differ only in case coexist. Rebuild the index with",
+    "// COLLATE NOCASE so the database enforces the same rule the store already promises.",
   ]],
   ["src/worker/db/schema-migrations.ts", [
     "/** Migration application, column repair and final schema assertions. */",
@@ -44989,7 +45264,7 @@ const allowed = new Map([
   ["src/worker/imgbed/imgbed-store-support.ts", [
     "/** Shared image bed rows, settings and lookup helpers. */",
   ]],
-    ["src/worker/imgbed/store.ts", [
+  ["src/worker/imgbed/store.ts", [
     "/**\n * Public D1 entry for the image bed.\n *\n * The store is split by domain into support, file mutations, listing queries, statistics and admin\n * summaries; routes and assistant tools keep importing from this single stable module boundary.\n */",
   ]],
   ["src/worker/imgbed/trash.ts", [
@@ -46691,6 +46966,16 @@ const allowed = new Map([
     "/**\n   * The values of one property across the newest notes, most-used first.\n   *\n   * The bounds above ARE the behaviour, so the scan is a store method rather than a route detail: a\n   * caller hands in already-validated query text and gets the value list back.\n   */",
     "/**\n   * The notes whose property holds this value, newest first — the note-side half of the same scan, for\n   * a capture target that names a property instead of a note. With no value it asks \"which notes have\n   * this property at all\", which is what `property:type` means.\n   */",
   ]],
+  ["src/worker/reader/backup.ts", [
+    "/**\n * A heavy reader's shelf legitimately holds more than a few thousand version rows (one per highlight,\n * mark and progress row), so the cap matches what an export can hold rather than the other way around.\n */",
+    "/** Statements per D1 batch; a whole heavy backup in one batch would exceed the platform's cap. */",
+    "/** A book's table of contents must be a JSON array; anything else would make every shelf read fail. */",
+    "// Reported below as the same 400: the document is refused before it reaches a table.",
+    "/** A stored position must parse to the shape the reader accepts (or `null` where absence is legal). */",
+    "// Fall through to the refusal below.",
+    "// Only the object's size is needed to relink the row; reading its body would pull every book of",
+    "// the shelf through the Worker for nothing.",
+  ]],
   ["src/worker/reader/store.ts", [
     "/**\n * The shelf rows, one per table, listing exactly the columns `shelf()` reads.\n *\n * The queries spell the same columns out rather than reaching for `*`: a column added to a `reader_`\n * table then has to be asked for, so a schema change cannot quietly widen the payload every reader\n * downloads on start-up, and `r2_key`, which is the server's own, cannot leak into it by accident.\n */",
     "/** One account's shelf, as rows, in the order the listing reads them. */",
@@ -46708,7 +46993,6 @@ const allowed = new Map([
     "/** The cover object's key, which is the only thing a cover read needs. */",
     "/** The two objects a deletion has to release, or nothing when the account never had this book. */",
     "/**\n * Every read and write the reader shelf routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the answer the\n * route needs, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement binds `user_id`, so one account's shelf can never surface in another's listing.\n *    The book-id lookups here are always `user_id` AND `id`, never `id` alone: the R2 key a row names\n *    is derived from the account, and an unscoped lookup would hand one reader another's bytes.\n *  - a mutation's statements stay in the one D1 batch they are written in today. A shelf merge is\n *    atomic on purpose, and splitting a batch into sequential runs would leave a half-merged shelf.\n *\n * The shelf listing reads the reader tables in parallel. They stay separate queries rather than one\n * batch, which is how they run today: a batch would serialize reads that have nothing to do with each\n * other.\n */",
-    "/** Explicit deletions are data, never the absence of a row from a snapshot. */",
     "/** A whole shelf, already validated and sliced by the route, ready to merge with the account's rows. */",
     "/** Incoming live books the shelf claims to hold but this account has no bytes for. */",
     "/** Incoming live books the shelf claims a cover for while no cover object was ever stored. */",
@@ -46716,6 +47000,11 @@ const allowed = new Map([
     "// A deleted book owns all of its reading rows. Tombstone those rows too, so an older snapshot cannot",
     "// bring them back after the book itself has gone.",
     "/**\n   * Take the book and everything read from it, in one batch, and leave tombstones for other devices.\n   *\n   * A group keeps its name when it loses a member: the reader made the group, and an empty one is a\n   * place they will put the next book.\n   */",
+    "/**\n * Explicit deletions are data, never the absence of a row from a snapshot.\n *\n * Each id travels with its own timestamp: a device that deleted a book last week and a highlight today\n * must not report last week's book as deleted today, or another device that re-imported the same file\n * (ids are derived from the file, so they collide) would see its newer copy wiped.\n */",
+    "/** Statements one push may generate; D1 caps statements per invocation, so an oversized merge is refused. */",
+    "/** Bound parameters one lookup query may carry (D1 allows 100; leave room for the user id). */",
+    "/**\n   * Which book each of the given child rows belongs to, looking only at rows this merge will touch.\n   *\n   * The old query loaded every highlight and mark of the account on every push, which grew with the\n   * shelf instead of with the change being pushed.\n   */",
+    "/**\n   * Forget deletions older than the retention window.\n   *\n   * A deletion record is only there to beat a stale copy on some device; after the window no device is\n   * expected to still carry the deleted row, and keeping it forever makes every shelf read and every\n   * push grow without bound. The window is measured from the newer of this shelf's clock and its own\n   * newest version, so a device with a lagging clock cannot cause records to be pruned early — and a\n   * shelf whose versions are dated in the past is not pruned at all.\n   */",
   ]],
   ["src/worker/realtime/sync-hub.ts", [
     "// Best-effort release of the server side of a socket the far end already hung up on:",
@@ -48031,6 +48320,8 @@ const allowed = new Map([
     "/** Missing timestamps are accepted only as the legacy snapshot fallback; supplied ones must be exact. */",
     "/**\n * The name a download arrives with, spelled the way a header has to be.\n *\n * A header value is a ByteString: a name in Chinese, which is the whole point of this shelf, throws on\n * `Response` construction rather than arriving mangled. So the readable name goes out in `filename*`\n * percent-encoded as UTF-8 (RFC 5987), with an ASCII `filename` in front of it for a client that does not\n * know the extension.\n */",
     "/** The name the reader gave the file, or the id if the row predates it, with the format's extension on. */",
+    "// `items` carries one timestamp per id (the current contract). A legacy device sends `ids` and one",
+    "// timestamp for all of them, which still means exactly that: every listed id was deleted then.",
   ]],
   ["src/worker/routes/reader-library.ts", [
     "/** A novel is megabytes; a scanned art book is tens. Above this the reader should carry the file by hand. */",
@@ -48053,6 +48344,26 @@ const allowed = new Map([
     "/**\n * Merge the account's reading state with what the device holds.\n *\n * Everything here is the trust boundary: an id, a format, a position or a length the client got wrong is\n * refused before the store is asked for anything. The store keeps the server's own facts and lands the\n * whole merge in one batch; see `reader/store.ts`.\n */",
     "// A group is only worth keeping if the shelf it points at still exists. Members may name an incoming",
     "// book or a book already live on the server, but never a tombstone.",
+    "// An upload that died mid-request left its reservation behind; past its lifetime the bytes are not",
+    "// coming and the quota it holds has to go back to the reader.",
+    "/** A stored JSON column that no longer parses degrades to its empty shape rather than failing the shelf read. */",
+    "// Only books that are alive now or arrive in this snapshot can be referenced: a tombstoned id is",
+    "// gone from the shelf, and accepting new child rows for it would resurrect orphaned state.",
+    "// The cap is on the shelf after the merge, not on the snapshot alone: devices that each stay under",
+    "// the cap must not be able to push the union over it.",
+    "/** Read a body that declared no length, refusing the moment it grows past the ceiling. */",
+    "// A request without Content-Length is still streamed through the same size ceiling instead of being",
+    "// buffered whole first — a chunked client could otherwise make the Worker hold the full body before",
+    "// the limit is checked.",
+    "// A body with no declared length is read through the same ceiling chunk by chunk, so a chunked",
+    "// client cannot make the Worker buffer past the limit before being refused. The reservation then",
+    "// takes the real size, keeping the concurrent-upload accounting exact.",
+    "// Released on every path: a failure after the bytes landed must not leave the reservation holding",
+    "// the reader's quota until it expires.",
+    "/** A single `bytes=` range, or null for an absent or unsatisfiable one (the caller answers 416). */",
+    "// `head` answers size and etag without reading the object: a range request used to read the whole",
+    "// file once just to learn its length, then read the slice again.",
+    "// Released on every path, including a failure after the cover object landed.",
   ]],
   ["src/worker/routes/reading.ts", [
     "/**\n * Word lookup and translation, through this deployment.\n *\n * The reader asks for a translation of a passage it selected, and the answer comes from a free\n * public endpoint that only speaks to a server: the browser cannot call it directly (the app's\n * `connect-src` allows only this origin), and asking the client to name an arbitrary URL would turn a\n * translation button into a redirector. So the target host is fixed here, and the only thing a caller\n * chooses is the text and the language.\n *\n * The AI engine is deliberately absent from this route: an AI translation goes through the reader's own\n * configured provider and the existing `/api/ai` relay, which is where that credential belongs.\n */",
@@ -48564,12 +48875,17 @@ const allowed = new Map([
     "// History",
     "// AI Palette Studio & Poetic Interpretation",
     "// Assets (R2 upload / download)",
-    "/**\n * Per-isolate brakes on the two endpoints that cost something to someone else.\n *\n * The assistant's daily ceiling already meters the model itself; these keep one browser tab from holding\n * twenty-five-second streams or multi-megabyte poster writes open at once.\n */",
     "/**\n * Decodes the poster payload.\n *\n * The MIME the client put in its data URL is deliberately thrown away: it used to be stored as the object's\n * content type and echoed back on download, which let a caller with a session turn an application-origin\n * URL into any document type it liked.\n */",
     "/**\n * A duplicate id is the reader picking the same row twice, not a server fault.\n *\n * `createFavorite`/`createPalette` insert, so without this the constraint violation surfaced as a 500 and\n * the toast showed the raw SQLite text.\n */",
     "// The rest of the API answers `no-store`; this one said `public, immutable` for a per-user object",
     "// behind a session cookie, which let a shared cache hold a reader's poster for a year — and keep",
     "// serving it after the delete that was supposed to take it away.",
+    "/**\n * Per-account brakes on the two endpoints that cost something to someone else.\n *\n * The assistant's daily ceiling already meters the model itself; these keep one browser tab from holding\n * twenty-five-second streams or multi-megabyte poster writes open at once. The counter lives in D1 so every\n * isolate and PoP shares one window — an in-memory map let a caller multiply its budget by hitting\n * different isolates.\n */",
+    "/** Path ids and query enums are checked before they reach a query; a malformed one is a 400, not a 404. */",
+    "// Refuse an oversized payload before decoding it into a second, larger string.",
+    "// Parameters before `;base64` (`;charset=utf-8`, for instance) are legal and must not hide the payload.",
+    "// Posters are fetched through `<img>` or downloaded, never navigated to. An SVG is still a document if a",
+    "// browser opens it directly, so the response locks it down and turns direct navigation into a download.",
   ]],
   ["src/worker/routes/tools-compare-public.ts", [
     "/**\n * The public face of a shared comparison.\n *\n * A shared comparison is a slug and nothing else: `/tc/<slug>` answers a self-contained page, and\n * `/api/tools/compare/public/<slug>/asset/<side>` serves the two pictures. The page carries no\n * script and no remote resource, so a reader can open it without a session and nothing on it can\n * reach into this deployment.\n */",
@@ -48721,14 +49037,22 @@ const allowed = new Map([
   ]],
   ["src/worker/scriptshub/public.ts", [
     "/**\n * The public half of ScriptsHub: `/sc/<path>` serves a file, `/sc-view/<id>` is its readable page.\n *\n * Neither route reads a session. A publication is the grant, and every decision here is made from\n * the publication row: paused, expired, token-gated, pointing at a file, and still owned by the\n * account that published it. A request that fails is written to the event table as a real visit\n * with a status, so the dashboard's 403/404 counts are counts of requests rather than decoration.\n */",
+    "// The detail and unavailable pages carry only inline CSS and plain links, so the policy can lock",
+    "// scripts, connections, framing and forms out entirely.",
   ]],
   ["src/worker/scriptshub/routes.ts", [
     "/**\n * The authenticated ScriptsHub API (`/api/scriptshub/*`).\n *\n * The routes parse and validate; the store owns every statement. Two things are deliberately\n * outside the store because they reach another service: an asset upload writes R2 and then records\n * the object key, and a publication may ask the existing short-link module for an address instead of\n * inventing a second shortener.\n */",
     "// The publication is the durable promise; a short code is a convenience beside it. The route",
     "// says so rather than failing the publish the reader just asked for.",
+    "// The upstream short link is gone; drop the slug so the summary stops advertising it.",
+    "// The publication update has already committed; a shortlink sync failure is logged for repair",
+    "// rather than reported as a failed save.",
   ]],
   ["src/worker/scriptshub/schema.ts", [
     "/**\n * D1 schema for ScriptsHub (`scriptshub_*`).\n *\n * Snippet bodies live here, one row per file, because the search has to reach them with SQL; only\n * uploaded images and binaries go to R2, and those rows hold the object key. Every table carries the\n * account it belongs to in its primary key or in every index that reads it, so a missing `user_id`\n * predicate is a bug rather than a cross-account leak.\n */",
+    "// Paths are compared case-insensitively, so two rows differing only in case would race for the",
+    "// same public URL. Move the later duplicate aside with a stable suffix before the unique index",
+    "// can be rebuilt with NOCASE; the original row keeps its address.",
   ]],
   ["src/worker/scriptshub/scriptshub-revision-helpers.ts", [
     "/** Pure ScriptsHub revision, import-file and diff helpers. */",
@@ -48741,6 +49065,9 @@ const allowed = new Map([
     "// One read supplies the file identities for every overwrite; no entry asks for a detail or saves",
     "// through the public path. All statements are then committed in one D1 batch (one transaction).",
     "// ---------------------------------------------------------------- export",
+    "// D1 bounds per-invocation statements; a large import is split into batches of at most this many",
+    "// statements so one oversized batch cannot fail the whole request. With multi-row file and tag",
+    "// inserts one snippet costs a handful of statements rather than one per file.",
   ]],
   ["src/worker/scriptshub/scriptshub-store-folders.ts", [
     "// ---------------------------------------------------------------- folders",
@@ -48752,14 +49079,23 @@ const allowed = new Map([
     "/**\n   * Delete a folder without orphaning what it held: its nested folders and snippets move up to the\n   * folder's own parent, and the move and the delete are one batch. A snippet left pointing at a\n   * deleted folder would be invisible in every folder view, which is worse than a moved one.\n   */",
     "// ------------------------------------------------------------------- tags",
     "// --------------------------------------------------------------- overview",
+    "// Moving a folder changes which sibling set its name has to be unique in, so the check runs for",
+    "// every rename and every move, not only when `name` is in the patch.",
+    "/**\n   * Reorder one sibling set in a single batch: the ids named by the caller take slots 0..n-1 in the\n   * given order and any siblings left out keep their relative order after them. Doing this in one\n   * SQL batch avoids the per-folder PATCH storm whose sequential updates each renumbered the set.\n   */",
+    "// Children move up to the deleted tag's parent; a name already used there gets the same",
+    "// numbered suffix folder deletion uses so the sibling set stays unambiguous.",
   ]],
   ["src/worker/scriptshub/scriptshub-store-publishing.ts", [
     "// -------------------------------------------------------------- revisions",
     "/** Put a snapshot back, as a new version: the way forward stays in the history. */",
     "// ------------------------------------------------------------- publications",
     "/** Mint a new gate token and return the plaintext once; the row keeps only its hash. */",
-    "/** Attach a short link's slug once, so a publication has one stable short address. */",
     "// --------------------------------------------------------------- analytics",
+    "/** The full management view for one publication, used by create/update/rotate responses. */",
+    "/** The light read for one snippet's distributions: no joins and no event aggregates. */",
+    "/** Attach a short link's slug once, or clear it when the short link has been disabled upstream. */",
+    "// Aggregate by local calendar day inside SQLite so a year of events returns at most 366 rows",
+    "// instead of pulling every event into the Worker to bucket in memory.",
   ]],
   ["src/worker/scriptshub/scriptshub-store-snippets.ts", [
     "/** Snippet CRUD, save, batch and revision state methods. */",
@@ -48771,6 +49107,10 @@ const allowed = new Map([
     "// serve, so it is removed with it; the removed id can never be resurrected by a later save.",
     "/** The newest snapshot, used to decide whether a save would add anything to the history. */",
     "/** The snippet's own metadata and tags, for the same \"did anything change\" question. */",
+    "// Only ids this snippet already owns may be reused; an id from another snippet (or a deleted",
+    "// one) would collide with the files table primary key, so it is replaced with a fresh id.",
+    "// Writes bind the rows that were actually found so a deleted or unknown id in the selection",
+    "// never touches tags, folders or publications the caller did not legitimately select.",
   ]],
   ["src/worker/scriptshub/scriptshub-store-support.ts", [
     "/** ScriptsHub store limits, row contracts and DTO mappers. */",
@@ -48779,6 +49119,7 @@ const allowed = new Map([
   ]],
   ["src/worker/scriptshub/store.ts", [
     "/** The publication route's own token check, isolated so the public route cannot borrow a session. */",
+    "/** Facade over independent domain repositories; each repository owns its queries and takes collaborators explicitly. */",
   ]],
   ["src/worker/search/service.ts", [
     "/**\n * The search and graph answers the HTTP route, the MCP retriever and the note store all need.\n *\n * Lifted out of `routes/search.ts` because a route is an HTTP adapter: `mcp/retrieval.ts` and\n * `notes/store.ts` must not reach into one to get a function (`AGENTS.md` rule 3), and the ranking,\n * snippet and node-assembly rules here are exactly the product behaviour those callers depend on.\n * The route keeps query parsing, validation, throttles, `ApiError` codes and response shaping; the\n * SQL stays in `search/store.ts`; this layer is the arithmetic between them.\n */",
@@ -49354,7 +49695,7 @@ const allowed = new Map([
     "/** Subscription renewal, payment, reminder rule and label methods. */",
     "/**\n   * Renew by hand: a new period, a receipt for it, and a start date that follows the chosen mode.\n   *\n   * `reset` means \"this payment starts a fresh term from the day it was made\", which is what a plan\n   * bought mid-cycle means; `cycle` means \"extend from where the current term ends\", which is what a\n   * reader paying early expects. Both are the reference project's own two modes.\n   */",
     "/**\n   * Roll an expired subscription forward, writing the receipt that says so.\n   *\n   * This is what an auto-renewing plan does on the morning it lapses, and it runs before the reminder\n   * rules are evaluated — a subscription that renewed itself is no longer overdue, and telling a reader\n   * it expired when it did not would be the one notification they remember.\n   *\n   * `cycle` continues from the old expiry date, so a lapse of three days still leaves the next term\n   * ending on the anniversary; `reset` starts today, which is what a plan that was dormant means. Both\n   * are the reference project's two modes, and both loop rather than adding a single period: a\n   * subscription untouched for a year is caught up in one pass.\n   */",
-        "/**\n   * Remove a receipt, and put the expiry date back where that receipt had left it.\n   *\n   * A receipt is the only record of why the date moved, so deleting one without moving the date back\n   * would leave a subscription whose history does not explain its own expiry — and a reader who\n   * deleted the wrong row would have no way to notice.\n   */",
+    "/**\n   * Remove a receipt, and put the expiry date back where that receipt had left it.\n   *\n   * A receipt is the only record of why the date moved, so deleting one without moving the date back\n   * would leave a subscription whose history does not explain its own expiry — and a reader who\n   * deleted the wrong row would have no way to notice.\n   */",
     "/**\n   * Mark a rule as seen, which is what makes `repeat_until: acknowledged` mean anything.\n   *\n   * Scoped to one rule rather than the subscription: a reader who has dealt with a lapse does not always\n   * mean \"and also stop the three-days-before rule I set for next term\", and a blanket mute would have\n   * to be un-muted by hand before the next cycle.\n   */",
     "/** A new term means the reader has not seen this one's expiry, so a mute must not carry into it. */",
     "/**\n   * Learn every label one raw field names, keeping any face the reader already gave them.\n   *\n   * This is where the reference project's bug is fixed: it stored the whole composite string, so\n   * a two-tag value came back as one suggestion while the filter rail showed its two tags separately.\n   * Splitting on write means the suggestion list and the rail are built from the same rows.\n   *\n   * `ON CONFLICT DO NOTHING` rather than a upsert that blanks `icon`/`color`: a label the reader\n   * decorated must keep its face when another subscription starts using it.\n   */",
@@ -49903,6 +50244,7 @@ const allowed = new Map([
     "/**\n * Clips a model's text to the width the columns and the palette schema allow.\n *\n * The model answers whatever it likes; these strings are stored and later rendered, so an unbounded reply\n * would be a 200 KB \"color name\" in the reader's palette list.\n */",
     "// The model answered with something unusable: still an algorithmic palette, still worth reporting.",
     "/**\n * Names a color after the closest entry in the traditional palette.\n *\n * The offline fallback used to hand back the same ten poetic names in rotation, so a reader who named two\n * different photos got the same lyric couplet on a red and on a grey, and nothing about the answer was\n * about the color. Naming by nearest catalogued color is not a model's answer, but it is an answer about\n * the color, and it is reproducible.\n */",
+    "/**\n * Keeps reader-written text as text.\n *\n * A description or theme is typed by the reader and pasted straight into the model's prompt; without a\n * fence and a system rule saying so, \"ignore the above and write something else\" is read as an instruction.\n * Control characters that could fake a delimiter line are collapsed to spaces first.\n */",
   ]],
   ["src/worker/tools/color/r2.ts", [
     "/**\n * Cloudflare R2 storage driver for the Color Assistant module (`tools/color`).\n *\n * Strict key naming convention:\n * `tools/color/{format}/{userId}/{assetId}.{format}`\n * where format is normalized to png, jpg, svg, or ase.\n */",
@@ -49912,8 +50254,8 @@ const allowed = new Map([
     "/**\n * Reads an asset from R2 by key.\n */",
     "/**\n * Deletes an asset from R2 by key.\n */",
     "/**\n * Does the payload actually contain what its format claims?\n *\n * The route used to trust the MIME the client put in its data URL, which meant the stored object — and the\n * response header handed back on download — could say anything at all, including `text/html` served from\n * the application's own origin. The format is now the only authority, and this is where the two are\n * checked against each other.\n */",
-    "// SVG is served as a document on this origin, so anything that could run there is refused even",
-    "// though the CSP would probably stop it.",
+    "/**\n * An SVG is a document, not just an image: it can carry scripts, event handlers and references that pull\n * in other documents. A blocklist of quoted attributes missed handlers written without quotes (`onfocus=`)\n * and remote references hidden in `<use>` or `<style>`; these checks look for the capability instead.\n */",
+    "/** Every `href` / `xlink:href` must stay inside the document; anything but a `#id` leaves it. */",
   ]],
   ["src/worker/tools/color/schema.ts", [
     "/**\n * D1 database schema statements and required invariants for Color Assistant (`tools_color_*`).\n */",
@@ -49938,6 +50280,8 @@ const allowed = new Map([
     "// Re-picking the color that is already on top of the trail is not a new exploration. The client",
     "// debounces a drag, but this is what keeps a second tab or a re-read page from re-inserting.",
     "// Truncate sliding window if user has more than the retained history",
+    "// Older rows were seeded with `flat_ui`, which matches no tab; fall back to the shared default.",
+    "/**\n   * The full order to write: the ids the reader put where they want them, then every other row of theirs\n   * in the order it already had.\n   *\n   * A reorder request describes the ids the client knew about; rows outside that list (another device\n   * added one, or the list was longer than the page) used to keep their old `sort` and collide with the\n   * new positions. Completing the list here keeps every row on a unique position.\n   */",
   ]],
   ["src/worker/tools/compare/r2.ts", [
     "/**\n * R2 keys for the compare tool.\n *\n * `tools/compare/{images,txt,bin,dir}/{userId}/{assetId}{ext}` — one folder per kind, so a lifecycle\n * rule or a cleanup script can tell an image from a patch without reading a row. The asset id is the\n * name because it is the only thing the row and the object are guaranteed to share.\n */",
@@ -55005,6 +55349,7 @@ const allowed = new Map([
   ["tests/reader-discovery-route.test.ts", [
     "// The host is the route's, not the caller's: only the number moved.",
     "// No number at all never matches the route; either way no request leaves.",
+    "// A stalled mirror must not hold the request open forever.",
   ]],
   ["tests/reader-library-route.test.ts", [
     "// A day key that is not a date is dropped rather than stored as noise.",
@@ -55032,6 +55377,13 @@ const allowed = new Map([
     "// A book id is minted by the reader from the file's name and size, so the same download lands on",
     "// two shelves as the same string. Sharing one row between them would let Bob's push delete Alice's.",
     "// A body has to sit on a non-shared buffer, which is what `pngOf` below hands back.",
+    "// Row references must name a live or newly-pushed book, not the tombstoned one.",
+    "// Metadata comes from one head; the body from one ranged get — the whole object is never read.",
+    "// Removing one of the stored books in the same snapshot makes room for the new one.",
+  ]],
+  ["tests/reader-sync-merge.test.ts", [
+    "// Device B re-imports the file device A deleted long ago: it must survive the newer deletion of",
+    "// another book that travelled in the same push.",
   ]],
   ["tests/reading-anchors.test.ts", [
     "// The offsets are nonsense (the edition moved), so only the context can say which of the two",
@@ -55049,6 +55401,10 @@ const allowed = new Map([
     "// forgot its / flag would let through.",
     "// A cut would still be a legal id, so length alone is not the check: it must not be a prefix of the name.",
   ]],
+  ["tests/reading-book-search-cache.test.ts", [
+    "// Touch the oldest chapter so it survives the eviction that the next chapters trigger.",
+    "// Slot 0 was refreshed, so it is still cached; slot 1 was the oldest and was evicted.",
+  ]],
   ["tests/reading-cover-healing.test.ts", [
     "/**\n * A device that already stored a cover before the importer checked what it was holding has the broken\n * thing in IndexedDB right now — including on the account that reported this. The label says image/png,\n * so only the bytes can say otherwise, and the bad entry has to go rather than be painted again: it is a\n * cache of something the book file still holds, and leaving it would also offer markup up as a cover to\n * store on the account.\n */",
     "// The book is still on the shelf — only the cover went.",
@@ -55057,6 +55413,9 @@ const allowed = new Map([
     "/**\n * What a whole import does with the cover a package declares, which is where the two rules above meet a\n * real book. A shelf tile of markup is what one reader's novel produced: its package names a real\n * cover.jpg the EPUB 2 way, the reader missed that and took the guide's cover *page* instead.\n */",
     "// The record has to stop claiming one too, or the device offers the bytes up as a cover to store.",
     "// And the book itself is still a book.",
+  ]],
+  ["tests/reading-epub-handle-cache.test.tsx", [
+    "// A rejection is not cached either: switching account, or retrying the same book, opens afresh.",
   ]],
   ["tests/reading-epub-package.test.ts", [
     "// The two navPoints are written out of order in the fixture: playOrder, not document order, wins.",
@@ -55074,6 +55433,10 @@ const allowed = new Map([
     "/** A JPEG header and trailer. A cover fixture only has to be something the reader will call a picture. */",
     "/** The page many EPUB 2 books name as their cover, which is markup and not a picture. */",
     "/** How a book declares its cover: the EPUB 3 property, the EPUB 2 meta, or a page that is not a picture. */",
+  ]],
+  ["tests/reading-highlight-panel.test.tsx", [
+    "// Six colours in total: the leading swatch, the first four, and the overflow colours minus the",
+    "// default — never the same colour twice.",
   ]],
   ["tests/reading-library-store.test.ts", [
     "/**\n * The library store is exercised through its merge, not its persistence: the point of the check is what\n * a file from outside can talk the app into believing, and IndexedDB is not the interesting half.\n */",
@@ -55105,6 +55468,10 @@ const allowed = new Map([
     "// jsdom has no layout, so every box is zero: the rule that survives is that a child with no words",
     "// is not a paragraph to dim, and one with words is.",
   ]],
+  ["tests/reading-progress-weights.test.ts", [
+    "// Two chapters of 9:1 prose; halfway through the short second chapter is 9.5/10, not 3/4.",
+    "// A short last chapter is at its \"end\" geometrically, yet its scroll share is 0, keeping fraction < 1.",
+  ]],
   ["tests/reading-relayout-anchor.test.ts", [
     "// The same words move from page 3 to page 5. Keeping the old page/scroll would show paragraphs 4–5.",
   ]],
@@ -55118,14 +55485,21 @@ const allowed = new Map([
     "// `ReaderSettings` is an interface and carries no index signature, so that view was a claim the",
     "// checker could not confirm — while `key as Key` is checked against the defaults it is compared to.",
     "// Named as the setting's own type, so the loop cannot hand `patch` a string the store would refuse.",
+    "// A second delivery with the same timestamp is not replayed, and a newer one still applies.",
   ]],
   ["tests/reading-shelf-view.test.ts", [
     "/**\n * Which layout the shelf actually draws.\n *\n * `adaptive` is the only mode with a condition in it, and a condition that lives inside a component is\n * invisible to every other surface — so it is stated here as a table a reader can check by eye.\n */",
     "/**\n * What a list row says about where the reader left off.\n *\n * The row has the book's cached contents and nothing else — no archive, no reparse — so the label is\n * read out of the table of contents, and a book whose contents do not name that chapter must say\n * nothing rather than invent a number.\n */",
   ]],
+  ["tests/reading-sync-merge.test.ts", [
+    "// A map rebuilt in another key order is still the same shelf.",
+  ]],
   ["tests/reading-theme-contrast.test.ts", [
     "/**\n * The page palettes have to stay readable.\n *\n * A theme that quietly drops to 3.1:1 is the kind of regression nobody notices until they have read a\n * whole chapter with a headache, so the whole table is measured here rather than eyeballed once.\n */",
     "// Two pairs with published answers, so a mistake in the formula cannot pass the rest of the file.",
+  ]],
+  ["tests/reading-toc-fixed.test.tsx", [
+    "// The seeded rectangle spans 20%..80% of the 200×100 box and moved 10px right.",
   ]],
   ["tests/reasoning.test.ts", [
     "/**\n * The thinking table itself, tested where it is written.\n *\n * Two callers read it — the worker to build a request, the settings screens to offer a model its own levels\n * — so a mistake here is either a request a vendor rejects or a picker showing a level that never travels.\n * These fixtures pin the table's own rules rather than any one request body: which dialects a wire can\n * carry, which rungs a dialect publishes, and where a level lands when the dialect has no rung for it.\n */",
@@ -55191,6 +55565,13 @@ const allowed = new Map([
     "// as one guarded statement batch; they were published together on the password lane and there is no",
     "// free number left between 329 and the icon lane to split them onto.",
   ]],
+  ["tests/scriptshub-draft-sync.test.ts", [
+    "// The store sets the saved detail (rev 2) before the editor clears dirty, while saving is true.",
+    "// The save handler then advances its synced marker and clears dirty before saving flips off.",
+  ]],
+  ["tests/scriptshub-folder-tag-conflicts.test.ts", [
+    "// A tag outside the parent already owns the name GCP's target slot.",
+  ]],
   ["tests/scriptshub-path.test.ts", [
     "// The route decodes `%2e%2e` before validating; a second encoding leaves a percent sign, which",
     "// the same rule refuses. Neither spelling can reach a path the store would accept.",
@@ -55198,6 +55579,12 @@ const allowed = new Map([
   ["tests/scriptshub-revisions.test.ts", [
     "// A title is part of a version, so the rename is one more version — under the same snippet id,",
     "// which is what keeps the whole history attached to the renamed snippet.",
+  ]],
+  ["tests/scriptshub-save-ownership.test.ts", [
+    "// The first snippet keeps its own file untouched.",
+  ]],
+  ["tests/scriptshub-ui.test.ts", [
+    "// The assertion is retried on the next act-flushed tick.",
   ]],
   ["tests/search-folder-scope.test.ts", [
     "// A parent_id cycle has to terminate rather than spin.",
@@ -57567,12 +57954,6 @@ const allowed = new Map([
     "// large module graph — `assistant-mcp-client.test.ts` pulls in the whole tool registry, whose",
     "// cold transform alone measured 26 s — and for the handful of suites that time out only when the",
     "// whole unit run is competing for the CPU, never when they run alone.",
-  ]],
-  ["src/client/features/rss/reader-ai-run.test.ts", [
-    "/**\n * An answer in flight belongs to the article, not to the scroll position.\n *\n * The reader stores its scroll position once per animation frame, and the effect that resets the\n * pane when the article changes used to depend on that stored position. Scrolling therefore\n * cancelled the model call, dropped the answer pane and undid \"show images\" — on every frame.\n * These tests drive the rendered reader through a scroll while an answer is pending, through\n * stopping the answer, and through leaving the article.\n */",
-    "/** A model call that stays pending until the test settles it, and rejects like a real abort. */",
-    "/** Press the toolbar's summarise button and let the bootstrap microtask run. */",
-    "// Images start hidden by the setting; the reader asks for them on this article.",
   ]],
 ])
 const found = new Map()

@@ -29,7 +29,7 @@ export function ColorStudioView() {
   const currentHex = useColorStudioStore((s) => s.currentHex)
   const colorSpaceValues = useColorStudioStore((s) => s.colorSpaceValues)
   const settings = useColorStudioStore((s) => s.settings)
-  const setCurrentColor = useColorStudioStore((s) => s.setCurrentColor)
+  const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
   const addFavorite = useColorStudioStore((s) => s.addFavorite)
   const updateAppearance = useSession((s) => s.updateSettings)
@@ -44,22 +44,22 @@ export function ColorStudioView() {
 
   const handleWheelChange = (newHue: number, newSat: number) => {
     const rgb = hslToRgb({ h: newHue, s: newSat, l })
-    setCurrentColor(rgbToHex(rgb, true), 'picker')
+    setCurrentHex(rgbToHex(rgb, true), 'picker')
   }
 
   const handleHueChange = (newHue: number) => {
     const rgb = hslToRgb({ h: newHue, s, l })
-    setCurrentColor(rgbToHex(rgb, true), 'picker')
+    setCurrentHex(rgbToHex(rgb, true), 'picker')
   }
 
   const handleSatChange = (newSat: number) => {
     const rgb = hslToRgb({ h, s: newSat, l })
-    setCurrentColor(rgbToHex(rgb, true), 'picker')
+    setCurrentHex(rgbToHex(rgb, true), 'picker')
   }
 
   const handleLightnessChange = (newLightness: number) => {
     const rgb = hslToRgb({ h, s, l: newLightness })
-    setCurrentColor(rgbToHex(rgb, true), 'picker')
+    setCurrentHex(rgbToHex(rgb, true), 'picker')
   }
 
   const handleRandomColor = () => {
@@ -68,10 +68,11 @@ export function ColorStudioView() {
       Math.floor(Math.random() * 16777215)
         .toString(16)
         .padStart(6, '0')
-    setCurrentColor(randomHex, 'random')
+    setCurrentHex(randomHex, 'random')
   }
 
-  // Slider gradients
+  // Slider gradients. The hue track is a fixed rainbow spectrum, not a themed surface: a design token would
+  // make the slider show theme colours instead of the hues it actually selects.
   const hueGradient =
     'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)'
   const satGradient = `linear-gradient(to right, hsl(${h}, 0%, ${l}%), hsl(${h}, 100%, ${l}%))`
@@ -91,7 +92,7 @@ export function ColorStudioView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <EyedropperButton onPick={(hex) => setCurrentColor(hex, 'eyedropper')} />
+          <EyedropperButton onPick={(hex) => setCurrentHex(hex, 'eyedropper')} />
           <Button
             variant="secondary"
             size="sm"
@@ -174,7 +175,7 @@ export function ColorStudioView() {
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <HexField
                   value={currentHex}
-                  onCommit={(hex) => setCurrentColor(hex, 'input')}
+                  onCommit={(hex) => setCurrentHex(hex, 'input')}
                 />
                 <Tooltip label={t('tools.color.studio.copy_all')}>
                   <IconButton

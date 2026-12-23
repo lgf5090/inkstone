@@ -102,11 +102,14 @@ describe('favorite order', () => {
     expect((await listFavorites()).map((f) => f.id)).toEqual(['fav_bbb2', 'fav_aaa1'])
   })
 
-  it('refuses an empty list, a malformed id and more ids than a page', async () => {
+  it('refuses an empty list, a malformed id, a repeated id and more ids than a page', async () => {
     await createFavorites(['fav_aaa1'])
 
     expect((await call('PUT', '/api/tools/color/favorites/-/order', { ids: [] })).status).toBe(400)
     expect((await call('PUT', '/api/tools/color/favorites/-/order', { ids: ['<svg onload=1>'] })).status).toBe(400)
+    expect(
+      (await call('PUT', '/api/tools/color/favorites/-/order', { ids: ['fav_aaa1', 'fav_aaa1'] })).status,
+    ).toBe(400)
     expect(
       (
         await call('PUT', '/api/tools/color/favorites/-/order', {
@@ -114,6 +117,17 @@ describe('favorite order', () => {
         })
       ).status,
     ).toBe(400)
+  })
+
+  it('appends rows the request did not mention so every row keeps a unique position', async () => {
+    await createFavorites(['fav_aaa1', 'fav_bbb2', 'fav_ccc3'])
+
+    const res = await call('PUT', '/api/tools/color/favorites/-/order', { ids: ['fav_bbb2'] })
+    expect(res.status).toBe(200)
+
+    const list = await listFavorites()
+    expect(list.map((f) => f.id)).toEqual(['fav_bbb2', 'fav_ccc3', 'fav_aaa1'])
+    expect(list.map((f) => f.sort)).toEqual([0, 1, 2])
   })
 
   it('needs an account', async () => {

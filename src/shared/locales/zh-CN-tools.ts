@@ -755,6 +755,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.module_name': '色彩助手',
   'tools.color.nav.studio': '调色工作室',
   'tools.color.studio.color_wheel': '色轮：方向键调整色相，上下键调整饱和度',
+  'tools.color.studio.color_wheel_hint': '左右方向键调整色相，上下方向键调整饱和度。',
   'tools.color.studio.color_wheel_value': '色相 {hue} 度，饱和度 {saturation}%',
   'tools.color.token.step_label': '色阶 {step}',
   'tools.color.token.copy_step': '复制色阶 {step}（{hex}）',
@@ -800,6 +801,9 @@ export const ZH_CN_TOOLS = {
   'tools.color.toast.palette_deleted': '已删除色板组',
   'tools.color.toast.palette_delete_failed': '删除色板失败',
   'tools.color.toast.history_cleared': '历史记录已清空',
+  'tools.color.toast.history_clear_failed': '清空历史记录失败',
+  'tools.color.favorites.history_loading': '正在读取色彩历史…',
+  'tools.color.favorites.history_load_failed': '没读到色彩历史记录，可以重试一次',
 
   'tools.color.studio.seed_color': '基准种子色',
   'tools.color.studio.apply_accent': '设为界面主色',
@@ -937,7 +941,10 @@ export const ZH_CN_TOOLS = {
   'tools.color.backup.import_hint': '把备份里的条目加回来，已存在的会被跳过',
   'tools.color.backup.exported': '已备份 {favorites} 个颜色与 {palettes} 个色板',
   'tools.color.backup.rejected': '这不是本工具导出的色彩备份',
-  'tools.color.backup.imported': '已导入 {favorites} 个颜色与 {palettes} 个色板，{skipped} 条已存在或被拒绝',
+  'tools.color.backup.imported': '已导入 {favorites} 个颜色与 {palettes} 个色板，{duplicates} 条已存在',
+  'tools.color.backup.imported_with_failures':
+    '已导入 {favorites} 个颜色与 {palettes} 个色板，{duplicates} 条已存在，{failed} 条写入失败，可稍后重新导入',
+  'tools.color.backup.importing': '正在导入 {done} / {total}…',
   'tools.color.health.confused': '{deficiency}下有 {count} 对会糊在一起',
   'tools.color.health.textless': '{count} 个色块黑白正文都到不了 AAA',
   'tools.color.health.readable': '{count} 组可放正文',
@@ -1036,8 +1043,9 @@ export const ZH_CN_TOOLS = {
   'tools.color.image.centroid_desc': '画面高频视觉质心主色',
   'tools.color.image.ai_namer': 'AI 诗意命名',
   'tools.color.image.preview_alt': '色彩提取源图',
-  'tools.color.image.reject_not_image': '只能选择图片文件',
+  'tools.color.image.reject_not_image': '只能选择 PNG、JPEG、WebP 或 GIF 图片',
   'tools.color.image.reject_too_large': '图片超过 {max} MB，换一张小一点的',
+  'tools.color.image.decode_failed': '无法解码这张图片，已保留上一张图片',
 
   'tools.color.traditional.empty': '未找到符合筛选条件的传统东方色',
 
@@ -1064,6 +1072,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.gradient.apply': '应用',
 
   'tools.color.favorites.palettes_desc': '已保存的调色板与配色方案',
+  'tools.color.favorites.toggle_palette_favorite': '收藏或取消收藏调色板',
   'tools.color.favorites.palette_meta': '{source} • {count} 种色彩',
   'tools.color.favorites.delete_palette': '删除调色板',
   'tools.color.favorites.history_desc': '近期探索的色彩记录 ({count})',
@@ -1126,6 +1135,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.poster.color_n': '第 {n} 色',
   'tools.color.poster.saved_cloud': '壁纸已保存到云端（{id}）',
   'tools.color.poster.save_failed': '壁纸保存失败',
+  'tools.color.poster.render_failed': '壁纸渲染失败，请换一张图片后重试',
   'tools.color.contrast.grade_fail': '未达标',
   'tools.color.space.copy_aria': '复制 {label} 值 {value}',
   'tools.color.export.default_title': '配色方案',

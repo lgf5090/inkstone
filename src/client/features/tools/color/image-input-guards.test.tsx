@@ -78,10 +78,17 @@ describe('source file guard', () => {
     })
   })
 
-  it('accepts a picture inside the ceiling, the SVG sample included', () => {
+  it('accepts a raster picture inside the ceiling and refuses an SVG file from outside', () => {
     expect(imageFileRejection({ type: 'image/png', size: 64 })).toBeNull()
-    expect(imageFileRejection({ type: 'image/svg+xml', size: 64 })).toBeNull()
+    expect(imageFileRejection({ type: 'image/jpeg', size: 64 })).toBeNull()
+    expect(imageFileRejection({ type: 'image/gif', size: 64 })).toBeNull()
     expect(imageFileRejection({ type: 'image/webp', size: COLOR_ASSET_MAX_BYTES })).toBeNull()
+    expect(imageFileRejection({ type: 'image/svg+xml', size: 64 })).toEqual({
+      key: 'tools.color.image.reject_not_image',
+    })
+    expect(imageFileRejection({ type: 'image/tiff', size: 64 })).toEqual({
+      key: 'tools.color.image.reject_not_image',
+    })
   })
 
   it('names the ceiling it applied in the message', () => {

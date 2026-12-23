@@ -755,6 +755,7 @@ export const EN_US_TOOLS = {
   'tools.color.module_name': 'Color Assistant',
   'tools.color.nav.studio': 'Color Studio',
   'tools.color.studio.color_wheel': 'Color wheel: arrow keys change hue, up and down change saturation',
+  'tools.color.studio.color_wheel_hint': 'Arrow keys adjust hue with left and right, and saturation with up and down.',
   'tools.color.studio.color_wheel_value': 'Hue {hue} degrees, saturation {saturation}%',
   'tools.color.token.step_label': 'Step {step}',
   'tools.color.token.copy_step': 'Copy step {step} ({hex})',
@@ -800,6 +801,9 @@ export const EN_US_TOOLS = {
   'tools.color.toast.palette_deleted': 'Palette deleted',
   'tools.color.toast.palette_delete_failed': 'Failed to delete palette',
   'tools.color.toast.history_cleared': 'Color history cleared',
+  'tools.color.toast.history_clear_failed': 'Failed to clear the color history',
+  'tools.color.favorites.history_loading': 'Loading color history…',
+  'tools.color.favorites.history_load_failed': 'Could not read your color history — try again',
 
   'tools.color.studio.seed_color': 'Seed Color',
   'tools.color.studio.apply_accent': 'Use as the interface accent',
@@ -937,7 +941,10 @@ export const EN_US_TOOLS = {
   'tools.color.backup.import_hint': 'Add the rows from a backup file; rows already saved are skipped',
   'tools.color.backup.exported': 'Backed up {favorites} colors and {palettes} palettes',
   'tools.color.backup.rejected': 'That file is not a color backup from this tool',
-  'tools.color.backup.imported': 'Restored {favorites} colors and {palettes} palettes; {skipped} rows were already there or refused',
+  'tools.color.backup.imported': 'Restored {favorites} colors and {palettes} palettes; {duplicates} rows were already there',
+  'tools.color.backup.imported_with_failures':
+    'Restored {favorites} colors and {palettes} palettes; {duplicates} rows were already there, {failed} failed to write — import again to retry them',
+  'tools.color.backup.importing': 'Restoring {done} / {total}…',
   'tools.color.health.confused': '{count} pairs blur together as {deficiency}',
   'tools.color.health.textless': '{count} swatch(es) fail AAA with black and with white',
   'tools.color.health.readable': '{count} pairs carry body text',
@@ -1036,8 +1043,9 @@ export const EN_US_TOOLS = {
   'tools.color.image.centroid_desc': 'High-frequency visual centroid color',
   'tools.color.image.ai_namer': 'AI Poetic Namer',
   'tools.color.image.preview_alt': 'Extracted Source',
-  'tools.color.image.reject_not_image': 'Only image files can be extracted',
+  'tools.color.image.reject_not_image': 'Only PNG, JPEG, WebP or GIF images can be extracted',
   'tools.color.image.reject_too_large': 'Image is larger than {max} MB — pick a smaller one',
+  'tools.color.image.decode_failed': 'Could not decode that image — the previous picture stays in place',
 
   'tools.color.traditional.empty': 'No traditional colors match your criteria.',
 
@@ -1064,6 +1072,7 @@ export const EN_US_TOOLS = {
   'tools.color.gradient.apply': 'Apply',
 
   'tools.color.favorites.palettes_desc': 'Saved color palettes & schemes',
+  'tools.color.favorites.toggle_palette_favorite': 'Toggle palette favorite',
   'tools.color.favorites.palette_meta': '{source} • {count} colors',
   'tools.color.favorites.delete_palette': 'Delete Palette',
   'tools.color.favorites.history_desc': 'Recent color selections ({count})',
@@ -1126,6 +1135,7 @@ export const EN_US_TOOLS = {
   'tools.color.poster.color_n': 'Color {n}',
   'tools.color.poster.saved_cloud': 'Wallpaper saved to the cloud ({id})',
   'tools.color.poster.save_failed': 'Could not save the wallpaper',
+  'tools.color.poster.render_failed': 'Could not render the poster — try another image',
   'tools.color.contrast.grade_fail': 'Fail',
   'tools.color.space.copy_aria': 'Copy {label} value {value}',
   'tools.color.export.default_title': 'Color Scheme',

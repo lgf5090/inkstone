@@ -293,7 +293,7 @@ export function PostPublishPanel({
   useEffect(() => {
     publishRef.current = post.status === 'published' || post.status === 'scheduled' ? refresh : publishNow
     if (saveDetailsRef) saveDetailsRef.current = () => saveDetails(true)
-  })
+  }, [post.status, publishRef, saveDetailsRef, refresh, publishNow, saveDetails])
 
   const chooseCover = (item: BlogMediaItem) => {
     setCoverAssetId(item.id)
