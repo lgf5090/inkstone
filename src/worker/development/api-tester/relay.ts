@@ -18,7 +18,7 @@ import { isValidCookieName, isValidCookieValue } from '@shared/development/api-t
 import type { HttpMethod, ProxyRequest, ProxyResponse, RedirectHop } from '@shared/development/api-tester/types'
 import type { AppBindings, Env } from '../../env'
 import { toBase64 } from '../../lib/encoding'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import { readJson } from '../../lib/request'
 import { assertAttemptBudget, consumeAttemptBudget } from '../../lib/throttle'
 import { readCappedBody } from './body'
@@ -649,7 +649,7 @@ async function runProxyStream(
           size += value?.byteLength ?? 0
           if (size > MAX_PROXY_RESPONSE_BYTES) {
             await reader.cancel().catch((error: unknown) => {
-              console.warn('[inkstone] API tester stream exceeded cap and cancel failed', error)
+              console.warn('[inkstone] API tester stream exceeded cap and cancel failed', errorLogContext(error))
             })
             controller.enqueue(encode({ type: 'error', code: 'response_too_large' }))
             controller.close()
