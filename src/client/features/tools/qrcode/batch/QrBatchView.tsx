@@ -10,6 +10,7 @@ import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { saveBlobAsFile } from '../engine/export-pipeline'
 import { Button } from '../../../../components/primitives'
+import { Segmented, Slider, Switch } from '../../../../components/form'
 import { useQrCodeStore } from '../store'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import {
@@ -122,31 +123,31 @@ export const QrBatchView: React.FC = () => {
         </div>
 
         {/* Input Mode Selector */}
-        <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <button
-            type="button"
+        <div
+          role="tablist"
+          aria-label={t('tools.qrcode.batch.mode_label')}
+          className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3"
+        >
+          <Button
+            variant={inputMode === 'text' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'text'}
             onClick={() => setInputMode('text')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              inputMode === 'text'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-            }`}
+            icon={<ListPlus size={14} />}
           >
-            <ListPlus size={14} />
-            <span>{t('tools.qrcode.batch.mode_lines')}</span>
-          </button>
-          <button
-            type="button"
+            {t('tools.qrcode.batch.mode_lines')}
+          </Button>
+          <Button
+            variant={inputMode === 'random' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'random'}
             onClick={() => setInputMode('random')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              inputMode === 'random'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-            }`}
+            icon={<Dices size={14} />}
           >
-            <Dices size={14} />
-            <span>{t('tools.qrcode.batch.mode_random')}</span>
-          </button>
+            {t('tools.qrcode.batch.mode_random')}
+          </Button>
         </div>
 
         {/* Main Configuration Card */}
@@ -173,37 +174,24 @@ export const QrBatchView: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                    <span>{t('tools.qrcode.batch.random_amount')}</span>
-                    <span className="font-mono text-[var(--text-primary)]">{randomCount}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={100}
-                    step={1}
-                    value={randomCount}
-                    onChange={(e) => setRandomCount(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
+                <Slider
+                  label={t('tools.qrcode.batch.random_amount')}
+                  min={2}
+                  max={100}
+                  step={1}
+                  value={randomCount}
+                  onChange={setRandomCount}
+                />
 
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                    <span>{t('tools.qrcode.batch.random_length')}</span>
-                    <span className="font-mono text-[var(--text-primary)]">{`${randomLength} chars`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={40}
-                    step={1}
-                    value={randomLength}
-                    onChange={(e) => setRandomLength(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
+                <Slider
+                  label={t('tools.qrcode.batch.random_length')}
+                  min={4}
+                  max={40}
+                  step={1}
+                  value={randomLength}
+                  onChange={setRandomLength}
+                  suffix=" chars"
+                />
               </div>
             )}
           </div>
@@ -227,22 +215,18 @@ export const QrBatchView: React.FC = () => {
                 <label className="text-xs font-medium text-[var(--text-secondary)]">
                   {t('tools.qrcode.export.format_label')}
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(['png', 'jpg', 'svg', 'webp'] as QrExportFormat[]).map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setFormat(fmt)}
-                      className={`rounded py-1 text-xs uppercase font-medium transition-colors ${
-                        format === fmt
-                          ? 'bg-[var(--accent)] text-white shadow-xs'
-                          : 'bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
-                </div>
+                <Segmented<QrExportFormat>
+                  label={t('tools.qrcode.export.format_label')}
+                  value={format}
+                  size="sm"
+                  onChange={setFormat}
+                  options={[
+                    { value: 'png', label: 'PNG' },
+                    { value: 'jpg', label: 'JPG' },
+                    { value: 'svg', label: 'SVG' },
+                    { value: 'webp', label: 'WEBP' },
+                  ]}
+                />
               </div>
 
               {isGenerating && (
@@ -251,61 +235,46 @@ export const QrBatchView: React.FC = () => {
                 </Button>
               )}
 
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                  <span>{t('tools.qrcode.export.size_label')}</span>
-                  <span className="font-mono text-[var(--text-primary)]">{`${size}px`}</span>
-                </div>
-                <input
-                  type="range"
-                  min={300}
-                  max={MAX_BATCH_SIZE}
-                  step={50}
-                  value={Math.min(size, MAX_BATCH_SIZE)}
-                  onChange={(e) => setSize(Number(e.target.value))}
-                  className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                />
-              </div>
+              <Slider
+                label={t('tools.qrcode.export.size_label')}
+                min={300}
+                max={MAX_BATCH_SIZE}
+                step={50}
+                value={Math.min(size, MAX_BATCH_SIZE)}
+                onChange={setSize}
+                suffix="px"
+              />
 
               <div className="border-t border-[var(--border-subtle)] pt-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <Switch
                     checked={randomizeStyle}
-                    onChange={(e) => setRandomizeStyle(e.target.checked)}
-                    className="rounded accent-[var(--accent)]"
+                    onChange={setRandomizeStyle}
+                    label={t('tools.qrcode.batch.randomize_styles')}
                   />
                   <span>{t('tools.qrcode.batch.randomize_styles')}</span>
-                </label>
+                </div>
               </div>
             </div>
 
             {/* Action Card */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 space-y-3">
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                block
                 disabled={isGenerating}
+                loading={isGenerating}
                 aria-label={t('tools.qrcode.batch.generate_zip')}
                 onClick={handleStartBatch}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-white shadow-md hover:opacity-95 disabled:opacity-50"
+                icon={isGenerating ? undefined : <Archive size={15} />}
               >
-                {isGenerating ? (
-                  <>
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    <span>
-                      {t('tools.qrcode.batch.generating_progress', {
-                        current: progress?.current ?? 0,
-                        total: progress?.total ?? 0,
-                      })}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Archive size={15} />
-                    <span>{t('tools.qrcode.batch.generate_zip')}</span>
-                  </>
-                )}
-              </button>
+                {isGenerating
+                  ? t('tools.qrcode.batch.generating_progress', {
+                      current: progress?.current ?? 0,
+                      total: progress?.total ?? 0,
+                    })
+                  : t('tools.qrcode.batch.generate_zip')}
+              </Button>
 
               {downloadReady && (
                 <div className="flex items-center gap-1.5 text-[length:var(--text-12)] text-success">

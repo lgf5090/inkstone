@@ -13,6 +13,7 @@ import {
 import { useQrCodeStore } from '../store'
 import { cn } from '../../../../lib/cn'
 import { Tabs } from '../../../../components/tabs'
+import { Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { FrameTab } from './FrameTab'
 import { TemplatesTab } from './TemplatesTab'
@@ -43,27 +44,23 @@ export function QrBeautifyPanel() {
       aria-label={t('tools.qrcode.beautify.accordion_title')}
       className="flex flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] shadow-sm"
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        block
         aria-expanded={isOpen}
         onClick={toggleOpen}
-        className={cn(
-          'flex h-12 w-full items-center justify-between px-3.5 select-none text-left',
-          'transition-[background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-          'hover:bg-[var(--bg-hover)]',
-          isOpen && 'border-b border-[var(--border-subtle)]'
-        )}
+        className={cn('h-12 justify-between px-3.5 rounded-b-none', isOpen && 'border-b border-[var(--border-subtle)]')}
       >
-        <div className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5">
           <Settings size={18} className="text-[var(--accent)]" />
-          <h3 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
+          <span className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
             {t('tools.qrcode.beautify.accordion_title')}
-          </h3>
-        </div>
-        <div className="text-[var(--text-tertiary)]">
+          </span>
+        </span>
+        <span className="text-[var(--text-tertiary)]">
           {isOpen ? <Minus size={16} /> : <Plus size={16} />}
-        </div>
-      </button>
+        </span>
+      </Button>
 
       {isOpen && (
         <div className="flex flex-col gap-4 p-3.5">

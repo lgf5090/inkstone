@@ -151,19 +151,15 @@ export function QrTemplatesView() {
 
       <div className="flex flex-wrap gap-1.5 mb-5">
         {CATEGORIES.map((cat) => (
-          <button
+          <Button
             key={cat.id}
-            type="button"
+            variant={selectedCategory === cat.id ? 'primary' : 'secondary'}
+            size="sm"
+            aria-pressed={selectedCategory === cat.id}
             onClick={() => setSelectedCategory(cat.id)}
-            className={cn(
-              'rounded-[var(--r-md)] px-3 py-1.5 text-[length:var(--text-12)] font-medium transition-colors',
-              selectedCategory === cat.id
-                ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
-                : 'bg-[var(--bg-sunken)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-            )}
           >
             {t(cat.labelKey)}
-          </button>
+          </Button>
         ))}
       </div>
 

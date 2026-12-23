@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { QrGradient } from '../../../../../shared/tools/qrcode/types'
 import { useQrCodeStore } from '../store'
 import { ColorWellField } from '../../../../components/color-field'
+import { Switch } from '../../../../components/form'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 
@@ -142,6 +143,7 @@ export function ColorTab() {
                 type="button"
                 title={c}
                 aria-label={c}
+                aria-pressed={isSelected}
                 style={{ backgroundColor: c }}
                 onClick={() => handleSolidColorSelect(c)}
                 className={cn(
@@ -184,6 +186,7 @@ export function ColorTab() {
                 type="button"
                 title={p.id}
                 aria-label={p.id}
+                aria-pressed={isSelected}
                 style={{ background: bgGrad }}
                 onClick={() => handleGradientSelect(p.gradient)}
                 className={cn(
@@ -256,15 +259,14 @@ export function ColorTab() {
         <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           {t('tools.qrcode.color.invert_colors')}
         </label>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
-          <input
-            type="checkbox"
+        <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
+          <Switch
             checked={Boolean(tk.invert)}
-            onChange={(e) => setToolkitOptions({ invert: e.target.checked, enabled: true })}
-            className="rounded accent-[var(--accent)]"
+            onChange={(checked) => setToolkitOptions({ invert: checked, enabled: true })}
+            label={t('tools.qrcode.color.invert')}
           />
           <span>{t('tools.qrcode.color.invert')}</span>
-        </label>
+        </div>
       </div>
     </div>
   )

@@ -158,6 +158,7 @@ export function LogoTab() {
                 type="button"
                 title={t(item.nameKey)}
                 aria-label={t(item.nameKey)}
+                aria-pressed={isSelected}
                 data-testid={`logo-preset-${item.id}`}
                 onClick={() => handleSelectOnlineLogo(item.id)}
                 className={cn(

@@ -14,7 +14,8 @@ import {
 import { useQrCodeStore } from '../store'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
-import { IconButton } from '../../../../components/primitives'
+import { Button, IconButton } from '../../../../components/primitives'
+import { useUi } from '../../../../store/ui'
 import { Tabs } from '../../../../components/tabs'
 import { Tooltip } from '../../../../components/overlay'
 import { TextContentForm } from './TextContentForm'
@@ -54,7 +55,10 @@ export function QrContentEditor() {
           setTextContent(text)
         }
       }
-    } catch {
+    } catch (error) {
+      // Clipboard permission denied or unsupported: tell the reader instead of failing silently.
+      console.warn('[qrcode/content] clipboard paste failed', error)
+      useUi.getState().toast({ title: t('tools.qrcode.content.paste_failed'), tone: 'danger' })
     }
   }
 
@@ -63,27 +67,26 @@ export function QrContentEditor() {
       aria-label={t('tools.qrcode.content.accordion_title')}
       className="flex flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] shadow-sm"
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        block
         aria-expanded={isOpen}
         onClick={toggleOpen}
         className={cn(
-          'flex h-12 w-full items-center justify-between px-3.5 select-none text-left',
-          'transition-[background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-          'hover:bg-[var(--bg-hover)]',
+          'h-12 justify-between px-3.5 rounded-b-none',
           isOpen && 'border-b border-[var(--border-subtle)]'
         )}
       >
-        <div className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5">
           <QrCode size={18} className="text-[var(--accent)]" />
-          <h3 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
+          <span className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
             {t('tools.qrcode.content.accordion_title')}
-          </h3>
-        </div>
-        <div className="text-[var(--text-tertiary)]">
+          </span>
+        </span>
+        <span className="text-[var(--text-tertiary)]">
           {isOpen ? <Minus size={16} /> : <Plus size={16} />}
-        </div>
-      </button>
+        </span>
+      </Button>
 
       {isOpen && (
         <div className="flex flex-col gap-3.5 p-3.5">

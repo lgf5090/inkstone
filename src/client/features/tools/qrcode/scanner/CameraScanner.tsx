@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Camera, CameraOff } from 'lucide-react'
 import { Select } from '../../../../components/form'
+import { Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { preprocessImageToCanvas, scanCanvas, type PreprocessOptions, type ScanResult } from './scan-pipeline'
 
@@ -191,24 +192,17 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, preprocess
           </Select>
         )}
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           aria-label={t(isScanning ? 'tools.qrcode.scanner.pause_camera' : 'tools.qrcode.scanner.resume_camera')}
           onClick={() => setIsScanning((prev) => !prev)}
-          className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          icon={isScanning ? <CameraOff size={14} /> : <Camera size={14} />}
         >
-          {isScanning ? (
-            <>
-              <CameraOff size={14} />
-              <span>{t('tools.qrcode.scanner.pause_camera')}</span>
-            </>
-          ) : (
-            <>
-              <Camera size={14} />
-              <span>{t('tools.qrcode.scanner.resume_camera')}</span>
-            </>
-          )}
-        </button>
+          {isScanning
+            ? t('tools.qrcode.scanner.pause_camera')
+            : t('tools.qrcode.scanner.resume_camera')}
+        </Button>
       </div>
     </div>
   )

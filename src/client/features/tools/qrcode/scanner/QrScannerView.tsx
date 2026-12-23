@@ -27,6 +27,7 @@ import { useToolsStore } from '../../store'
 import { CameraScanner } from './CameraScanner'
 import { ImageDropZone } from '../ImageDropZone'
 import { Button } from '../../../../components/primitives'
+import { Slider, Switch } from '../../../../components/form'
 import {
   preprocessImageToCanvas,
   scanCanvas,
@@ -386,34 +387,26 @@ export const QrScannerView: React.FC = () => {
             aria-label={t('tools.qrcode.scanner.title')}
             className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-1"
           >
-            <button
-              type="button"
+            <Button
+              variant={mode === 'file' ? 'primary' : 'ghost'}
+              size="sm"
               role="tab"
               aria-selected={mode === 'file'}
               onClick={() => setMode('file')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                mode === 'file'
-                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              icon={<FileImage size={14} />}
             >
-              <FileImage size={14} />
-              <span>{t('tools.qrcode.scanner.mode_file')}</span>
-            </button>
-            <button
-              type="button"
+              {t('tools.qrcode.scanner.mode_file')}
+            </Button>
+            <Button
+              variant={mode === 'camera' ? 'primary' : 'ghost'}
+              size="sm"
               role="tab"
               aria-selected={mode === 'camera'}
               onClick={() => setMode('camera')}
-              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                mode === 'camera'
-                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              icon={<Camera size={14} />}
             >
-              <Camera size={14} />
-              <span>{t('tools.qrcode.scanner.mode_camera')}</span>
-            </button>
+              {t('tools.qrcode.scanner.mode_camera')}
+            </Button>
           </div>
         </div>
 
@@ -501,71 +494,42 @@ export const QrScannerView: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-[var(--text-tertiary)]">
-                      <span>{t('tools.qrcode.scanner.contrast')}</span>
-                      <span>{preprocessOpts.contrast}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={50}
-                      max={200}
-                      value={preprocessOpts.contrast}
-                      onChange={(e) =>
-                        setPreprocessOpts((prev) => ({ ...prev, contrast: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-[var(--text-tertiary)]">
-                      <span>{t('tools.qrcode.scanner.brightness')}</span>
-                      <span>{preprocessOpts.brightness}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={50}
-                      max={200}
-                      value={preprocessOpts.brightness}
-                      onChange={(e) =>
-                        setPreprocessOpts((prev) => ({ ...prev, brightness: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-[var(--text-tertiary)]">
-                      <span>{t('tools.qrcode.scanner.blur')}</span>
-                      <span>{`${preprocessOpts.blur}px`}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={8}
-                      step={0.5}
-                      value={preprocessOpts.blur}
-                      onChange={(e) =>
-                        setPreprocessOpts((prev) => ({ ...prev, blur: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                    />
-                  </div>
+                  <Slider
+                    label={t('tools.qrcode.scanner.contrast')}
+                    min={50}
+                    max={200}
+                    value={preprocessOpts.contrast}
+                    suffix="%"
+                    onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, contrast: value }))}
+                  />
+                  <Slider
+                    label={t('tools.qrcode.scanner.brightness')}
+                    min={50}
+                    max={200}
+                    value={preprocessOpts.brightness}
+                    suffix="%"
+                    onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, brightness: value }))}
+                  />
+                  <Slider
+                    label={t('tools.qrcode.scanner.blur')}
+                    min={0}
+                    max={8}
+                    step={0.5}
+                    value={preprocessOpts.blur}
+                    suffix="px"
+                    onChange={(value) => setPreprocessOpts((prev) => ({ ...prev, blur: value }))}
+                  />
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
-                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                    <input
-                      type="checkbox"
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <Switch
                       checked={Boolean(preprocessOpts.grayscale)}
-                      onChange={(e) =>
-                        setPreprocessOpts((prev) => ({ ...prev, grayscale: e.target.checked }))
-                      }
-                      className="rounded accent-[var(--accent)]"
+                      onChange={(checked) => setPreprocessOpts((prev) => ({ ...prev, grayscale: checked }))}
+                      label={t('tools.qrcode.scanner.grayscale')}
                     />
                     <span>{t('tools.qrcode.scanner.grayscale')}</span>
-                  </label>
+                  </div>
                 </div>
               </div>
             </div>

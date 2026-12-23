@@ -14,7 +14,7 @@ import { useUi } from '../../../../store/ui'
 import { QrEngine } from '../engine/qr-engine'
 import { ImageDropZone } from '../ImageDropZone'
 import { Button } from '../../../../components/primitives'
-import { Select, Slider } from '../../../../components/form'
+import { Select, Slider, Switch } from '../../../../components/form'
 import { GridAlignModal } from './GridAlignModal'
 import {
   compareSegments,
@@ -303,17 +303,14 @@ export const QrCompareView: React.FC = () => {
                     {t('tools.qrcode.compare.align_grid')}
                   </Button>
 
-                  <div className="flex items-center gap-4">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
-                      <input
-                        type="checkbox"
+                  <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <Switch
                         checked={highlightMismatches}
-                        onChange={(e) => setHighlightMismatches(e.target.checked)}
-                        className="rounded accent-[var(--accent)]"
+                        onChange={setHighlightMismatches}
+                        label={t('tools.qrcode.compare.highlight_mismatches')}
                       />
                       <span>{t('tools.qrcode.compare.highlight_mismatches')}</span>
-                    </label>
-                  </div>
+                    </div>
                 </div>
               </div>
 

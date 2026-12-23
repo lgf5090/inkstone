@@ -337,6 +337,8 @@ export function ShapeTab() {
                 key={shape.id}
                 type="button"
                 title={t(shape.labelKey)}
+                aria-label={t(shape.labelKey)}
+                aria-pressed={isSelected}
                 onClick={() => handlePixelChange(shape.id)}
                 className={cn(
                   'flex h-12 w-12 items-center justify-center rounded-[var(--r-md)] border p-1 transition-all',
@@ -378,6 +380,8 @@ export function ShapeTab() {
                 key={eye.id}
                 type="button"
                 title={t(eye.labelKey)}
+                aria-label={t(eye.labelKey)}
+                aria-pressed={isSelected}
                 onClick={() => handleEyeChange(eye.id)}
                 className={cn(
                   'flex h-12 w-12 items-center justify-center rounded-[var(--r-md)] border p-1 transition-all',
@@ -404,6 +408,7 @@ export function ShapeTab() {
             <button
               key={inner.id}
               type="button"
+              aria-pressed={currentInnerShape === inner.id}
               onClick={() => setToolkitOptions({ markerInnerShape: inner.id, enabled: true })}
               className={cn(
                 'rounded-[var(--r-md)] border py-1.5 text-xs font-medium transition-colors',
@@ -428,6 +433,7 @@ export function ShapeTab() {
             <button
               key={sub.value}
               type="button"
+              aria-pressed={(tk.markerSub || 'square') === sub.value}
               onClick={() => setToolkitOptions({ markerSub: sub.value, enabled: true })}
               className={cn(
                 'rounded-[var(--r-md)] border py-1.5 text-[length:var(--text-12)] font-medium transition-colors',
