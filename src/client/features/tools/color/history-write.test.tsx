@@ -8,7 +8,7 @@
  * debounced and a repeat of the color already on top of the trail is dropped.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useColorStudioStore } from './store'
+import { __resetHistoryQueueForTests, useColorStudioStore } from './store'
 
 const addHistory = vi.fn().mockResolvedValue({ id: 'h1', hex: '#627486', source: 'picker', createdAt: 1 })
 const listHistory = vi.fn().mockResolvedValue([])
@@ -32,6 +32,7 @@ vi.mock('./api', () => ({
 
 beforeEach(() => {
   vi.useFakeTimers()
+  __resetHistoryQueueForTests()
   addHistory.mockClear()
   listHistory.mockClear()
   useColorStudioStore.setState({
