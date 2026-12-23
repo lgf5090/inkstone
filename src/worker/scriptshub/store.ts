@@ -63,6 +63,7 @@ export class ScriptsHubStore {
   deleteSnippet(id: string): Promise<void> { return this.snippets.deleteSnippet(id) }
   restoreSnippet(id: string): Promise<ScriptSnippetDetail> { return this.snippets.restoreSnippet(id) }
   purgeSnippet(id: string): Promise<void> { return this.snippets.purgeSnippet(id) }
+  purgeTrash(): Promise<number> { return this.snippets.purgeTrash() }
   batch(input: ScriptBatchInput): Promise<{ affected: number; skipped: number }> { return this.snippets.batch(input) }
   snippetState(id: string): Promise<{ rev: number; row_version: number; deleted_at: number | null; content_safe: number; history_safe: number } | null> { return this.snippets.snippetState(id) }
   latestRevision(snippetId: string): Promise<{ title: string; description: string; files_json: string } | null> { return this.snippets.latestRevision(snippetId) }
@@ -78,6 +79,7 @@ export class ScriptsHubStore {
   publicationById(id: string): Promise<ScriptPublicationSummary | null> { return this.publishing.publicationById(id) }
   publicationsForSnippet(snippetId: string): Promise<ScriptPublicationSummary[]> { return this.publishing.publicationsForSnippet(snippetId) }
   publicationsForSnippets(snippetIds: readonly string[]): Promise<ScriptPublicationSummary[]> { return this.publishing.publicationsForSnippets(snippetIds) }
+  publicationsForTrash(): Promise<ScriptPublicationSummary[]> { return this.publishing.publicationsForTrash() }
   createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated> { return this.publishing.createPublication(snippetId, input) }
   updatePublication(id: string, patch: ScriptPublicationPatch): Promise<ScriptPublicationCreated> { return this.publishing.updatePublication(id, patch) }
   rotatePublicationToken(id: string): Promise<{ publication: ScriptPublication; token: string }> { return this.publishing.rotatePublicationToken(id) }
@@ -95,6 +97,7 @@ export class ScriptsHubStore {
   createAsset(input: { snippetId: string; id: string; fileName: string; contentType: string; byteSize: number; r2Key: string }): Promise<void> { return this.assets.createAsset(input) }
   deleteAsset(id: string): Promise<ScriptAssetRow | null> { return this.assets.deleteAsset(id) }
   assetKeysForSnippet(snippetId: string): Promise<string[]> { return this.assets.assetKeysForSnippet(snippetId) }
+  trashAssetKeys(): Promise<string[]> { return this.assets.trashAssetKeys() }
   importEntries(entries: readonly ScriptImportEntry[], conflict: ScriptImportConflict, folderId: string | null): Promise<ScriptImportResult> { return this.assets.importEntries(entries, conflict, folderId) }
   exportEntries(ids?: readonly string[]): Promise<ScriptExportEntry[]> { return this.assets.exportEntries(ids) }
 }

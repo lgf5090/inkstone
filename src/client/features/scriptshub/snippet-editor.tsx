@@ -450,7 +450,14 @@ export function SnippetEditor({ detail, folders, tags, mobile, openPanel, onPane
             {trashed && (
               <div role="status" className="mb-2 flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-2 text-[length:var(--text-11)] text-[var(--warning)]">
                 <span className="min-w-0 flex-1">{t('scriptshub.trash.editor_banner')}</span>
-                <Button size="sm" variant="secondary" onClick={() => void restore(detail.id).then(() => toast({ title: t('scriptshub.trash.restored'), tone: 'success' })).catch((error: unknown) => toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>
+                <Button size="sm" variant="secondary" onClick={() => void restore(detail.id).then((restored) => {
+                  const paused = restored.publications.some((publication) => !publication.isEnabled)
+                  toast({
+                    title: t('scriptshub.trash.restored'),
+                    description: paused ? t('scriptshub.trash.restored_publish_disabled') : undefined,
+                    tone: 'success',
+                  })
+                }).catch((error: unknown) => toast({ title: t('scriptshub.toast.action_failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' }))}>
                   {t('scriptshub.trash.restore')}
                 </Button>
               </div>

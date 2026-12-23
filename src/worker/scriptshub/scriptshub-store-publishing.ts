@@ -228,6 +228,18 @@ export class ScriptsHubPublishingRepository {
     return results.map(publicationRow)
   }
 
+  async publicationsForTrash(): Promise<ScriptPublicationSummary[]> {
+    const { results } = await this.db.prepare(
+      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions,
+              p.token_hash, p.expires_at, p.short_slug, p.created_at, p.updated_at, p.last_served_at
+         FROM scriptshub_publications p
+         JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+        WHERE p.user_id = ? AND s.deleted_at IS NOT NULL
+        ORDER BY p.created_at DESC`,
+    ).bind(this.user).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
   async createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated> {
     const state = await this.snippets.snippetState(snippetId)
     if (!state) throw ApiError.notFound('Snippet not found')

@@ -180,6 +180,30 @@ scriptshubRoutes.post('/snippets/:id/restore', async (c) => {
   return c.json(await store(c).restoreSnippet(routeId(c)))
 })
 
+function discardStoredAssets(c: Context<AppBindings>, keys: readonly string[]): void {
+  if (!c.env.FILES || !keys.length) return
+  const removal = c.env.FILES.delete([...keys]).catch((error: unknown) => {
+    console.warn('[inkstone] scriptshub asset cleanup failed:', error instanceof Error ? error.message : error)
+  })
+  try {
+    c.executionCtx.waitUntil(removal)
+  } catch {
+    void removal
+  }
+}
+
+scriptshubRoutes.delete('/trash', async (c) => {
+  const s = store(c)
+  const [keys, publications] = await Promise.all([
+    c.env.FILES ? s.trashAssetKeys() : Promise.resolve([]),
+    s.publicationsForTrash(),
+  ])
+  const purged = await s.purgeTrash()
+  await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
+  discardStoredAssets(c, keys)
+  return c.json({ purged })
+})
+
 scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
   const s = store(c)
   const id = routeId(c)
@@ -187,16 +211,7 @@ scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
   const publications = await s.publicationsForSnippet(id)
   await s.purgeSnippet(id)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
-  if (c.env.FILES && keys.length) {
-    const removal = c.env.FILES.delete(keys).catch((error: unknown) => {
-      console.warn('[inkstone] scriptshub asset cleanup failed:', error instanceof Error ? error.message : error)
-    })
-    try {
-      c.executionCtx.waitUntil(removal)
-    } catch {
-      void removal
-    }
-  }
+  discardStoredAssets(c, keys)
   return c.json({ ok: true })
 })
 

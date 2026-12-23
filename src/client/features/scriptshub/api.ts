@@ -84,6 +84,9 @@ export const scriptshubApi = {
   purgeSnippet: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }),
 
+  emptyTrash: () =>
+    request<{ purged: number }>('/api/scriptshub/trash', { method: 'DELETE' }),
+
   batch: (input: ScriptBatchInput) =>
     request<ScriptBatchResult>('/api/scriptshub/snippets/batch', { method: 'POST', body: input }),
 

@@ -532,6 +532,28 @@ export class ScriptsHubSnippetsRepository {
     ])
   }
 
+  async purgeTrash(): Promise<number> {
+    const rows = await this.db.prepare(
+      'SELECT id FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL',
+    ).bind(this.user).all<{ id: string }>()
+    if (!rows.results.length) return 0
+    const inTrash = (table: string) => this.db.prepare(
+      `DELETE FROM ${table} WHERE user_id = ? AND snippet_id IN (
+         SELECT id FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL)`,
+    ).bind(this.user, this.user)
+    await this.db.batch([
+      inTrash('scriptshub_snippet_tags'),
+      inTrash('scriptshub_files'),
+      inTrash('scriptshub_revisions'),
+      inTrash('scriptshub_publications'),
+      inTrash('scriptshub_events'),
+      inTrash('scriptshub_copy_events'),
+      inTrash('scriptshub_assets'),
+      this.db.prepare('DELETE FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL').bind(this.user),
+    ])
+    return rows.results.length
+  }
+
   async batch(input: ScriptBatchInput): Promise<{ affected: number; skipped: number }> {
     const selected = input.ids ?? []
     if (selected.length > MAX_BATCH) throw ApiError.badRequest(`A batch may hold at most ${MAX_BATCH} snippets`)

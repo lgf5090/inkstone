@@ -339,8 +339,13 @@ export function SnippetRow({ snippet, layout, density, on, active, onDuplicate, 
 
   async function restoreSnippet() {
     try {
-      await useScriptsHub.getState().restore(snippet.id)
-      toast({ title: t('scriptshub.trash.restored'), tone: 'success' })
+      const detail = await useScriptsHub.getState().restore(snippet.id)
+      const paused = detail.publications.some((publication) => !publication.isEnabled)
+      toast({
+        title: t('scriptshub.trash.restored'),
+        description: paused ? t('scriptshub.trash.restored_publish_disabled') : undefined,
+        tone: 'success',
+      })
     } catch (error) {
       reportError(error)
     }

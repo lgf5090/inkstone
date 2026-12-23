@@ -7,7 +7,7 @@
  * `Menu` the notebook uses, so arrows, Enter, Esc and Shift+F10 behave identically.
  */
 import { useEffect, useMemo, useState, type RefObject } from 'react'
-import { Download, LayoutGrid, List, Plus, Rows3, Rows4, Search, X } from 'lucide-react'
+import { Download, LayoutGrid, List, Plus, Rows3, Rows4, Search, Trash2, X } from 'lucide-react'
 
 import { cn } from '../../lib/cn'
 
@@ -69,6 +69,7 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
   const overview = useScriptsHub((state) => state.overview)
   const select = useScriptsHub((state) => state.select)
   const loadList = useScriptsHub((state) => state.loadList)
+  const emptyTrash = useScriptsHub((state) => state.emptyTrash)
   const batch = useScriptsHub((state) => state.batch)
   const createTag = useScriptsHub((state) => state.createTag)
   const toast = useUi((state) => state.toast)
@@ -182,6 +183,27 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
     }
   }
 
+  const emptyTrashAll = async () => {
+    const count = overview?.counts.trash ?? total
+    const agreed = await confirm({
+      title: t('scriptshub.trash.empty_title', { count }),
+      description: t('scriptshub.trash.empty_body'),
+      confirmLabel: t('scriptshub.trash.empty'),
+      tone: 'danger',
+    })
+    if (!agreed) return
+    setBusy(true)
+    try {
+      const purged = await emptyTrash()
+      setChosen(new Set())
+      toast({ title: t('scriptshub.trash.emptied', { count: purged }), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const newSnippet = () => {
     const input = {
       title: t('scriptshub.defaults.new_title'),
@@ -265,6 +287,19 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
             />
           </div>
         </div>
+        {query.quick === 'trash' && total > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            block
+            className="justify-center text-[var(--danger)]"
+            icon={<Trash2 size={11} aria-hidden="true" />}
+            disabled={busy}
+            onClick={() => void emptyTrashAll()}
+          >
+            {t('scriptshub.trash.empty')}
+          </Button>
+        )}
         {selectedRows.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--r-md)] bg-[var(--bg-raised)] p-1.5">
             <span className="px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">

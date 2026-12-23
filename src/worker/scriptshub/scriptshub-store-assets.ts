@@ -89,6 +89,15 @@ export class ScriptsHubAssetsRepository {
     return results.map((row) => row.r2_key)
   }
 
+  async trashAssetKeys(): Promise<string[]> {
+    const { results } = await this.db.prepare(
+      `SELECT a.r2_key FROM scriptshub_assets a
+         JOIN scriptshub_snippets s ON s.user_id = a.user_id AND s.id = a.snippet_id
+        WHERE a.user_id = ? AND s.deleted_at IS NOT NULL`,
+    ).bind(this.user).all<{ r2_key: string }>()
+    return results.map((row) => row.r2_key)
+  }
+
   // ------------------------------------------------------------------ import
 
   async importEntries(

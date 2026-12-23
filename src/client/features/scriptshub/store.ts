@@ -49,6 +49,7 @@ export interface ScriptsHubState {
   remove: (id: string) => Promise<void>
   restore: (id: string) => Promise<ScriptSnippetDetail>
   purge: (id: string) => Promise<void>
+  emptyTrash: () => Promise<number>
   batch: (input: Parameters<typeof scriptshubApi.batch>[0]) => Promise<void>
   patchSnippet: (id: string, input: Parameters<typeof scriptshubApi.updateSnippet>[1]) => Promise<void>
   createFolder: (input: ScriptFolderInput) => Promise<ScriptFolder>
@@ -300,6 +301,17 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
       detail: get().selectedId === id ? null : get().detail,
     })
     await get().refreshOverview()
+  },
+
+  async emptyTrash() {
+    const { purged } = await scriptshubApi.emptyTrash()
+    const viewingTrash = get().detail?.deletedAt != null
+    set({
+      ...(get().query.quick === 'trash' ? { snippets: [], total: 0 } : {}),
+      ...(viewingTrash ? { selectedId: null, detail: null, detailError: null } : {}),
+    })
+    await Promise.all([get().loadList(), get().refreshOverview()])
+    return purged
   },
 
   async batch(input) {
