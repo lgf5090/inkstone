@@ -1126,6 +1126,8 @@ export const EN_US_MUSIC = {
   'music.upload.cancel': 'Cancel',
   'music.upload.cancel_failed': 'The upload could not be canceled',
   'music.upload.choose': 'Choose files',
+  'music.upload.choose_folder': 'Import folder',
+  'music.upload.folder_summary': 'Scan finished: {added} new or changed, {skipped} unchanged skipped',
   'music.upload.cover_choose': 'Choose cover',
   'music.upload.cover_invalid': 'The cover must be a JPEG, PNG, GIF, WebP or AVIF image.',
   'music.upload.cover_remove': 'Remove cover',

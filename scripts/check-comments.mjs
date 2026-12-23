@@ -10134,6 +10134,9 @@ const allowed = new Map([
     "/**\n   * Attach the graph to the element, once.\n   *\n   * Returns false — and keeps returning false until a later attempt — when this browser cannot build\n   * the graph, the source is not same-origin, or the context is still suspended after the stream\n   * load. Audio still plays through the element's own output in every one of those cases.\n   */",
     "/**\n * The ten-band equalizer, wired between music audio elements and the speakers.\n *\n * A `MediaElementAudioSourceNode` can only be created once per element, and a source that fails to\n * connect leaves the element silent, so every step here degrades to \"no equalizer\" instead of\n * throwing. The caller keeps playing; the settings panel can say that this source cannot be shaped.\n *\n * The graph is `source -> 10 x peaking BiquadFilter -> gain -> destination`. The gain stage stays at\n * unity: the audio element owns the volume, and keeping one place responsible for loudness means the\n * equalizer can be bypassed without a jump in level.\n */",
   ]],
+  ["src/client/features/music/player/folder-scan.ts", [
+    "/**\n * Incremental local-folder scan index.\n *\n * A browser directory picker gives Files, not filesystem notifications, so the index remembers each\n * relative path's size and modified time. Only new or changed audio files enter the upload queue.\n */",
+  ]],
   ["src/client/features/music/player/listen-tracker.ts", [
     "/**\n * Listen tracking for history and scrobbling: one tracker owns the current listen row and the\n * scrobble session so playback transitions finish both exactly once.\n *\n * The tracker reads playback state through a callback supplied by the store instead of importing the\n * store itself; history writes go through the library store's `recordHistory` action.\n */",
   ]],

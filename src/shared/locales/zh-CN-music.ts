@@ -1126,6 +1126,8 @@ export const ZH_CN_MUSIC = {
   'music.upload.cancel': '取消',
   'music.upload.cancel_failed': '取消上传失败',
   'music.upload.choose': '选择文件',
+  'music.upload.choose_folder': '导入文件夹',
+  'music.upload.folder_summary': '扫描完成：新增或变更 {added} 首，跳过 {skipped} 首未变更',
   'music.upload.cover_choose': '选择封面',
   'music.upload.cover_invalid': '封面需为 JPEG、PNG、GIF、WebP 或 AVIF 图片。',
   'music.upload.cover_remove': '移除封面',
