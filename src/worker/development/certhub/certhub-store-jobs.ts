@@ -93,6 +93,21 @@ export async function enqueueJob(
   return row ? { ...job, id: row.id } : job
 }
 
+export async function reapExpiredJobs(db: D1Database): Promise<number> {
+  const now = Date.now()
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+      lock_owner = NULL,
+      locked_until = NULL,
+      run_after = CASE WHEN attempts >= max_attempts THEN run_after ELSE ?1 END,
+      last_error_code = 'job_lease_expired',
+      last_error_message = 'The job lease expired before the worker completed',
+      updated_at = ?1
+    WHERE status = 'running' AND locked_until IS NOT NULL AND locked_until <= ?1`)
+    .bind(now).run()
+  return Number(result.meta.changes ?? 0)
+}
+
 export async function claimJobs(db: D1Database, owner: string, limit: number): Promise<JobRow[]> {
   const now = Date.now()
   const { results } = await db.prepare(`UPDATE development_certhub_jobs
@@ -123,31 +138,42 @@ export async function claimJobForOrder(
     .first<JobRow>()
 }
 
+export async function heartbeatJob(db: D1Database, job: JobRow): Promise<boolean> {
+  const now = Date.now()
+  const result = await db.prepare(`UPDATE development_certhub_jobs
+    SET locked_until = ?1, updated_at = ?1
+    WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+    .bind(now + CERTHUB_LIMITS.jobLeaseMs, job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
+}
+
 export async function finishJob(
   db: D1Database,
   job: JobRow,
   outcome: { ok: boolean; errorCode?: string; errorMessage?: string; retryAfterMs?: number },
-): Promise<void> {
+): Promise<boolean> {
   const now = Date.now()
   if (outcome.ok) {
-    await db.prepare(`UPDATE development_certhub_jobs SET status = 'done', lock_owner = NULL,
+    const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'done', lock_owner = NULL,
       locked_until = NULL, last_error_code = NULL, last_error_message = NULL, updated_at = ?1
-      WHERE user_id = ?2 AND id = ?3`).bind(now, job.user_id, job.id).run()
-    return
+      WHERE user_id = ?2 AND id = ?3 AND status = 'running' AND lock_owner = ?4`)
+      .bind(now, job.user_id, job.id, job.lock_owner).run()
+    return Number(result.meta.changes ?? 0) === 1
   }
   const exhausted = job.attempts >= job.max_attempts
   if (exhausted) {
-    await db.prepare(`UPDATE development_certhub_jobs SET status = 'dead', lock_owner = NULL,
+    const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'dead', lock_owner = NULL,
       locked_until = NULL, last_error_code = ?1, last_error_message = ?2, updated_at = ?3
-      WHERE user_id = ?4 AND id = ?5`)
-      .bind(outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id).run()
-    return
+      WHERE user_id = ?4 AND id = ?5 AND status = 'running' AND lock_owner = ?6`)
+      .bind(outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id, job.lock_owner).run()
+    return Number(result.meta.changes ?? 0) === 1
   }
   const backoff = outcome.retryAfterMs ?? Math.min(30 * 60_000, 30_000 * 2 ** Math.max(0, job.attempts - 1))
-  await db.prepare(`UPDATE development_certhub_jobs SET status = 'queued', lock_owner = NULL,
+  const result = await db.prepare(`UPDATE development_certhub_jobs SET status = 'queued', lock_owner = NULL,
     locked_until = NULL, run_after = ?1, last_error_code = ?2, last_error_message = ?3, updated_at = ?4
-    WHERE user_id = ?5 AND id = ?6`)
-    .bind(now + backoff, outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id).run()
+    WHERE user_id = ?5 AND id = ?6 AND status = 'running' AND lock_owner = ?7`)
+    .bind(now + backoff, outcome.errorCode ?? 'job_failed', outcome.errorMessage ?? '', now, job.user_id, job.id, job.lock_owner).run()
+  return Number(result.meta.changes ?? 0) === 1
 }
 
 export async function cancelJobsForOrder(db: D1Database, userId: string, orderId: string): Promise<void> {

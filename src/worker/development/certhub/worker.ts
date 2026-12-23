@@ -8,17 +8,24 @@ import {
   claimJobs,
   enqueueJob,
   finishJob,
+  heartbeatJob,
   listDomains,
   listDueRenewals,
   listExpiring,
   pruneEvents,
   readConfig,
+  reapExpiredJobs,
   updateOrder,
   type JobRow,
 } from './store'
 import { notifyCerthub } from './notify'
 
 async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
+  const heartbeat = setInterval(() => {
+    void heartbeatJob(db, job).catch((error) => {
+      console.warn('[certhub] job heartbeat failed:', error instanceof Error ? error.name : 'unknown')
+    })
+  }, Math.max(1_000, Math.floor(CERTHUB_LIMITS.jobLeaseMs / 3)))
   try {
     const result = await advanceOrder(env, db, job.user_id, job.order_id, 'system')
     if (result.retryAfterMs > 0) {
@@ -26,8 +33,9 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
       // job after eight wakes — about forty minutes — which is the moment a waiting order froze for
       // good. A fresh job carries the next wake, so polling continues without a failure budget.
       if (result.blocked === 'dns_provider_missing' || result.order.status === 'awaiting_dns') {
-        await finishJob(db, job, { ok: true })
-        await enqueueJob(db, { userId: job.user_id, orderId: job.order_id, kind: 'advance', runAfter: Date.now() + result.retryAfterMs })
+        if (await finishJob(db, job, { ok: true })) {
+          await enqueueJob(db, { userId: job.user_id, orderId: job.order_id, kind: 'advance', runAfter: Date.now() + result.retryAfterMs })
+        }
         return
       }
       await finishJob(db, job, { ok: false, errorCode: 'retry_later', errorMessage: 'The order is not ready yet', retryAfterMs: result.retryAfterMs })
@@ -37,12 +45,12 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'The certificate job failed'
     const exhausted = job.attempts >= job.max_attempts
-    await finishJob(db, job, {
+    const finished = await finishJob(db, job, {
       ok: false,
       errorCode: 'job_failed',
       errorMessage: message.slice(0, 160),
     })
-    if (exhausted) {
+    if (exhausted && finished) {
       await updateOrder(db, job.user_id, job.order_id, {
         status: 'failed',
         failure_code: 'job_failed',
@@ -59,6 +67,8 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
         detail: { message: message.slice(0, 160) },
       })
     }
+  } finally {
+    clearInterval(heartbeat)
   }
 }
 
@@ -149,6 +159,7 @@ async function cleanup(db: D1Database): Promise<void> {
 export async function runCerthubTick(env: Env, scheduledTime: number): Promise<void> {
   void scheduledTime
   const config = await readConfig(env.DB)
+  await reapExpiredJobs(env.DB)
   const owner = `cron:${newId()}`
   const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
   for (const job of jobs) await runJob(env, env.DB, job)
