@@ -64,7 +64,6 @@ export interface ColorStudioState {
 
   // Actions
   setCurrentHex: (hex: string, source?: ColorHistorySource) => void
-  setCurrentHex: (hex: string, source?: ColorHistorySource) => void
   copyColor: (value: string, label?: string) => Promise<boolean>
   /** Writes arbitrary text (CSS snippets, token files) and toasts the outcome; `preview` shortens the toast. */
   copyText: (text: string, label: string, preview?: string) => Promise<boolean>
