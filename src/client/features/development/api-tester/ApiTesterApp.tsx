@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { Code2, Radio, Send, Webhook } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
-import { defaultRequest, defaultWs } from '@shared/development/api-tester/state'
+import { defaultRequest, defaultWs, kv } from '@shared/development/api-tester/state'
 import { t } from '../../../lib/i18n'
+import { replaceAddress } from '../../../lib/app-history'
 import { useBreakpoint } from '../../../lib/hooks'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
@@ -77,6 +78,41 @@ export function ApiTesterApp() {
       disposeScriptSandbox()
     }
   }, [])
+
+  // Xget links here with a prepared URL (and optional token header hint) so the reader can inspect
+  // the accelerated resource without rebuilding the request by hand. The query is cleared after
+  // the draft is created so refreshing does not duplicate the request node.
+  const consumedXgetDraft = useRef(false)
+  useEffect(() => {
+    if (!loaded || consumedXgetDraft.current) return
+    const params = new URLSearchParams(window.location.search)
+    const url = params.get('xgetUrl') ?? ''
+    if (!/^https?:\/\//i.test(url) || url.length > 4096) return
+    consumedXgetDraft.current = true
+    const request = defaultRequest()
+    request.url = url
+    if (params.get('xgetToken') === '1') {
+      request.headers.push(kv('X-Xget-Token', '<token>', false))
+    }
+    const rawName = (params.get('xgetName') ?? '').trim()
+    const name = rawName ? rawName.slice(0, 120) : t('development.apitester.new_request_name')
+    useApiTesterStore.getState().addNode({
+      id: newApiTesterId(),
+      type: 'request',
+      kind: 'rest',
+      name,
+      parentId: null,
+      order: Date.now(),
+      tags: [],
+      request,
+      updatedAt: Date.now(),
+    })
+    params.delete('xgetUrl')
+    params.delete('xgetName')
+    params.delete('xgetToken')
+    const remaining = params.toString()
+    replaceAddress(window.location.pathname, remaining ? `?${remaining}` : '')
+  }, [loaded])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

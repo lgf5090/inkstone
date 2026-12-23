@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { XGET_PLATFORMS } from '../src/shared/development/xget/catalog'
 import {
   buildCommands,
+  batchRowsToCsv,
   buildEcosystemCommands,
+  convertBatch,
   buildProxyUrl,
   convertUrl,
   detectPlatform,
@@ -177,3 +179,23 @@ describe('the generated Xget commands', () => {
     )
   })
 })
+
+  it('batch-converts lines, reports unsupported rows and escapes CSV cells', () => {
+    const rows = convertBatch(
+      [
+        'https://github.com/a/b/archive/main.zip',
+        'not-a-url',
+        'https://registry.npmjs.org/react',
+      ].join('\n'),
+      BASE,
+    )
+    expect(rows).toHaveLength(3)
+    expect(rows[0]?.converted).toBe(`${BASE}/gh/a/b/archive/main.zip`)
+    expect(rows[1]?.error).toBe('unsupported')
+    expect(rows[2]?.platform).toBe('npm')
+    const csv = batchRowsToCsv([
+      { input: 'https://x.test/?a=1,2', platform: 'gh', converted: 'u', error: '' },
+    ])
+    expect(csv.split('\r\n')[0]).toBe('input,platform,converted,error')
+    expect(csv).toContain('"https://x.test/?a=1,2"')
+  })

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Download, ExternalLink, Link2, RotateCcw, SquareTerminal, Zap } from 'lucide-react'
 import { xgetPathPrefix } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
@@ -6,11 +6,13 @@ import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
 import { isImeComposing } from '../../../../lib/ime'
 import { Button, buttonClass } from '../../../../components/primitives'
-import { Input } from '../../../../components/form'
+import { Input, Textarea } from '../../../../components/form'
 import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import {
+  batchRowsToCsv,
   buildCommands,
+  convertBatch,
   convertUrl,
   proxyPathFromUpstreamUrl,
   type DetectedProxyUrl,
@@ -48,6 +50,8 @@ export function ConverterBar({
   const [converted, setConverted] = useState('')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [batchMode, setBatchMode] = useState(false)
+  const [batchInput, setBatchInput] = useState('')
   const [copiedKey, setCopiedKey] = useState('')
   const inputRef = useRef(input)
   inputRef.current = input
@@ -191,35 +195,126 @@ export function ConverterBar({
     if (converted && !readOnly) window.open(converted, '_blank', 'noopener,noreferrer')
   }
 
+  const batchRows = useMemo(() => convertBatch(batchInput, proxyBase), [batchInput, proxyBase])
+  const batchValid = batchRows.filter((row) => row.converted)
   const commands = detected && converted
     ? buildCommands(converted, detected.platform.key, { token: hasProxyToken })
     : []
+  const apiTesterHref = converted && detected && !readOnly
+    ? `/development/api-tester?xgetUrl=${encodeURIComponent(converted)}&xgetName=${encodeURIComponent(
+        `${detected.platform.name} via Xget`,
+      )}&xgetToken=${hasProxyToken ? '1' : '0'}`
+    : null
+
+  function exportBatchCsv(): void {
+    if (!batchRows.length) return
+    const blob = new Blob([batchRowsToCsv(batchRows)], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'xget-batch.csv'
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <div className="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full min-w-0 basis-full sm:w-auto sm:basis-auto sm:flex-1">
-          <Input
-            value={input}
-            onChange={(event) => onInputChange(event.target.value)}
-            onKeyUp={(event) => {
-              if (event.key === 'Enter' && !isImeComposing(event)) perform(input)
-            }}
-            aria-label={t('development.xget.converter.input_label')}
-            placeholder={t('development.xget.converter.placeholder')}
-            leading={<Link2 size={15} />}
-            className="font-mono text-[length:var(--text-13)]"
-          />
-        </div>
-        <Button variant="ghost" size="sm" onClick={useExample} className="shrink-0">
-          {t('development.xget.converter.paste_example')}
+        {batchMode ? (
+          <div className="w-full min-w-0 basis-full">
+            <Textarea
+              value={batchInput}
+              onChange={(event) => setBatchInput(event.target.value)}
+              aria-label={t('development.xget.converter.batch_placeholder')}
+              placeholder={t('development.xget.converter.batch_placeholder')}
+              rows={3}
+              className="font-mono text-[length:var(--text-12)]"
+            />
+          </div>
+        ) : (
+          <div className="w-full min-w-0 basis-full sm:w-auto sm:basis-auto sm:flex-1">
+            <Input
+              value={input}
+              onChange={(event) => onInputChange(event.target.value)}
+              onKeyUp={(event) => {
+                if (event.key === 'Enter' && !isImeComposing(event)) perform(input)
+              }}
+              aria-label={t('development.xget.converter.input_label')}
+              placeholder={t('development.xget.converter.placeholder')}
+              leading={<Link2 size={15} />}
+              className="font-mono text-[length:var(--text-13)]"
+            />
+          </div>
+        )}
+        {!batchMode && (
+          <Button variant="ghost" size="sm" onClick={useExample} className="shrink-0">
+            {t('development.xget.converter.paste_example')}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={batchMode}
+          onClick={() => setBatchMode((value) => !value)}
+          className="shrink-0"
+        >
+          {batchMode ? t('development.xget.converter.single_mode') : t('development.xget.converter.batch_mode')}
         </Button>
-        <Button variant="primary" size="sm" icon={<Zap size={15} />} onClick={() => perform(input)} className="ml-auto shrink-0 sm:ml-0">
-          {t('development.xget.converter.convert')}
-        </Button>
+        {!batchMode && (
+          <Button variant="primary" size="sm" icon={<Zap size={15} />} onClick={() => perform(input)} className="ml-auto shrink-0 sm:ml-0">
+            {t('development.xget.converter.convert')}
+          </Button>
+        )}
       </div>
 
-      {detected ? (
+      {batchMode && (
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            <span>{t('development.xget.converter.batch_summary', { total: batchRows.length, ok: batchValid.length })}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Copy size={13} />}
+              disabled={!batchValid.length}
+              onClick={() => void copy(batchValid.map((row) => row.converted).join('\n'), 'batch')}
+            >
+              {copiedKey === 'batch' ? t('development.xget.common.copied') : t('development.xget.converter.batch_copy_all')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Download size={13} />}
+              disabled={!batchRows.length}
+              onClick={exportBatchCsv}
+            >
+              {t('development.xget.converter.batch_export_csv')}
+            </Button>
+          </div>
+          {batchRows.length > 0 && (
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-2">
+              {batchRows.map((row, index) => (
+                <div key={`${index}-${row.input}`} className="flex flex-wrap items-center gap-2 text-[length:var(--text-11)]">
+                  <span className="font-mono text-[var(--text-tertiary)]">{index + 1}</span>
+                  {row.converted ? (
+                    <>
+                      <code className="min-w-0 flex-1 truncate font-mono text-[var(--text-primary)]" title={row.converted}>
+                        {row.converted}
+                      </code>
+                      <span className="font-mono text-[var(--text-tertiary)]">{row.platform}</span>
+                    </>
+                  ) : (
+                    <span className="min-w-0 flex-1 truncate text-[var(--danger)]" title={row.input}>
+                      {row.input} — {t('development.xget.converter.batch_unsupported')}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!batchMode && detected ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-13)]">
           <PlatformIcon platformKey={detected.platform.key} category={detected.platform.category} size="sm" />
           <span className="font-medium text-[var(--text-primary)]">{detected.platform.name}</span>
@@ -256,13 +351,13 @@ export function ConverterBar({
             {t('development.xget.converter.reverse_hint')}
           </p>
         </div>
-      ) : input.trim() ? (
+      ) : input.trim() && !batchMode ? (
         <p className="mt-1.5 text-[length:var(--text-12)] text-[var(--danger)]">
           {t('development.xget.converter.not_detected')}
         </p>
       ) : null}
 
-      {converted ? (
+      {!batchMode && converted ? (
         <div className="mt-2 space-y-2">
           <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--accent)] bg-[var(--accent-softer)] px-3 py-2">
             <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-12)] text-[var(--accent-on-soft)]" title={converted}>
@@ -322,6 +417,19 @@ export function ConverterBar({
             >
               {testing ? t('development.xget.converter.testing') : t('development.xget.converter.test')}
             </Button>
+            {apiTesterHref && (
+              <a
+                href={apiTesterHref}
+                className={buttonClass({
+                  variant: 'secondary',
+                  size: 'sm',
+                  className: 'text-[length:var(--text-12)]',
+                })}
+              >
+                <ExternalLink size={13} />
+                <span>{t('development.xget.converter.open_api_tester')}</span>
+              </a>
+            )}
             {commands.map((command) => (
               <Button
                 key={command.name}

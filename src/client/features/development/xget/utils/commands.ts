@@ -216,6 +216,40 @@ export function convertUrl(input: string, proxyBase: string): ConversionResult {
   return { detected, reversed: null, converted }
 }
 
+export interface BatchConversionRow {
+  input: string
+  platform: string
+  converted: string
+  error: string
+}
+
+/** Convert one URL per non-empty line; invalid lines stay in the table with a reason. */
+export function convertBatch(text: string, proxyBase: string): BatchConversionRow[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const result = convertUrl(line, proxyBase)
+      if (result.detected && result.converted) {
+        return { input: line, platform: result.detected.platform.key, converted: result.converted, error: '' }
+      }
+      return { input: line, platform: result.reversed?.platform.key ?? '', converted: '', error: 'unsupported' }
+    })
+}
+
+function csvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+export function batchRowsToCsv(rows: readonly BatchConversionRow[]): string {
+  const lines = [['input', 'platform', 'converted', 'error'].join(',')]
+  for (const row of rows) {
+    lines.push([row.input, row.platform, row.converted, row.error].map(csvCell).join(','))
+  }
+  return `${lines.join('\r\n')}\r\n`
+}
+
 function gitCloneUrl(acceleratedUrl: string): string | null {
   let url: URL
   try {
