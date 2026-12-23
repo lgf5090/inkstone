@@ -24,7 +24,7 @@ export function QrHistoryView() {
     setLoading(true)
     try {
       const data = await fetchQrRecords({ limit: 50 })
-      setRecords(data.items ?? (data as any).records ?? [])
+      setRecords(data.items)
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.history.load_error'), tone: 'danger' })
     } finally {

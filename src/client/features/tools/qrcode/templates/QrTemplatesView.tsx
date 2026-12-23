@@ -34,9 +34,8 @@ export function QrTemplatesView() {
   const loadTemplates = async () => {
     setLoading(true)
     try {
-      const data = await fetchQrTemplates()
-      const list: QrCodeTemplate[] = Array.isArray(data) ? data : (data as any)?.templates || []
-      setCustomTemplates(list.filter((tpl: QrCodeTemplate) => !tpl.isBuiltin))
+      const list = await fetchQrTemplates()
+      setCustomTemplates(list.filter((tpl) => !tpl.isBuiltin))
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.templates.load_error'), tone: 'danger' })
     } finally {
