@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './styles/github.css'
 import { t } from '../../../lib/i18n'
-import { navigateToPath, usePathname } from '../../../lib/app-history'
+import { navigateToPath, usePathname, useSearch } from '../../../lib/app-history'
 import { LoadingBlock, Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { useGithubStore } from './store'
@@ -29,7 +29,8 @@ export function GithubApp() {
   const saveMirrors = useGithubStore((state) => state.saveMirrors)
   const probeMirrors = useGithubStore((state) => state.probeMirrors)
   const pathname = usePathname()
-  const route = parseGithubRoute(pathname)
+  const search = useSearch()
+  const route = parseGithubRoute(pathname, search)
   const tab = route.tab
   const changeTab = (next: GithubTab) => navigateToPath(tabAddress(next))
   const [accountsOpen, setAccountsOpen] = useState(false)
@@ -86,7 +87,7 @@ export function GithubApp() {
       )}
       {mountedTabs.includes('gists') && (
         <div data-testid="github-tab-gists" className={tab === 'gists' ? 'contents' : 'hidden'}>
-          <GistsPane tab={tab} onTabChange={changeTab} onOpenAccounts={shared.onOpenAccounts} onOpenMirrors={shared.onOpenMirrors} currentMirrorId={shared.currentMirrorId} deepLinkGistId={route.gistId} active={tab === 'gists'} />
+          <GistsPane tab={tab} onTabChange={changeTab} onOpenAccounts={shared.onOpenAccounts} onOpenMirrors={shared.onOpenMirrors} currentMirrorId={shared.currentMirrorId} deepLinkGistId={route.gistId} initialView={route.gistView} initialPage={route.gistPage} active={tab === 'gists'} />
         </div>
       )}
       {mountedTabs.includes('store') && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectionAddress, gistAddress, parseGithubRoute, parseRepoInput, repoAddress, storeAddress, tabAddress, tagAddress } from '../src/client/features/development/github/routes'
+import { collectionAddress, gistAddress, gistListSearch, parseGithubRoute, parseRepoInput, repoAddress, storeAddress, tabAddress, tagAddress } from '../src/client/features/development/github/routes'
 
 describe('GitHub addresses', () => {
   it('parses tab, repository and gist routes', () => {
@@ -22,9 +22,40 @@ describe('GitHub addresses', () => {
     expect(parseGithubRoute('/development/github/repos/octo/%E0%A4%A')).toEqual({ tab: 'repos', repoFullName: null, gistId: null, storeView: 'discover', viewId: null })
   })
 
+  it('parses gist view and page query parameters', () => {
+    expect(parseGithubRoute('/development/github/gists', '?view=my-github&page=3')).toEqual({
+      tab: 'gists',
+      repoFullName: null,
+      gistId: null,
+      storeView: 'discover',
+      viewId: null,
+      gistView: 'my-github',
+      gistPage: 3,
+    })
+    expect(parseGithubRoute('/development/github/gists', '?view=user:octocat&page=0')).toEqual({
+      tab: 'gists',
+      repoFullName: null,
+      gistId: null,
+      storeView: 'discover',
+      viewId: null,
+      gistView: 'user:octocat',
+    })
+    expect(parseGithubRoute('/development/github/gists', '?view=user:../bad&page=99999')).not.toHaveProperty('gistView')
+    expect(parseGithubRoute('/development/github/gists', '?view=unknown')).toEqual({
+      tab: 'gists',
+      repoFullName: null,
+      gistId: null,
+      storeView: 'discover',
+      viewId: null,
+    })
+  })
+
   it('builds the addresses it parses', () => {
     expect(repoAddress('Octo/Repo.js')).toBe('/development/github/repos/Octo/Repo.js')
     expect(gistAddress('abcdef12')).toBe('/development/github/gists/abcdef12')
+    expect(gistListSearch('all', 1)).toBe('')
+    expect(gistListSearch('explore', 2)).toBe('view=explore&page=2')
+    expect(gistListSearch('user:octocat', 1)).toBe('view=user%3Aoctocat')
     expect(tabAddress('repos')).toBe('/development/github')
     expect(tabAddress('gists')).toBe('/development/github/gists')
     expect(tabAddress('store')).toBe('/development/github/store')

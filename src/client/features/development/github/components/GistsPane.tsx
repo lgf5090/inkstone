@@ -9,7 +9,7 @@ import { useGithubStore } from '../store'
 import { loadGistPrefs, loadGistViewMode, saveGistPrefs, saveGistViewMode } from '../prefs'
 import { useGistDetailRemote, useRemoteGists } from '../cache'
 import { githubApi } from '../api'
-import { gistAddress, tabAddress } from '../routes'
+import { gistAddress, gistListSearch } from '../routes'
 import { filterGists, sortGists } from '../lib/filters'
 import { buildGistFilesPatch } from '../lib/gist-files'
 import { GithubPanes } from '../GithubPanes'
@@ -45,6 +45,8 @@ export function GistsPane({
   onOpenMirrors,
   currentMirrorId,
   deepLinkGistId,
+  initialView,
+  initialPage,
   active,
 }: {
   tab: GithubTab
@@ -53,6 +55,8 @@ export function GistsPane({
   onOpenMirrors: () => void
   currentMirrorId: string
   deepLinkGistId: string | null
+  initialView?: GistViewId
+  initialPage?: number
   active: boolean
 }) {
   const gistTags = useGithubStore((state) => state.gistTags)
@@ -76,13 +80,13 @@ export function GistsPane({
   const [prefs, setPrefs] = useState(loadGistPrefs)
   const [refreshing, setRefreshing] = useState(false)
   const [viewMode, setViewMode] = useState<'list' | 'card'>(loadGistViewMode)
-  const [selectedView, setSelectedView] = useState<GistViewId>(GIST_ALL_VIEW)
+  const [selectedView, setSelectedView] = useState<GistViewId>(initialView ?? GIST_ALL_VIEW)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [selectedGistId, setSelectedGistId] = useState<string | null>(null)
   const [selectedRemoteId, setSelectedRemoteId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [remotePage, setRemotePage] = useState(1)
+  const [remotePage, setRemotePage] = useState(initialPage ?? 1)
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -125,7 +129,7 @@ export function GistsPane({
   const remoteItems = useMemo(() => (remoteQuery.data?.items ?? []).map((gist) => wrapRemote(gist, gists.find((local) => local.id === gist.id))), [remoteQuery.data, gists])
   const filteredRemote = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return needle ? remoteItems.filter((gist) => gist.description.toLowerCase().includes(needle) || gist.data.files.some((file) => file.filename.toLowerCase().includes(needle) || file.content.toLowerCase().includes(needle))) : remoteItems
+    return needle ? remoteItems.filter((gist) => gist.description.toLowerCase().includes(needle) || gist.data.files.some((file) => file.filename.toLowerCase().includes(needle))) : remoteItems
   }, [remoteItems, query])
   const filteredLocal = useMemo(() => {
     const inView = filterGists(gists, selectedView, '', gistTags)
@@ -155,7 +159,10 @@ export function GistsPane({
   const currentMirror = mirrors.find((mirror) => mirror.id === currentMirrorId) ?? mirrors[0]
   const activeAccount = accounts.find((account) => account.id === activeAccountId) ?? accounts[0] ?? null
 
-  useEffect(() => { setRemotePage(1) }, [selectedView])
+  useEffect(() => {
+    setSelectedView(initialView ?? GIST_ALL_VIEW)
+    setRemotePage(initialPage ?? 1)
+  }, [initialView, initialPage])
 
   useEffect(() => {
     setSelectedIds((previous) => (previous.size === 0 ? previous : new Set()))
@@ -291,11 +298,16 @@ export function GistsPane({
   }
   const selectView = (view: GistViewId) => {
     setSelectedView(view)
+    setRemotePage(1)
     setSelectedGistId(null)
     setSelectedRemoteId(null)
     setSelectedIds(new Set())
     setQuery('')
-    navigateToAddress(tabAddress('gists'))
+    navigateToAddress('/development/github/gists', gistListSearch(view, 1))
+  }
+  const changeRemotePage = (page: number) => {
+    setRemotePage(page)
+    navigateToAddress('/development/github/gists', gistListSearch(selectedView, page))
   }
   const toggleExpand = (id: string) => setExpanded((previous) => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next })
   const persist = (gist: SavedGist) => upsertGist({ ...gist, updatedAt: Date.now() })
@@ -481,7 +493,7 @@ export function GistsPane({
             onSaveToLocal={remote ? (gist) => void saveLocal(gist) : undefined}
             hasNextPage={remote ? Boolean(remoteQuery.data?.hasNext) : false}
             currentPage={remote ? remotePage : 1}
-            onLoadPage={setRemotePage}
+            onLoadPage={changeRemotePage}
             remoteTitle={remote ? remoteTitle : undefined}
             toggleSidebar={toggleSidebar}
             toggleDetail={toggleDetail}
