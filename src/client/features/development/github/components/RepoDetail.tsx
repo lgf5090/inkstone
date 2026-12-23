@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Calendar, Code2, Copy, Download, Edit3, ExternalLink, FileText, Folder, GitBranch, Globe, Heart, History, MoreHorizontal, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
+import { AlertCircle, Calendar, CircleDot, Code2, Copy, Download, Edit3, ExternalLink, FileText, Folder, GitBranch, GitPullRequest, Globe, Heart, History, MoreHorizontal, Package, PackagePlus, Save, Scale, Sparkles, Star, Tag as TagIcon, Terminal, User } from 'lucide-react'
 import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo, GithubWarningSource } from '@shared/development/github/types'
 import { assetPlatform } from '@shared/development/github/platforms'
 import { t, type MessageKey } from '../../../../lib/i18n'
@@ -33,6 +33,7 @@ const RELEASE_BODY_PREVIEW_CHARS = 400
 const RELEASE_BODY_RENDER_MAX_CHARS = 100_000
 const OVERVIEW_PARTS = ['readme', 'languages', 'releases'] as const
 const META_PARTS = ['branches', 'tags', 'commits'] as const
+const ACTIVITY_PARTS = ['issues', 'pulls'] as const
 const BRANCH_CHIP_LIMIT = 24
 const TAG_CHIP_LIMIT = 24
 
@@ -53,6 +54,8 @@ const WARNING_LABEL_KEYS: Record<GithubWarningSource, MessageKey> = {
   releases: 'development.github.repos.warning_releases',
   readme: 'development.github.repos.warning_readme',
   commits: 'development.github.repos.warning_commits',
+  issues: 'development.github.repos.warning_issues',
+  pulls: 'development.github.repos.warning_pulls',
 }
 
 function ReleaseMenu({ releases, index, onChange }: { releases: GithubRelease[]; index: number; onChange: (index: number) => void }) {
@@ -121,6 +124,8 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   const health = useMemo(() => (repo ? computeRepoHealth(repo) : null), [repo])
   const [metaRequested, setMetaRequested] = useState(false)
   const meta = useRepoDetail(metaRequested ? repo?.fullName ?? null : null, repo?.defaultBranch, META_PARTS)
+  const [activityRequested, setActivityRequested] = useState(false)
+  const activity = useRepoDetail(activityRequested ? repo?.fullName ?? null : null, repo?.defaultBranch, ACTIVITY_PARTS)
   const [releaseIndex, setReleaseIndex] = useState(0)
   const [assetName, setAssetName] = useState('')
   const devicePlatform = useMemo(() => detectDevicePlatform(), [])
@@ -130,7 +135,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
   const [moreOpen, setMoreOpen] = useState(false)
   const [trackOpen, setTrackOpen] = useState(false)
   const [developerOpen, setDeveloperOpen] = useState(false)
-  const [detailTab, setDetailTab] = useState<'overview' | 'files'>('overview')
+  const [detailTab, setDetailTab] = useState<'overview' | 'files' | 'issues'>('overview')
   const cloneAnchor = useRef<HTMLButtonElement>(null)
   const moreAnchor = useRef<HTMLButtonElement>(null)
   const toast = useUi((state) => state.toast)
@@ -189,6 +194,15 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
     if (!detail) return
     if (releaseIndex >= detail.releases.length) setReleaseIndex(0)
   }, [detail, releaseIndex])
+
+  const activityItems = useMemo(() => {
+    if (!activity.data) return []
+    const items = [
+      ...activity.data.issues.map((item) => ({ ...item, kind: 'issue' as const })),
+      ...activity.data.pulls.map((item) => ({ ...item, kind: 'pull' as const })),
+    ]
+    return items.sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt)).slice(0, 20)
+  }, [activity.data])
 
   const readmeHtml = useMemo(
     () => detail?.readme && detail.readme.length <= README_RENDER_MAX_CHARS
@@ -376,9 +390,35 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
       <div className="flex gap-1 border-b border-[var(--border-subtle)] px-4 py-2" role="tablist" aria-label={repo.fullName}>
         <Button variant={detailTab === 'overview' ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={detailTab === 'overview'} onClick={() => setDetailTab('overview')}><Package size={12} />{t('development.github.repos.overview_tab')}</Button>
         <Button variant={detailTab === 'files' ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={detailTab === 'files'} onClick={() => setDetailTab('files')}><Folder size={12} />{t('development.github.repos.files_tab')}</Button>
+        <Button variant={detailTab === 'issues' ? 'secondary' : 'ghost'} size="sm" role="tab" aria-selected={detailTab === 'issues'} onClick={() => { setDetailTab('issues'); setActivityRequested(true) }}><CircleDot size={12} />{t('development.github.repos.issues_pr_tab')}</Button>
       </div>
 
-      {detailTab === 'files' ? <div className="p-4">
+      {detailTab === 'issues' ? <div className="p-4">
+        <div className="mb-2 flex items-center gap-2">
+          <CircleDot size={15} className="text-[var(--text-tertiary)]" />
+          <h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.issues_pr_title')}</h3>
+          <a href={`${repo.url}/issues`} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex size-11 items-center justify-center gap-1 text-[length:var(--text-11)] text-[var(--accent)] hover:underline md:size-6"><ExternalLink size={11} /><span className="hidden md:inline">{t('development.github.repos.issues_pr_open')}</span></a>
+        </div>
+        {activity.loading && !activity.data ? <div className="flex items-center justify-center gap-2 py-6 text-[length:var(--text-12)] text-[var(--text-tertiary)]"><Spinner size={14} />{t('development.github.common.loading')}</div>
+          : activity.error && !activity.data ? <div className="flex flex-col items-center gap-2 py-6 text-center"><p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{activity.error instanceof Error ? activity.error.message : t('development.github.common.load_failed')}</p><Button variant="secondary" size="sm" onClick={() => void activity.refetch()}>{t('development.github.common.retry')}</Button></div>
+            : activityItems.length === 0 ? <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-4 text-center text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.repos.issues_pr_empty')}</p>
+              : <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
+                {activityItems.map((item) => (
+                  <li key={`${item.kind}-${item.number}`} className="flex items-start gap-2 px-2.5 py-2 text-[length:var(--text-11-5)]">
+                    {item.kind === 'pull' ? <GitPullRequest size={13} className="mt-0.5 shrink-0 text-[var(--success)]" /> : <CircleDot size={13} className="mt-0.5 shrink-0 text-[var(--accent)]" />}
+                    <div className="min-w-0 flex-1">
+                      <a href={item.htmlUrl} target="_blank" rel="noopener noreferrer" className="line-clamp-2 font-medium text-[var(--text-primary)] hover:text-[var(--accent)] hover:underline">{item.title || `#${item.number}`}</a>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--text-tertiary)]">
+                        <span>#{item.number}</span>
+                        {item.authorLogin && <span>{item.authorLogin}</span>}
+                        <span>{t('development.github.repos.issues_updated', { date: formatDate(item.updatedAt) })}</span>
+                        {item.labels.slice(0, 3).map((label) => <span key={label.name} className="rounded-full px-1.5 py-0.5 text-[var(--text-10)]" style={{ backgroundColor: `#${label.color}22`, color: `#${label.color}` }}>{label.name}</span>)}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>}
+      </div> : detailTab === 'files' ? <div className="p-4">
         <div className="mb-2 flex items-center gap-2"><Folder size={15} className="text-[var(--text-tertiary)]" /><h3 className="text-[length:var(--text-13)] font-semibold">{t('development.github.repos.files_title')}</h3></div>
         <RepoFiles repo={repo} refName={detail.defaultBranch || repo.defaultBranch || 'HEAD'} />
       </div> : <>

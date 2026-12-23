@@ -55,6 +55,8 @@ function mockFetch(): void {
           releasesTruncated: false,
           readme: null,
           readmeHtmlUrl: null,
+          issues: [],
+          pulls: [],
           warnings: [],
           rateLimited: false,
         },
@@ -244,7 +246,7 @@ describe('GitHub module shell', () => {
           data: {
             fullName: 'octo/second', branchesCount: 1, branchesTruncated: false, defaultBranch: 'main',
             tagsCount: 0, tagsTruncated: false, languages: [], releases: [], releasesTruncated: false,
-            readme: null, readmeHtmlUrl: null, warnings: [], rateLimited: false,
+            readme: null, readmeHtmlUrl: null, issues: [], pulls: [], warnings: [], rateLimited: false,
           },
         })
       }

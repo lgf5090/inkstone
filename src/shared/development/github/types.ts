@@ -124,9 +124,22 @@ export interface GithubCommit {
   url: string
 }
 
-export type GithubWarningSource = 'branches' | 'tags' | 'languages' | 'releases' | 'readme' | 'commits'
+export type GithubWarningSource = 'branches' | 'tags' | 'languages' | 'releases' | 'readme' | 'commits' | 'issues' | 'pulls'
 export type GithubWarningCode = 'rate_limited' | 'not_found' | 'upstream'
 export type GithubRepoDetailPart = GithubWarningSource
+
+export interface GithubIssueItem {
+  number: number
+  title: string
+  state: string
+  authorLogin: string
+  authorAvatarUrl: string
+  labels: { name: string; color: string }[]
+  comments: number
+  createdAt: string
+  updatedAt: string
+  htmlUrl: string
+}
 
 export interface GithubWarning {
   source: GithubWarningSource
@@ -147,6 +160,8 @@ export interface GithubRepoDetail {
   branchNames: string[]
   tagNames: string[]
   commits: GithubCommit[]
+  issues: GithubIssueItem[]
+  pulls: GithubIssueItem[]
   readme: string | null
   readmeHtmlUrl: string | null
   warnings: GithubWarning[]
