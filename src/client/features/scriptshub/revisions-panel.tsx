@@ -8,7 +8,7 @@
  * rewind; the way forward stays readable.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Copy, RotateCcw, Shield, ShieldOff, Wand2 } from 'lucide-react'
+import { ArrowLeft, Copy, RotateCcw, Search, Shield, ShieldOff, Wand2, X } from 'lucide-react'
 import { diffLines } from 'diff'
 import type {
   ScriptRevisionMeta,
@@ -20,6 +20,7 @@ import { t } from '../../lib/i18n'
 import { relativeTime, fullTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import { Button, IconButton, Spinner } from '../../components/primitives'
+import { Input } from '../../components/form'
 import { SelectMenu } from '../../components/select-menu'
 import { confirm, Tooltip } from '../../components/overlay'
 import { copyText } from '../../lib/clipboard'
@@ -110,6 +111,7 @@ export function RevisionsPanel({ detail, activeFileId, draftFiles, confirmDiscar
   const [error, setError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [protectionBusy, setProtectionBusy] = useState(false)
+  const [search, setSearch] = useState('')
   const author = user?.name || user?.username || t('scriptshub.revisions.author_you')
 
   useEffect(() => {
@@ -216,6 +218,21 @@ export function RevisionsPanel({ detail, activeFileId, draftFiles, confirmDiscar
   ], [revisions])
   const baseSelectValue = typeof baseChoice === 'number' ? String(baseChoice) : baseChoice
   const comparing = loading || baseLoading
+  const filteredRevisions = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    if (!needle) return revisions
+    return revisions.filter((revision) =>
+      String(revision.version).includes(needle)
+      || revision.description.toLowerCase().includes(needle)
+      || t(SOURCE_KEYS[revision.source]).toLowerCase().includes(needle),
+    )
+  }, [revisions, search])
+
+  const chooseVersion = (version: number) => {
+    setSnapshot(null)
+    setBaseChoice(version > 1 ? version - 1 : 'empty')
+    setSelected(version)
+  }
 
   const restore = async () => {
     if (selected === null || loading || !snapshot || snapshot.version !== selected) return
@@ -289,19 +306,41 @@ export function RevisionsPanel({ detail, activeFileId, draftFiles, confirmDiscar
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside className="max-h-[40%] shrink-0 overflow-y-auto border-b border-[var(--border-subtle)] p-1.5 md:max-h-none md:w-[262px] md:border-r md:border-b-0">
+          {revisions.length > 0 && (
+            <div className="mb-1.5">
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && filteredRevisions.length > 0) chooseVersion(filteredRevisions[0]!.version)
+                  if (event.key === 'Escape' && search) {
+                    event.preventDefault()
+                    setSearch('')
+                  }
+                }}
+                leading={<Search size={12} aria-hidden="true" />}
+                trailing={search ? (
+                  <IconButton label={t('scriptshub.list.clear_search')} size="xs" onClick={() => setSearch('')}>
+                    <X size={10} aria-hidden="true" />
+                  </IconButton>
+                ) : undefined}
+                aria-label={t('scriptshub.revisions.search_label')}
+                placeholder={t('scriptshub.revisions.search_placeholder')}
+              />
+            </div>
+          )}
           {loading && revisions.length === 0 && <div className="flex justify-center py-6"><Spinner size={16} /></div>}
           {!loading && !error && revisions.length === 0 && (
             <p className="px-2 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('scriptshub.revisions.empty')}</p>
           )}
-          {revisions.map((revision) => (
+          {!loading && revisions.length > 0 && filteredRevisions.length === 0 && (
+            <p className="px-2 py-6 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('scriptshub.revisions.search_empty')}</p>
+          )}
+          {filteredRevisions.map((revision) => (
             <button
               key={revision.version}
               type="button"
-              onClick={() => {
-                setSnapshot(null)
-                setBaseChoice(revision.version > 1 ? revision.version - 1 : 'empty')
-                setSelected(revision.version)
-              }}
+              onClick={() => chooseVersion(revision.version)}
               aria-pressed={selected === revision.version}
               className={cn(
                 'flex w-full flex-col gap-0.5 rounded-[var(--r-sm)] px-2 py-1.5 text-left',

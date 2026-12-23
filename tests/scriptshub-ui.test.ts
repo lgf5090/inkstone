@@ -266,6 +266,23 @@ describe('ScriptsHub revision restore', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     })
   })
+
+  it('filters revisions by search and jumps to the first match on Enter', async () => {
+    view = renderElement(createElement(RevisionsPanel, { detail, activeFileId: null, onClose: vi.fn() }))
+    const revisionButtons = () => [...document.querySelectorAll<HTMLButtonElement>('aside button[aria-pressed]')]
+    await waitFor(() => expect(revisionButtons()).toHaveLength(2))
+    const search = document.querySelector<HTMLInputElement>(`input[aria-label="${t('scriptshub.revisions.search_label')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(search, '1')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await waitFor(() => expect(revisionButtons()).toHaveLength(1))
+    await act(async () => {
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await waitFor(() => expect(revisionButtons()[0]?.getAttribute('aria-pressed')).toBe('true'))
+  })
 })
 
 describe('ScriptsHub list selection', () => {
