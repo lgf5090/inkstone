@@ -51,12 +51,26 @@ interface SettingsRow {
   user_id: string
   default_spec_id: string
   default_bg_color: string
-  default_dpi: number
   default_export_format: string
   auto_save_history: number
   auto_face_align: number
   print_paper_size: string
   updated_at: number
+}
+
+const PAPER_SIZES: readonly string[] = ['5inch', '6inch', 'a4']
+const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+
+function parseBgColors(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((value) => typeof value === 'string' && HEX_COLOR.test(value))) {
+      return parsed
+    }
+  } catch {
+    // Malformed rows fall back to white instead of leaking an arbitrary value into the studio.
+  }
+  return ['#ffffff']
 }
 
 export function escapeLikeTerm(term: string): string {
@@ -87,12 +101,7 @@ function toRecord(row: RecordRow): IdPhotoRecord {
 }
 
 function toSpec(row: SpecRow): IdPhotoSpec {
-  let colors: string[] = ['#ffffff']
-  try {
-    colors = JSON.parse(row.bg_colors_json)
-  } catch {
-    // fallback
-  }
+  const colors = parseBgColors(row.bg_colors_json)
 
   return {
     id: row.id,
@@ -122,7 +131,6 @@ function defaultSettings(userId: string): IdPhotoUserSettings {
     userId,
     defaultSpecId: 'cn_one_inch',
     defaultBgColor: '#ffffff',
-    defaultDpi: 300,
     defaultExportFormat: 'jpg',
     printPaperSize: '6inch',
     updatedAt: 0,
@@ -133,10 +141,11 @@ function toSettings(row: SettingsRow): IdPhotoUserSettings {
   return {
     ...defaultSettings(row.user_id),
     defaultSpecId: row.default_spec_id,
-    defaultBgColor: row.default_bg_color,
-    defaultDpi: row.default_dpi,
+    defaultBgColor: HEX_COLOR.test(row.default_bg_color) ? row.default_bg_color : '#ffffff',
     defaultExportFormat: row.default_export_format,
-    printPaperSize: (row.print_paper_size as '5inch' | '6inch' | 'a4') || '6inch',
+    printPaperSize: PAPER_SIZES.includes(row.print_paper_size)
+      ? (row.print_paper_size as '5inch' | '6inch' | 'a4')
+      : '6inch',
     updatedAt: row.updated_at,
   }
 }
@@ -459,13 +468,12 @@ export class IdPhotoStore {
     await this.db
       .prepare(
         `INSERT INTO tools_id_photo_settings (
-          user_id, default_spec_id, default_bg_color, default_dpi, default_export_format,
+          user_id, default_spec_id, default_bg_color, default_export_format,
           auto_save_history, auto_face_align, print_paper_size, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
           default_spec_id = excluded.default_spec_id,
           default_bg_color = excluded.default_bg_color,
-          default_dpi = excluded.default_dpi,
           default_export_format = excluded.default_export_format,
           auto_save_history = excluded.auto_save_history,
           auto_face_align = excluded.auto_face_align,
@@ -476,7 +484,6 @@ export class IdPhotoStore {
         this.userId,
         updated.defaultSpecId,
         updated.defaultBgColor,
-        updated.defaultDpi,
         updated.defaultExportFormat,
         LEGACY_AUTOSAVE_ENABLED,
         LEGACY_FACE_ALIGN_ENABLED,
@@ -486,5 +493,13 @@ export class IdPhotoStore {
       .run()
 
     return updated
+  }
+
+  async specExists(id: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 AS present FROM tools_id_photo_specs WHERE user_id = ? AND id = ?`)
+      .bind(this.userId, id)
+      .first<{ present: number }>()
+    return Boolean(row?.present)
   }
 }

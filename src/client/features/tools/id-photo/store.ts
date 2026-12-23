@@ -362,7 +362,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
     set((s) => ({
       selectedSpecId,
-      ...(spec?.fileSizeMaxKb ? { targetMaxKb: spec.fileSizeMaxKb } : {}),
+      targetMaxKb: spec?.fileSizeMaxKb,
       adjustOptions: {
         ...s.adjustOptions,
         specId: selectedSpecId,
@@ -465,6 +465,9 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         ...BUILTIN_ID_PHOTO_SPECS,
       ].some((spec) => spec.id === settings.defaultSpecId)
       const selectedSpecId = knownSpec ? settings.defaultSpecId : s.selectedSpecId
+      const selectedSpec =
+        s.customSpecs.find((spec) => spec.id === selectedSpecId) ??
+        BUILTIN_ID_PHOTO_SPECS.find((spec) => spec.id === selectedSpecId)
       const bgColor = HEX_COLOR.test(settings.defaultBgColor)
         ? settings.defaultBgColor
         : s.adjustOptions.bgColor
@@ -476,6 +479,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
       return {
         selectedSpecId,
+        targetMaxKb: selectedSpec?.fileSizeMaxKb,
         adjustOptions: { ...s.adjustOptions, specId: selectedSpecId, bgColor },
         exportFormat,
         printOptions: { ...s.printOptions, paperSize },

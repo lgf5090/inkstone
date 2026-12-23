@@ -318,9 +318,9 @@ describe('ID Photo Routes, Tenant Isolation & R2 Storage', () => {
     // Settings API
     const getSettingsRes = await call('GET', '/api/tools/id-photo/settings', { user: USER_A })
     expect(getSettingsRes.status).toBe(200)
-    const settingsJson = (await getSettingsRes.json()) as { ok: boolean; data: { defaultSpecId: string; defaultDpi: number } }
+    const settingsJson = (await getSettingsRes.json()) as { ok: boolean; data: Record<string, unknown> }
     expect(settingsJson.data.defaultSpecId).toBe('cn_one_inch')
-    expect(settingsJson.data.defaultDpi).toBe(300)
+    expect('defaultDpi' in settingsJson.data).toBe(false)
 
     const updateSettingsRes = await call('PUT', '/api/tools/id-photo/settings', {
       user: USER_A,

@@ -11,7 +11,6 @@ const SETTINGS: IdPhotoUserSettings = {
   userId: 'u1',
   defaultSpecId: 'cn_two_inch',
   defaultBgColor: '#438EDB',
-  defaultDpi: 300,
   defaultExportFormat: 'png',
   printPaperSize: 'a4',
   updatedAt: 1,
@@ -111,10 +110,18 @@ describe('ID photo preferences', () => {
   it("uses the specification's own size limit as the export target", () => {
     useIdPhotoStore.getState().setSelectedSpecId('exam_postgraduate')
     const limited = useIdPhotoStore.getState().targetMaxKb
-    expect(typeof limited).toBe('number')
+    expect(limited).toBe(100)
 
     useIdPhotoStore.getState().setSelectedSpecId('cn_one_inch')
-    expect(useIdPhotoStore.getState().targetMaxKb).toBe(limited)
+    expect(useIdPhotoStore.getState().targetMaxKb).toBeUndefined()
+  })
+
+  it('derives the export target from the spec chosen in saved preferences', () => {
+    useIdPhotoStore.getState().applyUserSettings({ ...SETTINGS, defaultSpecId: 'cn_passport' })
+    expect(useIdPhotoStore.getState().targetMaxKb).toBe(120)
+
+    useIdPhotoStore.getState().applyUserSettings({ ...SETTINGS, defaultSpecId: 'cn_one_inch' })
+    expect(useIdPhotoStore.getState().targetMaxKb).toBeUndefined()
   })
 
   it('resizes an oversized photo into a working bitmap', () => {

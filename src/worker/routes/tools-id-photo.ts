@@ -10,6 +10,7 @@ import {
   UpdateIdPhotoSettingsSchema,
 } from '@shared/tools/id-photo/schemas'
 import type { AppBindings, Env } from '../env'
+import { findSpecById } from '@shared/tools/id-photo/specs'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { createMinuteBudget } from '../lib/rate-limit'
@@ -359,6 +360,9 @@ toolsIdPhotoRoutes.get('/settings', async (c) => {
 toolsIdPhotoRoutes.put('/settings', async (c) => {
   const store = getStore(c)
   const body = await parseBody(c, UpdateIdPhotoSettingsSchema)
+  if (body.defaultSpecId && !findSpecById(body.defaultSpecId) && !(await store.specExists(body.defaultSpecId))) {
+    throw ApiError.badRequest('Unknown defaultSpecId')
+  }
   const updated = await store.updateSettings(body)
   return c.json({ ok: true, data: updated })
 })

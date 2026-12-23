@@ -1234,6 +1234,7 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.spec.add_custom': '新建规格',
   'tools.id_photo.spec.no_results': '没有匹配的规格，试试换关键词或分类',
   'tools.id_photo.specs.created': '已创建规格「{name}」',
+  'tools.id_photo.specs.create_failed': '创建规格失败，请检查名称、尺寸和 DPI',
   'tools.id_photo.specs.dimension_hint': '可填 {min}–{max} mm',
   'tools.id_photo.specs.dpi_hint': '可填 {min}–{max} DPI',
   'tools.id_photo.spec.physical_size': '物理尺寸',

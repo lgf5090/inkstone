@@ -1,18 +1,25 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
 import { Field, Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
+import {
+  ID_PHOTO_MAX_FILE_KB,
+  ID_PHOTO_SPEC_MAX_DPI,
+  ID_PHOTO_SPEC_MAX_MM,
+  ID_PHOTO_SPEC_MIN_DPI,
+  ID_PHOTO_SPEC_MIN_MM,
+} from '@shared/tools/id-photo/schemas'
 import { createCustomSpec } from '../api'
 import { useIdPhotoStore } from '../store'
 
-const SPEC_MIN_MM = 10
-const SPEC_MAX_MM = 400
-const SPEC_MIN_DPI = 72
-const SPEC_MAX_DPI = 1200
+const SPEC_MIN_MM = ID_PHOTO_SPEC_MIN_MM
+const SPEC_MAX_MM = ID_PHOTO_SPEC_MAX_MM
+const SPEC_MIN_DPI = ID_PHOTO_SPEC_MIN_DPI
+const SPEC_MAX_DPI = ID_PHOTO_SPEC_MAX_DPI
 const SPEC_MAX_NAME = 50
-const SPEC_MAX_KB = 20_480
+const SPEC_MAX_KB = ID_PHOTO_MAX_FILE_KB
 
 export interface CustomSpecModalProps {
   open: boolean
@@ -26,6 +33,16 @@ export function CustomSpecModal({ open, onClose }: CustomSpecModalProps) {
   const [dpi, setDpi] = useState('300')
   const [maxKb, setMaxKb] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setName('')
+    setWidthMm('35')
+    setHeightMm('45')
+    setDpi('300')
+    setMaxKb('')
+    setSubmitting(false)
+  }, [open])
 
   const parseDimension = (raw: string) => {
     const value = Number(raw)
@@ -77,9 +94,10 @@ export function CustomSpecModal({ open, onClose }: CustomSpecModalProps) {
         tone: 'success',
       })
       onClose()
-    } catch {
+    } catch (error) {
       useUi.getState().toast({
-        title: t('tools.id_photo.export.save_error'),
+        title: t('tools.id_photo.specs.create_failed'),
+        ...(error instanceof Error && error.message ? { description: error.message } : {}),
         tone: 'danger',
       })
     } finally {
@@ -103,12 +121,15 @@ export function CustomSpecModal({ open, onClose }: CustomSpecModalProps) {
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('tools.id_photo.common.width_mm')}>
+          <Field
+            label={t('tools.id_photo.common.width_mm')}
+            hint={t('tools.id_photo.specs.dimension_hint', { min: SPEC_MIN_MM, max: SPEC_MAX_MM })}
+          >
             <Input
               type="number"
               step="0.5"
-              min="10"
-              max="200"
+              min={String(SPEC_MIN_MM)}
+              max={String(SPEC_MAX_MM)}
               value={widthMm}
               onChange={(e) => setWidthMm(e.target.value)}
               required
@@ -121,8 +142,8 @@ export function CustomSpecModal({ open, onClose }: CustomSpecModalProps) {
             <Input
               type="number"
               step="0.5"
-              min="10"
-              max="200"
+              min={String(SPEC_MIN_MM)}
+              max={String(SPEC_MAX_MM)}
               value={heightMm}
               onChange={(e) => setHeightMm(e.target.value)}
               required
@@ -136,8 +157,8 @@ export function CustomSpecModal({ open, onClose }: CustomSpecModalProps) {
         >
           <Input
             type="number"
-            min="72"
-            max="1200"
+            min={String(SPEC_MIN_DPI)}
+            max={String(SPEC_MAX_DPI)}
             value={dpi}
             onChange={(e) => setDpi(e.target.value)}
             required
