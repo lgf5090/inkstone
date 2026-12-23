@@ -57,6 +57,21 @@ export interface LocalSqliteRecent {
   size: number
   updatedAt: number
   storage: 'opfs' | 'handle'
+  fingerprint?: string
+}
+
+export interface LocalSqliteStorageInfo {
+  usage: number | null
+  quota: number | null
+  snapshots: number
+  snapshotBytes: number
+  orphanSnapshots: number
+  orphanBytes: number
+}
+
+export interface LocalSqliteCleanupResult {
+  removed: number
+  freedBytes: number
 }
 
 export interface LocalSqliteSaveResult extends LocalSqliteRecent {
@@ -126,6 +141,14 @@ export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHan
 
 export async function openRecentLocalSqliteFile(id: string): Promise<LocalSqliteOpenFile> {
   return (await import('./sqlite-memory')).openRecentLocalSqliteFile(id)
+}
+
+export async function getLocalSqliteStorageInfo(): Promise<LocalSqliteStorageInfo> {
+  return (await import('./sqlite-memory')).getLocalSqliteStorageInfo()
+}
+
+export async function cleanupLocalSqliteStorage(): Promise<LocalSqliteCleanupResult> {
+  return (await import('./sqlite-memory')).cleanupLocalSqliteStorage()
 }
 
 export async function validateLocalSqliteHeader(file: File): Promise<void> {

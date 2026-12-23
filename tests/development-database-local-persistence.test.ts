@@ -28,7 +28,9 @@ vi.mock('sql.js', async (importOriginal) => {
 import {
   MemorySqliteDriver,
   assertLocalSqliteBytes,
+  cleanupLocalSqliteStorage,
   createLocalSqliteFile,
+  getLocalSqliteStorageInfo,
   listRecentLocalSqliteFiles,
   openLocalSqliteFile,
   openRecentLocalSqliteFile,
@@ -46,6 +48,7 @@ class MockWritable {
 }
 
 class MockOpfsFile {
+  readonly kind = 'file'
   bytes = new Uint8Array()
   readonly writables: MockWritable[] = []
 
@@ -87,7 +90,7 @@ class MockOpfsDirectory {
       file = new MockOpfsFile(name)
       this.files.set(name, file)
     }
-    if (!file) throw new Error(`Missing file: ${name}`)
+    if (!file) throw new DOMException(`Missing file: ${name}`, 'NotFoundError')
     return file
   }
 
@@ -95,6 +98,10 @@ class MockOpfsDirectory {
     if (!this.files.delete(name)) {
       throw new DOMException(`Missing file: ${name}`, 'NotFoundError')
     }
+  }
+
+  async *entries(): AsyncGenerator<[string, MockOpfsFile]> {
+    for (const entry of this.files) yield entry
   }
 }
 
@@ -363,6 +370,81 @@ describe('local SQLite OPFS persistence', () => {
     await expect(driver.save()).rejects.toThrow(/OPFS.*unavailable/i)
     await driver.query('CREATE TABLE t (id INTEGER)')
     expect((await driver.exportFile()).byteLength).toBeGreaterThan(16)
+    driver.close()
+  })
+
+  it('reuses one OPFS snapshot when the same file is opened twice', async () => {
+    const opened = await createLocalSqliteFile('template.sqlite')
+    const source = new MemorySqliteDriver(undefined, opened.name, { opfsId: opened.opfsId })
+    await source.query('CREATE TABLE t (id INTEGER)')
+    const bytes = await source.exportFile()
+    source.close()
+
+    const file = new File([new Uint8Array(bytes)], 'same.sqlite', { lastModified: 123456 })
+    const first = await openLocalSqliteFile(file)
+    const second = await openLocalSqliteFile(file)
+    expect(second.opfsId).toBe(first.opfsId)
+    expect(first.recent?.fingerprint).toBe(`same.sqlite:${bytes.byteLength}:123456`)
+    const directory = await root.getDirectoryHandle('database-studio')
+    expect(directory.files.has(`${first.opfsId}.sqlite`)).toBe(true)
+    expect(listRecentLocalSqliteFiles().filter((entry) => entry.name === 'same.sqlite')).toHaveLength(1)
+  })
+
+  it('removes the previous OPFS snapshot after Save As', async () => {
+    const opened = await createLocalSqliteFile('origin.sqlite')
+    const driver = new MemorySqliteDriver(undefined, opened.name, { opfsId: opened.opfsId })
+    await driver.query('CREATE TABLE t (v INTEGER)')
+    const handle = mockHandle('copy.sqlite')
+    const saved = await driver.save({ handle, saveAs: true })
+    expect(saved.id).not.toBe(opened.opfsId)
+
+    const directory = await root.getDirectoryHandle('database-studio')
+    expect(directory.files.has(`${opened.opfsId}.sqlite`)).toBe(false)
+    expect(directory.files.has(`${saved.id}.sqlite`)).toBe(true)
+    expect(listRecentLocalSqliteFiles().map((entry) => entry.id)).toEqual([saved.id])
+    driver.close()
+  })
+
+  it('reports browser storage usage and cleans unreferenced snapshots', async () => {
+    const { opened, driver } = await createPersisted('kept.sqlite')
+    await driver.query('CREATE TABLE t (id INTEGER)')
+    await driver.save()
+    driver.close()
+    const directory = await root.getDirectoryHandle('database-studio')
+    const orphan = await directory.getFileHandle('orphan-id.sqlite', { create: true })
+    const writable = await orphan.createWritable()
+    await writable.write(new Uint8Array([1, 2, 3, 4]))
+    await writable.close()
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        getDirectory: vi.fn(async () => root),
+        estimate: vi.fn(async () => ({ usage: 5000, quota: 100000 })),
+      },
+    })
+
+    const info = await getLocalSqliteStorageInfo()
+    expect(info).toMatchObject({ usage: 5000, quota: 100000, snapshots: 2, orphanSnapshots: 1, orphanBytes: 4 })
+    const cleaned = await cleanupLocalSqliteStorage()
+    expect(cleaned).toEqual({ removed: 1, freedBytes: 4 })
+    expect(directory.files.has('orphan-id.sqlite')).toBe(false)
+    expect(directory.files.has(`${opened.recent!.id}.sqlite`)).toBe(true)
+    expect((await getLocalSqliteStorageInfo()).orphanSnapshots).toBe(0)
+  })
+
+  it('fails a save with a clear error when browser storage quota is insufficient', async () => {
+    const opened = await createLocalSqliteFile('quota-check.sqlite')
+    const driver = new MemorySqliteDriver(undefined, opened.name, { opfsId: opened.opfsId })
+    await driver.query('CREATE TABLE t (id INTEGER)')
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: {
+        getDirectory: vi.fn(async () => root),
+        estimate: vi.fn(async () => ({ usage: 95, quota: 100 })),
+      },
+    })
+    await expect(driver.save()).rejects.toThrow(/could not be saved/i)
+    expect(driver.isDirty()).toBe(true)
     driver.close()
   })
 })

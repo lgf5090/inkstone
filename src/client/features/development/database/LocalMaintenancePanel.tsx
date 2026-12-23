@@ -6,8 +6,99 @@ import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
-import type { StudioDriver } from './drivers'
+import type { LocalSqliteStorageInfo, StudioDriver } from './drivers'
+import { cleanupLocalSqliteStorage, getLocalSqliteStorageInfo } from './drivers'
 import { sqlLiteral } from './export-utils'
+
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return '—'
+  if (size < 1024) return `${size} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = size / 1024
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024
+    index += 1
+  }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`
+}
+
+function LocalStorageSection() {
+  const [info, setInfo] = useState<LocalSqliteStorageInfo | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [cleaning, setCleaning] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      setInfo(await getLocalSqliteStorageInfo())
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  const clean = async () => {
+    setCleaning(true)
+    try {
+      const result = await cleanupLocalSqliteStorage()
+      await load()
+      useUi.getState().toast({
+        title: t('development.database.local.storage_cleanup_done', {
+          count: result.removed,
+          size: formatBytes(result.freedBytes),
+        }),
+        tone: 'success',
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCleaning(false)
+    }
+  }
+
+  const usageText = info && info.usage !== null && info.quota !== null
+    ? t('development.database.local.storage_usage', { used: formatBytes(info.usage), quota: formatBytes(info.quota) })
+    : t('development.database.local.storage_unavailable')
+
+  return (
+    <section aria-label={t('development.database.local.storage_title')} className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-[var(--text-primary)]">{t('development.database.local.storage_title')}</h3>
+        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading || cleaning}>
+          <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
+          {t('common.retry')}
+        </Button>
+      </div>
+      <p className="text-[var(--text-secondary)]">{usageText}</p>
+      {info && (
+        <p className="text-[var(--text-tertiary)]">
+          {t('development.database.local.storage_snapshots', { count: info.snapshots, size: formatBytes(info.snapshotBytes) })}
+        </p>
+      )}
+      {info && info.orphanSnapshots > 0 && (
+        <p className="text-[var(--warning)]">
+          {t('development.database.local.storage_unreferenced', { count: info.orphanSnapshots, size: formatBytes(info.orphanBytes) })}
+        </p>
+      )}
+      {error && <p role="alert" className="text-[var(--danger)]">{error}</p>}
+      <Button
+        variant="secondary"
+        size="sm"
+        loading={cleaning}
+        disabled={loading || !info || info.orphanSnapshots === 0}
+        onClick={() => void clean()}
+      >
+        {t('development.database.local.storage_cleanup')}
+      </Button>
+    </section>
+  )
+}
 
 export interface LocalMaintenancePanelProps {
   driver: StudioDriver
@@ -148,6 +239,7 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
         })}>{t('development.database.local.optimize')}</Button>
       </div>
       {busy && busy !== 'integrity' && <Loader2 size={13} className="animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />}
+      <LocalStorageSection />
     </section>
   )
 }

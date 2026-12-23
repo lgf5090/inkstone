@@ -3,14 +3,17 @@ import type { Database as SqlJsDatabase, SqlJsStatic } from 'sql.js'
 import { createStore, del, get, set } from 'idb-keyval'
 import type { QueryResult } from '@shared/development/database/types'
 import { isWriteSql } from '@shared/development/database/sql-utils'
+import { t } from '../../../lib/i18n'
 import { runSqliteQuery, runSqliteTransaction } from './sqlite-query'
 import {
   isLocalSqliteFileName,
   MAX_LOCAL_SQLITE_FILE_BYTES,
+  type LocalSqliteCleanupResult,
   type LocalSqliteOpenFile,
   type LocalSqliteRecent,
   type LocalSqliteSaveOptions,
   type LocalSqliteSaveResult,
+  type LocalSqliteStorageInfo,
   type StudioDriver,
   type StudioQueryOptions,
   type StudioStatement,
@@ -22,6 +25,7 @@ const RECENT_FILES_LIMIT = 12
 const OPFS_DIRECTORY = 'database-studio'
 const HANDLE_STORE = createStore('inkstone-database-studio', 'local-file-handles')
 const LOCAL_ID_PATTERN = /^[a-zA-Z0-9-]+$/
+const SNAPSHOT_FILE_PATTERN = /^([a-zA-Z0-9-]+)\.sqlite$/
 
 let sqlPromise: Promise<SqlJsStatic> | null = null
 
@@ -89,6 +93,11 @@ function isRecent(value: unknown): value is LocalSqliteRecent {
     && typeof entry.updatedAt === 'number'
     && Number.isFinite(entry.updatedAt)
     && (entry.storage === 'opfs' || entry.storage === 'handle')
+    && (entry.fingerprint === undefined || (typeof entry.fingerprint === 'string' && entry.fingerprint.length > 0 && entry.fingerprint.length <= 512))
+}
+
+function fileFingerprint(file: Pick<File, 'name' | 'size' | 'lastModified'>): string {
+  return `${file.name}:${file.size}:${file.lastModified}`
 }
 
 export function listRecentLocalSqliteFiles(): LocalSqliteRecent[] {
@@ -162,10 +171,36 @@ async function opfsDirectory(): Promise<FileSystemDirectoryHandle> {
   return root.getDirectoryHandle(OPFS_DIRECTORY, { create: true })
 }
 
+async function assertStorageQuota(needed: number, replaced: number): Promise<void> {
+  if (typeof navigator === 'undefined' || typeof navigator.storage?.estimate !== 'function') return
+  let estimate: StorageEstimate
+  try {
+    estimate = await navigator.storage.estimate()
+  } catch (error) {
+    console.warn('[inkstone] local SQLite storage quota could not be estimated', error)
+    return
+  }
+  const quota = typeof estimate.quota === 'number' ? estimate.quota : 0
+  const usage = typeof estimate.usage === 'number' ? estimate.usage : 0
+  if (quota <= 0) return
+  if (usage - replaced + needed > quota) {
+    throw new Error(t('development.database.local.quota_exceeded'))
+  }
+}
+
 async function writeOpfs(id: string, bytes: Uint8Array): Promise<void> {
   assertLocalId(id)
   assertLocalSqliteBytes(bytes, `${id}.sqlite`)
   const directory = await opfsDirectory()
+  let existingSize = 0
+  try {
+    existingSize = (await (await directory.getFileHandle(`${id}.sqlite`)).getFile()).size
+  } catch (error) {
+    const missing = typeof error === 'object' && error !== null && 'name' in error
+      && (error.name === 'NotFoundError' || (error instanceof Error && error.message.startsWith('Missing file')))
+    if (!missing) console.warn('[inkstone] local SQLite snapshot size could not be read before writing', error)
+  }
+  await assertStorageQuota(bytes.byteLength, existingSize)
   const handle = await directory.getFileHandle(`${id}.sqlite`, { create: true })
   const writable = await handle.createWritable()
   const writableBytes = new Uint8Array(bytes.byteLength)
@@ -320,9 +355,11 @@ export async function openLocalSqliteFile(file: File, handle?: FileSystemFileHan
 
   if (canUseOpfs()) {
     try {
-      const id = newLocalId()
+      const fingerprint = fileFingerprint(file)
+      const existing = listRecentLocalSqliteFiles().find((entry) => entry.fingerprint === fingerprint && entry.storage === 'opfs')
+      const id = existing?.id ?? newLocalId()
       await writeOpfs(id, bytes)
-      const recent = { id, name: file.name, size: bytes.length, updatedAt: Date.now(), storage: 'opfs' as const }
+      const recent: LocalSqliteRecent = { id, name: file.name, size: bytes.length, updatedAt: Date.now(), storage: 'opfs', fingerprint }
       rememberRecent(recent)
       return { name: file.name, opfsId: id, recent, ...(handle ? { handle } : {}) }
     } catch (error) {
@@ -468,14 +505,32 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
     }
   }
 
+  const recentList = listRecentLocalSqliteFiles()
+  let fingerprint = recentList.find((entry) => entry.id === id)?.fingerprint
+    ?? (options.opfsId ? recentList.find((entry) => entry.id === options.opfsId)?.fingerprint : undefined)
+  if (storedHandle) {
+    try {
+      fingerprint = fileFingerprint(await storedHandle.getFile())
+    } catch (error) {
+      console.warn('[inkstone] local SQLite handle metadata could not be read after saving', error)
+    }
+  }
   const recent: LocalSqliteRecent = {
     id,
     name,
     size: bytes.length,
     updatedAt: Date.now(),
     storage: storedHandle ? 'handle' : 'opfs',
+    ...(fingerprint ? { fingerprint } : {}),
   }
   rememberRecent(recent)
+  if (options.opfsId && options.opfsId !== id) {
+    try {
+      await removeRecentLocalSqliteFile(options.opfsId)
+    } catch (error) {
+      console.warn('[inkstone] local SQLite previous snapshot could not be removed', error)
+    }
+  }
   return {
     result: {
       ...recent,
@@ -485,6 +540,83 @@ export async function persistLocalSqliteBytes(options: LocalSqlitePersistOptions
     ...(opfsSaved ? { opfsId: id } : {}),
     ...(storedHandle ? { handle: storedHandle } : {}),
   }
+}
+
+async function listOpfsSnapshots(): Promise<Array<{ id: string; size: number }>> {
+  if (!canUseOpfs()) return []
+  const directory = await opfsDirectory()
+  const entries = (directory as FileSystemDirectoryHandle & {
+    entries?: () => AsyncIterable<[string, FileSystemHandle]>
+  }).entries
+  if (typeof entries !== 'function') return []
+  const snapshots: Array<{ id: string; size: number }> = []
+  for await (const [name, handle] of entries.call(directory)) {
+    const match = SNAPSHOT_FILE_PATTERN.exec(name)
+    if (!match || handle.kind !== 'file') continue
+    try {
+      const file = await (handle as FileSystemFileHandle).getFile()
+      snapshots.push({ id: match[1]!, size: file.size })
+    } catch (error) {
+      console.warn('[inkstone] local SQLite snapshot size could not be read', error)
+    }
+  }
+  return snapshots
+}
+
+export async function getLocalSqliteStorageInfo(): Promise<LocalSqliteStorageInfo> {
+  let usage: number | null = null
+  let quota: number | null = null
+  if (typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function') {
+    try {
+      const estimate = await navigator.storage.estimate()
+      usage = typeof estimate.usage === 'number' ? estimate.usage : null
+      quota = typeof estimate.quota === 'number' ? estimate.quota : null
+    } catch (error) {
+      console.warn('[inkstone] browser storage estimate is unavailable', error)
+    }
+  }
+  const snapshots = await listOpfsSnapshots()
+  const referenced = new Set(listRecentLocalSqliteFiles().map((entry) => entry.id))
+  let snapshotBytes = 0
+  let orphanSnapshots = 0
+  let orphanBytes = 0
+  for (const snapshot of snapshots) {
+    snapshotBytes += snapshot.size
+    if (!referenced.has(snapshot.id)) {
+      orphanSnapshots += 1
+      orphanBytes += snapshot.size
+    }
+  }
+  return {
+    usage,
+    quota,
+    snapshots: snapshots.length,
+    snapshotBytes,
+    orphanSnapshots,
+    orphanBytes,
+  }
+}
+
+export async function cleanupLocalSqliteStorage(): Promise<LocalSqliteCleanupResult> {
+  const snapshots = await listOpfsSnapshots()
+  const referenced = new Set(listRecentLocalSqliteFiles().map((entry) => entry.id))
+  const orphans = snapshots.filter((snapshot) => !referenced.has(snapshot.id))
+  if (orphans.length === 0) return { removed: 0, freedBytes: 0 }
+  const directory = await opfsDirectory()
+  let removed = 0
+  let freedBytes = 0
+  for (const snapshot of orphans) {
+    try {
+      await directory.removeEntry(`${snapshot.id}.sqlite`)
+      removed += 1
+      freedBytes += snapshot.size
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) {
+        console.warn('[inkstone] local SQLite orphan snapshot could not be removed', error)
+      }
+    }
+  }
+  return { removed, freedBytes }
 }
 
 export class MemorySqliteDriver implements StudioDriver {
