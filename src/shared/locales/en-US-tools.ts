@@ -247,6 +247,7 @@ export const EN_US_TOOLS = {
   "tools.password.batch.copied_success": "Copied {count} account credentials to clipboard",
   "tools.password.batch.delete_success": "Successfully deleted {count} accounts",
   "tools.password.batch.delete_failed": "Batch delete failed",
+  "tools.password.batch.partial_failed": "Batch stopped after {done} of {total} accounts. Check the list and retry.",
   "tools.password.batch.group_label": "Group:",
   "tools.password.batch.selected_summary": "Selected {selected} / {total} items",
   "tools.password.batch.no_matches": "No matching accounts",

@@ -15,6 +15,7 @@ import { useUi } from '../../../store/ui'
 import { usePasswordVaultStore } from './store'
 import { copySecret } from './utils/clipboard'
 import { passwordApi } from './api'
+import { MAX_BATCH_ACCOUNTS } from '@shared/tools/password/types'
 
 export interface BatchOperationsModalProps {
   open?: boolean
@@ -138,9 +139,14 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   const handleBatchMove = async () => {
     if (selectedIds.size === 0 || !targetGroupId) return
     setIsProcessing(true)
+    const ids = Array.from(selectedIds)
+    let done = 0
     try {
-      const ids = Array.from(selectedIds)
-      await passwordApi.batchMoveAccounts(ids, targetGroupId)
+      for (let offset = 0; offset < ids.length; offset += MAX_BATCH_ACCOUNTS) {
+        const chunk = ids.slice(offset, offset + MAX_BATCH_ACCOUNTS)
+        await passwordApi.batchMoveAccounts(chunk, targetGroupId)
+        done += chunk.length
+      }
       await refreshData()
       const targetName = groupNameMap.get(targetGroupId) || t('tools.password.batch.target_group_fallback')
       toast({
@@ -148,11 +154,24 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
         tone: 'success',
       })
       setSelectedIds(new Set())
-    } catch (err: any) {
-      toast({
-        title: err?.message || t('tools.password.batch.move_failed'),
-        tone: 'danger',
-      })
+    } catch (err) {
+      if (done > 0) {
+        await refreshData().catch((refreshError: unknown) => {
+          console.warn('password: refresh after partial batch move failed', refreshError)
+        })
+        toast({
+          title: t('tools.password.batch.partial_failed', {
+            done: String(done),
+            total: String(ids.length),
+          }),
+          tone: 'danger',
+        })
+      } else {
+        toast({
+          title: err instanceof Error ? err.message : t('tools.password.batch.move_failed'),
+          tone: 'danger',
+        })
+      }
     } finally {
       setIsProcessing(false)
     }
@@ -215,9 +234,14 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
   const handleBatchDelete = async () => {
     if (selectedIds.size === 0) return
     setIsProcessing(true)
+    const ids = Array.from(selectedIds)
+    let done = 0
     try {
-      const ids = Array.from(selectedIds)
-      await passwordApi.batchDeleteAccounts(ids)
+      for (let offset = 0; offset < ids.length; offset += MAX_BATCH_ACCOUNTS) {
+        const chunk = ids.slice(offset, offset + MAX_BATCH_ACCOUNTS)
+        await passwordApi.batchDeleteAccounts(chunk)
+        done += chunk.length
+      }
       await refreshData()
       toast({
         title: t('tools.password.batch.delete_success', { count: ids.length }),
@@ -225,11 +249,25 @@ export function BatchOperationsModal({ open, onClose }: BatchOperationsModalProp
       })
       setSelectedIds(new Set())
       setIsConfirmDeleteOpen(false)
-    } catch (err: any) {
-      toast({
-        title: err?.message || t('tools.password.batch.delete_failed'),
-        tone: 'danger',
-      })
+    } catch (err) {
+      if (done > 0) {
+        await refreshData().catch((refreshError: unknown) => {
+          console.warn('password: refresh after partial batch delete failed', refreshError)
+        })
+        setIsConfirmDeleteOpen(false)
+        toast({
+          title: t('tools.password.batch.partial_failed', {
+            done: String(done),
+            total: String(ids.length),
+          }),
+          tone: 'danger',
+        })
+      } else {
+        toast({
+          title: err instanceof Error ? err.message : t('tools.password.batch.delete_failed'),
+          tone: 'danger',
+        })
+      }
     } finally {
       setIsProcessing(false)
     }

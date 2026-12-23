@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash } from './types'
+import { AUTO_LOCK_MAX_MINUTES, AUTO_LOCK_MIN_MINUTES, CONFIRM_ACTIONS, isValidNewMasterHash, MAX_BATCH_ACCOUNTS } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
-const MAX_BATCH = 200
+const MAX_BATCH = MAX_BATCH_ACCOUNTS
 const MAX_IMPORT = 500
 /** Reset must accept the same vault size the restore path allows, not the import batch cap. */
 export const MAX_RESET_ACCOUNTS = 20000

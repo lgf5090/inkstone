@@ -598,6 +598,41 @@ describe('WS-7: Auxiliary Feature Modules', () => {
       expect(passwordApi.batchDeleteAccounts).toHaveBeenCalledWith(['acc-1', 'acc-2', 'acc-3'])
       view.unmount()
     })
+
+    it('chunks a selection larger than one server batch', async () => {
+      const many = Array.from({ length: 201 }, (_, index) => ({
+        ...sampleAccounts[0]!,
+        id: `bulk-${index}`,
+        sort: index,
+      }))
+      usePasswordVaultStore.setState({ accounts: many, decryptedAccounts: {} })
+      const view = renderElement(createElement(BatchOperationsModal, { open: true }))
+
+      const selectAllBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes(t('tools.password.batch.select_all'))
+      ) as HTMLButtonElement
+      act(() => {
+        selectAllBtn.click()
+      })
+      const deleteBtn = Array.from(document.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === t('tools.password.batch.delete'),
+      ) as HTMLButtonElement
+      act(() => {
+        deleteBtn.click()
+      })
+      const confirmDeleteBtn = Array.from(document.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === t('tools.password.batch.confirm_delete_btn'),
+      ) as HTMLButtonElement
+
+      await act(async () => {
+        confirmDeleteBtn.click()
+      })
+
+      expect(vi.mocked(passwordApi.batchDeleteAccounts)).toHaveBeenCalledTimes(2)
+      const sizes = vi.mocked(passwordApi.batchDeleteAccounts).mock.calls.map(([ids]) => ids.length)
+      expect(sizes).toEqual([200, 1])
+      view.unmount()
+    })
   })
 
   // =========================================================================

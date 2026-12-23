@@ -247,6 +247,7 @@ export const ZH_CN_TOOLS = {
   "tools.password.batch.copied_success": "已复制 {count} 个账号凭据到剪贴板",
   "tools.password.batch.delete_success": "成功删除 {count} 个账号",
   "tools.password.batch.delete_failed": "批量删除失败",
+  "tools.password.batch.partial_failed": "批量操作中断：已处理 {done} / {total} 条，请检查列表后重试",
   "tools.password.batch.group_label": "分组:",
   "tools.password.batch.selected_summary": "已选 {selected} / {total} 项",
   "tools.password.batch.no_matches": "暂无匹配的账号记录",

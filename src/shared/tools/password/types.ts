@@ -14,6 +14,9 @@ export const MASTER_PASSWORD_MAX_LENGTH = 128
 export const AUTO_LOCK_MIN_MINUTES = 1
 export const AUTO_LOCK_MAX_MINUTES = 120
 
+/** Maximum ids one batch write accepts; clients chunk larger selections by this size. */
+export const MAX_BATCH_ACCOUNTS = 200
+
 /** Destructive operations that exchange a fresh master-password proof for a confirmation token. */
 export const CONFIRM_ACTIONS = ['wipe', 'restore-local', 'backup-restore', 'backup-delete'] as const
 export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number]
