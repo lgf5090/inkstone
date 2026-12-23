@@ -111,7 +111,7 @@ export function recordConnectionHealth(id: string, health: Omit<ConnectionHealth
   const current = metadata[id]
   const point: ConnectionHealthPoint = { ...health, at: Date.now() }
   const history = [...(current?.health?.history ?? [])]
-  if (current?.health) history.push({ ok: current.health.ok, latencyMs: current.health.latencyMs, at: current.health.at })
+  if (history.length === 0 && current?.health) history.push({ ok: current.health.ok, latencyMs: current.health.latencyMs, at: current.health.at })
   history.push(point)
   metadata[id] = {
     group: current?.group ?? '',
