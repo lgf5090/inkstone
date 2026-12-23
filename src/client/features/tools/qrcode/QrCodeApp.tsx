@@ -56,9 +56,11 @@ export function QrCodeApp() {
               <QrPreviewPanel />
             </div>
 
+            {/* On narrow screens the export actions follow the preview so they stay one tap away. */}
+            <QrExportControls />
+
             <QrContentEditor />
             <QrBeautifyPanel />
-            <QrExportControls />
           </div>
         )
       )}
