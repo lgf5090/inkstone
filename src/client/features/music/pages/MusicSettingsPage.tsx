@@ -7,7 +7,7 @@
 import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { formatBytes } from '@shared/music/format'
-import { MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shared/music/model'
+import { MUSIC_ACCOUNT_PROVIDERS, MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { Input, Segmented, SettingRow, Slider, Switch } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
@@ -67,6 +67,8 @@ const METHOD_MODES = [
   { value: 'POST', label: 'POST' },
 ] as const
 
+type AccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
+
 function Section({
   title,
   children,
@@ -117,7 +119,22 @@ export function MusicSettingsPage(): ReactElement {
   const save = (patch: Partial<MusicSettings>): void => {
     if (serverLoaded) saveServer(patch)
   }
+  const saveSourceQuality = (provider: AccountProvider, value: string): void => {
+    const next = { ...server.sourceQuality }
+    if (value) next[provider] = value as Exclude<MusicQuality, 'original'>
+    else delete next[provider]
+    save({ sourceQuality: next })
+  }
+  const saveDownloadQuality = (provider: AccountProvider, value: string): void => {
+    const next = { ...server.downloadQualityBySource }
+    if (value) next[provider] = value as Exclude<MusicQuality, 'original'>
+    else delete next[provider]
+    save({ downloadQualityBySource: next })
+  }
   const qualityOptions = QUALITY_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
+  const sourceQualityOptions = [{ value: '', label: t('music.settings.source_quality.default') }, ...qualityOptions]
+  const providerLabel = (provider: AccountProvider): string =>
+    t('music.settings.source_quality.provider_label', { provider: t(`music.settings.provider.${provider}` as MessageKey) })
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
     value: option.value,
     label: option.key ? t(option.key) : option.label ?? option.value,
@@ -192,6 +209,17 @@ export function MusicSettingsPage(): ReactElement {
             onChange={(quality) => save({ quality: quality as MusicSettings['quality'] })}
           />
         </SettingRow>
+        {MUSIC_ACCOUNT_PROVIDERS.map((provider) => (
+          <SettingRow key={provider} title={providerLabel(provider)}>
+            <SelectMenu
+              label={providerLabel(provider)}
+              value={server.sourceQuality[provider] ?? ''}
+              options={sourceQualityOptions}
+              disabled={!serverLoaded}
+              onChange={(value) => saveSourceQuality(provider, value)}
+            />
+          </SettingRow>
+        ))}
         <SettingRow title={t('music.settings.autoplay.title')}>
           <Switch checked={server.autoPlay} disabled={!serverLoaded} onChange={(autoPlay) => save({ autoPlay })} label={t('music.settings.autoplay.title')} />
         </SettingRow>
@@ -288,6 +316,16 @@ export function MusicSettingsPage(): ReactElement {
             onChange={(downloadQuality) => save({ downloadQuality: downloadQuality as MusicSettings['downloadQuality'] })}
           />
         </SettingRow>
+        {MUSIC_ACCOUNT_PROVIDERS.map((provider) => (
+          <SettingRow key={provider} title={providerLabel(provider)}>
+            <SelectMenu
+              label={providerLabel(provider)}
+              value={server.downloadQualityBySource[provider] ?? ''}
+              options={sourceQualityOptions}
+              onChange={(value) => saveDownloadQuality(provider, value)}
+            />
+          </SettingRow>
+        ))}
         <SettingRow
           title={t('music.settings.download_format.title')}
           description={t('music.settings.download_format.description')}
