@@ -63,6 +63,8 @@ export function StorePane({
   const upsertApp = useGithubStore((state) => state.upsertApp)
   const deleteApp = useGithubStore((state) => state.deleteApp)
   const checkApps = useGithubStore((state) => state.checkApps)
+  const preferences = useGithubStore((state) => state.preferences)
+  const savePreferences = useGithubStore((state) => state.savePreferences)
   const toast = useUi((state) => state.toast)
   const [view, setView] = useState<GithubStoreView>(initialView)
   const [chart, setChart] = useState<GithubDiscoverChart>('trending')
@@ -418,14 +420,14 @@ export function StorePane({
     <>
     <GithubPanes
       title={view === 'apps' ? t('development.github.apps.title') : view === 'favorites' ? t('development.github.store.favorites') : t('development.github.store.title')}
-      sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
+      sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} updateCount={updateCount} />}
       sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
       detailDisabled={!selectedRepo}
       detailKey={selectedRepo ? String(selectedRepo.id) : null}
       autoHideDetail
       sidebar={sidebar}
       list={({ toggleSidebar }) => (view === 'apps'
-        ? <AppsView apps={apps} checking={checking} mirror={currentMirror} view={appsView} onViewChange={changeAppsView} onCheck={(ids) => void runCheck(ids)} onRemove={removeApp} onPatch={patchApp} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
+        ? <AppsView apps={apps} checking={checking} mirror={currentMirror} view={appsView} onViewChange={changeAppsView} onCheck={(ids) => void runCheck(ids)} onRemove={removeApp} onPatch={patchApp} autoCheckEnabled={preferences.autoCheckEnabled} onToggleAutoCheck={() => { void savePreferences({ autoCheckEnabled: !preferences.autoCheckEnabled }).then((saved) => { if (saved) toast({ title: t('development.github.apps.auto_check_saved'), tone: 'success' }) }) }} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
         : view === 'favorites'
           ? <FavoritesView favorites={favorites} view={favoritesView} onViewChange={changeFavoritesView} onOpenRepo={setSelectedRepo} onToggleFavorite={(repo) => void toggleFavorite(repo)} onTrack={(repo) => beginTrack(repo)} onOpenSidebar={toggleSidebar} onDiscover={() => changeView('discover')} />
           : (

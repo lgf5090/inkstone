@@ -29,6 +29,7 @@ export function createGithubLoadActions(ctx: GithubActionContext): Pick<GithubSt
         mirrors: data.mirrors ?? [],
         accounts,
         apps: data.apps ?? [],
+        preferences: data.preferences ?? { autoCheckEnabled: true },
         activeAccountId,
         capabilities: { exports: data.capabilities?.exports === true },
         repoTotal: data.counts?.repos ?? (data.repos ?? []).length,

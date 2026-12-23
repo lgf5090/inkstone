@@ -5,7 +5,7 @@ import { GithubIcon } from './GithubIcon'
 
 export type GithubTab = 'repos' | 'gists' | 'store'
 
-export function ModuleTabs({ value, onChange }: { value: GithubTab; onChange: (value: GithubTab) => void }) {
+export function ModuleTabs({ value, onChange, updateCount = 0 }: { value: GithubTab; onChange: (value: GithubTab) => void; updateCount?: number }) {
   return (
     <Segmented
       value={value}
@@ -37,6 +37,13 @@ export function ModuleTabs({ value, onChange }: { value: GithubTab; onChange: (v
             <span className="inline-flex items-center gap-1.5">
               <Store size={14} />
               {t('development.github.tabs.store')}
+              {updateCount > 0 && (
+                <span
+                  className="inline-flex min-w-4 items-center justify-center rounded-full bg-[var(--warning)] px-1 text-[length:var(--text-10)] font-semibold leading-4 text-[var(--text-on-accent)]"
+                  title={t('development.github.tabs.updates_badge', { count: updateCount })}
+                  aria-label={t('development.github.tabs.updates_badge', { count: updateCount })}
+                >{updateCount > 99 ? '99+' : updateCount}</span>
+              )}
             </span>
           ),
         },

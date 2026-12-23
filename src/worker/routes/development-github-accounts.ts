@@ -1,12 +1,12 @@
 import { Hono } from 'hono'
 
-import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubTrackedAppInputSchema } from '@shared/development/github/schemas'
+import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubPreferencesSchema, GithubTrackedAppInputSchema } from '@shared/development/github/schemas'
 import type { GithubTrackedApp } from '@shared/development/github/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { addGithubAccount, deleteGithubAccount, effectiveGithubToken, listAccountViews } from '../development/github/accounts'
 import { checkAppUpdates } from '../development/github/app-updates'
-import { deleteApp, listApps, recordAppCheck, upsertApp } from '../development/github/apps'
+import { deleteApp, getGithubPreferences, listApps, recordAppCheck, saveGithubPreferences, upsertApp } from '../development/github/apps'
 import { assertMirrorUrl, listMirrors, probeMirrors, replaceMirrors } from '../development/github/mirrors'
 import { SMALL_BODY_LIMIT, accountPathId, appCheckBudget, githubNotFound, listBudget, parseBody, probeBudget, requireToken, slugId, userIdOf, writeBudget } from './development-github-support'
 
@@ -65,6 +65,21 @@ app.get('/apps', async (c) => {
   await listBudget.spend(c.env, userId)
   const apps = await listApps(c.env.DB, userId)
   return c.json({ ok: true, data: { apps } })
+})
+
+app.get('/apps/preferences', async (c) => {
+  const userId = userIdOf(c)
+  await listBudget.spend(c.env, userId)
+  const preferences = await getGithubPreferences(c.env.DB, userId)
+  return c.json({ ok: true, data: { preferences } })
+})
+
+app.put('/apps/preferences', async (c) => {
+  const userId = userIdOf(c)
+  await writeBudget.spend(c.env, userId)
+  const body = await parseBody(c, GithubPreferencesSchema, SMALL_BODY_LIMIT)
+  const preferences = await saveGithubPreferences(c.env.DB, userId, body)
+  return c.json({ ok: true, data: { preferences } })
 })
 
 app.put('/apps/:id', async (c) => {

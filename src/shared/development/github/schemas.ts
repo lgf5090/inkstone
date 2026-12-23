@@ -175,6 +175,10 @@ export const GithubAccountTokenSchema = z.object({
   token: z.string().trim().min(1).max(GITHUB_TOKEN_MAX_LENGTH),
 })
 
+export const GithubPreferencesSchema = z.object({
+  autoCheckEnabled: z.boolean(),
+})
+
 export const GithubBatchDeleteSchema = z.object({
   ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_BATCH_IDS),
 })

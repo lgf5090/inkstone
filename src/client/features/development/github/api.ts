@@ -24,6 +24,7 @@ import {
   type GithubExportFormat,
   type GithubMirrorProbeResult,
   type GithubMirrorSource,
+  type GithubPreferences,
   type GithubGistRevision,
   type GithubRepo,
   type GithubRepoDetail,
@@ -365,6 +366,18 @@ export const githubApi = {
 
   listApps(signal?: AbortSignal): Promise<GithubTrackedApp[]> {
     return readData<{ apps: GithubTrackedApp[] }>('/apps', { signal }).then((response) => response.apps)
+  },
+
+  getPreferences(signal?: AbortSignal): Promise<GithubPreferences> {
+    return readData<{ preferences: GithubPreferences }>('/apps/preferences', { signal }).then((response) => response.preferences)
+  },
+
+  savePreferences(preferences: GithubPreferences, signal?: AbortSignal): Promise<GithubPreferences> {
+    return readData<{ preferences: GithubPreferences }>('/apps/preferences', {
+      method: 'PUT',
+      body: preferences,
+      signal,
+    }).then((response) => response.preferences)
   },
 
   upsertApp(app: GithubTrackedApp, signal?: AbortSignal): Promise<GithubTrackedApp> {

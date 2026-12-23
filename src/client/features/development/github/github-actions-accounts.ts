@@ -6,7 +6,7 @@ import { GithubSessionChangedError, bump, enqueue, isCurrent, notifyFailure, ups
 import type { GithubStore } from './store'
 import type { GithubActionContext } from './github-actions-context'
 
-export function createGithubAccountActions(ctx: GithubActionContext): Pick<GithubStore, 'probeMirrors' | 'saveMirrors' | 'addAccount' | 'deleteAccount' | 'setActiveAccount' | 'upsertApp' | 'deleteApp' | 'checkApps'> {
+export function createGithubAccountActions(ctx: GithubActionContext): Pick<GithubStore, 'probeMirrors' | 'saveMirrors' | 'addAccount' | 'deleteAccount' | 'setActiveAccount' | 'upsertApp' | 'deleteApp' | 'checkApps' | 'savePreferences'> {
   const { set, get, reconcile } = ctx
   return {
     probeMirrors: async (mirrors) => {
@@ -100,6 +100,21 @@ export function createGithubAccountActions(ctx: GithubActionContext): Pick<Githu
           throw error
         }
       })
+    },
+    savePreferences: async (patch) => {
+      const previous = get().preferences
+      const next = { ...previous, ...patch }
+      const revision = bump('apps')
+      set({ preferences: next })
+      try {
+        const saved = await githubApi.savePreferences(next)
+        if (isCurrent('apps', revision)) set({ preferences: saved })
+        return true
+      } catch (error) {
+        notifyFailure(error)
+        if (isCurrent('apps', revision)) set({ preferences: previous })
+        return false
+      }
     },
     checkApps: async (ids) => {
       const revision = bump('apps')

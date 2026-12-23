@@ -3,7 +3,7 @@ import { BLOG_MIGRATION_204_STATEMENTS } from '../blog/migration-204'
 import { CALCULATOR_SCHEMA_STATEMENTS } from '../tools/calculator/schema'
 import { DEVELOPMENT_APITESTER_SCHEMA_STATEMENTS, DEVELOPMENT_APITESTER_WS_SESSION_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
 import { DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS } from '../development/database/schema'
-import { DEVELOPMENT_GITHUB_COLLECTIONS_SCHEMA_STATEMENTS, DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS } from '../development/github/schema'
+import { DEVELOPMENT_GITHUB_COLLECTIONS_SCHEMA_STATEMENTS, DEVELOPMENT_GITHUB_PREFERENCES_SCHEMA_STATEMENTS, DEVELOPMENT_GITHUB_SCHEMA_STATEMENTS } from '../development/github/schema'
 import { DEVELOPMENT_XGET_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { IMGBED_FTS_STATEMENTS } from '../imgbed/schema'
 
@@ -437,5 +437,9 @@ export const SCHEMA_MIGRATIONS_3_B: readonly SchemaMigration[] = [
     version: 230,
     skipIfColumnExists: { table: 'chat_projects', column: 'tools' },
     statements: [`ALTER TABLE chat_projects ADD COLUMN tools TEXT NOT NULL DEFAULT '[]'`],
+  },
+  {
+    version: 231,
+    statements: DEVELOPMENT_GITHUB_PREFERENCES_SCHEMA_STATEMENTS,
   }
 ]

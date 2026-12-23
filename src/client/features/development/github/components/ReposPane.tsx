@@ -11,6 +11,7 @@ import { useGithubSearch } from '../cache'
 import { useGithubStore } from '../store'
 import { loadRepoPrefs, loadSearchHistory, saveRepoPrefs, saveSearchHistory, loadRecentRepos, recordRecentRepo, clearRecentRepos } from '../prefs'
 import { sortSavedRepos, filterRepos } from '../lib/filters'
+import { countAvailableUpdates } from '../lib/apps'
 import { syncStarredRepositories } from '../lib/star-sync'
 import { buildRepoCsv } from '../lib/csv'
 import { GithubPanes } from '../GithubPanes'
@@ -51,6 +52,7 @@ export function ReposPane({
 }) {
   const tags = useGithubStore((state) => state.tags)
   const repos = useGithubStore((state) => state.repos)
+  const appUpdates = useGithubStore((state) => state.apps)
   const collections = useGithubStore((state) => state.collections)
   const mirrors = useGithubStore((state) => state.mirrors)
   const upsertRepo = useGithubStore((state) => state.upsertRepo)
@@ -544,7 +546,7 @@ export function ReposPane({
       <GithubPanes
         title={t('development.github.repos.title')}
         detailTitle={selectedRepo?.fullName ?? t('development.github.repos.title')}
-        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
+        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} updateCount={countAvailableUpdates(appUpdates)} />}
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!selectedRepo}
         detailKey={selectedRepoId}

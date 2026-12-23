@@ -382,6 +382,7 @@ export interface GithubBootstrap {
   mirrors: GithubMirrorSource[]
   accounts: GithubAccountView[]
   apps: GithubTrackedApp[]
+  preferences?: GithubPreferences
   capabilities: GithubCapabilities
   counts?: GithubBootstrapCounts
   truncated?: GithubBootstrapTruncation
@@ -473,6 +474,10 @@ export interface GithubTrackedApp {
   checkedAt: number
   createdAt: number
   updatedAt: number
+}
+
+export interface GithubPreferences {
+  autoCheckEnabled: boolean
 }
 
 export interface GithubAppsCheckFailure {

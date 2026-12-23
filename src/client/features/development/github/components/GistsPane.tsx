@@ -11,6 +11,7 @@ import { useGistDetailRemote, useRemoteGists } from '../cache'
 import { githubApi } from '../api'
 import { gistAddress, gistListSearch } from '../routes'
 import { filterGists, sortGists } from '../lib/filters'
+import { countAvailableUpdates } from '../lib/apps'
 import { buildGistFilesPatch } from '../lib/gist-files'
 import { GithubPanes } from '../GithubPanes'
 import { ModuleTabs, type GithubTab } from './ModuleTabs'
@@ -63,6 +64,8 @@ export function GistsPane({
   const gistTags = useGithubStore((state) => state.gistTags)
   const gists = useGithubStore((state) => state.gists)
   const accounts = useGithubStore((state) => state.accounts)
+  const appUpdates = useGithubStore((state) => state.apps)
+  const appUpdates = useGithubStore((state) => state.apps)
   const activeAccountId = useGithubStore((state) => state.activeAccountId)
   const exportsEnabled = useGithubStore((state) => state.capabilities.exports)
   const mirrors = useGithubStore((state) => state.mirrors)
@@ -449,7 +452,7 @@ export function GistsPane({
     <>
       <GithubPanes
         title={t('development.github.gists.title')}
-        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
+        sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} updateCount={countAvailableUpdates(appUpdates)} />}
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
         detailDisabled={!detailGist}
         detailKey={remote ? selectedRemoteId : selectedGistId}

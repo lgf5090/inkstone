@@ -9,6 +9,7 @@ import type {
   GithubCollection,
   GithubMirrorProbeResult,
   GithubMirrorSource,
+  GithubPreferences,
   GithubTag,
   GithubTrackedApp,
   RepoBatchPatch,
@@ -39,6 +40,7 @@ export interface GithubStore {
   mirrors: GithubMirrorSource[]
   accounts: GithubAccountView[]
   apps: GithubTrackedApp[]
+  preferences: GithubPreferences
   activeAccountId: string | null
   capabilities: GithubCapabilities
   repoTotal: number
@@ -73,6 +75,7 @@ export interface GithubStore {
   upsertApp: (app: GithubTrackedApp) => Promise<void>
   deleteApp: (id: string) => Promise<void>
   checkApps: (ids: string[]) => Promise<GithubAppsCheckResult>
+  savePreferences: (patch: Partial<GithubPreferences>) => Promise<boolean>
 }
 
 export const useGithubStore = create<GithubStore>((set, get) => {
@@ -89,6 +92,7 @@ export const useGithubStore = create<GithubStore>((set, get) => {
     mirrors: [],
     accounts: [],
     apps: [],
+    preferences: { autoCheckEnabled: true },
     activeAccountId: loadActiveAccountId(),
     capabilities: DEFAULT_CAPABILITIES,
     repoTotal: 0,
@@ -118,6 +122,7 @@ export function clearGithubSessionState(): void {
     mirrors: [],
     accounts: [],
     apps: [],
+    preferences: { autoCheckEnabled: true },
     activeAccountId: null,
     capabilities: DEFAULT_CAPABILITIES,
     repoTotal: 0,

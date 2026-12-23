@@ -7,6 +7,7 @@ import { CredentialVault } from '../src/worker/durable/credential-vault'
 import type { AppBindings, Env } from '../src/worker/env'
 import { errorResponse } from '../src/worker/lib/errors'
 import { developmentGithubRoutes } from '../src/worker/routes/development-github'
+import { runScheduledGithubAppChecks } from '../src/worker/development/github/app-updates'
 import type { GithubAccountView, GithubExportFile, GithubMirrorProbeResult } from '../src/shared/development/github/types'
 import { EXPORT_TTL_MS, MAX_EXPORTS_PER_USER } from '../src/shared/development/github/limits'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -920,6 +921,57 @@ describe('development github proxies', () => {
     expect(snapshotResponse.status).toBe(200)
     expect((await bodyOf<{ gist: { description: string } }>(snapshotResponse)).data?.gist.description).toBe('Older snapshot')
     expect((await call('GET', `/gist/github-gists/${GIST_ID}/revisions/not-a-sha?account=${alice.id}`)).status).toBe(400)
+  })
+
+  it('persists auto-check preferences and runs scheduled app checks', async () => {
+    const initial = await call('GET', '/apps/preferences')
+    expect(initial.status).toBe(200)
+    expect((await bodyOf<{ preferences: { autoCheckEnabled: boolean } }>(initial)).data?.preferences.autoCheckEnabled).toBe(true)
+    const disabled = await call('PUT', '/apps/preferences', { body: { autoCheckEnabled: false } })
+    expect(disabled.status).toBe(200)
+    expect((await bodyOf<{ preferences: { autoCheckEnabled: boolean } }>(disabled)).data?.preferences.autoCheckEnabled).toBe(false)
+    const enabled = await call('PUT', '/apps/preferences', { body: { autoCheckEnabled: true } })
+    expect(enabled.status).toBe(200)
+
+    await createAccount('octocat')
+    const saved = await call('PUT', '/apps/123-linux', {
+      body: {
+        repoId: '123',
+        fullName: 'octocat/demo',
+        repoUrl: 'https://github.com/octocat/demo',
+        platform: 'linux',
+        installedTag: 'v1.0.0',
+      },
+    })
+    expect(saved.status).toBe(200)
+    stubGithub((url) => {
+      if (url.endsWith('/repos/octocat/demo/releases/latest')) {
+        return jsonResponse({
+          id: 10,
+          tag_name: 'v1.2.0',
+          name: 'v1.2.0',
+          html_url: 'https://github.com/octocat/demo/releases/tag/v1.2.0',
+          draft: false,
+          prerelease: false,
+          created_at: '2026-01-01T00:00:00Z',
+          published_at: '2026-01-01T00:00:00Z',
+          body: '',
+          assets: [{
+            id: 99,
+            name: 'demo-linux.AppImage',
+            size: 1024,
+            browser_download_url: 'https://github.com/octocat/demo/releases/download/v1.2.0/demo-linux.AppImage',
+            content_type: 'application/octet-stream',
+          }],
+        })
+      }
+      return jsonResponse({}, 404)
+    })
+    expect(await runScheduledGithubAppChecks(env, Date.now())).toBe(1)
+    const listed = await call('GET', '/apps')
+    const apps = (await bodyOf<{ apps: Array<{ latestTag: string; latestAssetName: string }> }>(listed)).data?.apps ?? []
+    expect(apps[0]?.latestTag).toBe('v1.2.0')
+    expect(apps[0]?.latestAssetName).toBe('demo-linux.AppImage')
   })
 
   it('uses the selected account for private gist reads and writes', async () => {

@@ -7,7 +7,7 @@ import { ApiError } from '../lib/errors'
 import { deleteCollectionsAtomically, deleteReposAtomically, deleteTagsAtomically } from '../development/github/atomic'
 import { downloadReadmeImage } from '../cloudflare/catalog'
 import { listAccountViews, effectiveGithubToken } from '../development/github/accounts'
-import { listApps } from '../development/github/apps'
+import { getGithubPreferences, listApps } from '../development/github/apps'
 import { fetchRepositoryFile, fetchRepositoryTree } from '../development/github/github-files'
 import { parseRepoFullName } from '../development/github/github-repos'
 import { listMirrors } from '../development/github/mirrors'
@@ -52,7 +52,7 @@ app.get('/bootstrap', async (c) => {
   const userId = userIdOf(c)
   await listBudget.spend(c.env, userId)
   const query = parseQuery(c, BootstrapQuerySchema)
-  const [tags, repos, collections, gistTags, gists, mirrors, accounts, apps, repoCount, gistCount] = await Promise.all([
+  const [tags, repos, collections, gistTags, gists, mirrors, accounts, apps, preferences, repoCount, gistCount] = await Promise.all([
     listTags(c.env.DB, userId),
     listRepos(c.env.DB, userId, query.limit),
     listCollections(c.env.DB, userId),
@@ -61,6 +61,7 @@ app.get('/bootstrap', async (c) => {
     listMirrors(c.env.DB, userId),
     listAccountViews(c.env.DB, userId),
     listApps(c.env.DB, userId),
+    getGithubPreferences(c.env.DB, userId),
     countRepos(c.env.DB, userId),
     countGists(c.env.DB, userId),
   ])
@@ -75,6 +76,7 @@ app.get('/bootstrap', async (c) => {
       mirrors,
       accounts,
       apps,
+      preferences,
       capabilities: { exports: Boolean(c.env.FILES) },
       counts: { repos: repoCount, gists: gistCount },
       truncated: { repos: repoCount > repos.length, gists: gistCount > gists.length },
