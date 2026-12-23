@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AddressCountryCode, GeneratedAddress } from '../types'
 import { ADDRESS_COUNTRY_CODES } from '../constants'
 import { generateAddress } from './generate'
+import { deriveAddressSeed } from './random'
 import { isLuhnValid } from './payment-card'
 
 function withoutTimestamp(address: GeneratedAddress): Omit<GeneratedAddress, 'generatedAt'> {
@@ -71,6 +72,23 @@ describe('address generation', () => {
     const compact = address.birthday.replace(/-/g, '')
     expect(address.idNumber.slice(6, 14)).toBe(compact)
     expect(address.idNumber).toMatch(/^\d{17}[\dX]$/)
+  })
+
+  it('derives the same per-item seed for batch preview and export', () => {
+    const seed = deriveAddressSeed('batch-shared', 2)
+    const preview = generateAddress({
+      country: 'de',
+      displayMode: 'ui',
+      seed,
+      locale: 'en-US',
+    })
+    const exported = generateAddress({
+      country: 'de',
+      displayMode: 'ui',
+      seed: 'batch-shared:2',
+      locale: 'en-US',
+    })
+    expect(withoutTimestamp(exported)).toEqual(withoutTimestamp(preview))
   })
 
   it('honours an explicit district selection', () => {

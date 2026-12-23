@@ -8,8 +8,9 @@ import type {
   GeneratedAddress,
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
-import { DEFAULT_ADDRESS_FIELD_KEYS } from '@shared/tools/address/fields'
+import { resolveFieldKeys } from '@shared/tools/address/fields'
 import { generateAddress } from '@shared/tools/address/engine/generate'
+import { deriveAddressSeed } from '@shared/tools/address/engine/random'
 import { Button, buttonClass, Badge } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
 import { Empty, LoadingBlock } from '../../../../components/feedback'
@@ -22,7 +23,7 @@ import { countryHasDistricts } from '@shared/tools/address/data'
 import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
 import { ExportFormatSelect } from '../components/ExportFormatSelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
-import { useAddressStore } from '../store'
+import { randomSeed, useAddressStore } from '../store'
 
 export function BatchView() {
   const settings = useAddressStore((s) => s.settings)
@@ -33,7 +34,9 @@ export function BatchView() {
   const [count, setCount] = useState('10')
   const [format, setFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
   const [seed, setSeed] = useState('')
-  const [fieldKeys, setFieldKeys] = useState<AddressFieldKey[]>(DEFAULT_ADDRESS_FIELD_KEYS as AddressFieldKey[])
+  const [fieldKeys, setFieldKeys] = useState<AddressFieldKey[]>(() =>
+    resolveFieldKeys(settings.fieldKeys),
+  )
   const [preview, setPreview] = useState<GeneratedAddress[]>([])
   const [exports, setExports] = useState<AddressExportJob[]>([])
   const [total, setTotal] = useState(0)
@@ -48,6 +51,7 @@ export function BatchView() {
     setRegionCode(settings.defaultRegion)
     setDistrictCode('')
     setDisplayMode(settings.displayMode)
+    setFieldKeys(resolveFieldKeys(settings.fieldKeys))
   }, [settings])
 
   const fetchExports = async (reset: boolean) => {
@@ -81,7 +85,8 @@ export function BatchView() {
       useUi.getState().toast({ title: t('tools.address.batch.count_invalid'), tone: 'danger' })
       return
     }
-    const baseSeed = seed.trim() || `${Date.now()}`
+    const baseSeed = seed.trim() || randomSeed()
+    if (!seed.trim()) setSeed(baseSeed)
     setPreview(
       Array.from({ length: Math.min(3, parsedCount) }, (_, index) =>
         generateAddress({
@@ -89,7 +94,7 @@ export function BatchView() {
           regionCode: regionCode || null,
           districtCode: districtCode || null,
           displayMode,
-          seed: `${baseSeed}:preview:${index}`,
+          seed: deriveAddressSeed(baseSeed, index),
           locale: getLocale(),
         }),
       ),
@@ -283,7 +288,7 @@ export function BatchView() {
             )}
             {error && (
               <p role="alert" className="mt-2 text-[length:var(--text-12)] text-[var(--danger)]">
-                {t('tools.address.errors.export_failed')}
+                {t('tools.address.errors.load_failed')}
               </p>
             )}
           </section>

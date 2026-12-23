@@ -7,7 +7,7 @@ import type {
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { generateAddress } from '@shared/tools/address/engine/generate'
-import { randomSeed } from '@shared/tools/address/engine/random'
+import { deriveAddressSeed, randomSeed } from '@shared/tools/address/engine/random'
 import { serializeAddresses } from '@shared/tools/address/engine/export'
 import { isKnownAddressDistrict, isKnownAddressRegion } from '@shared/tools/address/engine/validation'
 import { ApiError } from '../../lib/errors'
@@ -112,7 +112,7 @@ export class AddressExportStore {
         regionCode: input.regionCode || null,
         districtCode: input.districtCode || null,
         displayMode: input.displayMode,
-        seed: `${seed}:${index}`,
+        seed: deriveAddressSeed(seed, index),
         locale: input.locale,
       }),
     )

@@ -1,4 +1,4 @@
-export { createRng, randomSeed, randomDigits, randomLetters, pad2, type Rng } from './random'
+export { createRng, deriveAddressSeed, randomSeed, randomDigits, randomLetters, pad2, type Rng } from './random'
 export { generateAddress } from './generate'
 export { formatDisplayName, formatFullAddress, formatStreet, resolveCountryName, resolveText } from './format'
 export {
@@ -25,13 +25,17 @@ export { transliteratePersonName } from './transliteration'
 export { buildTranslatedAddresses, type AddressTranslationContext } from './translation'
 export {
   ADDRESS_VALIDATION_RULES,
+  isKnownAddressDistrict,
+  isKnownAddressRegion,
   isValidPhoneNumber,
   isValidPostalCode,
   validateGeneratedAddress,
 } from './validation'
 export {
+  ADDRESS_EXPORT_DISCLAIMER,
   addressToPlainText,
   pickAddressFields,
   serializeAddresses,
+  type AddressExportOptions,
   type SerializedAddressExport,
 } from './export'

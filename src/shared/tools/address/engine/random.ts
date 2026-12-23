@@ -62,6 +62,10 @@ export function randomSeed(): string {
   return `addr_${time}_${Math.random().toString(36).slice(2, 10)}`
 }
 
+export function deriveAddressSeed(base: string, index: number): string {
+  return `${base}:${index}`
+}
+
 export function randomDigits(rng: Rng, count: number): string {
   let value = ''
   for (let i = 0; i < count; i += 1) value += String(rng.int(0, 9))
