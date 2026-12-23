@@ -383,6 +383,67 @@ describe('history routes', () => {
   })
 })
 
+describe('mock routes', () => {
+  const mockInput = (workspaceId: string) => ({
+    workspaceId,
+    name: 'Get user',
+    method: 'GET' as const,
+    path: '/users/:id',
+    status: 200,
+    delayMs: 0,
+    headers: [{ key: 'X-Test', value: '1' }],
+    body: '{"ok":true}',
+    enabled: true,
+  })
+
+  it('creates, lists, updates and deletes mock routes', async () => {
+    const [workspace] = await workspacesOf()
+    const initial = await call('GET', `/mocks?workspaceId=${workspace!.id}`)
+    expect(initial.status).toBe(200)
+    const empty = (await initial.json()) as { token: string; routes: unknown[] }
+    expect(empty.routes).toEqual([])
+    expect(empty.token).toBeTruthy()
+
+    const created = await call('POST', '/mocks', mockInput(workspace!.id))
+    expect(created.status).toBe(200)
+    const routes = (await created.json()) as Array<{ id: string; name: string; path: string }>
+    expect(routes).toHaveLength(1)
+    expect(routes[0]).toMatchObject({ name: 'Get user', path: '/users/:id' })
+
+    const listed = (await (await call('GET', `/mocks?workspaceId=${workspace!.id}`)).json()) as { token: string; routes: unknown[] }
+    expect(listed.token).toBe(empty.token)
+    expect(listed.routes).toHaveLength(1)
+
+    const update = {
+      name: 'Renamed',
+      method: 'GET' as const,
+      path: '/users/:id',
+      status: 200,
+      delayMs: 0,
+      headers: [{ key: 'X-Test', value: '1' }],
+      body: '{"ok":true}',
+      enabled: true,
+    }
+    const updated = await call('PUT', `/mocks/${routes[0]!.id}?workspaceId=${workspace!.id}`, update)
+    expect(updated.status).toBe(200)
+    expect(((await updated.json()) as Array<{ name: string }>)[0]?.name).toBe('Renamed')
+
+    const removed = await call('DELETE', `/mocks/${routes[0]!.id}?workspaceId=${workspace!.id}`)
+    expect(removed.status).toBe(200)
+    expect(await removed.json()).toEqual([])
+  })
+
+  it('validates mock input and isolates workspaces by account', async () => {
+    const [workspace] = await workspacesOf()
+    const invalid = await call('POST', '/mocks', { ...mockInput(workspace!.id), path: 'users' })
+    expect(invalid.status).toBe(400)
+
+    mocks.userId = OTHER_USER
+    expect((await call('GET', `/mocks?workspaceId=${workspace!.id}`)).status).toBe(404)
+    expect((await call('POST', '/mocks', mockInput(workspace!.id))).status).toBe(404)
+  })
+})
+
 describe('read route throttles', () => {
   /**
    * Locks a budget row the way a burst of calls would, so the route's own guard is what the request
