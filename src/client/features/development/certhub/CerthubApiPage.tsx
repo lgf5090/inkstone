@@ -1,11 +1,14 @@
-import { useState } from 'react'
-import { Download } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Download, Play } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { Badge, Button, SectionLabel } from '../../../components/primitives'
 import { CopyButton } from '../../../components/copy-button'
-import { Panel } from './CerthubShared'
-import { BASE } from './certhub-app-support'
+import { Input, Textarea } from '../../../components/form'
+import { SelectMenu } from '../../../components/select-menu'
+import { Panel, formatDate } from './CerthubShared'
+import { BASE, api } from './certhub-app-support'
+import type { CerthubApiLogView, CerthubTokenView } from '../../../../shared/development/certhub/types'
 import {
   CERTHUB_API_ENDPOINTS,
   CERTHUB_API_ERROR_CODES,
@@ -18,6 +21,84 @@ import {
 
 export function ApiPage() {
   const [open, setOpen] = useState<string | null>('orders_create')
+  const [tryEndpointId, setTryEndpointId] = useState(CERTHUB_API_ENDPOINTS[0]!.id)
+  const [tryToken, setTryToken] = useState('')
+  const [tryOrderId, setTryOrderId] = useState('')
+  const [tryQuery, setTryQuery] = useState('')
+  const [tryBody, setTryBody] = useState(CERTHUB_API_ENDPOINTS[0]!.body ?? '')
+  const [tryBusy, setTryBusy] = useState(false)
+  const [tryResult, setTryResult] = useState<{ status: number; durationMs: number; body: string } | null>(null)
+  const [logs, setLogs] = useState<CerthubApiLogView[]>([])
+  const [tokens, setTokens] = useState<CerthubTokenView[]>([])
+  const [logTokenFilter, setLogTokenFilter] = useState('')
+  const [logsLoading, setLogsLoading] = useState(true)
+  const [logsNonce, setLogsNonce] = useState(0)
+  const tryEndpoint = CERTHUB_API_ENDPOINTS.find((endpoint) => endpoint.id === tryEndpointId) ?? CERTHUB_API_ENDPOINTS[0]!
+  useEffect(() => {
+    let cancelled = false
+    api<{ items: CerthubTokenView[] }>('/tokens')
+      .then((result) => { if (!cancelled) setTokens(result.items) })
+      .catch((reason) => { console.warn('[certhub] token list failed to load:', reason instanceof Error ? reason.name : 'unknown') })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    setLogsLoading(true)
+    const query = logTokenFilter ? `?tokenId=${encodeURIComponent(logTokenFilter)}` : ''
+    api<{ items: CerthubApiLogView[] }>(`/api-logs${query}`)
+      .then((result) => { if (!cancelled) setLogs(result.items) })
+      .catch((reason) => {
+        console.warn('[certhub] api logs failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        if (!cancelled) setLogs([])
+      })
+      .finally(() => { if (!cancelled) setLogsLoading(false) })
+    return () => { cancelled = true }
+  }, [logTokenFilter, logsNonce])
+  const runTry = async () => {
+    if (tryBusy) return
+    if (!tryToken.trim()) {
+      useUi.getState().toast({ title: t('development.certhub.api.tryit_token_required'), tone: 'danger' })
+      return
+    }
+    if (tryEndpoint.path.includes(':id') && !tryOrderId.trim()) {
+      useUi.getState().toast({ title: t('development.certhub.api.tryit_order_required'), tone: 'danger' })
+      return
+    }
+    const path = tryEndpoint.path.replace(':id', encodeURIComponent(tryOrderId.trim()))
+    const query = tryQuery.trim().replace(/^\?/, '')
+    const headers: Record<string, string> = { Authorization: `Bearer ${tryToken.trim()}`, 'X-Client': '1' }
+    const init: RequestInit = { method: tryEndpoint.method, headers }
+    if (tryEndpoint.method === 'POST') {
+      headers['Content-Type'] = 'application/json'
+      init.body = tryBody.trim() || '{}'
+    }
+    const startedAt = performance.now()
+    setTryBusy(true)
+    setTryResult(null)
+    try {
+      const response = await fetch(`${BASE}${path}${query ? `?${query}` : ''}`, init)
+      const text = await response.text()
+      setTryResult({
+        status: response.status,
+        durationMs: Math.round(performance.now() - startedAt),
+        body: text.length > 80000 ? `${text.slice(0, 80000)}…` : text,
+      })
+      setLogsNonce((value) => value + 1)
+    } catch (reason) {
+      console.warn('[certhub] api tryit failed:', reason instanceof Error ? reason.name : 'unknown')
+      useUi.getState().toast({ title: t('development.certhub.api.tryit_failed'), tone: 'danger' })
+    } finally {
+      setTryBusy(false)
+    }
+  }
+  const endpointOptions = CERTHUB_API_ENDPOINTS.map((endpoint) => ({
+    value: endpoint.id,
+    label: `${endpoint.method} ${endpoint.path}`,
+  }))
+  const tokenOptions = [
+    { value: '', label: t('development.certhub.api.logs_all_tokens') },
+    ...tokens.map((token) => ({ value: token.id, label: token.name })),
+  ]
   const downloadOpenApi = () => {
     try {
       const json = JSON.stringify(buildCerthubOpenApi(), null, 2)
@@ -91,6 +172,113 @@ export function ApiPage() {
             </li>
           ))}
         </ul>
+      </Panel>
+      <Panel title={t('development.certhub.api.tryit')} subtitle={t('development.certhub.api.tryit_subtitle')}>
+        <div className="grid gap-2 text-[length:var(--text-12)]">
+          <SelectMenu
+            label={t('development.certhub.api.endpoint')}
+            value={tryEndpointId}
+            options={endpointOptions}
+            onChange={(value) => {
+              setTryEndpointId(value)
+              const next = CERTHUB_API_ENDPOINTS.find((endpoint) => endpoint.id === value)
+              setTryBody(next?.body ?? '')
+            }}
+            size="sm"
+            width={320}
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label={t('development.certhub.api.tryit_token')}
+              value={tryToken}
+              onChange={(event) => setTryToken(event.target.value)}
+              placeholder={t('development.certhub.api.tryit_token_placeholder')}
+            />
+            <Input
+              aria-label={t('development.certhub.api.tryit_order_id')}
+              value={tryOrderId}
+              onChange={(event) => setTryOrderId(event.target.value)}
+              placeholder={t('development.certhub.api.tryit_order_id')}
+              disabled={!tryEndpoint.path.includes(':id')}
+            />
+          </div>
+          <Input
+            aria-label={t('development.certhub.api.tryit_query')}
+            value={tryQuery}
+            onChange={(event) => setTryQuery(event.target.value)}
+            placeholder={t('development.certhub.api.tryit_query')}
+          />
+          {tryEndpoint.method === 'POST' ? (
+            <Textarea
+              aria-label={t('development.certhub.api.tryit_body')}
+              value={tryBody}
+              onChange={(event) => setTryBody(event.target.value)}
+              rows={4}
+              className="font-mono text-[length:var(--text-11-5)]"
+            />
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Button size="sm" icon={<Play size={14} />} loading={tryBusy} onClick={() => { void runTry() }}>
+              {t('development.certhub.api.tryit_send')}
+            </Button>
+          </div>
+          {tryResult ? (
+            <div className="rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-2">
+              <p className="font-medium">
+                {t('development.certhub.api.tryit_result')}: {tryResult.status} · {t('development.certhub.api.duration_ms', { ms: tryResult.durationMs })}
+              </p>
+              <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[length:var(--text-11-5)]">{tryResult.body}</pre>
+            </div>
+          ) : null}
+        </div>
+      </Panel>
+      <Panel
+        title={t('development.certhub.api.logs')}
+        subtitle={t('development.certhub.api.logs_subtitle')}
+        actions={<Button size="sm" onClick={() => setLogsNonce((value) => value + 1)} loading={logsLoading}>{t('development.certhub.api.logs_refresh')}</Button>}
+      >
+        <div className="mb-2">
+          <SelectMenu
+            label={t('development.certhub.api.logs_token')}
+            value={logTokenFilter}
+            options={tokenOptions}
+            onChange={setLogTokenFilter}
+            size="sm"
+            width={220}
+          />
+        </div>
+        {logs.length === 0 && !logsLoading ? (
+          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.certhub.api.logs_empty')}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-[length:var(--text-11-5)]">
+              <thead className="text-[var(--text-quaternary)]">
+                <tr>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_time')}</th>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_method')}</th>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_path')}</th>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_status')}</th>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_duration')}</th>
+                  <th className="px-2 py-1">{t('development.certhub.api.logs_error')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((log) => (
+                  <tr key={log.id} className="border-t border-[var(--border-subtle)]">
+                    <td className="px-2 py-1 whitespace-nowrap">{formatDate(log.createdAt)}</td>
+                    <td className="px-2 py-1 font-mono">{log.method}</td>
+                    <td className="px-2 py-1 font-mono break-all">{log.path}</td>
+                    <td className="px-2 py-1">{log.status}</td>
+                    <td className="px-2 py-1">{t('development.certhub.api.duration_ms', { ms: log.durationMs })}</td>
+                    <td className="px-2 py-1 font-mono">{log.errorCode ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Panel>
     </div>
   )
