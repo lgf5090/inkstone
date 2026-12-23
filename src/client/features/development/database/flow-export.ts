@@ -86,7 +86,29 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;')
 }
 
-export function readFlowPalette(): FlowPalette {
+export type FlowExportTheme = 'current' | 'light' | 'dark'
+
+export const FLOW_EXPORT_PALETTES: Record<'light' | 'dark', FlowPalette> = {
+  light: {
+    accent: '#7c3aed',
+    border: '#d4d4d8',
+    surface: '#ffffff',
+    text: '#18181b',
+    muted: '#71717a',
+    background: '#ffffff',
+  },
+  dark: {
+    accent: '#a78bfa',
+    border: '#3f3f46',
+    surface: '#18181b',
+    text: '#f4f4f5',
+    muted: '#a1a1aa',
+    background: '#09090b',
+  },
+}
+
+export function readFlowPalette(theme: FlowExportTheme = 'current'): FlowPalette {
+  if (theme !== 'current') return { ...FLOW_EXPORT_PALETTES[theme] }
   if (typeof document === 'undefined') return { ...COLOR_FALLBACK }
   const styles = getComputedStyle(document.documentElement)
   const read = (name: string, fallback: string): string => styles.getPropertyValue(name).trim() || fallback
@@ -196,8 +218,9 @@ export async function downloadFlowPng(
   edges: FlowEdgeDef[],
   exportNode: (id: string) => FlowExportNode | null,
   exportName: string,
+  theme: FlowExportTheme = 'current',
 ): Promise<void> {
-  const palette = readFlowPalette()
+  const palette = readFlowPalette(theme)
   const { svg, width, height } = buildExportSvg(nodes, edges, exportNode, palette)
   assertFlowPngBudget(width, height)
   const canvas = document.createElement('canvas')
@@ -218,7 +241,8 @@ export function downloadFlowSvg(
   edges: FlowEdgeDef[],
   exportNode: (id: string) => FlowExportNode | null,
   exportName: string,
+  theme: FlowExportTheme = 'current',
 ): void {
-  const { svg } = buildExportSvg(nodes, edges, exportNode, readFlowPalette())
+  const { svg } = buildExportSvg(nodes, edges, exportNode, readFlowPalette(theme))
   downloadTextFile(`${safeFileBase(exportName)}.svg`, svg, 'image/svg+xml')
 }

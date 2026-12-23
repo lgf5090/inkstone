@@ -28,7 +28,7 @@ import {
 } from './diagram'
 import { makeDiagramId } from './constraints'
 import { useErdDraftHistory } from './use-erd-draft-history'
-import { loadDiagramPositions, saveDiagramPositions } from './diagram-layout'
+import { loadDiagramGroups, loadDiagramPositions, saveDiagramGroups, saveDiagramPositions, type DiagramGroup } from './diagram-layout'
 import { downloadFlowPng, downloadFlowSvg } from './flow-export'
 import { downloadTextFile } from './export-utils'
 import { schemaToMarkdown, schemaToMermaid } from './export-doc'
@@ -36,7 +36,7 @@ import { documentLabels } from './export-doc-labels'
 import { buildDiagramDdl, type DiagramDdlPlan } from './diagram-ddl'
 import { validateDiagram, type DiagramIssue } from './diagram-issues'
 import { type FlowExportNode, type Viewport } from './SvgFlow'
-import { ErdToolbar } from './ErdToolbar'
+import { ErdToolbar, type ErdExportFormat } from './ErdToolbar'
 import { focusNeighborhood } from './erd-enhancements'
 import { ErdCanvas } from './ErdCanvas'
 import { ErdDialogs } from './ErdDialogs'
@@ -80,6 +80,7 @@ export function ErdView({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [focusedTable, setFocusedTable] = useState<string | null>(null)
+  const [groups, setGroups] = useState<DiagramGroup[]>(() => loadDiagramGroups(connectionKey))
   const [edgeRouting, setEdgeRouting] = useState<'curved' | 'orthogonal'>('curved')
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 })
   const [menu, setMenu] = useState<ErdMenuState | null>(null)
@@ -115,6 +116,30 @@ export function ErdView({
   useEffect(() => {
     relationDragRef.current = relationDrag
   }, [relationDrag])
+
+  useEffect(() => {
+    setGroups(loadDiagramGroups(connectionKey))
+  }, [connectionKey])
+
+  const createGroup = () => {
+    if (selectedIds.size === 0) return
+    const next: DiagramGroup = {
+      id: `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: t('development.database.diagram.group_default', { index: groups.length + 1 }),
+      nodeIds: [...selectedIds],
+    }
+    const updated = [...groups, next].filter((group) => [...group.nodeIds].some((id) => (
+      mode === 'edit' && draft ? draft.tables.some((table) => table.id === id) : fullSchema.tables.some((table) => table.name === id)
+    )))
+    setGroups(updated)
+    saveDiagramGroups(connectionKey, updated)
+  }
+
+  const removeGroup = (id: string) => {
+    const updated = groups.filter((group) => group.id !== id)
+    setGroups(updated)
+    saveDiagramGroups(connectionKey, updated)
+  }
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -518,14 +543,15 @@ export function ErdView({
     }
   }
 
-  const handleExport = async (format: 'png' | 'svg' | 'mermaid' | 'markdown') => {
+  const handleExport = async (format: ErdExportFormat) => {
     try {
-      if (format === 'png') {
-        await downloadFlowPng(nodes, edges, exportNode, 'inkstone-erd')
+      const theme = format.endsWith('-light') ? 'light' : format.endsWith('-dark') ? 'dark' : 'current'
+      if (format === 'png' || format === 'png-light' || format === 'png-dark') {
+        await downloadFlowPng(nodes, edges, exportNode, 'inkstone-erd', theme)
         return
       }
-      if (format === 'svg') {
-        downloadFlowSvg(nodes, edges, exportNode, 'inkstone-erd')
+      if (format === 'svg' || format === 'svg-light' || format === 'svg-dark') {
+        downloadFlowSvg(nodes, edges, exportNode, 'inkstone-erd', theme)
         return
       }
       if (format === 'mermaid') {
@@ -716,9 +742,16 @@ ${schemaToMermaid(exportSchema())}
         edgeCount={visibleGraph.edges.length}
         edgeRouting={edgeRouting}
         isEmpty={fullSchema.tables.length === 0}
+        groups={groups}
+        onRemoveGroup={removeGroup}
       />
 
       <div className="absolute top-3 right-3 z-10 flex gap-1">
+        {selectedIds.size > 0 && (
+          <Button variant="secondary" size="sm" onClick={createGroup}>
+            {t('development.database.diagram.group_create')}
+          </Button>
+        )}
         {mode === 'view' && focusedTable && (
           <Button variant="secondary" size="sm" onClick={() => { setFocusedTable(null); setSelectedIds(new Set()) }}>
             {t('development.database.diagram.clear_focus')}
