@@ -16,9 +16,13 @@ import {
 import { Button, IconButton } from '../../../components/primitives'
 import { Field, Input, Select, SettingRow, Slider, Switch } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
-import { t } from '../../../lib/i18n'
+import { t, type MessageKey } from '../../../lib/i18n'
 import { useUiStore } from '../../../lib/ui-store'
-import { SLUG_ALPHABET_SIZE, type TimelineRange } from '@shared/tools/shortlinks/types'
+import {
+  SLUG_ALPHABET_SIZE,
+  TIMELINE_RANGE_OPTIONS,
+  type TimelineRange,
+} from '@shared/tools/shortlinks/types'
 import { useShortlinksStore } from './store'
 import { shortlinksApi } from './api'
 import { copyShortlinkText } from './copy'
@@ -223,6 +227,18 @@ export function SettingsView() {
         }),
         'success',
       )
+      if (res.failed > 0) {
+        useUiStore.getState().toast(
+          t('tools.shortlinks.settings.restore_failed', { count: res.failed }),
+          'error',
+        )
+      }
+      if (res.skipped_slugs.length > 0) {
+        useUiStore.getState().toast(
+          t('tools.shortlinks.settings.restore_skipped', { count: res.skipped_slugs.length }),
+          'error',
+        )
+      }
       if (res.protectedWithoutPassword > 0) {
         useUiStore.getState().toast(
           t('tools.shortlinks.settings.restore_protected_warn', {
@@ -278,11 +294,11 @@ export function SettingsView() {
             onChange={(e) => setDefaultRange(e.target.value as TimelineRange)}
             className="max-w-xs"
           >
-            <option value="24h">{t('tools.shortlinks.detail.range_24h')}</option>
-            <option value="7d">{t('tools.shortlinks.detail.range_7d')}</option>
-            <option value="30d">{t('tools.shortlinks.detail.range_30d')}</option>
-            <option value="90d">{t('tools.shortlinks.detail.range_90d')}</option>
-            <option value="all">{t('tools.shortlinks.detail.range_all')}</option>
+            {TIMELINE_RANGE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey as MessageKey)}
+              </option>
+            ))}
           </Select>
         </Field>
 
@@ -389,10 +405,11 @@ export function SettingsView() {
               {t('tools.shortlinks.settings.copy_key_warn')}
             </div>
             <div className="flex items-center gap-2">
-              <input
+              <Input
                 readOnly
                 value={generatedKey}
-                className="h-9 font-mono text-[length:var(--text-12)]"
+                aria-label={t('tools.shortlinks.settings.generated_key')}
+                className="h-9 flex-1 font-mono text-[length:var(--text-12)]"
               />
               <Button
                 variant="secondary"

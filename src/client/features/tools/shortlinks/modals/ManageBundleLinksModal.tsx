@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
-import { Input } from '../../../../components/form'
+import { Checkbox, Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { useUiStore } from '../../../../lib/ui-store'
 import type { ShortLink } from '@shared/tools/shortlinks/types'
@@ -112,11 +112,11 @@ export function ManageBundleLinksModal() {
       for (let offset = 0; offset < toAdd.length; offset += ADD_BATCH_SIZE) {
         await shortlinksApi.addLinksToBundle(activeBundleId, toAdd.slice(offset, offset + ADD_BATCH_SIZE))
       }
-      for (const id of toRemove) {
-        await shortlinksApi.removeLinkFromBundle(activeBundleId, id)
+      for (let offset = 0; offset < toRemove.length; offset += ADD_BATCH_SIZE) {
+        await shortlinksApi.removeLinksFromBundle(activeBundleId, toRemove.slice(offset, offset + ADD_BATCH_SIZE))
       }
 
-      useUiStore.getState().toast(t('tools.shortlinks.settings.save_success'), 'success')
+      useUiStore.getState().toast(t('tools.shortlinks.bundles.saved'), 'success')
       setOpen(false)
       void selectBundle(activeBundleId)
       void fetchBundles()
@@ -177,15 +177,14 @@ export function ManageBundleLinksModal() {
               const isChecked = selectedIds.has(l.id)
               const primarySlug = l.slugs.find((s) => s.is_primary)?.slug || l.slugs[0]?.slug
               return (
-                <label
+                <div
                   key={l.id}
-                  className="flex items-center gap-3 p-2 rounded-[var(--r-md)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className="flex items-center gap-3 p-2 rounded-[var(--r-md)] hover:bg-[var(--bg-hover)]"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={isChecked}
                     onChange={() => handleToggle(l.id)}
-                    className="size-4 rounded accent-[var(--accent)]"
+                    ariaLabel={`/${primarySlug}${l.label ? ` ${l.label}` : ''}`}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -202,7 +201,7 @@ export function ManageBundleLinksModal() {
                       {l.url}
                     </div>
                   </div>
-                </label>
+                </div>
               )
             })}
           </div>

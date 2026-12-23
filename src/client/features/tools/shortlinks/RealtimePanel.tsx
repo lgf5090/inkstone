@@ -38,8 +38,11 @@ export function RealtimePanel() {
 
     const tick = async () => {
       if (disposed) return
-      if (document.visibilityState === 'hidden') {
+      if (timer !== undefined) {
+        clearTimeout(timer)
         timer = undefined
+      }
+      if (document.visibilityState === 'hidden') {
         return
       }
       if (busy) return
@@ -56,7 +59,8 @@ export function RealtimePanel() {
         if (feed.latest_id > cursorRef.current) cursorRef.current = feed.latest_id
         setConnected(true)
         backoff = POLL_INTERVAL_MS
-      } catch {
+      } catch (err) {
+        console.warn('[shortlinks] realtime poll failed', err instanceof Error ? err.message : String(err))
         setConnected(false)
         backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
       } finally {
@@ -102,6 +106,8 @@ export function RealtimePanel() {
             {t('tools.shortlinks.realtime.title')}
           </h2>
           <span
+            role="status"
+            aria-live="polite"
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[length:var(--text-11)] ${
               paused
                 ? 'bg-[var(--bg-inset)] text-[var(--text-tertiary)]'

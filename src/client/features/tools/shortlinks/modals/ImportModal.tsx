@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Modal } from '../../../../components/overlay'
 import { Button } from '../../../../components/primitives'
-import { FIELD_BASE } from '../../../../components/form'
+import { Field, Input, Segmented, Textarea } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { useUiStore } from '../../../../lib/ui-store'
 import { parseShortlinkImport } from '@shared/tools/shortlinks/import-parse'
@@ -44,9 +44,7 @@ export function ImportModal() {
     const reader = new FileReader()
     reader.onload = (event) => {
       const res = event.target?.result
-      if (typeof res === 'string') {
-        setContent(res)
-      }
+      if (typeof res === 'string') setContent(res)
     }
     reader.onerror = () => {
       useUiStore.getState().toast(t('tools.shortlinks.modal.import_read_failed'), 'error')
@@ -105,72 +103,58 @@ export function ImportModal() {
           <Button variant="ghost" onClick={handleClose} disabled={submitting}>
             {t('common.cancel')}
           </Button>
-          <Button
-            variant="primary"
-            onClick={handleSubmit}
-            disabled={submitting || !content.trim()}
-          >
+          <Button variant="primary" onClick={handleSubmit} disabled={submitting || !content.trim()}>
             {t('tools.shortlinks.modal.import_submit')}
           </Button>
         </div>
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4 py-2">
-        <div>
-          <label className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)] mb-1">
+        <div className="space-y-1.5">
+          <div className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {t('tools.shortlinks.modal.import_type')}
-          </label>
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-1.5 text-[length:var(--text-13)] cursor-pointer">
-              <input
-                type="radio"
-                name="import_format"
-                value="csv"
-                checked={format === 'csv'}
-                onChange={() => setFormat('csv')}
-                className="accent-[var(--accent)]"
-              />
-              <span>{t('tools.shortlinks.modal.import_csv_label')}</span>
-            </label>
-            <label className="flex items-center gap-1.5 text-[length:var(--text-13)] cursor-pointer">
-              <input
-                type="radio"
-                name="import_format"
-                value="txt"
-                checked={format === 'txt'}
-                onChange={() => setFormat('txt')}
-                className="accent-[var(--accent)]"
-              />
-              <span>{t('tools.shortlinks.modal.import_txt_label')}</span>
-            </label>
           </div>
+          <Segmented
+            size="sm"
+            value={format}
+            label={t('tools.shortlinks.modal.import_type')}
+            onChange={setFormat}
+            options={[
+              { value: 'csv', label: t('tools.shortlinks.modal.import_csv_label') },
+              { value: 'txt', label: t('tools.shortlinks.modal.import_txt_label') },
+            ]}
+          />
         </div>
 
-        <div>
-          <label className="block text-[length:var(--text-12)] font-medium text-[var(--text-secondary)] mb-1">
-            {t('tools.shortlinks.modal.import_content')}
-          </label>
-          <input
-            type="file"
-            accept={format === 'csv' ? '.csv,text/csv' : '.txt,text/plain'}
-            onChange={handleFileUpload}
-            className="mb-2 block w-full text-[length:var(--text-12)] text-[var(--text-secondary)] file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-[length:var(--text-12)] file:font-medium file:bg-[var(--bg-sunken)] file:text-[var(--text-primary)] hover:file:bg-[var(--bg-hover)] cursor-pointer"
-          />
-          <textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            rows={8}
-            placeholder={
-              format === 'csv'
-                ? 'url,custom_slug,label\nhttps://example.com/docs,docs,Documentation\nhttps://example.com/pricing,,Pricing'
-                : 'https://example.com/one\nhttps://example.com/two'
-            }
-            className={`${FIELD_BASE} font-mono text-[length:var(--text-12)] py-2`}
-          />
-        </div>
+        <Field label={t('tools.shortlinks.modal.import_content')}>
+          <div className="space-y-2">
+            <Input
+              type="file"
+              accept={format === 'csv' ? '.csv,text/csv' : '.txt,text/plain'}
+              onChange={handleFileUpload}
+              className="h-auto py-1.5 text-[length:var(--text-12)]"
+              aria-label={t('tools.shortlinks.modal.import_content')}
+            />
+            <Textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              rows={8}
+              placeholder={
+                format === 'csv'
+                  ? t('tools.shortlinks.modal.import_csv_placeholder')
+                  : t('tools.shortlinks.modal.import_txt_placeholder')
+              }
+              className="font-mono text-[length:var(--text-12)] py-2"
+            />
+          </div>
+        </Field>
 
         {failures.length > 0 && (
-          <div className="rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--danger-soft)] p-3 space-y-1.5">
+          <div
+            role="alert"
+            aria-live="polite"
+            className="rounded-[var(--r-md)] border border-[var(--danger)] bg-[var(--danger-soft)] p-3 space-y-1.5"
+          >
             <div className="text-[length:var(--text-12)] font-semibold text-[var(--danger)]">
               {t('tools.shortlinks.modal.import_failures', { count: failures.length })}
             </div>

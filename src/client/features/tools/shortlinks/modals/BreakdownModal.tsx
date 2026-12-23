@@ -78,6 +78,7 @@ export function BreakdownModal() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={t('tools.shortlinks.links.search_placeholder')}
+            aria-label={t('tools.shortlinks.links.search_placeholder')}
             className="h-9 pl-8"
           />
         </div>
@@ -91,35 +92,39 @@ export function BreakdownModal() {
             {t('tools.shortlinks.dashboard.no_data')}
           </div>
         ) : (
-          <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
-            <div className="grid grid-cols-12 gap-2 pb-1 border-b border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold text-[var(--text-tertiary)]">
-              <span className="col-span-7">{t('tools.shortlinks.modal.breakdown_dimension')}</span>
-              <span className="col-span-3 text-right">{t('tools.shortlinks.modal.breakdown_count')}</span>
-              <span className="col-span-2 text-right">{t('tools.shortlinks.modal.breakdown_percentage')}</span>
-            </div>
-            {items.map((item, index) => {
-              const pct = totalClicks > 0 ? ((item.count / totalClicks) * 100).toFixed(1) : '0.0'
-              const displayName = isCountry
-                ? `${countryFlag(item.name)} ${countryName(item.name)}`
-                : item.name || t('tools.shortlinks.detail.direct')
-
-              return (
-                <div
-                  key={`${item.name}-${index}`}
-                  className="grid grid-cols-12 items-center gap-2 py-1.5 px-1 rounded hover:bg-[var(--bg-hover)] text-[length:var(--text-13)]"
-                >
-                  <span className="col-span-7 truncate font-medium text-[var(--text-primary)]">
-                    {displayName}
-                  </span>
-                  <span className="col-span-3 text-right font-mono text-[var(--text-secondary)]">
-                    {item.count.toLocaleString()}
-                  </span>
-                  <span className="col-span-2 text-right font-mono text-[var(--text-tertiary)] text-[length:var(--text-12)]">
-                    {pct}%
-                  </span>
-                </div>
-              )
-            })}
+          <div className="max-h-96 overflow-y-auto pr-1">
+            <table className="w-full table-fixed border-collapse text-[length:var(--text-13)]">
+              <caption className="sr-only">{dimensionTitle}</caption>
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[length:var(--text-12)] font-semibold text-[var(--text-tertiary)]">
+                  <th scope="col" className="w-[58%] py-1.5 text-left">{t('tools.shortlinks.modal.breakdown_dimension')}</th>
+                  <th scope="col" className="w-[25%] py-1.5 text-right">{t('tools.shortlinks.modal.breakdown_count')}</th>
+                  <th scope="col" className="w-[17%] py-1.5 text-right">{t('tools.shortlinks.modal.breakdown_percentage')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item, index) => {
+                  const pct = totalClicks > 0 ? ((item.count / totalClicks) * 100).toFixed(1) : '0.0'
+                  const displayName = isCountry
+                    ? `${countryFlag(item.name)} ${countryName(item.name)}`
+                    : item.name || t('tools.shortlinks.detail.direct')
+                  return (
+                    <tr
+                      key={`${item.name}-${index}`}
+                      className="border-b border-[var(--border-subtle)] last:border-0 hover:bg-[var(--bg-hover)]"
+                    >
+                      <td className="truncate py-1.5 font-medium text-[var(--text-primary)]">{displayName}</td>
+                      <td className="py-1.5 text-right font-mono text-[var(--text-secondary)]">
+                        {item.count.toLocaleString()}
+                      </td>
+                      <td className="py-1.5 text-right font-mono text-[var(--text-tertiary)] text-[length:var(--text-12)]">
+                        {pct}%
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 

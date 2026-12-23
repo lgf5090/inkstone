@@ -18,6 +18,7 @@ import { ImportModal } from './modals/ImportModal'
 export function ShortlinksApp() {
   const activeView = useToolsStore((s) => s.activeShortlinksView)
   const activeLinkId = useShortlinksStore((s) => s.activeLinkId)
+  const selectLink = useShortlinksStore((s) => s.selectLink)
   const fetchBundles = useShortlinksStore((s) => s.fetchBundles)
   const fetchSettings = useShortlinksStore((s) => s.fetchSettings)
 
@@ -27,6 +28,12 @@ export function ShortlinksApp() {
     void fetchSettings()
   }, [fetchBundles, fetchSettings])
 
+  useEffect(() => {
+    // A link detail only belongs to the Links view; leaving it drops the stale selection so the
+    // sidebar can actually switch views.
+    if (activeView !== 'links' && activeLinkId !== null) selectLink(null)
+  }, [activeView, activeLinkId, selectLink])
+
   return (
     <div
       data-testid="tools-shortlinks-root"
@@ -34,7 +41,7 @@ export function ShortlinksApp() {
     >
       {/* Main View Router */}
       <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
-        {activeLinkId !== null ? (
+        {activeView === 'links' && activeLinkId !== null ? (
           <LinkDetailView />
         ) : activeView === 'dashboard' ? (
           <DashboardView />

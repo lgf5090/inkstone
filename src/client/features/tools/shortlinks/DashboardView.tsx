@@ -15,17 +15,19 @@ import type { ChartConfiguration } from 'chart.js'
 import { RealtimePanel } from './RealtimePanel'
 import { ChartCanvas, withAlpha, type ChartColors } from '../../../components/chart-canvas'
 import { Button, IconButton } from '../../../components/primitives'
-import { Input } from '../../../components/form'
+import { Input, Segmented } from '../../../components/form'
 import { t } from '../../../lib/i18n'
 import { useUiStore } from '../../../lib/ui-store'
 import { countryFlag, countryName } from '@shared/country'
 import type { ShortLink } from '@shared/tools/shortlinks/types'
+import { TIMELINE_RANGE_OPTIONS } from '@shared/tools/shortlinks/types'
 import { useShortlinksStore } from './store'
 import { createShortlinkSafely } from './create-link'
 import { copyShortlinkText } from './copy'
 
 export function DashboardView() {
   const stats = useShortlinksStore((s) => s.dashboardStats)
+  const range = useShortlinksStore((s) => s.dashboardRange)
   const loading = useShortlinksStore((s) => s.loadingDashboard)
   const fetchDashboard = useShortlinksStore((s) => s.fetchDashboard)
   const fetchLinks = useShortlinksStore((s) => s.fetchLinks)
@@ -35,10 +37,12 @@ export function DashboardView() {
 
   const [quickUrl, setQuickUrl] = useState('')
   const [shortening, setShortening] = useState(false)
+  const [lastCreated, setLastCreated] = useState<ShortLink | null>(null)
+  const rangeLabel = t(`tools.shortlinks.detail.range_${range}`)
 
   useEffect(() => {
-    void fetchDashboard()
-  }, [fetchDashboard])
+    void fetchDashboard(range)
+  }, [fetchDashboard, range])
 
   const handleQuickShorten = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -51,11 +55,9 @@ export function DashboardView() {
       if (!created) return
       setQuickUrl('')
       useUiStore.getState().toast(t('tools.shortlinks.links.created'), 'success')
-      void fetchDashboard()
+      setLastCreated(created)
+      void fetchDashboard(range)
       void fetchLinks()
-
-      // Prompt QR modal for convenience
-      openQrModal(created)
     } catch (err) {
       useUiStore.getState().toast((err as Error).message, 'error')
     } finally {
@@ -168,6 +170,27 @@ export function DashboardView() {
             </Button>
           </div>
         </form>
+        {lastCreated ? (() => {
+          const slug = lastCreated.slugs.find((item) => item.is_primary)?.slug || lastCreated.slugs[0]?.slug || ''
+          return (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-12)]">
+              <span className="font-mono font-semibold text-[var(--accent)]">/{slug}</span>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => void handleCopyLink(lastCreated)}>
+                  <Copy size={13} className="mr-1" />
+                  {t('tools.shortlinks.links.copy_shortlink')}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => openQrModal(lastCreated)}>
+                  <QrCode size={13} className="mr-1" />
+                  {t('tools.shortlinks.links.qr_code')}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => selectLink(lastCreated.id)}>
+                  {t('tools.shortlinks.links.detail')}
+                </Button>
+              </div>
+            </div>
+          )
+        })() : null}
       </div>
 
       {/* KPI Cards */}
@@ -194,7 +217,7 @@ export function DashboardView() {
                 </span>
               )
             ) : null}
-            <span>{t('tools.shortlinks.detail.range_30d')}</span>
+            <span>{rangeLabel}</span>
           </div>
           {stats && stats.bot_clicks > 0 ? (
             <div className="mt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -258,23 +281,27 @@ export function DashboardView() {
             {stats?.avg_clicks_per_day ?? '0.0'}
           </div>
           <div className="mt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-            {t('tools.shortlinks.detail.range_30d')}
+            {rangeLabel}
           </div>
         </div>
       </div>
 
       {/* Click Trends Chart */}
       <div className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-5">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
             <BarChart2 size={18} className="text-[var(--accent)]" />
             <h3 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
-              {t('tools.shortlinks.dashboard.click_trends')}
+              {t('tools.shortlinks.dashboard.click_trends')} · {rangeLabel}
             </h3>
           </div>
-          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {t('tools.shortlinks.detail.range_30d')}
-          </span>
+          <Segmented
+            size="sm"
+            value={range}
+            label={t('tools.shortlinks.dashboard.range_label')}
+            onChange={(next) => void fetchDashboard(next)}
+            options={TIMELINE_RANGE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+          />
         </div>
 
         <div className="h-60 w-full relative">

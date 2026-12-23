@@ -18,6 +18,7 @@ import { confirm } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { useUiStore } from '../../../lib/ui-store'
 import type { ShortLink } from '@shared/tools/shortlinks/types'
+import { isLinkEffectivelyActive, isLinkExpired } from '@shared/tools/shortlinks/state'
 import { useShortlinksStore } from './store'
 import { shortlinksApi } from './api'
 import { copyShortlinkText } from './copy'
@@ -47,9 +48,9 @@ export function LinksView() {
   }
 
   const handleToggleSlugStatus = async (link: ShortLink) => {
-    const isCurrentlyActive = (link.lifecycle_state ?? 'active') === 'active'
+    const isLifecycleActive = link.lifecycle_state === 'active'
     try {
-      await shortlinksApi.setLinkLifecycle(link.id, isCurrentlyActive ? 'disabled' : 'active')
+      await shortlinksApi.setLinkLifecycle(link.id, isLifecycleActive ? 'disabled' : 'active')
       useUiStore.getState().toast(t('tools.shortlinks.links.status_updated'), 'success')
       void fetchLinks()
     } catch (err) {
@@ -97,6 +98,8 @@ export function LinksView() {
               value={filter.search}
               onChange={(e) => setFilter({ search: e.target.value, page: 1 })}
               placeholder={t('tools.shortlinks.links.search_placeholder')}
+              aria-label={t('tools.shortlinks.links.search_placeholder')}
+              maxLength={200}
               className="h-9 pl-8"
             />
             <Search
@@ -109,6 +112,7 @@ export function LinksView() {
             onChange={(e) => setFilter({ tag: e.target.value, page: 1 })}
             placeholder={t('tools.shortlinks.links.tags_placeholder')}
             aria-label={t('tools.shortlinks.links.tags_placeholder')}
+            maxLength={24}
             className="h-9 w-36 shrink-0"
           />
         </div>
@@ -162,9 +166,8 @@ export function LinksView() {
             {links.map((link) => {
               const primarySlugObj = link.slugs.find((s) => s.is_primary) || link.slugs[0]
               const primarySlug = primarySlugObj?.slug || ''
-              const isSlugActive = primarySlugObj ? primarySlugObj.disabled_at === null : true
-              const isExpired =
-                link.expires_at !== null && link.expires_at <= Math.floor(Date.now() / 1000)
+              const isActive = isLinkEffectivelyActive(link)
+              const isExpired = isLinkExpired(link)
               return (
                 <div key={link.id} className="p-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-3">
@@ -217,7 +220,7 @@ export function LinksView() {
                         <Clock size={11} />
                         {t('tools.shortlinks.links.expired')}
                       </span>
-                    ) : isSlugActive ? (
+                    ) : isActive ? (
                       <span className="inline-block px-2 py-0.5 rounded text-[length:var(--text-11)] bg-[var(--success-soft)] text-[var(--success)]">
                         {t('tools.shortlinks.links.filter_active')}
                       </span>
@@ -250,14 +253,14 @@ export function LinksView() {
                       </IconButton>
                       <IconButton
                         label={
-                          isSlugActive
+                          link.lifecycle_state === 'active'
                             ? t('tools.shortlinks.links.disable')
                             : t('tools.shortlinks.links.enable')
                         }
                         size="sm"
                         onClick={() => handleToggleSlugStatus(link)}
                       >
-                        {isSlugActive ? <EyeOff size={13} /> : <Eye size={13} />}
+                        {link.lifecycle_state === 'active' ? <EyeOff size={13} /> : <Eye size={13} />}
                       </IconButton>
                       <IconButton
                         label={
@@ -293,24 +296,24 @@ export function LinksView() {
                 {links.map((link) => {
                   const primarySlugObj = link.slugs.find((s) => s.is_primary) || link.slugs[0]
                   const primarySlug = primarySlugObj?.slug || ''
-                  const isSlugActive =
-                    (link.lifecycle_state ?? 'active') === 'active' &&
-                    (link.slugs.length === 0 || link.slugs.some((s) => s.disabled_at === null))
-                  const isExpired =
-                    link.expires_at !== null && link.expires_at <= Math.floor(Date.now() / 1000)
+                  const isActive = isLinkEffectivelyActive(link)
+                  const isExpired = isLinkExpired(link)
                   const createdDate = new Date(link.created_at * 1000).toLocaleDateString()
 
                   return (
                     <tr
                       key={link.id}
-                      className="hover:bg-[var(--bg-hover)] transition-colors group cursor-pointer"
-                      onClick={() => selectLink(link.id)}
+                      className="hover:bg-[var(--bg-hover)] transition-colors group"
                     >
                       <td className="py-3 px-4 font-mono">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-[var(--accent)] hover:underline">
+                          <button
+                            type="button"
+                            onClick={() => selectLink(link.id)}
+                            className="font-semibold text-[var(--accent)] hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[var(--r-sm)]"
+                          >
                             /{primarySlug}
-                          </span>
+                          </button>
                           {link.slugs.length > 1 && (
                             <span className="rounded-full bg-[var(--bg-inset)] px-1.5 py-0.2 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
                               +{link.slugs.length - 1}
@@ -356,7 +359,7 @@ export function LinksView() {
                             <Clock size={11} />
                             {t('tools.shortlinks.links.expired')}
                           </span>
-                        ) : isSlugActive ? (
+                        ) : isActive ? (
                           <span className="inline-block px-2 py-0.5 rounded text-[length:var(--text-11)] bg-[var(--success-soft)] text-[var(--success)]">
                             {t('tools.shortlinks.links.filter_active')}
                           </span>
@@ -375,10 +378,7 @@ export function LinksView() {
                         {createdDate}
                       </td>
 
-                      <td
-                        className="py-3 px-4 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
                           <IconButton
                             label={t('tools.shortlinks.links.copy_shortlink')}
@@ -403,14 +403,14 @@ export function LinksView() {
                           </IconButton>
                           <IconButton
                             label={
-                              isSlugActive
+                              link.lifecycle_state === 'active'
                                 ? t('tools.shortlinks.links.disable')
                                 : t('tools.shortlinks.links.enable')
                             }
                             size="sm"
                             onClick={() => handleToggleSlugStatus(link)}
                           >
-                            {isSlugActive ? <EyeOff size={13} /> : <Eye size={13} />}
+                            {link.lifecycle_state === 'active' ? <EyeOff size={13} /> : <Eye size={13} />}
                           </IconButton>
                           <IconButton
                             label={

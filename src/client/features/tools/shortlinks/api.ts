@@ -37,7 +37,7 @@ export interface GetLinksParams {
   offset?: number
   search?: string
   status?: 'all' | 'active' | 'disabled'
-  sort_by?: 'created_at' | 'clicks' | 'url' | 'label'
+  sort_by?: 'created_at' | 'clicks'
   sort_order?: 'asc' | 'desc'
   bundle_id?: number
   tag?: string
@@ -62,8 +62,8 @@ function analyticsQuery(range?: TimelineRange, bounds?: AnalyticsBounds): string
 }
 
 export const shortlinksApi = {
-  getDashboard: () =>
-    request<{ data: DashboardStats }>(`/api/tools/shortlinks/dashboard?${analyticsQuery()}`).then(
+  getDashboard: (range?: TimelineRange, bounds?: AnalyticsBounds) =>
+    request<{ data: DashboardStats }>(`/api/tools/shortlinks/dashboard?${analyticsQuery(range, bounds)}`).then(
       (r) => r.data,
     ),
 
@@ -87,9 +87,9 @@ export const shortlinksApi = {
     if (params?.bundle_id) q.set('bundle_id', String(params.bundle_id))
     if (params?.tag) q.set('tag', params.tag)
     const queryStr = q.toString()
-    return request<{
-      data: { items: ShortLink[]; total: number; limit: number; offset: number }
-    }>(`/api/tools/shortlinks/links${queryStr ? `?${queryStr}` : ''}`).then((r) => r.data)
+    return request<{ data: { items: ShortLink[]; total: number } }>(
+      `/api/tools/shortlinks/links${queryStr ? `?${queryStr}` : ''}`,
+    ).then((r) => r.data)
   },
 
   createLink: (input: CreateLinkInput) =>
@@ -155,9 +155,9 @@ export const shortlinksApi = {
       `/api/tools/shortlinks/links/${id}/timeline?${analyticsQuery(range, bounds)}`,
     ).then((r) => r.data),
 
-  getLinkHeatmap: (id: number, range?: TimelineRange) =>
+  getLinkHeatmap: (id: number, range?: TimelineRange, bounds?: AnalyticsBounds) =>
     request<{ data: HeatmapData }>(
-      `/api/tools/shortlinks/links/${id}/heatmap?${analyticsQuery(range)}`,
+      `/api/tools/shortlinks/links/${id}/heatmap?${analyticsQuery(range, bounds)}`,
     ).then((r) => r.data),
 
   getLinkBreakdown: (
@@ -165,6 +165,7 @@ export const shortlinksApi = {
     params: {
       dimension: string
       range?: TimelineRange
+      bounds?: AnalyticsBounds
       limit?: number
       offset?: number
       search?: string
@@ -173,6 +174,9 @@ export const shortlinksApi = {
     const q = new URLSearchParams()
     q.set('dimension', params.dimension)
     if (params.range) q.set('range', params.range)
+    q.set('timezone', clientTimeZone())
+    if (params.bounds?.from !== undefined) q.set('from', String(params.bounds.from))
+    if (params.bounds?.to !== undefined) q.set('to', String(params.bounds.to))
     if (params.limit) q.set('limit', String(params.limit))
     if (params.offset) q.set('offset', String(params.offset))
     if (params.search) q.set('search', params.search)
@@ -210,11 +214,11 @@ export const shortlinksApi = {
       body: { link_ids: linkIds },
     }).then((r) => r.data),
 
-  removeLinkFromBundle: (id: number, linkId: number) =>
-    request<{ data: { success: boolean } }>(
-      `/api/tools/shortlinks/bundles/${id}/links/${linkId}`,
-      { method: 'DELETE' },
-    ).then((r) => r.data),
+  removeLinksFromBundle: (id: number, linkIds: number[]) =>
+    request<{ data: { success: boolean } }>(`/api/tools/shortlinks/bundles/${id}/links`, {
+      method: 'DELETE',
+      body: { link_ids: linkIds },
+    }).then((r) => r.data),
 
   getBundleStats: (id: number, range?: TimelineRange) =>
     request<{ data: BundleStats }>(
@@ -291,6 +295,8 @@ export const shortlinksApi = {
         imported: number
         total: number
         protectedWithoutPassword: number
+        failed: number
+        skipped_slugs: string[]
         restored: { settings: boolean; bundles: number; bundle_links: number; slugs: number }
       }
     }>('/api/tools/shortlinks/backups/restore', {
