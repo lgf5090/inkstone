@@ -5,7 +5,7 @@ import { orderSortFromSearch } from '../../../../shared/development/certhub/sort
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { Button } from '../../../components/primitives'
-import { Input, Field } from '../../../components/form'
+import { Input, Field, Textarea } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { Modal, confirm, prompt } from '../../../components/overlay'
@@ -86,6 +86,12 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
   const [providers, setProviders] = useState<CerthubDnsProviderView[]>([])
   const [actionBusy, setActionBusy] = useState<string | null>(null)
   const [bindOrder, setBindOrder] = useState<{ orderId: string; domains: CerthubDomainView[]; domainId: string; providerId: string; loading: boolean; saving: boolean } | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importCert, setImportCert] = useState('')
+  const [importKey, setImportKey] = useState('')
+  const [importTags, setImportTags] = useState('')
+  const [importNote, setImportNote] = useState('')
+  const [importSaving, setImportSaving] = useState(false)
   const requestSeq = useRef(0)
   const bindSeq = useRef(0)
   const load = (cursor?: string) => {
@@ -326,6 +332,37 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
     bindSeq.current += 1
     setBindOrder(null)
   }
+  const closeImport = () => {
+    if (importSaving) return
+    setImportOpen(false)
+  }
+  const submitImport = async () => {
+    if (importSaving || !importCert.trim()) return
+    setImportSaving(true)
+    try {
+      const tags = Array.from(new Map(importTags.split(/[,\uFF0C]/).map((tag) => tag.trim()).filter(Boolean).map((tag) => [tag.toLowerCase(), tag] as const)).values())
+      await api('/orders/import', {
+        method: 'POST',
+        body: {
+          certPem: importCert.trim(),
+          ...(importKey.trim() ? { keyPem: importKey.trim() } : {}),
+          tags,
+          note: importNote.trim(),
+        },
+      })
+      setImportOpen(false)
+      setImportCert('')
+      setImportKey('')
+      setImportTags('')
+      setImportNote('')
+      useUi.getState().toast({ title: t('development.certhub.cert.import_saved'), tone: 'success' })
+      load()
+    } catch (reason) {
+      toastActionError(reason)
+    } finally {
+      setImportSaving(false)
+    }
+  }
   return (
     <Panel title={t('development.certhub.cert.title')} subtitle={t('development.certhub.cert.subtitle')}>
       <form className="mb-3 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); load() }}>
@@ -337,6 +374,7 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
         <SelectMenu label={t('development.certhub.cert.sort')} value={sort} options={sortOptions} onChange={(value) => replaceAddress('/development/certhub/certificates', `sort=${value}`)} size="sm" width={200} />
         <Button size="sm" variant="ghost" disabled={Boolean(exporting)} onClick={() => { void exportInventory('csv') }}>{t('development.certhub.cert.export_csv')}</Button>
         <Button size="sm" variant="ghost" disabled={Boolean(exporting)} onClick={() => { void exportInventory('json') }}>{t('development.certhub.cert.export_json')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => setImportOpen(true)}>{t('development.certhub.cert.import')}</Button>
       </form>
       <div aria-live="polite" className="sr-only">{loading ? t('development.certhub.cert.loading') : ''}</div>
       {loading && items.length === 0 ? <Skeleton className="h-40" /> : null}
@@ -430,6 +468,52 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
             </div>
           </div>
         ) : null}
+      </Modal>
+      <Modal open={importOpen} onClose={closeImport} title={t('development.certhub.cert.import_title')} width={560}>
+        <div className="space-y-3 text-[length:var(--text-12)]">
+          <Field label={t('development.certhub.cert.import_cert')}>
+            <Textarea
+              value={importCert}
+              onChange={(event) => setImportCert(event.target.value)}
+              rows={5}
+              placeholder={'-----BEGIN CERTIFICATE-----'}
+              disabled={importSaving}
+              className="font-mono text-[length:var(--text-11-5)]"
+            />
+          </Field>
+          <Field label={t('development.certhub.cert.import_key')}>
+            <Textarea
+              value={importKey}
+              onChange={(event) => setImportKey(event.target.value)}
+              rows={4}
+              placeholder={'-----BEGIN PRIVATE KEY-----'}
+              disabled={importSaving}
+              className="font-mono text-[length:var(--text-11-5)]"
+            />
+          </Field>
+          <Field label={t('development.certhub.detail.tags')}>
+            <Input
+              value={importTags}
+              onChange={(event) => setImportTags(event.target.value)}
+              placeholder={t('development.certhub.detail.tags_placeholder')}
+              disabled={importSaving}
+            />
+          </Field>
+          <Field label={t('development.certhub.detail.note')}>
+            <Textarea
+              value={importNote}
+              onChange={(event) => setImportNote(event.target.value)}
+              rows={2}
+              placeholder={t('development.certhub.detail.note_placeholder')}
+              disabled={importSaving}
+            />
+          </Field>
+          <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('development.certhub.cert.import_hint')}</p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={importSaving} onClick={closeImport}>{t('development.certhub.detail.cancel')}</Button>
+            <Button size="sm" variant="primary" loading={importSaving} disabled={importSaving || !importCert.trim()} onClick={() => { void submitImport() }}>{t('development.certhub.cert.import_submit')}</Button>
+          </div>
+        </div>
       </Modal>
     </Panel>
   )
