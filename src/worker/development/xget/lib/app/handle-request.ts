@@ -8,7 +8,7 @@ import { finalizeResponse } from '../response/finalize-response'
 import { getPlatformPathPrefix } from '../routing/platform-index'
 import { normalizeEffectivePath, resolveTarget } from '../routing/resolve-target'
 import { getDefaultCache, isCacheReadEligible, tryReadCachedResponse } from '../upstream/cache'
-import { resolveCachePolicy } from '../upstream/cache-policy'
+import { isOriginBoundRewritePlatform, resolveCachePolicy } from '../upstream/cache-policy'
 import { fetchUpstreamResponse } from '../upstream/fetch-upstream'
 import { stripUpstreamResponseHeaders } from '../utils/headers'
 import { addPerformanceHeaders, PerformanceMonitor } from '../utils/performance'
@@ -110,7 +110,7 @@ export async function handleXgetRequest(
           ) {
             response = await handleDockerAuth(request, url, config)
           } else {
-            const resolvedTarget = resolveTarget(url, effectivePath, config.PLATFORMS)
+            const resolvedTarget = resolveTarget(url, effectivePath, config.PLATFORMS, request)
 
             if ('response' in resolvedTarget) {
               response = resolvedTarget.response
@@ -128,6 +128,7 @@ export async function handleXgetRequest(
                 canUseCache,
                 config,
                 effectivePath,
+                hasOriginBoundRewrite: isOriginBoundRewritePlatform(platform),
                 hasSensitiveHeaders,
                 platform,
                 request,

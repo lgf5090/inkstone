@@ -84,10 +84,18 @@ export async function tryReadCachedResponse({
   }
 
   try {
-    const cacheKey = new Request(cacheTargetUrl, { method: 'GET', headers: request.headers })
+    const cacheKey = new Request(cacheTargetUrl, { method: 'GET' })
     const cachedResponse = await cache.match(cacheKey)
     if (cachedResponse) {
       monitor.mark('cache_hit')
+      if (request.method === 'HEAD') {
+        void cachedResponse.body?.cancel().catch(() => undefined)
+        return new Response(null, {
+          status: cachedResponse.status,
+          statusText: cachedResponse.statusText,
+          headers: new Headers(cachedResponse.headers),
+        })
+      }
       return cachedResponse
     }
 

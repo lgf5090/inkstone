@@ -18,6 +18,7 @@ import { configureGitHeaders } from '../protocols/git'
 import { configureHuggingFaceHeaders } from '../protocols/huggingface'
 import { stripOutboundRequestHeaders } from '../utils/headers'
 import type { PerformanceMonitor } from '../utils/performance'
+import { shouldUseIdentityEncoding } from '../utils/rewrite'
 import { createErrorResponse } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
 import { fetchWithSafeRedirects } from './outbound'
@@ -275,6 +276,7 @@ export async function prepareRequestBody(
 
 function createFetchOptions({
   authorization,
+  effectivePath,
   platform,
   request,
   requestContext,
@@ -282,6 +284,7 @@ function createFetchOptions({
   targetUrl,
 }: {
   authorization: string | null
+  effectivePath: string
   platform: string
   request: Request
   requestContext: RequestTraits & { url: URL }
@@ -307,7 +310,10 @@ function createFetchOptions({
     return { fetchOptions, requestHeaders }
   }
 
-  requestHeaders.set('Accept-Encoding', 'gzip, deflate, br')
+  requestHeaders.set(
+    'Accept-Encoding',
+    shouldUseIdentityEncoding(platform, effectivePath) ? 'identity' : 'gzip, deflate, br',
+  )
   requestHeaders.set(
     'User-Agent',
     platform === 'crates' ? XGET_CRATES_USER_AGENT : XGET_UPSTREAM_USER_AGENT,
@@ -485,6 +491,7 @@ export async function fetchUpstreamResponse({
 
   const { fetchOptions, requestHeaders } = createFetchOptions({
     authorization,
+    effectivePath,
     platform,
     request,
     requestContext,

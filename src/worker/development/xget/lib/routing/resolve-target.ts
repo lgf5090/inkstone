@@ -1,7 +1,7 @@
 // Derived from Xget (AGPL-3.0-only) src/routing/resolve-target.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.
 import { xgetPathPrefix, xgetRegistryPlatformForPath } from '@shared/development/xget/catalog'
 import { normalizeRegistryApiPath } from '../protocols/docker'
-import { shouldVaryCacheByOrigin } from '../upstream/cache-policy'
+import { appendCacheVariant, shouldVaryCacheByOrigin } from '../upstream/cache-policy'
 import { createErrorResponse } from '../utils/security'
 import { getPlatformPathPrefix, SORTED_PLATFORMS } from './platform-index'
 import { transformPath } from './platform-transformers'
@@ -49,6 +49,7 @@ export function resolveTarget(
   url: URL,
   effectivePath: string,
   platforms: Record<string, string>,
+  request?: Request,
 ): ResolvedTarget | { response: Response } {
   const platform =
     SORTED_PLATFORMS.find((key) => effectivePath.startsWith(getPlatformPathPrefix(key))) ||
@@ -77,9 +78,14 @@ export function resolveTarget(
     : transformedPath
   const targetUrl = `${upstreamBase}${targetPath}${url.search}`
   const varyCacheByOrigin = shouldVaryCacheByOrigin(platform, effectivePath)
-  const cacheTargetUrl = varyCacheByOrigin
-    ? `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}__xget_origin=${encodeURIComponent(url.origin)}`
-    : targetUrl
+  let cacheTargetUrl = targetUrl
+  if (varyCacheByOrigin) {
+    cacheTargetUrl = appendCacheVariant(cacheTargetUrl, '__xget_origin', url.origin)
+  }
+  const accept = request?.headers.get('Accept')?.trim()
+  if (accept) {
+    cacheTargetUrl = appendCacheVariant(cacheTargetUrl, '__xget_accept', accept)
+  }
 
   return {
     cacheTargetUrl,

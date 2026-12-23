@@ -135,6 +135,16 @@ export function shouldVaryCacheByOrigin(platform: string, effectivePath: string)
   )
 }
 
+/** Platforms whose rewritten responses embed the caller-facing proxy origin. */
+export function isOriginBoundRewritePlatform(platform: string): boolean {
+  return platform === 'pypi'
+}
+
+export function appendCacheVariant(url: string, name: string, value: string): string {
+  const separator = url.includes('?') ? '&' : '?'
+  return `${url}${separator}${name}=${encodeURIComponent(value)}`
+}
+
 function isMetadataOrIndexPath(platform: string, effectivePath: string): boolean {
   if (platform === 'npm') return isNpmMetadataPath(effectivePath)
   if (platform === 'pypi') {
@@ -218,7 +228,7 @@ export function resolveCachePolicy({
 
   if (isImmutableArtifactRequest(platform, effectivePath, targetUrl)) {
     return {
-      allowCacheApi: request.method === 'GET',
+      allowCacheApi: request.method === 'GET' || request.method === 'HEAD',
       browserTtl: IMMUTABLE_BROWSER_TTL_SECONDS,
       cacheControl: buildPublicCacheControl(
         IMMUTABLE_BROWSER_TTL_SECONDS,
@@ -233,7 +243,7 @@ export function resolveCachePolicy({
 
   if (isMetadataOrIndexPath(platform, effectivePath)) {
     return {
-      allowCacheApi: request.method === 'GET',
+      allowCacheApi: request.method === 'GET' || request.method === 'HEAD',
       browserTtl: 0,
       cacheControl: buildPublicCacheControl(0, METADATA_EDGE_TTL_SECONDS, false),
       edgeTtl: METADATA_EDGE_TTL_SECONDS,
@@ -247,7 +257,7 @@ export function resolveCachePolicy({
     : MUTABLE_EDGE_TTL_SECONDS
 
   return {
-    allowCacheApi: request.method === 'GET',
+    allowCacheApi: request.method === 'GET' || request.method === 'HEAD',
     browserTtl: 0,
     cacheControl: buildPublicCacheControl(0, fallbackEdgeTtl, false),
     edgeTtl: fallbackEdgeTtl,

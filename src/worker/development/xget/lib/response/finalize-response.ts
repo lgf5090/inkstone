@@ -2,29 +2,70 @@
 import { XGET_MAX_REWRITE_BYTES } from '@shared/development/xget/constants'
 import type { XgetConfig } from '../config'
 import type { Cache } from '../upstream/cache'
-import { resolveCachePolicy, resolveResponseCachePolicy } from '../upstream/cache-policy'
-import { stripUpstreamResponseHeaders } from '../utils/headers'
 import {
-  isFlatpakReferenceFilePath,
-  rewriteTextResponse,
-  shouldRewriteTextResponse,
-} from '../utils/rewrite'
+  isOriginBoundRewritePlatform,
+  resolveCachePolicy,
+  resolveResponseCachePolicy,
+} from '../upstream/cache-policy'
+import { stripUpstreamResponseHeaders } from '../utils/headers'
+import { rewriteTextResponse, shouldRewriteTextResponse } from '../utils/rewrite'
 import { addSecurityHeaders } from '../utils/security'
 import type { RequestTraits } from '../utils/validation'
 
-function isWithinRewriteLimit(response: Response): boolean {
-  const rawContentLength = response.headers.get('Content-Length')
-  if (rawContentLength === null) return false
-  const contentLength = Number(rawContentLength)
-  return Number.isFinite(contentLength) && contentLength >= 0 && contentLength <= XGET_MAX_REWRITE_BYTES
+function normalizedContentEncoding(response: Response): string {
+  return (response.headers.get('Content-Encoding') ?? '').trim().toLowerCase()
+}
+
+function canDecodeRewriteEncoding(encoding: string): boolean {
+  return (
+    encoding === '' ||
+    encoding === 'identity' ||
+    encoding === 'gzip' ||
+    encoding === 'x-gzip' ||
+    encoding === 'deflate'
+  )
+}
+
+async function decompressBytes(
+  bytes: Uint8Array,
+  format: 'gzip' | 'deflate',
+): Promise<Uint8Array | null> {
+  try {
+    const stream = new Response(bytes).body
+    if (!stream) return null
+    const decompressed = stream.pipeThrough(new DecompressionStream(format))
+    return new Uint8Array(await new Response(decompressed).arrayBuffer())
+  } catch {
+    return null
+  }
+}
+
+async function decodeRewriteBytes(
+  bytes: Uint8Array,
+  encoding: string,
+): Promise<string | null> {
+  if (!canDecodeRewriteEncoding(encoding)) return null
+  if (encoding === 'gzip' || encoding === 'x-gzip') {
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const decoded = await decompressBytes(bytes, 'gzip')
+      return decoded ? new TextDecoder().decode(decoded) : null
+    }
+    // Workers may expose an already-decoded body while retaining the header.
+    return new TextDecoder().decode(bytes)
+  }
+  if (encoding === 'deflate') {
+    const decoded = await decompressBytes(bytes, 'deflate')
+    return new TextDecoder().decode(decoded ?? bytes)
+  }
+  return new TextDecoder().decode(bytes)
 }
 
 // A streaming response can still be rewritten, but only by buffering up to the limit first: past it
 // the collected chunks are replayed and the rest of the stream passes through untouched.
 async function readBoundedBody(
   response: Response,
-): Promise<{ text: string | null; body: ReadableStream<Uint8Array> | null }> {
-  if (!response.body) return { text: '', body: null }
+): Promise<{ bytes: Uint8Array | null; body: ReadableStream<Uint8Array> | null }> {
+  if (!response.body) return { bytes: new Uint8Array(0), body: null }
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -35,7 +76,7 @@ async function readBoundedBody(
     size += value.byteLength
     if (size > XGET_MAX_REWRITE_BYTES) {
       return {
-        text: null,
+        bytes: null,
         body: new ReadableStream<Uint8Array>({
           start(controller) {
             for (const chunk of chunks) controller.enqueue(chunk)
@@ -61,7 +102,7 @@ async function readBoundedBody(
     bytes.set(chunk, offset)
     offset += chunk.byteLength
   }
-  return { text: new TextDecoder().decode(bytes), body: null }
+  return { bytes, body: null }
 }
 
 async function finalizeErrorResponse({
@@ -152,40 +193,49 @@ async function finalizeSuccessfulResponse({
 
   let responseBody: string | ReadableStream<Uint8Array> | null = response.body
   let rewrittenContentLength: number | null = null
-  let hasOriginBoundRewrite = false
+  const hasOriginBoundRewrite = isOriginBoundRewritePlatform(platform)
 
   const contentType = response.headers.get('Content-Type') || ''
-  if (response.body && shouldRewriteTextResponse(platform, effectivePath, contentType)) {
-    let originalText: string | null = null
-    if (isWithinRewriteLimit(response)) {
-      originalText =
-        platform === 'flathub' && isFlatpakReferenceFilePath(effectivePath)
-          ? new TextDecoder().decode(await response.arrayBuffer())
-          : await response.text()
-    } else if (response.headers.get('Content-Length') === null) {
-      const bounded = await readBoundedBody(response)
-      if (bounded.text !== null) {
-        originalText = bounded.text
-      } else {
-        response = new Response(bounded.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        })
-        responseBody = response.body
+  const encoding = normalizedContentEncoding(response)
+  const declaredLength = response.headers.get('Content-Length')
+  const declaredSize = declaredLength === null ? null : Number(declaredLength)
+  const tooLargeToRewrite =
+    declaredSize !== null &&
+    (!Number.isFinite(declaredSize) || declaredSize > XGET_MAX_REWRITE_BYTES)
+  if (
+    response.body &&
+    !tooLargeToRewrite &&
+    canDecodeRewriteEncoding(encoding) &&
+    shouldRewriteTextResponse(platform, effectivePath, contentType)
+  ) {
+    const bounded = await readBoundedBody(response)
+    if (bounded.bytes !== null) {
+      const originalText = await decodeRewriteBytes(bounded.bytes, encoding)
+      if (originalText !== null) {
+        const rewrittenText = rewriteTextResponse(platform, effectivePath, originalText, proxyBaseUrl)
+        responseBody = rewrittenText
+        rewrittenContentLength = new TextEncoder().encode(rewrittenText).byteLength
       }
-    }
-    if (originalText !== null) {
-      const rewrittenText = rewriteTextResponse(platform, effectivePath, originalText, proxyBaseUrl)
-      responseBody = rewrittenText
-      rewrittenContentLength = new TextEncoder().encode(rewrittenText).byteLength
-      hasOriginBoundRewrite = platform === 'pypi'
+    } else {
+      response = new Response(bounded.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
+      responseBody = response.body
     }
   }
 
   const headers = stripUpstreamResponseHeaders(new Headers(response.headers))
   if (rewrittenContentLength !== null) {
     headers.set('Content-Length', String(rewrittenContentLength))
+    // The rewritten payload no longer matches the upstream validators or encoding.
+    headers.delete('Content-Encoding')
+    headers.delete('ETag')
+    headers.delete('Content-MD5')
+    headers.delete('Digest')
+    headers.delete('Content-Range')
+    headers.delete('Last-Modified')
   }
 
   const requestCachePolicy = resolveCachePolicy({
@@ -230,39 +280,19 @@ async function finalizeSuccessfulResponse({
     cache &&
     cachePolicy.allowCacheApi &&
     request.method === 'GET' &&
+    request.headers.get('Range') === null &&
     finalizedResponse.ok &&
     finalizedResponse.status === 200
   ) {
-    const rangeHeader = request.headers.get('Range')
-    const cacheKey = rangeHeader
-      ? new Request(cacheTargetUrl, {
-          method: 'GET',
-          headers: new Headers(
-            [...request.headers.entries()].filter(([key]) => key.toLowerCase() !== 'range'),
-          ),
-        })
-      : new Request(cacheTargetUrl, { method: 'GET' })
-
-    const cacheWrite = cache.put(cacheKey, finalizedResponse.clone()).catch((error) => {
-      console.warn(
-        '[xget] Cache put failed:',
-        error instanceof Error ? error.name : 'unknown error',
-      )
-    })
-    if (rangeHeader) {
-      await cacheWrite
-      try {
-        const rangedResponse = await cache.match(
-          new Request(cacheTargetUrl, { method: 'GET', headers: request.headers }),
-        )
-        if (rangedResponse) finalizedResponse = rangedResponse
-      } catch (error) {
+    const cacheWrite = cache
+      .put(new Request(cacheTargetUrl, { method: 'GET' }), finalizedResponse.clone())
+      .catch((error) => {
         console.warn(
-          '[xget] Range cache read failed:',
+          '[xget] Cache put failed:',
           error instanceof Error ? error.name : 'unknown error',
         )
-      }
-    } else if (waitUntil) {
+      })
+    if (waitUntil) {
       waitUntil(cacheWrite)
     } else {
       void cacheWrite

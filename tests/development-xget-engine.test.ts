@@ -1107,4 +1107,98 @@ describe('the Xget cache status header', () => {
     expect((await call(path, { headers: { Authorization: 'Bearer secret' } })).headers.get('x-cache-status')).toBe('BYPASS')
     expect((await call(path, { method: 'POST' })).headers.get('x-cache-status')).toBe('BYPASS')
   })
+
+  it('answers a HEAD cache hit with headers and an empty body', async () => {
+    stubCache(
+      new Map([
+        [
+          'https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz',
+          new Response('cached', { status: 200, headers: { 'Content-Length': '6' } }),
+        ],
+      ]),
+    )
+    const fetchMock = stubFetch(async () => new Response('fresh', { status: 200 }))
+    const response = await call('/npm/left-pad/-/left-pad-1.0.0.tgz', { method: 'HEAD' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-cache-status')).toBe('HIT')
+    expect(response.headers.get('content-length')).toBe('6')
+    expect(await response.text()).toBe('')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('partitions the cache key by the Accept header', async () => {
+    const cache = new Map<string, Response>()
+    stubCache(cache)
+    let calls = 0
+    const fetchMock = stubFetch(async () => {
+      calls += 1
+      return new Response(`variant-${calls}`, { status: 200 })
+    })
+    const path = '/npm/left-pad/-/left-pad-1.0.0.tgz'
+    const first = await call(path, { headers: { Accept: 'application/json' } })
+    expect(await first.text()).toBe('variant-1')
+    const second = await call(path, { headers: { Accept: 'application/octet-stream' } })
+    expect(await second.text()).toBe('variant-2')
+    expect(cache.size).toBe(2)
+    expect(calls).toBe(2)
+
+    const third = await call(path, { headers: { Accept: 'application/json' } })
+    expect(await third.text()).toBe('variant-1')
+    expect(third.headers.get('x-cache-status')).toBe('HIT')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('bypasses the cache read for origin-bound PyPI rewrites', async () => {
+    const cache = {
+      match: vi.fn(async () => new Response('stale-cached-pypi', { status: 200 })),
+      put: vi.fn(async () => undefined),
+    }
+    vi.stubGlobal('caches', { default: cache })
+    const fetchMock = stubFetch(async () =>
+      new Response('<a href="https://files.pythonhosted.org/packages/a.whl">a</a>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    )
+    const response = await call('/pypi/simple/requests/')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain(`${PROXY_BASE}/pypi/files/packages/a.whl`)
+    expect(cache.match).not.toHaveBeenCalled()
+    expect(cache.put).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the Xget compressed rewrite path', () => {
+  it('decompresses gzip text, rewrites links and drops stale validators', async () => {
+    let acceptEncoding = ''
+    const gzipStream = new Response('<a href="https://files.pythonhosted.org/packages/a.whl">a</a>').body
+    const gzipBytes = new Uint8Array(
+      await new Response(gzipStream!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
+    )
+    stubFetch(async (_input, init) => {
+      acceptEncoding = new Headers(init?.headers).get('accept-encoding') ?? ''
+      return new Response(gzipBytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html',
+          'Content-Encoding': 'gzip',
+          'Content-Length': String(gzipBytes.byteLength),
+          ETag: '"stale"',
+          'Last-Modified': 'Wed, 01 Jan 2025 00:00:00 GMT',
+        },
+      })
+    })
+
+    const response = await call('/pypi/simple/requests/')
+    expect(acceptEncoding).toBe('identity')
+    const text = await response.text()
+    expect(text).toContain(`${PROXY_BASE}/pypi/files/packages/a.whl`)
+    expect(response.headers.get('content-encoding')).toBeNull()
+    expect(response.headers.get('etag')).toBeNull()
+    expect(response.headers.get('last-modified')).toBeNull()
+    expect(response.headers.get('content-length')).toBe(
+      String(new TextEncoder().encode(text).byteLength),
+    )
+  })
 })

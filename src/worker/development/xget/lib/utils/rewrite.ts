@@ -18,6 +18,14 @@ export function isFlatpakReferenceFilePath(requestPath: string): boolean {
   return FLATPAK_REFERENCE_FILE_PATTERN.test(requestPath)
 }
 
+/** Request an identity body for small text endpoints that may be rewritten in place. */
+export function shouldUseIdentityEncoding(platform: string, requestPath: string): boolean {
+  if (platform === 'pypi') return true
+  if (platform === 'npm') return !/\.tgz$/i.test(requestPath)
+  if (platform === 'flathub') return isFlatpakReferenceFilePath(requestPath)
+  return false
+}
+
 export function rewriteTextResponse(
   platform: string,
   requestPath: string,
