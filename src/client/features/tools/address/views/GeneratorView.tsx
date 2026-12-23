@@ -25,7 +25,6 @@ export function GeneratorView() {
   const options = useAddressStore((s) => s.options)
   const current = useAddressStore((s) => s.current)
   const savedRecordId = useAddressStore((s) => s.savedRecordId)
-  const generating = useAddressStore((s) => s.generating)
   const error = useAddressStore((s) => s.error)
   const historySyncError = useAddressStore((s) => s.historySyncError)
   const settings = useAddressStore((s) => s.settings)
@@ -45,17 +44,28 @@ export function GeneratorView() {
   const [shareRecordId, setShareRecordId] = useState<string | null>(null)
   const [exportFormat, setExportFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
   const resultRef = useRef<HTMLDivElement>(null)
+  const scrollTimerRef = useRef<number | null>(null)
   const isWide = useMediaQuery(WIDE_LAYOUT_QUERY)
 
   useEffect(() => {
     setExportFormat(settings.defaultExportFormat)
   }, [settings.defaultExportFormat])
 
+  useEffect(() => {
+    setSeedInput(options.seed)
+  }, [options.seed])
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current)
+    }
+  }, [])
+
   const runGenerate = () => {
     setSeed(seedInput)
     const address = generate(seedInput)
     if (address) {
-      window.setTimeout(() => {
+      scrollTimerRef.current = window.setTimeout(() => {
         resultRef.current?.scrollIntoView({
           behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
           block: 'start',
@@ -127,7 +137,6 @@ export function GeneratorView() {
                   value={options.country}
                   onChange={setCountry}
                   label={t('tools.address.generator.country')}
-                  disabled={generating}
                 />
               </div>
               <div>
@@ -140,7 +149,6 @@ export function GeneratorView() {
                   displayMode={options.displayMode}
                   onChange={setRegion}
                   label={t('tools.address.generator.region')}
-                  disabled={generating}
                 />
               </div>
               {countryHasDistricts(options.country) && (
@@ -155,8 +163,7 @@ export function GeneratorView() {
                     displayMode={options.displayMode}
                     onChange={setDistrict}
                     label={t('tools.address.generator.district')}
-                    disabled={generating}
-                  />
+                    />
                 </div>
               )}
             </div>
@@ -212,10 +219,9 @@ export function GeneratorView() {
               variant="primary"
               size="lg"
               icon={<WandSparkles size={15} />}
-              loading={generating}
               onClick={runGenerate}
             >
-              {generating ? t('tools.address.generator.generating') : t('tools.address.generator.generate')}
+              {t('tools.address.generator.generate')}
             </Button>
             <div className="w-[130px]">
               <ExportFormatSelect
@@ -228,7 +234,7 @@ export function GeneratorView() {
 
           {error && (
             <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
-              {t('tools.address.generator.generate_failed')}
+              {t('tools.address.generator.generate_failed')} {error}
             </p>
           )}
           {historySyncError && (
@@ -258,7 +264,7 @@ export function GeneratorView() {
               address={current}
               fieldKeys={options.fieldKeys}
               saved={Boolean(savedRecordId)}
-              busy={saving || generating}
+              busy={saving}
               exportFormat={exportFormat}
               onRegenerate={runGenerate}
               onSave={() => void ensureSaved()}

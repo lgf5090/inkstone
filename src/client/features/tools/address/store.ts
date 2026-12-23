@@ -26,15 +26,18 @@ interface AddressOptions {
 export interface AddressUiState {
   settings: AddressSettings
   settingsLoaded: boolean
+  settingsLoadFailed: boolean
+  settingsReloadKey: number
   options: AddressOptions
   current: GeneratedAddress | null
   savedRecordId: string | null
-  generating: boolean
-  error: boolean
+  error: string | null
   historySyncError: boolean
 
   applySettings: (settings: AddressSettings) => void
   setSettingsLoaded: (loaded: boolean) => void
+  setSettingsLoadFailed: (failed: boolean) => void
+  retrySettings: () => void
   setCountry: (country: AddressCountryCode) => void
   setRegion: (region: string) => void
   setDistrict: (districtCode: string) => void
@@ -80,11 +83,12 @@ function scheduleFlush(delay = HISTORY_FLUSH_DELAY_MS): void {
 export const useAddressStore = create<AddressUiState>((set, get) => ({
   settings: { ...DEFAULT_ADDRESS_SETTINGS, fieldKeys: [...DEFAULT_ADDRESS_FIELD_KEYS] },
   settingsLoaded: false,
+  settingsLoadFailed: false,
+  settingsReloadKey: 0,
   options: initialOptions,
   current: null,
   savedRecordId: null,
-  generating: false,
-  error: false,
+  error: null,
   historySyncError: false,
 
   applySettings: (settings) => {
@@ -92,6 +96,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
     set({
       settings: { ...settings, fieldKeys },
       settingsLoaded: true,
+      settingsLoadFailed: false,
       options: {
         ...get().options,
         country: settings.defaultCountry,
@@ -104,6 +109,14 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
   },
 
   setSettingsLoaded: (loaded) => set({ settingsLoaded: loaded }),
+
+  setSettingsLoadFailed: (failed) => set({ settingsLoadFailed: failed }),
+
+  retrySettings: () =>
+    set((state) => ({
+      settingsLoadFailed: false,
+      settingsReloadKey: state.settingsReloadKey + 1,
+    })),
 
   setCountry: (country) =>
     set((state) => ({ options: { ...state.options, country, regionCode: '', districtCode: '' } })),
@@ -121,7 +134,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
 
   generate: (seedOverride) => {
     const { options } = get()
-    set({ generating: true, error: false })
+    set({ error: null })
     try {
       const seed = (seedOverride ?? options.seed).trim()
       const address = generateAddress({
@@ -132,11 +145,16 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
         seed: seed || undefined,
         locale: getLocale(),
       })
-      set({ current: address, savedRecordId: null, generating: false })
+      set({
+        current: address,
+        savedRecordId: null,
+        options: { ...options, seed: address.seed },
+      })
       get().enqueueHistory(address, options.displayMode)
       return address
-    } catch {
-      set({ generating: false, error: true })
+    } catch (error) {
+      console.warn('[address] generate failed', error)
+      set({ error: error instanceof Error ? error.message : String(error) })
       return null
     }
   },
@@ -145,13 +163,14 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
     set((state) => ({
       current: address,
       savedRecordId: null,
-      error: false,
+      error: null,
       options: {
         ...state.options,
         country: address.country,
         regionCode: address.regionCode,
         districtCode: '',
         displayMode: displayMode ?? state.options.displayMode,
+        seed: address.seed,
       },
     }))
   },

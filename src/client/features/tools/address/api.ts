@@ -16,35 +16,51 @@ import type {
 } from '@shared/tools/address/types'
 
 const BASE_URL = '/api/tools/address'
+const REQUEST_TIMEOUT_MS = 15_000
 
 const CLIENT_HEADERS = {
   'Content-Type': 'application/json',
   'X-Inkstone-Client': '1',
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
+async function responseError(res: Response): Promise<Error> {
+  let message = `HTTP ${res.status}`
+  try {
+    const data = await res.json() as { error?: { message?: string } | string; message?: string }
+    if (typeof data.error === 'string') message = data.error
+    else if (data.error?.message) message = data.error.message
+    else if (data.message) message = data.message
+  } catch {
+    // Keep the status line; the response was not JSON.
+  }
+  return new Error(message)
+}
+
+function fetchInit(init: RequestInit): RequestInit {
+  return {
     credentials: 'same-origin',
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: {
       ...CLIENT_HEADERS,
       ...(init.headers || {}),
     },
-  })
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`
-    try {
-      const data = await res.json() as { error?: { message?: string } | string; message?: string }
-      if (typeof data.error === 'string') message = data.error
-      else if (data.error?.message) message = data.error.message
-      else if (data.message) message = data.message
-    } catch {
-      // Keep the status line; the response was not JSON.
-    }
-    throw new Error(message)
   }
-  const json = await res.json() as { data?: T }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, fetchInit(init))
+  if (!res.ok) throw await responseError(res)
+  if (res.status === 204) return undefined as T
+  const text = await res.text()
+  if (!text) return undefined as T
+  const json = JSON.parse(text) as { data?: T }
   return json.data as T
+}
+
+async function requestVoid(path: string, init: RequestInit = {}): Promise<void> {
+  const res = await fetch(`${BASE_URL}${path}`, fetchInit(init))
+  if (!res.ok) throw await responseError(res)
 }
 
 function queryString(params: Record<string, string | number | boolean | undefined>): string {
@@ -115,7 +131,7 @@ export const addressApi = {
   },
 
   deleteRecord(id: string) {
-    return request<void>(`/records/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    return requestVoid(`/records/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 
   batchDeleteRecords(ids: string[]) {
@@ -151,7 +167,7 @@ export const addressApi = {
   },
 
   deleteAllRecords() {
-    return request<void>('/records', { method: 'DELETE' })
+    return requestVoid('/records', { method: 'DELETE' })
   },
 
   createShare(recordId: string, expiresInDays: 1 | 7 | 30) {
@@ -166,7 +182,7 @@ export const addressApi = {
   },
 
   revokeShare(token: string) {
-    return request<void>(`/shares/${encodeURIComponent(token)}`, { method: 'DELETE' })
+    return requestVoid(`/shares/${encodeURIComponent(token)}`, { method: 'DELETE' })
   },
 
   listHistory(params: {
@@ -186,11 +202,11 @@ export const addressApi = {
   },
 
   clearHistory() {
-    return request<void>('/history', { method: 'DELETE' })
+    return requestVoid('/history', { method: 'DELETE' })
   },
 
   deleteHistory(id: string) {
-    return request<void>(`/history/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    return requestVoid(`/history/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 
   createExport(payload: {
@@ -216,11 +232,11 @@ export const addressApi = {
   },
 
   deleteExport(id: string) {
-    return request<void>(`/exports/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    return requestVoid(`/exports/${encodeURIComponent(id)}`, { method: 'DELETE' })
   },
 
   deleteAllExports() {
-    return request<void>('/exports', { method: 'DELETE' })
+    return requestVoid('/exports', { method: 'DELETE' })
   },
 
   getSettings() {

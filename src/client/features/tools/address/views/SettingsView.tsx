@@ -24,7 +24,10 @@ import { useAddressStore } from '../store'
 
 export function SettingsView() {
   const settings = useAddressStore((s) => s.settings)
+  const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
+  const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
   const applySettings = useAddressStore((s) => s.applySettings)
+  const retrySettings = useAddressStore((s) => s.retrySettings)
   const [country, setCountry] = useState<AddressCountryCode>(settings.defaultCountry)
   const [region, setRegion] = useState(settings.defaultRegion)
   const [displayMode, setDisplayMode] = useState<AddressDisplayMode>(settings.displayMode)
@@ -51,6 +54,7 @@ export function SettingsView() {
   }, [settings])
 
   const save = async () => {
+    if (settingsLoadFailed || !settingsLoaded) return
     setSaving(true)
     setError(false)
     try {
@@ -273,8 +277,23 @@ export function SettingsView() {
         </div>
       </div>
 
-      <footer className="flex justify-end border-t border-[var(--border-subtle)] p-3 sm:px-4">
-        <Button variant="primary" onClick={() => void save()} loading={saving}>
+      <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] p-3 sm:px-4">
+        {settingsLoadFailed && (
+          <>
+            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
+              {t('tools.address.settings.load_failed')}
+            </p>
+            <Button variant="secondary" onClick={retrySettings}>
+              {t('tools.address.generator.retry')}
+            </Button>
+          </>
+        )}
+        <Button
+          variant="primary"
+          onClick={() => void save()}
+          loading={saving}
+          disabled={settingsLoadFailed || !settingsLoaded}
+        >
           {t('tools.address.settings.save')}
         </Button>
       </footer>

@@ -17,7 +17,8 @@ export function AddressApp() {
 
   const applySettings = useAddressStore((s) => s.applySettings)
   const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
-  const setSettingsLoaded = useAddressStore((s) => s.setSettingsLoaded)
+  const settingsReloadKey = useAddressStore((s) => s.settingsReloadKey)
+  const setSettingsLoadFailed = useAddressStore((s) => s.setSettingsLoadFailed)
 
   useEffect(() => {
     const fromSearch = addressViewFromSearch(search)
@@ -36,14 +37,14 @@ export function AddressApp() {
       })
       .catch(() => {
         if (!cancelled) {
-          setSettingsLoaded(true)
+          setSettingsLoadFailed(true)
           useUi.getState().toast({ title: t('tools.address.settings.load_failed'), tone: 'danger' })
         }
       })
     return () => {
       cancelled = true
     }
-  }, [applySettings, setSettingsLoaded, settingsLoaded])
+  }, [applySettings, setSettingsLoadFailed, settingsLoaded, settingsReloadKey])
 
   useEffect(() => {
     return () => {
