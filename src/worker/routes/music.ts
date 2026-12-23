@@ -180,15 +180,12 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
-  // Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can
-  // still use the explicit exact-match action below; asking Netease with their local id would be a
-  // different song.
-  if (track.provider !== 'netease') {
+  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
   }
 
   try {
-    const provider = await providerFor(c)
+    const provider = await providerFor(c, { source: track.provider as MusicSourceId })
     const payload = await provider.lyrics(track.providerId)
     if (!payload.lyric) throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
     const settings = await store.getSettings()
@@ -248,10 +245,12 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
   const providerName = typeof body.provider === 'string' ? body.provider.trim() : ''
   if (!providerId || providerId.length > 128) throw ApiError.badRequest('A provider lyric id is required')
   try {
-    const provider = await providerFor(c)
-    if (providerName && providerName !== provider.id) {
+    if (providerName && !isMusicSourceId(providerName)) {
       throw new ApiError(409, 'music_lyric_match_unsupported', 'That lyrics source is not available')
     }
+    const provider = await providerFor(c, {
+      ...(providerName ? { source: providerName as MusicSourceId } : {}),
+    })
     const payload = await provider.lyrics(providerId)
     const lyric = payload.lyric
     if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) {

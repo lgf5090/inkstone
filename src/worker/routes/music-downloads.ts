@@ -64,7 +64,7 @@ musicDownloadRoutes.post('/', async (c) => {
   const musicStore = new MusicStore(c.env.DB, userId)
   const track = await musicStore.getTrack(trackId)
   if (!track) throw ApiError.notFound('Track not found')
-  if (track.provider !== 'netease') {
+  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
     throw new ApiError(409, 'conflict', 'This track has no downloadable source')
   }
 

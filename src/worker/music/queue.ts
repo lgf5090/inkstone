@@ -137,11 +137,17 @@ export class MusicQueue implements DurableObject {
         await this.remember([], cursors)
         return
       }
-      const provider = await musicProviderFor(this.env, userId)
+      const resolveProvider = async (track: { provider: string }): Promise<Awaited<ReturnType<typeof musicProviderFor>>> => {
+        const source = track.provider
+        if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(source)) {
+          throw new Error('This track has no downloadable source')
+        }
+        return await musicProviderFor(this.env, userId, { source: source as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic' })
+      }
       const jobs = runnableCursorIds.map((id) => runMusicDownloadSlice({
         env: this.env,
         userId,
-        provider,
+        resolveProvider,
         downloads,
         musicStore,
         cursor: cursors[id]!,
@@ -152,7 +158,7 @@ export class MusicQueue implements DurableObject {
         jobs.push(runMusicDownloadSlice({
           env: this.env,
           userId,
-          provider,
+          resolveProvider,
           downloads,
           musicStore,
           cursor: null,

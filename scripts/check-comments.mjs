@@ -48712,9 +48712,6 @@ const allowed = new Map([
     "// Each child router carries a `use('*')` guard. Mounted at `/`, any one of them would answer a path",
     "// it does not own with its own 404 before the next router saw the request, so every router gets a",
     "// prefix and discovery is the only app left at the root, registered last.",
-    "// Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can",
-    "// still use the explicit exact-match action below; asking Netease with their local id would be a",
-    "// different song.",
     "/**\n * Match one local song's title and complete artist set against the online catalogue, then cache the\n * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics\n * never unlocks audio, downloads or any paid provider capability.\n */",
   ]],
   ["src/worker/routes/notes-route-support.ts", [

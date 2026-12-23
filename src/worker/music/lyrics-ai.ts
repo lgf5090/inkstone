@@ -48,10 +48,11 @@ async function lyricDocument(
   store: MusicStore,
   trackKey: string,
   providerId: string,
+  source: 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
 ): Promise<MusicLyric> {
   const cached = await store.getLyric(trackKey)
   if (cached) return cached
-  const provider = await musicProviderFor(env, store.userId)
+  const provider = await musicProviderFor(env, store.userId, { source })
   try {
     const payload = await provider.lyrics(providerId)
     if (!payload.lyric) {
@@ -139,9 +140,17 @@ export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Pr
   const trackStore = access.ownerId === input.userId ? store : new MusicStore(input.env.DB, access.ownerId)
   const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrack('netease', input.trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
-  if (track.provider !== 'netease') throw ApiError.notFound('No lyrics are available for this track')
+  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
+    throw ApiError.notFound('No lyrics are available for this track')
+  }
   const trackKey = musicTrackKey(track.provider, track.providerId)
-  const lyric = await lyricDocument(input.env, store, trackKey, track.providerId)
+  const lyric = await lyricDocument(
+    input.env,
+    store,
+    trackKey,
+    track.providerId,
+    track.provider as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
+  )
   const source = lyricSourceLines(lyric)
   if (!source.length) {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
