@@ -23,6 +23,7 @@ export interface XgetConfig {
   ALLOW_ANONYMOUS: boolean
   RATE_LIMIT_PER_MINUTE: number
   PROXY_ACCESS_MODE: XgetProxyAccessMode
+  PROTOCOL_OVERRIDE_METHODS: boolean
   SECURITY: SecurityConfig
   PLATFORMS: Record<string, string>
 }
@@ -97,7 +98,12 @@ export function createConfig(overrides: XgetConfigOverrides = {}): XgetConfig {
       XGET_CONFIG_LIMITS.rateLimitPerMinute.min,
       XGET_CONFIG_LIMITS.rateLimitPerMinute.max,
     ),
-    PROXY_ACCESS_MODE: overrides.PROXY_ACCESS_MODE === 'strict' ? 'strict' : defaults.proxy_access_mode,
+    PROXY_ACCESS_MODE:
+      overrides.PROXY_ACCESS_MODE === 'strict' ? 'strict' : defaults.proxy_access_mode,
+    PROTOCOL_OVERRIDE_METHODS:
+      typeof overrides.PROTOCOL_OVERRIDE_METHODS === 'boolean'
+        ? overrides.PROTOCOL_OVERRIDE_METHODS
+        : defaults.protocol_override_methods,
     SECURITY: {
       ALLOWED_METHODS: normalizeMethods(overrides.SECURITY?.ALLOWED_METHODS),
       ALLOWED_ORIGINS: normalizeOrigins(overrides.SECURITY?.ALLOWED_ORIGINS),

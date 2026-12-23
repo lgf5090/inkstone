@@ -706,6 +706,29 @@ export const XGET_PLATFORMS_BY_LONGEST_PREFIX = XGET_PLATFORMS.toSorted(
   (a, b) => xgetPathPrefix(b.key).length - xgetPathPrefix(a.key).length,
 )
 
+const XGET_PLATFORMS_BY_FIRST_SEGMENT = (() => {
+  const index = new Map<string, XgetPlatform[]>()
+  for (const platform of XGET_PLATFORMS_BY_LONGEST_PREFIX) {
+    const first = xgetPathPrefix(platform.key).split('/')[0]
+    const entries = index.get(first)
+    if (entries) entries.push(platform)
+    else index.set(first, [platform])
+  }
+  return index
+})()
+
+/** Resolve a pathname such as `/gh/owner/repo` to its catalog platform key. */
+export function xgetPlatformForPath(pathname: string): string | null {
+  const first = pathname.split('/')[1] ?? ''
+  const candidates = XGET_PLATFORMS_BY_FIRST_SEGMENT.get(first)
+  if (!candidates) return null
+  for (const platform of candidates) {
+    const prefix = `/${xgetPathPrefix(platform.key)}`
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return platform.key
+  }
+  return null
+}
+
 const XGET_REGISTRY_KEYS = new Set([
   ...XGET_PLATFORMS.filter((platform) => platform.category === 'registry').map(
     (platform) => platform.key,

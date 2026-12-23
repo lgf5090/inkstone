@@ -210,14 +210,16 @@ describe('the Xget upstream retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
-  it('does not retry 4xx responses', async () => {
-    const fetchMock = stubFetch(async () => new Response('missing', { status: 404 }))
+  it('does not retry or echo 4xx error bodies', async () => {
+    const fetchMock = stubFetch(async () => new Response('missing-token-secret', { status: 404 }))
 
     const response = await call('/npm/react', {}, { MAX_RETRIES: 3, RETRY_DELAY_MS: 0 })
     expect(response.status).toBe(404)
     const text = await response.text()
-    expect(text).toContain('Upstream server error (404)')
-    expect(text).toContain('missing')
+    expect(JSON.parse(text)).toEqual({
+      error: { code: 'upstream_error', status: 404, message: 'Upstream returned 404' },
+    })
+    expect(text).not.toContain('missing-token-secret')
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

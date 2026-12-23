@@ -1,6 +1,7 @@
 // Derived from Xget (AGPL-3.0-only) src/utils/validation.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.
 import { XGET_KNOWN_METHODS } from '@shared/development/xget/constants'
 import {
+  xgetPlatformForPath,
   xgetRegistryPlatformForPath,
   xgetRegistryPlatformForV2Path,
 } from '@shared/development/xget/catalog'
@@ -8,6 +9,15 @@ import type { XgetConfig } from '../config'
 import { isAIInferenceRequest } from '../protocols/ai'
 import { isGitLFSRequest, isGitRequest } from '../protocols/git'
 import { isHuggingFaceAPIRequest } from '../protocols/huggingface'
+
+const GIT_PLATFORMS = new Set(['gh', 'gist', 'gl', 'gitea', 'codeberg'])
+
+function platformKeyForUrl(url: URL): string | null {
+  const direct = xgetPlatformForPath(url.pathname)
+  if (direct) return direct
+  if (url.pathname.startsWith('/v2/cr/')) return xgetPlatformForPath(url.pathname.slice(3))
+  return null
+}
 
 export interface RequestTraits {
   isAI: boolean
@@ -18,12 +28,14 @@ export interface RequestTraits {
 }
 
 export function getRequestTraits(request: Request, url: URL): RequestTraits {
+  const platform = platformKeyForUrl(url)
+  const isGitPlatform = platform !== null && GIT_PLATFORMS.has(platform)
   return {
-    isAI: isAIInferenceRequest(request, url),
+    isAI: platform !== null && platform.startsWith('ip-') && isAIInferenceRequest(request, url),
     isDocker: isDockerRequest(request, url),
-    isGit: isGitRequest(request, url),
-    isGitLFS: isGitLFSRequest(request, url),
-    isHF: isHuggingFaceAPIRequest(request, url),
+    isGit: isGitPlatform && isGitRequest(request, url),
+    isGitLFS: isGitPlatform && isGitLFSRequest(request, url),
+    isHF: platform === 'hf' && isHuggingFaceAPIRequest(request, url),
   }
 }
 
@@ -100,9 +112,16 @@ function protocolAllowedMethods(url: URL, traits: RequestTraits): string[] | nul
   return null
 }
 
-export function getAllowedMethods(request: Request, url: URL, config: XgetConfig): string[] {
-  const traits = getRequestTraits(request, url)
-  return protocolAllowedMethods(url, traits) ?? config.SECURITY.ALLOWED_METHODS
+export function getAllowedMethods(
+  request: Request,
+  url: URL,
+  config: XgetConfig,
+  traits: RequestTraits = getRequestTraits(request, url),
+): string[] {
+  const configured = config.SECURITY.ALLOWED_METHODS
+  const protocolMethods = protocolAllowedMethods(url, traits)
+  if (!protocolMethods || !config.PROTOCOL_OVERRIDE_METHODS) return configured
+  return Array.from(new Set([...configured, ...protocolMethods]))
 }
 
 export function validateRequest(
@@ -111,7 +130,7 @@ export function validateRequest(
   config: XgetConfig,
   traits: RequestTraits = getRequestTraits(request, url),
 ): ValidationResult {
-  const allowedMethods = protocolAllowedMethods(url, traits) ?? config.SECURITY.ALLOWED_METHODS
+  const allowedMethods = getAllowedMethods(request, url, config, traits)
 
   if (!allowedMethods.includes(request.method)) {
     return { valid: false, error: 'Method not allowed', status: 405 }

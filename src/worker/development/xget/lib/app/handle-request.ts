@@ -60,7 +60,7 @@ export async function handleXgetRequest(
       if (!allowedMethods.includes(requestedMethod)) {
         response = createErrorResponse('Method not allowed', 405)
       } else {
-        const headers = addCorsHeaders(new Headers(), request, config)
+        const headers = addCorsHeaders(new Headers(), request, config, allowedMethods)
         if (!headers.has('Access-Control-Allow-Origin')) {
           response = createErrorResponse('Origin not allowed', 403)
         } else {
@@ -213,11 +213,18 @@ export async function handleXgetRequest(
   monitor.mark('complete')
 
   const preservePreflightHeaders = isCorsPreflight && response.status === 204
+  const allowedMethods = getAllowedMethods(request, url, config, requestContext)
   const finalizedHeaders = preservePreflightHeaders
     ? new Headers(response.headers)
-    : addCorsHeaders(stripUpstreamResponseHeaders(new Headers(response.headers)), request, config)
+    : addCorsHeaders(
+        stripUpstreamResponseHeaders(new Headers(response.headers)),
+        request,
+        config,
+        allowedMethods,
+      )
   if (!preservePreflightHeaders && isProtocolRequest(requestContext)) {
-    addSecurityHeaders(finalizedHeaders)
+    addSecurityHeaders(finalizedHeaders, { contentSecurityPolicy: false })
+    finalizedHeaders.set('X-Content-Type-Options', 'nosniff')
     finalizedHeaders.set('Cache-Control', 'private, no-store')
   }
   if (!preservePreflightHeaders) finalizedHeaders.set('X-Cache-Status', cacheStatus)

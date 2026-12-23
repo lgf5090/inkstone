@@ -25,6 +25,7 @@ export interface XgetConfigOverrides {
   ALLOW_ANONYMOUS?: boolean
   RATE_LIMIT_PER_MINUTE?: number
   PROXY_ACCESS_MODE?: XgetProxyAccessMode
+  PROTOCOL_OVERRIDE_METHODS?: boolean
   SECURITY?: XgetSecurityOverrides
 }
 
@@ -36,6 +37,7 @@ export interface XgetSettingsConfig {
   allow_anonymous: boolean
   rate_limit_per_minute: number
   proxy_access_mode: XgetProxyAccessMode
+  protocol_override_methods: boolean
   allowed_methods: string[]
   allowed_origins: string[]
   max_path_length: number

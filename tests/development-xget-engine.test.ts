@@ -193,6 +193,42 @@ describe('the Xget request validation', () => {
     expect((await call('/gh/owner/repo/info/lfs/objects/batch', { method: 'POST', body: '{}' })).status).toBe(200)
   })
 
+  it('only enables protocol traits on their own platform sets', async () => {
+    let userAgent = ''
+    stubFetch(async (_input, init) => {
+      userAgent = new Headers(init?.headers).get('user-agent') ?? ''
+      return new Response('ok', { status: 200 })
+    })
+    const response = await call('/npm/owner/repo/info/refs?service=git-upload-pack', {
+      headers: { 'User-Agent': 'raw-client/1.0' },
+    })
+    expect(response.status).toBe(200)
+    expect(userAgent).not.toBe('git/2.34.1')
+    expect(userAgent).toBe('Wget/1.21.3')
+  })
+
+  it('can enforce configured methods on protocol paths when overrides are disabled', async () => {
+    stubFetch(async () => new Response('ok', { status: 200 }))
+    const response = await call(
+      '/ip/openai/v1/chat/completions',
+      { method: 'POST', body: '{}' },
+      { PROTOCOL_OVERRIDE_METHODS: false },
+    )
+    expect(response.status).toBe(405)
+  })
+
+  it('omits the document CSP from streaming protocol responses', async () => {
+    stubFetch(async () => new Response('data: ok\n\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    const response = await call('/ip/openai/v1/models')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-security-policy')).toBeNull()
+    expect(response.headers.get('x-frame-options')).toBe('DENY')
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+  })
+
   it('does not let Git or Docker hints widen ordinary platform methods', async () => {
     const fetchMock = stubFetch(async () => new Response('ok', { status: 200 }))
     const headerCases: Record<string, string>[] = [
@@ -319,6 +355,23 @@ describe('the Xget CORS preflight', () => {
     })
     expect(blocked.status).toBe(204)
     expect(blocked.headers.get('access-control-allow-headers')).toBeNull()
+  })
+
+  it('allows third-party API headers and reports protocol methods on AI preflights', async () => {
+    const response = await call('/ip/anthropic/v1/messages', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers':
+          'content-type, x-api-key, anthropic-version, anthropic-beta, x-goog-api-key, openai-organization',
+      },
+    })
+    expect(response.status).toBe(204)
+    expect(response.headers.get('access-control-allow-methods')).toBe('GET, HEAD, POST')
+    expect(response.headers.get('access-control-allow-headers')).toBe(
+      'content-type, x-api-key, anthropic-version, anthropic-beta, x-goog-api-key, openai-organization',
+    )
   })
 })
 

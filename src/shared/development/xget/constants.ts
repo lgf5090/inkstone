@@ -10,6 +10,7 @@ export const XGET_CONFIG_DEFAULTS: XgetSettingsConfig = {
   allow_anonymous: false,
   rate_limit_per_minute: 600,
   proxy_access_mode: 'members',
+  protocol_override_methods: true,
   allowed_methods: ['GET', 'HEAD'],
   allowed_origins: ['*'],
   max_path_length: 2048,
