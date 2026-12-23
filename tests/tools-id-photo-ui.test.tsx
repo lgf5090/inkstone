@@ -393,4 +393,72 @@ describe('ID Photo Studio UI Integration Tests', () => {
     expect(exportPanels.length).toBe(1)
     view.unmount()
   })
+
+  it('exposes pressed state, labelled switches and a valid accordion structure', async () => {
+    const view = await renderElement(<IdPhotoApp />)
+
+    const accordionButton = view.container.querySelector('section h3 button[aria-expanded]')
+    expect(accordionButton).not.toBeNull()
+    expect(view.container.querySelector('button h3')).toBeNull()
+
+    const formatGroup = view.container.querySelector(
+      '[role="group"][aria-labelledby="id-photo-export-format-label"]',
+    )
+    expect(formatGroup).not.toBeNull()
+    const pngButton = Array.from(formatGroup!.querySelectorAll('button')).find(
+      (button) => button.textContent === 'png',
+    ) as HTMLButtonElement | undefined
+    expect(pngButton?.getAttribute('aria-pressed')).toBe('false')
+
+    act(() => {
+      pngButton?.click()
+    })
+    expect(pngButton?.getAttribute('aria-pressed')).toBe('true')
+    expect(useIdPhotoStore.getState().exportFormat).toBe('png')
+
+    act(() => {
+      useIdPhotoStore.getState().setActiveOptionsTab('color')
+    })
+    const gradientSwitch = view.container.querySelector('[role="switch"]')
+    expect(gradientSwitch?.getAttribute('aria-label')).toBe(
+      t('tools.id_photo.color.gradient_toggle'),
+    )
+    const presetGroup = view.container.querySelector(
+      '[role="group"][aria-labelledby="id-photo-color-preset-label"]',
+    )
+    expect(presetGroup).not.toBeNull()
+    expect(
+      presetGroup!.querySelectorAll('button[aria-pressed="true"]').length,
+    ).toBeGreaterThanOrEqual(1)
+
+    act(() => {
+      useIdPhotoStore.getState().setActiveOptionsTab('attire')
+    })
+    const attireGroup = view.container.querySelector(
+      `[role="group"][aria-label="${t('tools.id_photo.options.tab_attire')}"]`,
+    )
+    expect(attireGroup).not.toBeNull()
+    const attireButtons = Array.from(attireGroup!.querySelectorAll('button'))
+    expect(attireButtons[0]?.getAttribute('aria-pressed')).toBe('true')
+    act(() => {
+      attireButtons[1]?.click()
+    })
+    expect(attireButtons[1]?.getAttribute('aria-pressed')).toBe('true')
+    expect(view.container.textContent).toContain(t('tools.id_photo.attire.offset_x'))
+    expect(view.container.textContent).toContain(t('tools.id_photo.attire.decorative_hint'))
+
+    view.unmount()
+  })
+
+  it('puts the upload card before the preview when the container is narrow', async () => {
+    window.innerWidth = 700
+    const view = await renderElement(<IdPhotoApp />)
+    const text = view.container.textContent ?? ''
+    const uploadIndex = text.indexOf(t('tools.id_photo.content.accordion_title'))
+    const previewIndex = text.indexOf(t('tools.id_photo.preview.empty_title'))
+    expect(uploadIndex).toBeGreaterThanOrEqual(0)
+    expect(previewIndex).toBeGreaterThanOrEqual(0)
+    expect(uploadIndex).toBeLessThan(previewIndex)
+    view.unmount()
+  })
 })
