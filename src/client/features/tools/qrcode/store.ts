@@ -16,6 +16,10 @@ import type {
 } from '../../../../shared/tools/qrcode/types'
 import { DEFAULT_QR_OPTIONS } from './engine/qr-engine'
 import { encodeQrData, parseQrPayload } from '../../../../shared/tools/qrcode/payload'
+import {
+  QR_EXPORT_SIZE_MAX,
+  QR_EXPORT_SIZE_MIN,
+} from '../../../../shared/tools/qrcode/schemas'
 
 export type BeautifyTab =
   | 'template'
@@ -27,8 +31,8 @@ export type BeautifyTab =
   | 'ai'
 
 // The export size the slider offers and the workbench accepts; server defaults are clamped into it.
-export const EXPORT_SIZE_MIN = 300
-export const EXPORT_SIZE_MAX = 2000
+export const EXPORT_SIZE_MIN = QR_EXPORT_SIZE_MIN
+export const EXPORT_SIZE_MAX = QR_EXPORT_SIZE_MAX
 export const EXPORT_SIZE_STEP = 100
 export const EXPORT_SIZE_DEFAULT = 1000
 

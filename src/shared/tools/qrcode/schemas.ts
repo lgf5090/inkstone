@@ -20,6 +20,10 @@ export const QrExportFormatSchema = z.enum([
 
 export const QrErrorCorrectionSchema = z.enum(['L', 'M', 'Q', 'H'])
 
+/** Single source of truth for exportable sizes; the settings slider, store and API all read these. */
+export const QR_EXPORT_SIZE_MIN = 300
+export const QR_EXPORT_SIZE_MAX = 2000
+
 export const QrTemplateCategorySchema = z.enum([
   'minimal',
   'frame',
@@ -280,7 +284,7 @@ export const UpdateQrTemplateSchema = z.object({
 
 export const UpdateQrSettingsSchema = z.object({
   defaultErrorCorrection: QrErrorCorrectionSchema.optional(),
-  defaultSize: z.number().int().min(300).max(4000).optional(),
+  defaultSize: z.number().int().min(QR_EXPORT_SIZE_MIN).max(QR_EXPORT_SIZE_MAX).optional(),
   defaultFormat: QrExportFormatSchema.optional(),
   autoSaveHistory: z.boolean().optional(),
 })

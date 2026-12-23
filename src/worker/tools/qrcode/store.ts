@@ -124,8 +124,13 @@ export class QrCodeStore {
 
     if (options.search) {
       const idx = paramIndex++
-      conditions.push(`(title LIKE ?${idx} OR content_raw LIKE ?${idx})`)
-      params.push(`%${options.search}%`)
+      // LIKE wildcards in a search term are escaped so "%" and "_" match literally.
+      const escaped = options.search
+        .replace(/\\/g, '\\\\')
+        .replace(/%/g, '\\%')
+        .replace(/_/g, '\\_')
+      conditions.push(`(title LIKE ?${idx} ESCAPE '\\' OR content_raw LIKE ?${idx} ESCAPE '\\')`)
+      params.push(`%${escaped}%`)
     }
 
     const whereClause = conditions.join(' AND ')
@@ -189,29 +194,36 @@ export class QrCodeStore {
     const width = data.width ?? 1000
     const height = data.height ?? 1000
 
-    await this.db
-      .prepare(
-        `INSERT INTO tools_qrcode_t_records (
-           user_id, id, title, content_type, content_raw, options_json,
-           r2_key, file_type, file_size, width, height, created_at, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
-      )
-      .bind(
-        this.userId,
-        id,
-        title,
-        contentType,
-        data.contentRaw,
-        data.optionsJson,
-        r2Key,
-        fileType,
-        fileSize,
-        width,
-        height,
-        now,
-        now,
-      )
-      .run()
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO tools_qrcode_t_records (
+             user_id, id, title, content_type, content_raw, options_json,
+             r2_key, file_type, file_size, width, height, created_at, updated_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+        )
+        .bind(
+          this.userId,
+          id,
+          title,
+          contentType,
+          data.contentRaw,
+          data.optionsJson,
+          r2Key,
+          fileType,
+          fileSize,
+          width,
+          height,
+          now,
+          now,
+        )
+        .run()
+    } catch (error) {
+      if (error instanceof Error && /UNIQUE constraint/i.test(error.message)) {
+        throw ApiError.conflict('Record already exists')
+      }
+      throw error
+    }
 
     return {
       id,

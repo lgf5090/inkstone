@@ -495,6 +495,69 @@ describe('QR storage guards', () => {
     expect(fileRes.headers.get('Content-Security-Policy')).toContain('sandbox')
   })
 
+  it('rejects SVG payloads carrying scripts, handlers, or external references', async () => {
+    const hostile = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="alert(1)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body/></foreignObject></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://tracker.example/x.png"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/a.css);</style></svg>',
+    ]
+    for (const fileData of hostile) {
+      const res = await call('POST', '/api/tools/qrcode/records', {
+        body: {
+          title: 'Hostile SVG',
+          contentType: 'url',
+          contentRaw: 'https://inkstone.example.com',
+          fileType: 'svg',
+          fileData,
+        },
+      })
+      expect(res.status, fileData).toBe(400)
+    }
+  })
+
+  it('maps a duplicate record id to 409 instead of a server error', async () => {
+    const body = {
+      id: 'dup-record-1',
+      contentType: 'text',
+      contentRaw: 'first',
+    }
+    const first = await call('POST', '/api/tools/qrcode/records', { body })
+    expect(first.status).toBe(201)
+    const second = await call('POST', '/api/tools/qrcode/records', { body })
+    expect(second.status).toBe(409)
+  })
+
+  it('treats LIKE wildcards in search as literal characters', async () => {
+    for (const title of ['100% pure', '100X pure', 'a_b', 'axb']) {
+      await call('POST', '/api/tools/qrcode/records', {
+        body: { title, contentType: 'text', contentRaw: title },
+      })
+    }
+    const percent = await json<{ data: { items: Array<{ title: string }>; total: number } }>(
+      await call('GET', '/api/tools/qrcode/records?search=%25'),
+    )
+    expect(percent.data.total).toBe(1)
+    expect(percent.data.items[0].title).toBe('100% pure')
+
+    const underscore = await json<{ data: { items: Array<{ title: string }>; total: number } }>(
+      await call('GET', '/api/tools/qrcode/records?search=_'),
+    )
+    expect(underscore.data.total).toBe(1)
+    expect(underscore.data.items[0].title).toBe('a_b')
+  })
+
+  it('validates the template category filter and template ids', async () => {
+    const badCategory = await call('GET', '/api/tools/qrcode/templates?category=banana')
+    expect(badCategory.status).toBe(400)
+
+    const badId = await call('PUT', '/api/tools/qrcode/templates/bad%2Fid', {
+      body: { name: 'Nope' },
+    })
+    expect(badId.status).toBe(400)
+  })
+
   it('does not hand schema internals back to the caller', async () => {
     const res = await call('POST', '/api/tools/qrcode/records', {
       body: { contentType: 'telepathy', contentRaw: '' },

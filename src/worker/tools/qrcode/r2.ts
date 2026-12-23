@@ -55,7 +55,8 @@ export async function uploadQrCodeToR2(
   await r2.put(key, bytes, {
     httpMetadata: {
       contentType,
-      cacheControl: 'public, max-age=31536000, immutable',
+      // Matches the response headers: records are private to their owner, even in object metadata.
+      cacheControl: 'private, no-store',
     },
   })
 
