@@ -161,7 +161,6 @@ function CollectionsPanelBase({
   }
 
   const add = (kind: RequestKind | 'folder', parentId: string | null) => {
-    const order = indexedChildren(allIndex, parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
     const id = newApiTesterId()
     const base = {
       id,
@@ -175,7 +174,6 @@ function CollectionsPanelBase({
               : 'development.apitester.new_request_name',
       ),
       parentId,
-      order,
       tags: [],
       updatedAt: Date.now(),
     }

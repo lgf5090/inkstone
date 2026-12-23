@@ -42,7 +42,6 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
       kind: entry.kind,
       name: `${entry.name} (${t('development.apitester.restored')})`,
       parentId: null,
-      order: Date.now(),
       tags: [...entry.tags],
       request: {
         ...entry.request,

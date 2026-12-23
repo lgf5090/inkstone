@@ -100,7 +100,7 @@ export interface ApiTesterStore {
   /** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */
   replaceState: (next: ApiTesterState) => void
   updateNode: (id: string, patch: Partial<CollectionNode>) => void
-  addNode: (node: CollectionNode) => void
+  addNode: (node: Omit<CollectionNode, 'order'>) => void
   deleteNode: (id: string) => void
   duplicateNode: (id: string, suffix: string) => void
   moveNode: (id: string, parentId: string | null) => void
@@ -185,8 +185,9 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
    * the invariant instead of repairing it on every load.
    */
   const renumberSiblings = (parentId: string | null) => {
-    const ids = childrenOf(get().state.nodes, parentId).map((node) => node.id)
-    get().reorderNodes(parentId, ids)
+    const siblings = childrenOf(get().state.nodes, parentId)
+    if (siblings.every((node, index) => node.order === index + 1)) return
+    get().reorderNodes(parentId, siblings.map((node) => node.id))
   }
 
   /** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */
@@ -445,7 +446,15 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         closeWsSession(removedId)
         discardRequest(removedId)
       }
-      get().patchState((state) => ({ ...state, nodes: state.nodes.filter((node) => !removed.has(node.id)) }))
+      get().patchState((state) => {
+        const remaining = state.nodes.filter((node) => !removed.has(node.id))
+        const siblings = childrenOf(remaining, removedParentId)
+        const dense = siblings.every((node, index) => node.order === index + 1)
+        return {
+          ...state,
+          nodes: dense ? remaining : reordered(remaining, removedParentId, siblings.map((node) => node.id)),
+        }
+      })
       const snapshot = get()
       set({
         openTabs: snapshot.openTabs.filter((tab) => !removed.has(tab)),
@@ -461,7 +470,6 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
           })
         }
       }
-      renumberSiblings(removedParentId)
       rememberTabs()
     },
 
@@ -478,9 +486,18 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
       if (!canMove(nodes, id, parentId)) return
       const sourceParentId = nodes.find((node) => node.id === id)?.parentId ?? null
       const order = nodes.filter((node) => node.parentId === parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
-      get().updateNode(id, { parentId, order })
-      if (sourceParentId !== parentId) renumberSiblings(sourceParentId)
-      renumberSiblings(parentId)
+      get().patchState((state) => {
+        let next = state.nodes.map((node) =>
+          node.id === id ? { ...node, parentId, order, updatedAt: Date.now() } : node,
+        )
+        const touched = sourceParentId !== parentId ? [sourceParentId, parentId] : [parentId]
+        for (const parent of touched) {
+          const siblings = childrenOf(next, parent)
+          if (siblings.every((node, index) => node.order === index + 1)) continue
+          next = reordered(next, parent, siblings.map((node) => node.id))
+        }
+        return { ...state, nodes: next }
+      })
     },
 
     reorderNodes: (parentId, orderedIds) => {

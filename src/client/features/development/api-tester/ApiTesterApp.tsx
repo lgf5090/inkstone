@@ -110,7 +110,6 @@ export function ApiTesterApp() {
       kind: 'rest' as const,
       name: t('development.apitester.new_request_name'),
       parentId: null,
-      order: Date.now(),
       tags: [],
       request: defaultRequest(),
       updatedAt: Date.now(),
@@ -126,7 +125,6 @@ export function ApiTesterApp() {
       kind,
       name: t(kind === 'graphql' ? 'development.apitester.new_graphql' : 'development.apitester.new_websocket'),
       parentId: null,
-      order: Date.now(),
       tags: [],
       updatedAt: Date.now(),
     }
@@ -288,7 +286,6 @@ export function ApiTesterApp() {
             kind: 'rest',
             name,
             parentId: null,
-            order: Date.now(),
             tags: [],
             request,
             updatedAt: Date.now(),
