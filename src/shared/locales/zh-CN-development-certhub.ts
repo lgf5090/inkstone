@@ -103,6 +103,7 @@ export const ZH_CN_DEVELOPMENT_CERTHUB = {
   "development.certhub.failure.server": "CA 暂时不可用。按退避策略等待后重试。",
   "development.certhub.failure.invalid": "CA 判定请求无效。查看上方原始信息，修正域名或验证方式后重新申请。",
   "development.certhub.failure.order_invalid": "CA 将会话标记为无效，通常由验证失败导致。按提示完成验证后重新申请。",
+  "development.certhub.failure.cert_validation_failed": "签发结果未通过校验（域名覆盖、有效期或私钥匹配失败），证书未保存。请重新申请或联系管理员。",
   "development.certhub.failure.unknown": "未能识别的失败。请查看上方原始信息或右上角「?」中的常见失败说明。",
   "development.certhub.apply.algorithm": "密钥算法",
   "development.certhub.apply.auto_renew": "自动续期",

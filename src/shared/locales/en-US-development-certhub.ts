@@ -103,6 +103,7 @@ export const EN_US_DEVELOPMENT_CERTHUB = {
   "development.certhub.failure.server": "The authority is temporarily unavailable. Wait for the backoff and retry.",
   "development.certhub.failure.invalid": "The authority rejected the request as invalid. Read the raw message above, fix the domains or the challenge, and request again.",
   "development.certhub.failure.order_invalid": "The authority marked the order invalid, usually after a failed challenge. Complete the challenge as instructed and request again.",
+  "development.certhub.failure.cert_validation_failed": "The issued certificate failed validation (domain coverage, validity window or key match), so it was not stored. Request again or contact an administrator.",
   "development.certhub.failure.unknown": "Unrecognised failure. Read the raw message above or the common failures section behind the ? at the top right.",
   "development.certhub.apply.algorithm": "Key algorithm",
   "development.certhub.apply.auto_renew": "Renew automatically",

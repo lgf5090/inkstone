@@ -1,4 +1,5 @@
 import type { Env } from '../../env'
+import { decryptCerthubOrderKey } from '../../lib/crypto'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { sha256Hex } from '../../lib/encoding'
@@ -17,7 +18,7 @@ import {
 } from './acme/client'
 import { AcmeFailure, parseAcmeFailure } from './acme/errors'
 import { ensureAccount, accountBundle } from './accounts'
-import { parseCertificate } from './crypto/keys'
+import { parseCertificate, validateIssuedCertificate } from './crypto/keys'
 import { splitCertificateChain } from './crypto/pem'
 import { queryDns } from './dns/doh'
 import { notifyFromOrder } from './notify'
@@ -216,6 +217,22 @@ async function issueCertificate(
 ): Promise<OrderRow> {
   const fullchain = await downloadCertificate(bundle, order.acme_order_url)
   if (fullchain.length > CERTHUB_LIMITS.maxCertBytes) throw new ApiError(502, 'acme_error', 'The certificate chain is too large')
+  const keyCiphertext = await readCerthubText(env, order.key_object_key)
+  const privateKey = keyCiphertext ? await decryptCerthubOrderKey(env, order.id, keyCiphertext) : null
+  const domainRows = await listDomains(db, order.user_id, order.id)
+  try {
+    if (!privateKey) throw new Error('certificate_key_missing')
+    await validateIssuedCertificate(fullchain, {
+      domains: domainRows.map(certificateName),
+      privateKeyPem: privateKey,
+    })
+  } catch (error) {
+    // The CA response is not trusted until the certificate covers the requested identifiers, is
+    // currently valid and matches the private key generated for this order. Nothing is written to R2.
+    const reason = error instanceof Error ? error.message : 'certificate_invalid'
+    await failOrder(env, db, order.user_id, order, 'cert_validation_failed', `Issued certificate failed validation: ${reason}`)
+    return (await findOrder(db, order.user_id, order.id))!
+  }
   const sha = await sha256Hex(fullchain)
   const certKey = certhubObjectKey('certs', order.user_id, order.id, `fullchain-${sha}.pem`)
   await putCerthubText(env, certKey, fullchain, 'application/x-pem-file', { orderId: order.id, kind: 'fullchain' })
