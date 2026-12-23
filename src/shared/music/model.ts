@@ -9,8 +9,11 @@
  * `webdav` is a reference row rather than an upload: the audio stays on the reader's WebDAV server
  * and `r2Key` is null, so it costs no R2 quota. Alist and external links are not modelled yet.
  */
-export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist'] as const
+export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist', 'qq', 'kugou', 'bilibili', 'subsonic'] as const
 export type MusicProviderId = (typeof MUSIC_PROVIDERS)[number]
+
+export const MUSIC_ACCOUNT_PROVIDERS = ['netease', 'qq', 'kugou', 'bilibili'] as const
+export type MusicAccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
 
 /**
  * The longest provider id the library routes accept in a client-sent track snapshot.
@@ -38,7 +41,7 @@ export const MUSIC_QUALITIES = [
 ] as const
 export type MusicQuality = (typeof MUSIC_QUALITIES)[number]
 
-export const MUSIC_SEARCH_TYPES = ['song', 'artist', 'album', 'playlist', 'mv', 'radio', 'user'] as const
+export const MUSIC_SEARCH_TYPES = ['song', 'lyric', 'artist', 'album', 'playlist', 'mv', 'radio', 'user'] as const
 export type MusicSearchType = (typeof MUSIC_SEARCH_TYPES)[number]
 
 export const MUSIC_FM_MODES = ['DEFAULT', 'FAMILIAR', 'EXPLORE'] as const
@@ -64,7 +67,7 @@ export const MUSIC_AI_LYRIC_KINDS = ['translation'] as const
 export type MusicAiLyricKind = (typeof MUSIC_AI_LYRIC_KINDS)[number]
 
 /** The cloud drives a mount can stand for. Only Alist is modelled; WebDAV reuses a backup target. */
-export const MUSIC_MOUNT_KINDS = ['alist'] as const
+export const MUSIC_MOUNT_KINDS = ['alist', 'subsonic'] as const
 export type MusicMountKind = (typeof MUSIC_MOUNT_KINDS)[number]
 
 /**
@@ -83,6 +86,23 @@ export interface MusicArtist {
 export interface MusicAlbumRef {
   id: string
   name: string
+}
+
+export interface MusicProviderMeta {
+  mediaMid?: string
+  albumMid?: string
+  albumAudioId?: string
+  hqHash?: string
+  sqHash?: string
+  superHash?: string
+  pay?: number
+  vip?: boolean
+  bvid?: string
+  cid?: string
+  mountId?: string
+  itemId?: string
+  suffix?: string
+  quality?: string
 }
 
 export interface MusicTrack {
@@ -106,6 +126,7 @@ export interface MusicTrack {
   sourceQuality: string
   /** Netease's fee code: 0 free, 1 VIP, 4 paid album, 8 free standard quality. Absent on local tracks. */
   fee?: number
+  providerMeta?: MusicProviderMeta
   gainDb?: number
   peak?: number
   loudnessSource?: 'replaygain' | 'r128'
@@ -294,7 +315,7 @@ export interface MusicMount {
 }
 
 export interface MusicAccount {
-  provider: 'netease'
+  provider: MusicAccountProvider
   accountId: string
   nickname: string
   avatarUrl: string
@@ -333,6 +354,10 @@ export interface MusicPodcastWatch {
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
   downloadQuality: Exclude<MusicQuality, 'original'>
+  /** Per-source playback quality override; missing entries fall back to `quality`. */
+  sourceQuality: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
+  /** Per-source download quality override; missing entries fall back to `downloadQuality`. */
+  downloadQualityBySource: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
   downloadFormat: 'auto' | 'mp3' | 'flac' | 'm4a'
   downloadConcurrency: number
   downloadNameFormat: string
@@ -357,6 +382,8 @@ export interface MusicSettings {
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   quality: 'exhigh',
   downloadQuality: 'exhigh',
+  sourceQuality: {},
+  downloadQualityBySource: {},
   downloadFormat: 'auto',
   downloadConcurrency: 3,
   downloadNameFormat: '{title} - {artist}',

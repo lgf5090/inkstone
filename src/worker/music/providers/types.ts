@@ -147,6 +147,8 @@ export interface MusicStreamSource {
   peak: number
   /** A trial clip: the player must say so instead of presenting it as the full track. */
   freeTrial: boolean
+  /** Extra upstream headers a CDN requires (for example a Referer on a video site). */
+  headers?: Record<string, string>
 }
 
 export interface MusicQrChallenge {

@@ -19,6 +19,7 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
+import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
 import { fetchAlistStream, resolveAlistMount } from '../music/cloud/alist'
@@ -84,9 +85,10 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
   else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {
-    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, userId, {
+    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, playbackUserId, {
       spendBudget: false,
-      cookieCiphertext,
+      ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
+      ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
     })
     const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
       ? {
@@ -95,8 +97,9 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
         }
       : settings
     const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
-    const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
-    response = await serveMusicStream(c.env, track, c.req.raw, provider, settings?.quality, resolver, cacheKey)
+    const quality = settings ? settings.sourceQuality[track.provider] ?? settings.quality : undefined
+    const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${quality ?? ''}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
+    response = await serveMusicStream(c.env, track, c.req.raw, provider, quality, resolver, cacheKey)
   }
   return c.req.query('download') === '1' ? await musicDownloadResponse(response, track) : response
 })

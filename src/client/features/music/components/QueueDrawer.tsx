@@ -11,14 +11,17 @@
  * The current track keeps sounding, its index is recomputed by id, and the snapshot written on
  * `pagehide` persists the new order.
  */
-import type { ReactElement } from 'react'
-import { ChevronDown, ChevronUp, ListMusic, X } from 'lucide-react'
+import { useState, type FormEvent, type ReactElement } from 'react'
+import { ChevronDown, ChevronUp, ListMusic, Save, X } from 'lucide-react'
 import type { MusicTrack } from '@shared/music/model'
 import { Button, IconButton } from '../../../components/primitives'
+import { Input } from '../../../components/form'
 import { Drawer } from '../../../components/overlay'
 import { Z_INDEX } from '../../../lib/z-index'
 import { Empty } from '../../../components/feedback'
 import { navigateToAddress } from '../../../lib/app-history'
+import { useUi } from '../../../store/ui'
+import { musicApi } from '../api'
 import { useMusicPlayer } from '../store/player'
 import { useMusicUi } from '../store/ui'
 import { musicText } from './labels'
@@ -62,11 +65,38 @@ export function QueueDrawer(): ReactElement {
   const queue = useMusicPlayer((state) => state.queue)
   const playTrack = useMusicPlayer((state) => state.playTrack)
   const removeFromQueue = useMusicPlayer((state) => state.removeFromQueue)
+  const [saving, setSaving] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [name, setName] = useState('')
 
   const close = (): void => setQueueOpen(false)
   const discover = (): void => {
     setQueueOpen(false)
     navigateToAddress('/music')
+  }
+  const savePlaylist = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed || saving) return
+    setSaving(true)
+    try {
+      const playlist = await musicApi.createPlaylist(trimmed)
+      const seen = new Set<string>()
+      const unique = queue.tracks.filter((track) => {
+        const key = `${track.provider}:${track.providerId}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      await musicApi.addPlaylistItems(playlist.id, unique)
+      useUi.getState().toast({ title: musicText('music.queue.save_playlist_done'), tone: 'success' })
+      setSaveOpen(false)
+      setName('')
+    } catch {
+      useUi.getState().toast({ title: musicText('music.queue.save_playlist_failed'), tone: 'danger' })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -130,10 +160,43 @@ export function QueueDrawer(): ReactElement {
         />
       )}
       {queue.tracks.length > 0 && (
-        <p className="music-queue__footer">
-          <ListMusic size={13} aria-hidden="true" />
-          <span>{musicText('music.queue.count', { count: queue.tracks.length })}</span>
-        </p>
+        <>
+          {saveOpen && (
+            <form onSubmit={(event) => { void savePlaylist(event) }} className="flex flex-col gap-2 px-3 pb-2">
+              <Input
+                aria-label={musicText('music.queue.save_playlist_placeholder')}
+                placeholder={musicText('music.queue.save_playlist_placeholder')}
+                value={name}
+                maxLength={200}
+                autoFocus
+                onChange={(event) => setName(event.target.value)}
+              />
+              <div className="flex gap-1.5">
+                <Button type="submit" size="sm" variant="primary" disabled={!name.trim() || saving}>
+                  {musicText('music.queue.save_playlist_confirm')}
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setSaveOpen(false)}>
+                  {musicText('music.sleep.cancel')}
+                </Button>
+              </div>
+            </form>
+          )}
+          <div className="music-queue__footer">
+            <p>
+              <ListMusic size={13} aria-hidden="true" />
+              <span>{musicText('music.queue.count', { count: queue.tracks.length })}</span>
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              icon={<Save size={12} />}
+              onClick={() => setSaveOpen((value) => !value)}
+            >
+              {musicText('music.queue.save_playlist')}
+            </Button>
+          </div>
+        </>
       )}
     </Drawer>
   )

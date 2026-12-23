@@ -17,7 +17,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { Download, Languages, Maximize2, Minus, Music2, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react'
+import { Download, Languages, ListMusic, Maximize2, Minus, Music2, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react'
 import {
   findActiveLineIndex,
   isInstrumentalLyrics,
@@ -46,6 +46,7 @@ export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
 import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { LyricSettings } from './LyricSettings'
+import { LyricMatchDialog } from './LyricMatchDialog'
 import { musicText } from './labels'
 
 export const MUSIC_LYRIC_OFFSET_LIMIT_MS = 10_000
@@ -476,6 +477,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const preferences = useMusicSettings((state) => state.local.lyrics)
   const setLyrics = useMusicSettings((state) => state.setLyrics)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [matchDialogOpen, setMatchDialogOpen] = useState(false)
   const [posterBusy, setPosterBusy] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const lyric = useTrackLyrics(resolved)
@@ -598,6 +600,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
         </h2>
         <IconButton
           size="xs"
+          label={musicText('music.lyrics.match.title')}
+          disabled={!resolved}
+          onClick={() => setMatchDialogOpen(true)}
+        >
+          <ListMusic size={14} />
+        </IconButton>
+        <IconButton
+          size="xs"
           label={musicText('music.lyrics.poster')}
           disabled={!resolved || lyric.lines.length === 0 || posterBusy}
           onClick={() => { void exportPoster() }}
@@ -624,6 +634,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
       </header>
 
       {settingsOpen && <LyricSettings className="shrink-0 border-b border-[var(--border-subtle)]" />}
+      {resolved && (
+        <LyricMatchDialog
+          trackId={resolved.id}
+          open={matchDialogOpen}
+          onClose={() => setMatchDialogOpen(false)}
+          onChanged={lyric.retry}
+        />
+      )}
 
       <div
         ref={scrollRef}

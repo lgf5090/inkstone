@@ -119,4 +119,9 @@ export function musicCoverKey(input: { userId: string; trackId: string; extensio
   return `music/covers/${input.userId}/${input.trackId}.${extension}`
 }
 
+export function musicCoverContentKey(input: { userId: string; sha256: string; extension: string }): string {
+  const extension = input.extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg'
+  return `music/covers/${input.userId}/sha256-${input.sha256}.${extension}`
+}
+
 export const MUSIC_APP_PATH = '/music'

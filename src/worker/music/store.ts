@@ -396,6 +396,10 @@ export class MusicStore implements MusicStoreContract {
     return lyricsRepo.clearLyrics(this)
   }
 
+  async deleteLyric(trackKey: string): Promise<boolean> {
+    return lyricsRepo.deleteLyric(this, trackKey)
+  }
+
   // AI lyric cache -----------------------------------------------------------------------------
 
   /**

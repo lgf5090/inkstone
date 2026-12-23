@@ -4,7 +4,7 @@
  * A stored document can be older than the current shape or edited by hand; every field is rebuilt
  * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.
  */
-import { DEFAULT_MUSIC_SETTINGS, type MusicSettings } from '@shared/music/model'
+import { DEFAULT_MUSIC_SETTINGS, MUSIC_PROVIDERS, type MusicProviderId, type MusicQuality, type MusicSettings } from '@shared/music/model'
 import { ApiError } from '../lib/errors'
 
 const URL_MAX = 2_048
@@ -130,12 +130,29 @@ function sourcePriorityOf(value: unknown): Array<'official' | 'custom'> {
   return seen.size ? [...seen] : [...DEFAULT_MUSIC_SETTINGS.sourcePriority]
 }
 
+function sourceQualityOf(
+  value: unknown,
+  label: string,
+): Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>> {
+  if (value === undefined) return {}
+  const input = recordOf(value, label)
+  const output: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>> = {}
+  for (const [key, entry] of Object.entries(input)) {
+    if (!(MUSIC_PROVIDERS as readonly string[]).includes(key)) continue
+    if (typeof entry !== 'string' || !(QUALITIES as readonly string[]).includes(entry)) continue
+    output[key as MusicProviderId] = entry as Exclude<MusicQuality, 'original'>
+  }
+  return output
+}
+
 /** Rebuild a complete settings document from anything that was stored or sent. */
 export function normalizeMusicSettings(value: unknown): MusicSettings {
   const raw = value === undefined || value === null ? {} : recordOf(value, 'Settings')
   return {
     quality: qualityOf(raw.quality, DEFAULT_MUSIC_SETTINGS.quality),
     downloadQuality: qualityOf(raw.downloadQuality, DEFAULT_MUSIC_SETTINGS.downloadQuality),
+    sourceQuality: sourceQualityOf(raw.sourceQuality, 'Source quality'),
+    downloadQualityBySource: sourceQualityOf(raw.downloadQualityBySource, 'Download quality by source'),
     downloadFormat: formatOf(raw.downloadFormat, DEFAULT_MUSIC_SETTINGS.downloadFormat),
     downloadConcurrency: Math.min(5, Math.max(1, Number.isFinite(Number(raw.downloadConcurrency))
       ? Math.trunc(Number(raw.downloadConcurrency))

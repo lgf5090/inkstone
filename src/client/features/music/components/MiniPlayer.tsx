@@ -7,12 +7,13 @@
  * neither gesture swallows the other.
  */
 import type { ReactElement } from 'react'
-import { ChevronUp, Pause, Play, SkipForward } from 'lucide-react'
+import { ChevronUp, Pause, PictureInPicture2, Play, SkipForward } from 'lucide-react'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { IconButton } from '../../../components/primitives'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { Cover } from './Cover'
 import { musicText } from './labels'
+import { openMusicPip, supportsDocumentPip } from '../player/pip'
 
 export interface MiniPlayerProps {
   /** Opens the Now Playing layer; the shell decides which tab it starts on. */
@@ -72,6 +73,15 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps): ReactElement 
       >
         {playing ? <Pause size={16} /> : <Play size={16} />}
       </IconButton>
+      {supportsDocumentPip() && (
+        <IconButton
+          label={musicText('music.miniplayer.pip')}
+          size="lg"
+          onClick={() => { void openMusicPip() }}
+        >
+          <PictureInPicture2 size={16} />
+        </IconButton>
+      )}
       <IconButton
         label={musicText('music.playbar.next')}
         size="lg"

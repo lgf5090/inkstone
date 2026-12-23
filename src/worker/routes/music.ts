@@ -12,6 +12,7 @@
  */
 import { Hono, type Context } from 'hono'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
+import { rankLyricCandidates } from '@shared/music/lyric-match'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
@@ -19,6 +20,16 @@ import { MusicStore } from '../music/store'
 import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
 import { musicProviderFor } from '../music/providers/account'
+import {
+  MusicRecognizeError,
+  isValidRecognizeFingerprint,
+  matchRecognizedSources,
+  recognitionEnabled,
+  recognizeBucketSec,
+  requestNeteaseRecognition,
+  spendRecognitionBudget,
+} from '../music/recognize-afp'
+import { MUSIC_SOURCE_IDS, isMusicSourceId, musicSourceCapabilities, musicSourceEnabled, type MusicSourceId } from '../music/providers/capabilities'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
 import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
@@ -41,25 +52,36 @@ type Ctx = Context<AppBindings>
 export interface MusicProviderRequestOptions {
   /** Login flows must start from an empty jar rather than merging the account already stored. */
   anonymous?: boolean
+  source?: MusicSourceId
 }
 
 const LYRIC_MATCH_SEARCH_LIMIT = 20
+const MANUAL_LYRIC_MAX_BYTES = 256 * 1024
 
-/** Fold compatibility width, case and whitespace without discarding meaningful punctuation. */
-function normalizeLyricMatchText(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
+async function resolveLyricTrack(c: Ctx, trackId: string): Promise<{
+  store: MusicStore
+  trackStore: MusicStore
+  track: MusicTrack
+}> {
+  if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
+  if (!access) throw ApiError.notFound('That track does not exist')
+  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  return { store, trackStore, track }
 }
 
-function lyricMatchArtists(track: MusicTrack): Set<string> {
-  return new Set(track.artists.map((artist) => normalizeLyricMatchText(artist.name)).filter(Boolean))
-}
-
-function sameLyricMatchArtists(track: MusicTrack, candidate: MusicTrack): boolean {
-  const local = lyricMatchArtists(track)
-  const online = lyricMatchArtists(candidate)
-  return local.size > 0
-    && local.size === online.size
-    && [...local].every((artist) => online.has(artist))
+async function jsonBodyOf(c: Ctx): Promise<Record<string, unknown>> {
+  try {
+    const value = await c.req.json<unknown>()
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object')
+    return value as Record<string, unknown>
+  } catch {
+    throw ApiError.badRequest('The request body must be a JSON object')
+  }
 }
 
 /** What a child router may use from this module without importing it at runtime. */
@@ -94,6 +116,9 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
   if (error.code === 'not_found' || error.status === 404) {
     return ApiError.notFound(message)
   }
+  if (error.code === 'unsupported') return new ApiError(409, 'music_source_unsupported', message)
+  if (error.code === 'source_disabled') return new ApiError(403, 'music_source_disabled', message)
+  if (error.code === 'mount_required') return new ApiError(409, 'music_mount_required', message)
   if (error.code === 'server_misconfigured') {
     return new ApiError(500, 'internal', 'The music provider is not configured correctly')
   }
@@ -113,7 +138,13 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
  * with whatever session was stored before.
  */
 async function providerFor(c: Ctx, options: MusicProviderRequestOptions = {}): Promise<MusicProvider> {
-  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous })
+  const rawSource = c.req.query('source')
+  let source: MusicSourceId | undefined = options.source
+  if (rawSource && !isMusicSourceId(rawSource)) {
+    throw ApiError.badRequest('The music source is not supported')
+  }
+  if (rawSource) source = rawSource as MusicSourceId
+  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous, ...(source ? { source } : {}) })
 }
 
 export const musicRoutes = new Hono<AppBindings>()
@@ -158,15 +189,12 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
-  // Only the Netease provider has an automatic lyric endpoint. Uploads and cloud references can
-  // still use the explicit exact-match action below; asking Netease with their local id would be a
-  // different song.
-  if (track.provider !== 'netease') {
+  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
   }
 
   try {
-    const provider = await providerFor(c)
+    const provider = await providerFor(c, { source: track.provider as MusicSourceId })
     const payload = await provider.lyrics(track.providerId)
     if (!payload.lyric) throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
     const settings = await store.getSettings()
@@ -192,65 +220,69 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
  * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics
  * never unlocks audio, downloads or any paid provider capability.
  */
-musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
+musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
-  if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
-  const store = new MusicStore(c.env.DB, c.get('userId'))
-  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
-  const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
-  if (!access) throw ApiError.notFound('That track does not exist')
-  const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
-  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
-  if (!track) throw ApiError.notFound('That track does not exist')
-  if (track.provider === 'netease' || track.kind !== 'song') {
-    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
+  const { track } = await resolveLyricTrack(c, trackId)
+  if (track.kind !== 'song') {
+    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only songs can match online lyrics')
   }
-
-  const title = normalizeLyricMatchText(track.title)
-  const artists = lyricMatchArtists(track)
-  if (!title || artists.size === 0) {
-    throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
-  }
-
+  const manualQuery = (c.req.query('q') ?? '').trim()
+  const keywords = (manualQuery || [track.title, ...track.artists.map((artist) => artist.name)].join(' ')).trim()
+  if (!keywords) throw ApiError.badRequest('A lyric search query is required')
+  const parsedLimit = Number(c.req.query('limit') ?? 10)
+  const limit = Number.isFinite(parsedLimit) ? Math.min(20, Math.max(1, Math.trunc(parsedLimit))) : 10
   try {
-    const provider = await providerFor(c)
-    const keywords = [track.title, ...track.artists.map((artist) => artist.name)].join(' ').trim()
-    const result = await provider.search({
-      type: 'song',
-      keywords,
-      limit: LYRIC_MATCH_SEARCH_LIMIT,
-      offset: 0,
-    })
-    const candidate = result.tracks.find((item) => item.kind === 'song'
-      && item.providerId !== ''
-      && normalizeLyricMatchText(item.title) === title
-      && sameLyricMatchArtists(track, item))
-    if (!candidate) {
-      throw new ApiError(404, 'music_lyric_match_not_found', 'No exact title and artist match is available for this track')
+    const sources = MUSIC_SOURCE_IDS.filter((source) => (
+      musicSourceEnabled(c.env, source)
+      && musicSourceCapabilities(source).search
+      && musicSourceCapabilities(source).lyrics
+    ))
+    const settled = await Promise.allSettled(sources.map(async (source) => {
+      const provider = await musicProviderFor(c.env, c.get('userId'), { source })
+      return await provider.search({
+        type: 'song',
+        keywords,
+        limit: LYRIC_MATCH_SEARCH_LIMIT,
+        offset: 0,
+      })
+    }))
+    const tracks = settled.flatMap((entry) => entry.status === 'fulfilled' ? entry.value.tracks : [])
+    if (tracks.length === 0 && settled.every((entry) => entry.status === 'rejected')) {
+      throw settled[0]?.status === 'rejected' ? settled[0].reason : new Error('No lyric source is available')
     }
+    return c.json({ items: rankLyricCandidates(track, tracks).slice(0, limit) })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw musicProviderErrorToApiError(error)
+  }
+})
 
-    const payload = await provider.lyrics(candidate.providerId)
+musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  const { store, track } = await resolveLyricTrack(c, trackId)
+  const body = await jsonBodyOf(c)
+  const providerId = typeof body.providerId === 'string' ? body.providerId.trim() : ''
+  const providerName = typeof body.provider === 'string' ? body.provider.trim() : ''
+  if (!providerId || providerId.length > 128) throw ApiError.badRequest('A provider lyric id is required')
+  try {
+    if (providerName && !isMusicSourceId(providerName)) {
+      throw new ApiError(409, 'music_lyric_match_unsupported', 'That lyrics source is not available')
+    }
+    const provider = await providerFor(c, {
+      ...(providerName ? { source: providerName as MusicSourceId } : {}),
+    })
+    const payload = await provider.lyrics(providerId)
     const lyric = payload.lyric
     if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) {
       throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for the matched track')
     }
-    const settings = await store.getSettings()
-    const saved = settings?.cacheLyrics === false
-      ? {
-          trackKey: musicTrackKey(track.provider, track.providerId),
-          source: lyric.source,
-          lrc: lyric.lrc,
-          tlyric: lyric.tlyric,
-          yrc: lyric.yrc,
-          fetchedAt: Date.now(),
-        }
-      : await store.saveLyric({
-          trackKey: musicTrackKey(track.provider, track.providerId),
-          source: lyric.source,
-          lrc: lyric.lrc,
-          tlyric: lyric.tlyric,
-          yrc: lyric.yrc,
-        })
+    const saved = await store.saveLyric({
+      trackKey: musicTrackKey(track.provider, track.providerId),
+      source: lyric.source || provider.id,
+      lrc: lyric.lrc,
+      tlyric: lyric.tlyric,
+      yrc: lyric.yrc,
+    })
     return c.json({
       lrc: saved.lrc,
       tlyric: saved.tlyric,
@@ -264,6 +296,38 @@ musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
   }
 })
 
+musicRoutes.put('/library/lyrics/:trackId/manual', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  const { store, track } = await resolveLyricTrack(c, trackId)
+  const body = await jsonBodyOf(c)
+  const content = typeof body.content === 'string' ? body.content.replace(/^\uFEFF/, '').trim() : ''
+  if (!content) throw ApiError.badRequest('Lyric content is required')
+  if (new TextEncoder().encode(content).byteLength > MANUAL_LYRIC_MAX_BYTES) {
+    throw ApiError.tooLarge('Lyrics exceed the 256 KB limit')
+  }
+  const saved = await store.saveLyric({
+    trackKey: musicTrackKey(track.provider, track.providerId),
+    source: 'manual',
+    lrc: content,
+    tlyric: '',
+    yrc: '',
+  })
+  return c.json({
+    lrc: saved.lrc,
+    tlyric: saved.tlyric,
+    yrc: saved.yrc,
+    source: saved.source,
+    fetchedAt: saved.fetchedAt,
+  })
+})
+
+musicRoutes.delete('/library/lyrics/:trackId', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  const { store, track } = await resolveLyricTrack(c, trackId)
+  const cleared = await store.deleteLyric(musicTrackKey(track.provider, track.providerId))
+  return c.json({ cleared })
+})
+
 const deps: MusicRouteDeps = {
   provider: providerFor,
   translate: musicProviderErrorToApiError,
@@ -272,6 +336,65 @@ const deps: MusicRouteDeps = {
 // Each child router carries a `use('*')` guard. Mounted at `/`, any one of them would answer a path
 // it does not own with its own 404 before the next router saw the request, so every router gets a
 // prefix and discovery is the only app left at the root, registered last.
+musicRoutes.get('/providers', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const mounts = (await store.listMounts()).filter((mount) => mount.kind === 'subsonic' && mount.status === 'active')
+  const items = await Promise.all(MUSIC_SOURCE_IDS.map(async (id) => {
+    const account = id === 'subsonic' ? null : await store.getAccount(id)
+    return {
+      id,
+      enabled: musicSourceEnabled(c.env, id),
+      capabilities: musicSourceCapabilities(id),
+      connected: id === 'subsonic' ? mounts.length > 0 : Boolean(account),
+    }
+  }))
+  return c.json({ items })
+})
+
+const RECOGNIZE_BODY_MAX_BYTES = 256 * 1024
+
+musicRoutes.post('/recognize', async (c) => {
+  if (!recognitionEnabled(c.env)) {
+    throw new ApiError(403, 'music_recognition_disabled', 'Recognition is disabled on this deployment')
+  }
+  const userId = c.get('userId')
+  spendRecognitionBudget(userId)
+  const text = await c.req.text()
+  if (text.length > RECOGNIZE_BODY_MAX_BYTES) {
+    throw ApiError.tooLarge('The recognition payload is too large')
+  }
+  let body: Record<string, unknown>
+  try {
+    const value = JSON.parse(text) as unknown
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not object')
+    body = value as Record<string, unknown>
+  } catch {
+    throw new ApiError(400, 'music_recognition_invalid', 'The recognition request is invalid')
+  }
+  const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint.trim() : ''
+  const durationMs = typeof body.durationMs === 'number' ? body.durationMs : Number.NaN
+  const bucketSec = recognizeBucketSec(durationMs)
+  if (!isValidRecognizeFingerprint(fingerprint) || bucketSec === null) {
+    throw new ApiError(400, 'music_recognition_invalid', 'The audio fingerprint is invalid')
+  }
+  try {
+    const hit = await requestNeteaseRecognition(fingerprint, bucketSec)
+    if (!hit) return c.json({ matched: false, best: null, candidates: [], durationMs: 0 })
+    let candidates: Awaited<ReturnType<typeof matchRecognizedSources>> = []
+    try {
+      candidates = await matchRecognizedSources(c.env, userId, hit.meta, hit.directId)
+    } catch (error) {
+      if (!(error instanceof MusicRecognizeError) || error.code !== 'no_source') throw error
+    }
+    return c.json({ matched: true, best: hit.meta, candidates, durationMs: hit.durationMs })
+  } catch (error) {
+    if (error instanceof MusicRecognizeError && error.code === 'no_source') {
+      return c.json({ matched: false, best: null, candidates: [], durationMs: 0 })
+    }
+    throw new ApiError(502, 'music_recognition_unavailable', 'Music recognition is temporarily unavailable')
+  }
+})
+
 musicRoutes.route('/library', musicLibraryRoutes)
 musicRoutes.route('/library', musicFavoritesRoutes)
 musicRoutes.route('/library', musicHistoryRoutes)

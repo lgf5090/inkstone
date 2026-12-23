@@ -16,7 +16,7 @@ import {
   type DragEvent,
   type ReactElement,
 } from 'react'
-import { FileAudio, Pencil, Play, RotateCcw, Upload, X } from 'lucide-react'
+import { FileAudio, FolderOpen, Pencil, Play, RotateCcw, Upload, X } from 'lucide-react'
 import {
   MUSIC_ALL_FORMATS,
   MUSIC_FORMAT_EXTENSIONS,
@@ -31,6 +31,7 @@ import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
+import { loadFolderScanIndex, saveFolderScanIndex, scanFolderFiles } from '../player/folder-scan'
 import { useMusicPlayer } from '../store/player'
 import {
   UPLOAD_COVER_ACCEPT,
@@ -72,6 +73,7 @@ export function UploadsPage(): ReactElement {
   const headingId = useId()
   const constraintsId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const folderInputRef = useRef<HTMLInputElement>(null)
   const items = useMusicUploads((state) => state.items)
   const bulkRunning = useMusicUploads((state) => state.bulkRunning)
   const completedRevision = useMusicUploads((state) => state.completedRevision)
@@ -110,6 +112,20 @@ export function UploadsPage(): ReactElement {
     const files = event.target.files
     if (files) void addFiles(files, serverUploads)
     // The same file may be chosen again after it was removed from the queue.
+    event.target.value = ''
+  }
+
+  const onFolderChosen = (event: ChangeEvent<HTMLInputElement>): void => {
+    const files = event.target.files
+    if (files && files.length > 0) {
+      const result = scanFolderFiles(Array.from(files), loadFolderScanIndex())
+      saveFolderScanIndex(result.index)
+      if (result.changed.length > 0) void addFiles(result.changed, serverUploads)
+      useUi.getState().toast({
+        title: musicText('music.upload.folder_summary', { added: result.changed.length, skipped: result.skipped }),
+        tone: result.changed.length > 0 ? 'success' : 'default',
+      })
+    }
     event.target.value = ''
   }
 
@@ -182,12 +198,32 @@ export function UploadsPage(): ReactElement {
             quota: formatBytes(MUSIC_LIMITS.quotaBytes),
           })}
         </p>
-        <Button
-          variant="secondary"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {musicText('music.upload.choose')}
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-[var(--sp-2)]">
+          <Button
+            variant="secondary"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {musicText('music.upload.choose')}
+          </Button>
+          <Button
+            variant="secondary"
+            icon={<FolderOpen size={14} />}
+            onClick={() => folderInputRef.current?.click()}
+          >
+            {musicText('music.upload.choose_folder')}
+          </Button>
+        </div>
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          onChange={onFolderChosen}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+        />
         <input
           ref={fileInputRef}
           type="file"

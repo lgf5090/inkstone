@@ -618,7 +618,7 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
   },
   {
-version: 610,
+    version: 610,
     statements: DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   },
   {
@@ -681,5 +681,15 @@ version: 610,
     version: 619,
     skipIfColumnExists: { table: 'development_database_query_history', column: 'bytes' },
     statements: [`ALTER TABLE development_database_query_history ADD COLUMN bytes INTEGER`],
+  },
+  {
+    version: 620,
+    skipIfColumnExists: { table: 'music_track', column: 'fee' },
+    statements: [`ALTER TABLE music_track ADD COLUMN fee INTEGER`],
+  },
+  {
+    version: 621,
+    skipIfColumnExists: { table: 'music_track', column: 'provider_meta' },
+    statements: [`ALTER TABLE music_track ADD COLUMN provider_meta TEXT NOT NULL DEFAULT '{}'`],
   },
 ]

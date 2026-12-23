@@ -15,20 +15,10 @@ import { useMusicLibrary } from './store/library'
 import { selectCurrentTrack, useMusicPlayer } from './store/player'
 import { useMusicUi } from './store/ui'
 import { musicText } from './components/labels'
+import { MUSIC_SHORTCUT_DEFAULTS, loadMusicShortcutBindings } from './player/shortcut-bindings'
 
-export const MUSIC_SHORTCUTS = {
-  playPause: 'k',
-  previous: 'shift+arrowleft',
-  next: 'shift+arrowright',
-  volumeUp: 'shift+arrowup',
-  volumeDown: 'shift+arrowdown',
-  seekBack: 'alt+arrowleft',
-  seekForward: 'alt+arrowright',
-  mute: 'm',
-  favorite: 'f',
-  lyrics: 'l',
-  queue: 'q',
-} as const
+export const MUSIC_SHORTCUTS = MUSIC_SHORTCUT_DEFAULTS
+export const MUSIC_SHORTCUTS_CHANGED_EVENT = 'inkstone:music-shortcuts-changed'
 
 export const MUSIC_VOLUME_STEP = 0.05
 export const MUSIC_SEEK_STEP_MS = 5_000
@@ -39,10 +29,11 @@ function hasTrack(): boolean {
 
 export function musicHotkeys(): Hotkey[] {
   const group = (): string => musicText('music.shortcuts.group')
+  const bindings = loadMusicShortcutBindings()
   return [
     {
       id: 'music-play-pause',
-      combo: MUSIC_SHORTCUTS.playPause,
+      combo: bindings.playPause,
       description: () => musicText('music.playbar.play'),
       group,
       allowInOverlay: true,
@@ -51,7 +42,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-previous',
-      combo: MUSIC_SHORTCUTS.previous,
+      combo: bindings.previous,
       description: () => musicText('music.playbar.previous'),
       group,
       allowInOverlay: true,
@@ -60,7 +51,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-next',
-      combo: MUSIC_SHORTCUTS.next,
+      combo: bindings.next,
       description: () => musicText('music.playbar.next'),
       group,
       allowInOverlay: true,
@@ -69,7 +60,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-volume-up',
-      combo: MUSIC_SHORTCUTS.volumeUp,
+      combo: bindings.volumeUp,
       description: () => musicText('music.shortcuts.volume_up'),
       group,
       allowInOverlay: true,
@@ -80,7 +71,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-volume-down',
-      combo: MUSIC_SHORTCUTS.volumeDown,
+      combo: bindings.volumeDown,
       description: () => musicText('music.shortcuts.volume_down'),
       group,
       allowInOverlay: true,
@@ -91,7 +82,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-seek-back',
-      combo: MUSIC_SHORTCUTS.seekBack,
+      combo: bindings.seekBack,
       description: () => musicText('music.shortcuts.seek_back'),
       group,
       allowInOverlay: true,
@@ -100,7 +91,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-seek-forward',
-      combo: MUSIC_SHORTCUTS.seekForward,
+      combo: bindings.seekForward,
       description: () => musicText('music.shortcuts.seek_forward'),
       group,
       allowInOverlay: true,
@@ -109,7 +100,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-mute',
-      combo: MUSIC_SHORTCUTS.mute,
+      combo: bindings.mute,
       description: () => musicText('music.shortcuts.mute'),
       group,
       allowInOverlay: true,
@@ -118,7 +109,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-favorite',
-      combo: MUSIC_SHORTCUTS.favorite,
+      combo: bindings.favorite,
       description: () => musicText('music.song.favorite'),
       group,
       allowInOverlay: true,
@@ -130,7 +121,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-lyrics',
-      combo: MUSIC_SHORTCUTS.lyrics,
+      combo: bindings.lyrics,
       description: () => musicText('music.playbar.lyrics'),
       group,
       allowInOverlay: true,
@@ -139,7 +130,7 @@ export function musicHotkeys(): Hotkey[] {
     },
     {
       id: 'music-queue',
-      combo: MUSIC_SHORTCUTS.queue,
+      combo: bindings.queue,
       description: () => musicText('music.playbar.queue'),
       group,
       allowInOverlay: true,
@@ -155,5 +146,16 @@ export function registerMusicShortcuts(): () => void {
 
 /** Mount-time registration for the music container. */
 export function useMusicShortcuts(): void {
-  useEffect(() => registerMusicShortcuts(), [])
+  useEffect(() => {
+    let dispose = registerMusicShortcuts()
+    const refresh = (): void => {
+      dispose()
+      dispose = registerMusicShortcuts()
+    }
+    window.addEventListener(MUSIC_SHORTCUTS_CHANGED_EVENT, refresh)
+    return () => {
+      window.removeEventListener(MUSIC_SHORTCUTS_CHANGED_EVENT, refresh)
+      dispose()
+    }
+  }, [])
 }

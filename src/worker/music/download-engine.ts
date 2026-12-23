@@ -86,7 +86,8 @@ export type MusicSliceOutcome = 'idle' | 'progress' | 'completed' | 'failed' | '
 export interface MusicSliceInput {
   env: Env
   userId: string
-  provider: MusicProvider
+  provider?: MusicProvider
+  resolveProvider?: (track: MusicTrack) => Promise<MusicProvider>
   downloads: MusicDownloadStore
   musicStore: MusicStore
   /** The task to continue, or null to take the next queued one. */
@@ -125,6 +126,11 @@ export async function runMusicDownloadSlice(input: MusicSliceInput): Promise<Mus
   const { env, userId, provider, downloads, musicStore } = input
   const bucket = requireMusicBucket(env)
   let cursor = input.cursor
+  const providerForTrack = async (track: MusicTrack): Promise<MusicProvider> => {
+    if (input.resolveProvider) return await input.resolveProvider(track)
+    if (!provider) throw new DownloadFailure('This track has no downloadable source', false)
+    return provider
+  }
 
   if (cursor) {
     const continued = await continueCursor(downloads, bucket, cursor)
@@ -136,7 +142,8 @@ export async function runMusicDownloadSlice(input: MusicSliceInput): Promise<Mus
       const track = await musicStore.getTrack(row.trackId)
       if (!track) throw new DownloadFailure('The track is no longer in the library', false)
       const resolver = createMusicSourceResolver(track, input.settings ?? null)
-      cursor = await beginCursor(env, userId, provider, musicStore, track, row, resolver)
+      const trackProvider = await providerForTrack(track)
+      cursor = await beginCursor(env, userId, trackProvider, musicStore, track, row, resolver)
     } catch (error) {
       const message = describeFailure(error, row.id)
       await downloads.failAttempt(row.id, message, isRetryable(error))
@@ -154,7 +161,8 @@ export async function runMusicDownloadSlice(input: MusicSliceInput): Promise<Mus
   const resolver = createMusicSourceResolver(track, input.settings ?? null)
 
   try {
-    return await advanceSlice(env, downloads, musicStore, provider, track, cursor, resolver)
+    const trackProvider = await providerForTrack(track)
+    return await advanceSlice(env, downloads, musicStore, trackProvider, track, cursor, resolver)
   } catch (error) {
     await abortMultipart(bucket, cursor)
     const message = describeFailure(error, cursor.downloadId)

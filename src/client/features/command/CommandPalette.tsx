@@ -1,8 +1,12 @@
 import { appCommands } from './registry';
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, FileText, FolderPlus, Hash, Plus, Search, X } from 'lucide-react';
+import { Clock, FileText, FolderPlus, Hash, Music2, Plus, Search, X } from 'lucide-react';
 import type { NoteSummary, SearchHit } from '@shared/types';
+import type { MusicTrack } from '@shared/music/model';
+import { musicApi } from '../music/api';
+import { playTracks } from '../music/pages/parts/playback';
+import { navigateToPath } from '../../lib/app-history';
 import { truncateText } from '@shared/text-utils';
 import { DEBOUNCE } from '@shared/constants';
 import { api } from '../../lib/api';
@@ -22,7 +26,7 @@ import { usePinyinVersion } from '../../lib/pinyin'
 
 interface Item {
     id: string;
-    kind: 'command' | 'note' | 'tag' | 'folder';
+    kind: 'command' | 'note' | 'tag' | 'folder' | 'music';
     label: string;
     detail?: string;
     icon: React.ReactNode;
@@ -52,6 +56,11 @@ export function CommandPalette({ onClose, initialQuery = '' }: {
         query: string;
         results: SearchHit[];
     }>({ query: '', results: [] });
+    const [music, setMusic] = useState<{
+        query: string;
+        local: MusicTrack[];
+        online: MusicTrack[];
+    }>({ query: '', local: [], online: [] });
     const panelRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
@@ -86,7 +95,7 @@ export function CommandPalette({ onClose, initialQuery = '' }: {
 
     useEffect(() => {
         const text = debounced.trim();
-        if (text.length < 2 || text.startsWith('>')) {
+        if (text.length < 2 || text.startsWith('>') || text.startsWith('music:')) {
             setRemote({ query: text, results: [] });
             return;
         }
@@ -99,6 +108,49 @@ export function CommandPalette({ onClose, initialQuery = '' }: {
             .catch((err) => {
             if ((err as Error)?.name !== 'AbortError')
                 setRemote({ query: text, results: [] });
+        });
+        return () => controller.abort();
+    }, [debounced]);
+    const musicLocalLoaded = useRef(false);
+    useEffect(() => {
+        if (!deferredQuery.trim().startsWith('music:') || musicLocalLoaded.current)
+            return;
+        let cancelled = false;
+        musicLocalLoaded.current = true;
+        musicApi
+            .tracks('upload', 1, 500)
+            .then((res) => {
+            if (!cancelled)
+                setMusic((current) => ({ ...current, local: res.items }));
+        })
+            .catch(() => {
+            musicLocalLoaded.current = false;
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [deferredQuery]);
+    useEffect(() => {
+        const text = debounced.trim();
+        if (!text.startsWith('music:')) {
+            setMusic((current) => (current.query || current.online.length ? { ...current, query: '', online: [] } : current));
+            return;
+        }
+        const term = text.slice('music:'.length).trim();
+        if (term.length < 2) {
+            setMusic((current) => ({ ...current, query: text, online: [] }));
+            return;
+        }
+        const controller = new AbortController();
+        musicApi
+            .search('song', term, 1, 8, controller.signal)
+            .then((res) => {
+            if (!controller.signal.aborted)
+                setMusic((current) => ({ ...current, query: text, online: res.tracks }));
+        })
+            .catch((err) => {
+            if ((err as Error)?.name !== 'AbortError' && !controller.signal.aborted)
+                setMusic((current) => ({ ...current, query: text, online: [] }));
         });
         return () => controller.abort();
     }, [debounced]);
@@ -136,6 +188,41 @@ export function CommandPalette({ onClose, initialQuery = '' }: {
             return term
                 ? fuzzyFilter(commands, term, (item) => item.label, 40).map<Item>(({ item, match }) => ({ ...item, score: match.score, match }))
                 : commands.map<Item>((item) => ({ ...item, score: 0 }));
+        }
+        if (text.startsWith('music:')) {
+            const term = text.slice('music:'.length).trim();
+            const localHits = term
+                ? fuzzyFilter(music.local, term, (track) => `${track.title} ${track.artists.map((artist) => artist.name).join(' ')}`, 8)
+                : music.local.slice(0, 8).map((item) => ({ item, match: undefined }));
+            const localItems = localHits.map<Item>(({ item: track, match }) => ({
+                id: `music-local-${track.id}`,
+                kind: 'music',
+                label: track.title,
+                detail: track.artists.map((artist) => artist.name).join(' / '),
+                icon: <Music2 size={14}/>,
+                group: t('music.quicksearch.local'),
+                score: match ? match.score + 20 : 0,
+                match,
+                run: () => {
+                    navigateToPath('/music');
+                    playTracks([track], track);
+                },
+            }));
+            const online = music.query === text ? music.online : [];
+            const onlineItems = online.map<Item>((track, index) => ({
+                id: `music-online-${track.provider}-${track.id}`,
+                kind: 'music',
+                label: track.title,
+                detail: track.artists.map((artist) => artist.name).join(' / '),
+                icon: <Music2 size={14}/>,
+                group: t('music.quicksearch.online'),
+                score: online.length - index,
+                run: () => {
+                    navigateToPath('/music');
+                    playTracks(online, track);
+                },
+            }));
+            return [...localItems, ...onlineItems];
         }
         const remoteResults = remote.query === text ? remote.results : [];
         if (!text) {

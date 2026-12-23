@@ -7,9 +7,11 @@
  */
 import type { MusicTrack } from '@shared/music/model'
 import { useMusicPlayer } from '../../store/player'
+import { setQueueContinuation, type QueueContinuation } from '../../player/queue-continuation'
 
-export function playTracks(queue: readonly MusicTrack[], track?: MusicTrack): void {
+export function playTracks(queue: readonly MusicTrack[], track?: MusicTrack, continuation?: QueueContinuation): void {
   const selected = track ?? queue[0]
   if (!selected) return
+  setQueueContinuation(continuation ?? null)
   void useMusicPlayer.getState().playTrack(selected, { queue })
 }

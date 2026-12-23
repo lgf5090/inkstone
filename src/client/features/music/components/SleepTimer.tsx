@@ -30,6 +30,7 @@ export interface MusicSleepTimerState {
   /** Epoch milliseconds, or null when no deadline is set. */
   endsAt: number | null
   untilQueueEnd: boolean
+  untilCurrentTrack: boolean
 }
 
 export function sleepTimerRemainingMs(state: MusicSleepTimerState, now: number): number | null {
@@ -38,7 +39,7 @@ export function sleepTimerRemainingMs(state: MusicSleepTimerState, now: number):
 }
 
 class MusicSleepTimer {
-  private state: MusicSleepTimerState = { endsAt: null, untilQueueEnd: false }
+  private state: MusicSleepTimerState = { endsAt: null, untilQueueEnd: false, untilCurrentTrack: false }
   private listeners = new Set<() => void>()
   private deadlineTimer: number | null = null
   private queuePoll: number | null = null
@@ -60,7 +61,7 @@ class MusicSleepTimer {
     if (!Number.isFinite(minutes) || minutes < MUSIC_SLEEP_MIN_MINUTES || minutes > MUSIC_SLEEP_MAX_MINUTES) return
     this.clearTimers(true)
     const endsAt = Date.now() + Math.round(minutes * 60_000)
-    this.publish({ endsAt, untilQueueEnd: false })
+    this.publish({ endsAt, untilQueueEnd: false, untilCurrentTrack: false })
     this.deadlineTimer = window.setTimeout(() => this.finish(), Math.max(0, endsAt - Date.now()))
   }
 
@@ -69,16 +70,31 @@ class MusicSleepTimer {
     if (typeof window === 'undefined') return
     if (!selectCurrentTrack(useMusicPlayer.getState())) return
     this.clearTimers(true)
-    this.publish({ endsAt: null, untilQueueEnd: true })
+    this.publish({ endsAt: null, untilQueueEnd: true, untilCurrentTrack: false })
     this.queuePoll = window.setInterval(() => {
       const player = useMusicPlayer.getState()
       if (!selectCurrentTrack(player) || player.status === 'ended' || player.status === 'idle') this.finish()
     }, END_OF_QUEUE_POLL_MS)
   }
 
+  /** Pause when the current track ends or another track takes its place. */
+  startUntilCurrentTrack(): void {
+    if (typeof window === 'undefined') return
+    const current = selectCurrentTrack(useMusicPlayer.getState())
+    if (!current) return
+    const trackId = current.id
+    this.clearTimers(true)
+    this.publish({ endsAt: null, untilQueueEnd: false, untilCurrentTrack: true })
+    this.queuePoll = window.setInterval(() => {
+      const player = useMusicPlayer.getState()
+      const playing = selectCurrentTrack(player)
+      if (!playing || playing.id !== trackId || player.status === 'ended' || player.status === 'idle') this.finish()
+    }, END_OF_QUEUE_POLL_MS)
+  }
+
   cancel(): void {
     this.clearTimers(true)
-    this.publish({ endsAt: null, untilQueueEnd: false })
+    this.publish({ endsAt: null, untilQueueEnd: false, untilCurrentTrack: false })
   }
 
   private publish(next: MusicSleepTimerState): void {
@@ -107,7 +123,7 @@ class MusicSleepTimer {
     const player = useMusicPlayer.getState()
     const status = player.status
     this.clearTimers(false)
-    this.publish({ endsAt: null, untilQueueEnd: false })
+    this.publish({ endsAt: null, untilQueueEnd: false, untilCurrentTrack: false })
     if (status !== 'playing' && status !== 'loading') return
 
     const restore = { volume: player.volume, muted: player.muted }
@@ -204,6 +220,17 @@ export function SleepTimer({ className }: SleepTimerProps): ReactElement {
         </div>
       )}
 
+      {state.untilCurrentTrack && (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-[var(--r-md)] bg-[var(--bg-inset)] px-3 py-2">
+          <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            {musicText('music.sleep.end_of_track_active')}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => musicSleepTimer.cancel()}>
+            {musicText('music.sleep.cancel')}
+          </Button>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-1.5">
         {MUSIC_SLEEP_PRESETS_MINUTES.map((value) => (
           <Button key={value} size="sm" variant="secondary" onClick={() => musicSleepTimer.start(value)}>
@@ -258,6 +285,16 @@ export function SleepTimer({ className }: SleepTimerProps): ReactElement {
         onClick={() => musicSleepTimer.startUntilQueueEnd()}
       >
         {musicText('music.sleep.end_of_list')}
+      </Button>
+
+      <Button
+        size="sm"
+        variant={state.untilCurrentTrack ? 'primary' : 'secondary'}
+        icon={<Timer size={14} />}
+        disabled={!current}
+        onClick={() => musicSleepTimer.startUntilCurrentTrack()}
+      >
+        {musicText('music.sleep.end_of_track')}
       </Button>
     </section>
   )

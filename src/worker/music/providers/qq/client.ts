@@ -1,0 +1,172 @@
+/**
+ * QQ Music source backed by the public web endpoints.
+ *
+ * Search and lyrics use the public catalogue; playback asks for a vkey and falls back through the
+ * standard, high and lossless filenames without attempting to bypass paid entitlements.
+ */
+import { providerJson, providerText } from '../http'
+import { artistNames, partialMeta, searchResult, sourceTrack, unsupportedProvider } from '../adapter'
+import type { MusicProvider, MusicStreamSource } from '../types'
+import type { MusicSearchResult, MusicSearchSuggestion } from '../../../../shared/music/api'
+import { decodeQrcContent } from '../../../../shared/music/lyric-decode'
+import { sanitizeMusicProviderMeta } from '../../../../shared/music/provider-meta'
+import type { MusicTrack } from '../../../../shared/music/model'
+import { MusicProviderError } from '../types'
+
+const QQ_HEADERS = { Referer: 'https://y.qq.com/', Origin: 'https://y.qq.com' }
+const QQ_QUALITY_FILES: Record<string, string> = {
+  standard: 'M500',
+  higher: 'M500',
+  exhigh: 'M800',
+  lossless: 'F000',
+  hires: 'F000',
+  jyeffect: 'M800',
+  sky: 'M800',
+  jymaster: 'F000',
+}
+
+interface QqSong {
+  songmid?: string
+  songname?: string
+  singername?: string
+  albumname?: string
+  albummid?: string
+  interval?: number
+  media_mid?: string
+  pay?: { pay_play?: number; payplay?: number }
+}
+
+function normalizeQqSong(song: QqSong): MusicTrack | null {
+  const providerId = song.songmid?.trim()
+  if (!providerId) return null
+  const pay = Number(song.pay?.pay_play ?? song.pay?.payplay ?? 0)
+  const fee = pay === 1 ? 1 : pay === 0 ? 0 : undefined
+  return sourceTrack('qq', {
+    providerId,
+    title: song.songname?.trim() || providerId,
+    artists: artistNames(song.singername ?? ''),
+    album: song.albumname?.trim() ?? '',
+    albumId: song.albummid?.trim() ?? '',
+    coverUrl: song.albummid ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${song.albummid}.jpg` : '',
+    durationMs: Math.max(0, Number(song.interval ?? 0)) * 1000,
+    format: 'mp3',
+    ...(fee === undefined ? {} : { fee }),
+    providerMeta: partialMeta(sanitizeMusicProviderMeta({
+      mediaMid: song.media_mid || providerId,
+      albumMid: song.albummid,
+      pay,
+      vip: pay === 1,
+    }) ?? {}),
+  })
+}
+
+export async function fetchQqSearch(type: string, keywords: string, limit: number, offset: number, headers: Record<string, string> = QQ_HEADERS): Promise<MusicSearchResult> {
+  if (type !== 'song') return searchResult(type as MusicSearchResult['type'])
+  const page = Math.floor(offset / Math.max(1, limit)) + 1
+  const url = `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(keywords)}&format=json&p=${page}&n=${Math.min(limit, 50)}&cr=1&new_json=1`
+  const body = await providerJson<{ data?: { song?: { list?: QqSong[]; totalnum?: number } } }>(url, { headers })
+  const list = body.data?.song?.list ?? []
+  const tracks = list.flatMap((song) => {
+    const track = normalizeQqSong(song)
+    return track ? [track] : []
+  })
+  return searchResult('song', tracks, Number(body.data?.song?.totalnum ?? tracks.length))
+}
+
+async function qqStream(providerId: string, quality: string, headers: Record<string, string> = QQ_HEADERS): Promise<MusicStreamSource> {
+  const filenamePrefix = QQ_QUALITY_FILES[quality] ?? 'M500'
+  const levels = [...new Set([filenamePrefix, 'M500'])]
+  for (const prefix of levels) {
+    const data = {
+      req_0: {
+        module: 'vkey.GetVkeyServer',
+        method: 'CgiGetVkey',
+        param: { guid: '10000', songmid: [providerId], songtype: [0], uin: '0', loginflag: 1, platform: '20', filename: [`${prefix}${providerId}.mp3`] },
+      },
+      comm: { uin: 0, format: 'json', ct: 24, cv: 0 },
+    }
+    const url = `https://u.y.qq.com/cgi-bin/musicu.fcg?data=${encodeURIComponent(JSON.stringify(data))}`
+    const body = await providerJson<{
+      req_0?: { data?: { sip?: string[]; midurlinfo?: Array<{ purl?: string }> } }
+    }>(url, { headers })
+    const purl = body.req_0?.data?.midurlinfo?.[0]?.purl?.trim()
+    if (!purl) continue
+    const host = body.req_0?.data?.sip?.find((entry) => entry.startsWith('https://')) ?? body.req_0?.data?.sip?.[0] ?? 'https://ws.stream.qqmusic.qq.com/'
+    const actual = prefix === 'F000' ? 'lossless' : prefix === 'M800' ? 'exhigh' : 'standard'
+    return {
+      url: `${host.replace(/\/?$/, '/')}${purl}`,
+      expiresAt: Date.now() + 10 * 60_000,
+      format: prefix === 'F000' ? 'flac' : 'mp3',
+      bitrate: prefix === 'F000' ? 1411_000 : prefix === 'M800' ? 320_000 : 128_000,
+      size: null,
+      quality: actual,
+      level: actual,
+      gain: 0,
+      peak: 0,
+      freeTrial: false,
+      headers: { Referer: 'https://y.qq.com/', 'User-Agent': 'Mozilla/5.0' },
+    }
+  }
+  throw new MusicProviderError(502, 'source_unavailable', 'QQ Music returned no playable URL for this quality')
+}
+
+async function qqLyrics(providerId: string, headers: Record<string, string> = QQ_HEADERS) {
+  const url = `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(providerId)}&format=json&nobase64=1&g_tk=5381`
+  const text = await providerText(url, { headers })
+  let lyric = ''
+  let trans = ''
+  try {
+    const body = JSON.parse(text) as { lyric?: string; trans?: string; qrc?: string }
+    lyric = body.lyric ?? ''
+    trans = body.trans ?? ''
+    if (!lyric && body.qrc) lyric = decodeQrcContent(body.qrc) ?? ''
+  } catch {
+    lyric = ''
+  }
+  const decode = (value: string) => value.replace(/&#58;/g, ':').replace(/&#10;/g, '\n').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+  const lrc = decode(lyric)
+  const tlyric = decode(trans)
+  if (!lrc && !tlyric) return { lyric: null, hasTranslation: false, hasWordByWord: false }
+  return {
+    lyric: {
+      trackKey: `qq:${providerId}`,
+      source: 'qq',
+      lrc,
+      tlyric,
+      yrc: '',
+      fetchedAt: Date.now(),
+    },
+    hasTranslation: Boolean(tlyric),
+    hasWordByWord: false,
+  }
+}
+
+export function createQqProvider(cookie?: string | null): MusicProvider {
+  const headers = cookie ? { ...QQ_HEADERS, Cookie: cookie } : QQ_HEADERS
+  return unsupportedProvider('qq', {
+    search: async (query) => await fetchQqSearch(query.type, query.keywords, query.limit, query.offset, headers),
+    suggest: async (keywords): Promise<{ items: MusicSearchSuggestion[] }> => {
+      const result = await fetchQqSearch('song', keywords, 8, 0, headers)
+      return {
+        items: result.tracks.map((track) => ({
+          kind: 'song' as const,
+          id: track.providerId,
+          name: track.title,
+          detail: track.artists.map((artist) => artist.name).join(' / '),
+        })),
+      }
+    },
+    lyrics: async (providerId) => await qqLyrics(providerId, headers),
+    stream: async (providerId, quality) => await qqStream(providerId, quality, headers),
+    downloadUrl: async (providerId, quality) => await qqStream(providerId, quality, headers),
+    songDetail: async (providerIds) => {
+      const tracks: MusicTrack[] = []
+      for (const id of providerIds) {
+        const result = await fetchQqSearch('song', id, 5, 0, headers)
+        const found = result.tracks.find((track) => track.providerId === id)
+        if (found) tracks.push(found)
+      }
+      return tracks
+    },
+  })
+}

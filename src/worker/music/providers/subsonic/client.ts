@@ -1,0 +1,176 @@
+/**
+ * Subsonic-compatible server source (Navidrome, Gonic, Airsonic).
+ *
+ * Credentials stay inside the Worker: only a salted MD5 token is placed on upstream query strings,
+ * and private/loopback mount hosts are rejected before any request is made.
+ */
+import { providerJson } from '../http'
+import { partialMeta, searchResult, sourceTrack, unsupportedProvider } from '../adapter'
+import type { MusicProvider, MusicStreamSource } from '../types'
+import { MusicProviderError } from '../types'
+import { md5Hex } from '../md5'
+import type { MusicTrack } from '../../../../shared/music/model'
+
+export interface SubsonicConfig {
+  mountId: string
+  baseUrl: string
+  rootPath: string
+  username: string
+  password: string
+}
+
+interface SubsonicSong {
+  id?: string
+  title?: string
+  artist?: string
+  album?: string
+  albumId?: string
+  coverArt?: string
+  duration?: number
+  suffix?: string
+  bitRate?: number
+  size?: number
+}
+
+interface SubsonicEnvelope<T> {
+  'subsonic-response'?: { status?: string; error?: { message?: string }; [key: string]: unknown } & T
+}
+
+function endpoint(config: SubsonicConfig, method: string, params: Record<string, string>): string {
+  const base = config.baseUrl.replace(/\/+$/, '')
+  const root = config.rootPath && config.rootPath !== '/' ? `/${config.rootPath.replace(/^\/+|\/+$/g, '')}` : ''
+  const salt = crypto.randomUUID().replaceAll('-', '').slice(0, 10)
+  const query = new URLSearchParams({
+    u: config.username,
+    t: md5Hex(`${config.password}${salt}`),
+    s: salt,
+    v: '1.16.1',
+    c: 'inkstone',
+    f: 'json',
+    ...params,
+  })
+  return `${base}${root}/rest/${method}?${query.toString()}`
+}
+
+function unwrap<T>(body: SubsonicEnvelope<T>, allowError = false): T & { status?: string; error?: { message?: string } } {
+  const response = body['subsonic-response']
+  if (!response) throw new MusicProviderError(502, 'upstream_error', 'Subsonic server answered an unexpected payload')
+  if (response.status !== 'ok' && !allowError) {
+    throw new MusicProviderError(502, 'upstream_error', response.error?.message || 'Subsonic request failed')
+  }
+  return response as T & { status?: string; error?: { message?: string } }
+}
+
+function itemIdOf(config: SubsonicConfig, providerId: string): string {
+  const prefix = `${config.mountId}:`
+  if (providerId.startsWith(prefix)) return providerId.slice(prefix.length)
+  if (!providerId.includes(':')) return providerId
+  throw new MusicProviderError(400, 'not_found', 'That track belongs to another Subsonic mount')
+}
+
+function normalizeSong(config: SubsonicConfig, song: SubsonicSong): MusicTrack | null {
+  if (!song.id) return null
+  const cover = song.coverArt
+    ? `${config.baseUrl.replace(/\/+$/, '')}${config.rootPath === '/' ? '' : `/${config.rootPath.replace(/^\/+|\/+$/g, '')}`}/rest/getCoverArt?id=${encodeURIComponent(song.coverArt)}&size=300`
+    : ''
+  return sourceTrack('subsonic', {
+    providerId: `${config.mountId}:${song.id}`,
+    title: song.title || song.id,
+    artists: song.artist ? [{ id: song.artist, name: song.artist }] : [],
+    album: song.album ?? '',
+    albumId: song.albumId ?? '',
+    coverUrl: cover,
+    durationMs: Math.max(0, Number(song.duration ?? 0)) * 1000,
+    format: song.suffix ?? '',
+    bitrate: song.bitRate ? Number(song.bitRate) * 1000 : null,
+    size: song.size ? Number(song.size) : null,
+    providerMeta: partialMeta({ mountId: config.mountId, itemId: song.id, suffix: song.suffix, quality: 'lossless' }),
+  })
+}
+
+async function subsonicSearch(config: SubsonicConfig, keywords: string, limit: number, offset: number) {
+  const body = await providerJson<SubsonicEnvelope<{ searchResult3?: { song?: SubsonicSong[] } }>>(
+    endpoint(config, 'search3', {
+      query: keywords,
+      songCount: String(Math.min(limit, 50)),
+      songOffset: String(offset),
+      artistCount: '0',
+      albumCount: '0',
+    }),
+  )
+  const response = unwrap(body)
+  const tracks = (response.searchResult3?.song ?? []).flatMap((song) => {
+    const track = normalizeSong(config, song)
+    return track ? [track] : []
+  })
+  return searchResult('song', tracks, tracks.length)
+}
+
+function subsonicStream(config: SubsonicConfig, providerId: string): MusicStreamSource {
+  return {
+    url: endpoint(config, 'stream', { id: itemIdOf(config, providerId), maxBitRate: '0' }),
+    expiresAt: 0,
+    format: '',
+    bitrate: null,
+    size: null,
+    quality: 'stream',
+    level: 'stream',
+    gain: 0,
+    peak: 0,
+    freeTrial: false,
+  }
+}
+
+async function subsonicLyrics(config: SubsonicConfig, providerId: string) {
+  const id = itemIdOf(config, providerId)
+  const body = await providerJson<SubsonicEnvelope<{ lyricsList?: { structuredLyrics?: Array<{ synced?: boolean; line?: Array<{ value?: string; start?: number }> }> } }>>(
+    endpoint(config, 'getLyricsBySongId', { id }),
+  )
+  const response = unwrap(body, true)
+  if (response.status !== 'ok') return { lyric: null, hasTranslation: false, hasWordByWord: false }
+  const structured = response.lyricsList?.structuredLyrics?.[0]
+  if (!structured?.line?.length) return { lyric: null, hasTranslation: false, hasWordByWord: false }
+  const synced = structured.synced
+  const lrc = structured.line
+    .map((line) => {
+      if (!synced || line.start === undefined) return line.value ?? ''
+      const centis = Math.max(0, line.start)
+      const minutes = Math.floor(centis / 6000)
+      const seconds = Math.floor((centis % 6000) / 100)
+      const hundredths = centis % 100
+      return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}]${line.value ?? ''}`
+    })
+    .join('\n')
+  return {
+    lyric: {
+      trackKey: `subsonic:${providerId}`,
+      source: 'subsonic',
+      lrc,
+      tlyric: '',
+      yrc: '',
+      fetchedAt: Date.now(),
+    },
+    hasTranslation: false,
+    hasWordByWord: false,
+  }
+}
+
+export function createSubsonicProvider(config: SubsonicConfig): MusicProvider {
+  return unsupportedProvider('subsonic', {
+    search: async (query) => {
+      if (query.type !== 'song') return searchResult(query.type)
+      return await subsonicSearch(config, query.keywords, query.limit, query.offset)
+    },
+    stream: async (providerId) => subsonicStream(config, providerId),
+    downloadUrl: async (providerId) => subsonicStream(config, providerId),
+    lyrics: async (providerId) => await subsonicLyrics(config, providerId),
+    songDetail: async (providerIds) => {
+      const body = await providerJson<SubsonicEnvelope<{ song?: SubsonicSong }>>(
+        endpoint(config, 'getSong', { id: itemIdOf(config, providerIds[0] ?? '') }),
+      )
+      const song = unwrap(body, true).song
+      const track = song ? normalizeSong(config, song) : null
+      return track ? [track] : []
+    },
+  })
+}

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactElement } fr
 import { Search, X } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
-import { MUSIC_SEARCH_TYPES, type MusicSearchType } from '@shared/music/model'
+import { MUSIC_SEARCH_TYPES, type MusicSearchType, type MusicTrack } from '@shared/music/model'
 import { Badge, Button, IconButton } from '../../../components/primitives'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { confirm } from '../../../components/overlay'
@@ -31,12 +31,14 @@ import { useMusicUi } from '../store/ui'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
+import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
 
 const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
   song: 'music.search.type.song',
+  lyric: 'music.search.type.lyric',
   artist: 'music.search.type.artist',
   album: 'music.search.type.album',
   playlist: 'music.search.type.playlist',
@@ -152,6 +154,18 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
 
+  const playSearchResult = (track: MusicTrack, queue: MusicTrack[]): void => {
+    const continuation = result?.hasMore && queue[0]
+      ? createPagedQueueContinuation({
+          firstTrackId: queue[0].id,
+          initialPage: page,
+          initialHasMore: result.hasMore,
+          fetchPage: (nextPage) => musicApi.search(type, term, nextPage, PAGE_SIZE),
+        })
+      : undefined
+    playTracks(queue, track, continuation)
+  }
+
   const noResults = (
     <Empty
       art="search"
@@ -172,14 +186,14 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
       <PageError compact error={resultQuery.error} onRetry={resultQuery.reload} />
     ) : null
 
-    if (type === 'song') {
+    if (type === 'song' || type === 'lyric') {
       if (result.tracks.length === 0) return noResults
       return (
         <>
           {errorBar}
           <SongList
             tracks={result.tracks}
-            onPlay={(track, queue) => playTracks(queue, track)}
+            onPlay={(track, queue) => playSearchResult(track, queue)}
           />
         </>
       )
@@ -307,7 +321,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     )
   }
 
-  const loadingSkeleton = type === 'song' ? <TrackListSkeleton /> : <CardGridSkeleton />
+  const loadingSkeleton = type === 'song' || type === 'lyric' ? <TrackListSkeleton /> : <CardGridSkeleton />
 
   const renderResults = (): ReactElement => {
     if (searchingIdle || resultQuery.status === 'loading') return loadingSkeleton

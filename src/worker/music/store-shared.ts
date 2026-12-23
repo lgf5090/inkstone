@@ -4,8 +4,9 @@
  * Every repository works on rows already scoped by the store's `user_id`; keeping the shapes and
  * converters here lets the facade and each repository module agree without duplicating column maps.
  */
-import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicHistoryEntry, MusicLyric, MusicMount, MusicMountKind, MusicMountStatus, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicRecentEntry, MusicSubscription, MusicTrack, MusicTrackKind } from '@shared/music/model'
+import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicHistoryEntry, MusicLyric, MusicMount, MusicMountKind, MusicMountStatus, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicProviderMeta, MusicRecentEntry, MusicSubscription, MusicTrack, MusicTrackKind } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
+import { parseStoredMusicProviderMeta } from '@shared/music/provider-meta'
 import type { MusicPage } from '@shared/music/api'
 import { logger } from '../lib/logger'
 
@@ -19,12 +20,12 @@ export const MUSIC_PAGE_LIMIT_MAX = 100
 
 export const TRACK_COLUMNS = `user_id, id, provider, provider_id, kind, title, artists, album, album_id,
   cover_url, cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-  gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
+  fee, provider_meta, gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
 
 export const TRACK_COLUMNS_T = `t.user_id, t.id, t.provider, t.provider_id, t.kind, t.title, t.artists,
   t.album, t.album_id, t.cover_url, t.cover_key, t.duration_ms, t.format, t.bitrate, t.size,
-  t.sha256, t.r2_key, t.source, t.source_quality, t.gain_db, t.peak, t.loudness_source,
-  t.program_id, t.description, t.created_at, t.updated_at`
+  t.sha256, t.r2_key, t.source, t.source_quality, t.fee, t.provider_meta, t.gain_db, t.peak,
+  t.loudness_source, t.program_id, t.description, t.created_at, t.updated_at`
 
 export function toInteger(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
@@ -84,6 +85,8 @@ export interface MusicTrackInput {
   r2Key?: string | null
   source?: string
   sourceQuality?: string
+  fee?: number | null
+  providerMeta?: MusicProviderMeta
   gainDb?: number
   peak?: number
   loudnessSource?: 'replaygain' | 'r128'
@@ -261,6 +264,8 @@ export interface TrackRow {
   r2_key: string | null
   source: string
   source_quality: string
+  fee: number | null
+  provider_meta: string
   gain_db: number
   peak: number
   loudness_source: string
@@ -466,6 +471,10 @@ export function toTrack(row: TrackRow): MusicTrack {
     r2Key: row.r2_key,
     source: row.source,
     sourceQuality: row.source_quality,
+    ...(row.fee === null || row.fee === undefined ? {} : { fee: row.fee }),
+    ...(parseStoredMusicProviderMeta(row.provider_meta)
+      ? { providerMeta: parseStoredMusicProviderMeta(row.provider_meta) }
+      : {}),
     gainDb: row.gain_db,
     peak: row.peak,
     loudnessSource: row.loudness_source === 'replaygain' || row.loudness_source === 'r128'

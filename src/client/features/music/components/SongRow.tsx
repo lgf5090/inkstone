@@ -45,6 +45,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Menu, Modal, Tooltip, confirm, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { useMusicLibrary } from '../store/library'
 import { musicApi } from '../api'
+import { sniffCoverMime, writeMp3Tags } from '../player/mp3-tags'
 import { useMusicSettings } from '../store/settings'
 import { useUi } from '../../../store/ui'
 import { useMusicPlayer } from '../store/player'
@@ -163,11 +164,62 @@ export function SongRow({
       return
     }
     const extension = track.format || 'mp3'
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = buildExportFilename(settings.downloadNameFormat, track, extension)
-    anchor.rel = 'noopener'
-    anchor.click()
+    const filename = buildExportFilename(settings.downloadNameFormat, track, extension)
+    const saveAnchor = (href: string): void => {
+      const anchor = document.createElement('a')
+      anchor.href = href
+      anchor.download = filename
+      anchor.rel = 'noopener'
+      anchor.click()
+    }
+    if (extension !== 'mp3') {
+      saveAnchor(url)
+      return
+    }
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`Audio download failed with ${response.status}`)
+      const raw = new Uint8Array(await response.arrayBuffer())
+      if (raw.byteLength > 200 * 1024 * 1024) {
+        useUi.getState().toast({ title: musicText('music.song.tag_export_too_large'), tone: 'warning' })
+        return
+      }
+      let lyrics: string | undefined
+      try {
+        const lyric = await musicApi.lyrics(track.id)
+        const primary = lyric.lrc.trim() || lyric.yrc.trim()
+        const combined = [primary, lyric.tlyric.trim()].filter(Boolean).join('\n\n')
+        if (combined) lyrics = combined
+      } catch (error) {
+        logger.warn('music/components/SongRow', '[inkstone] Lyrics were omitted from the exported MP3 tag:', error)
+      }
+      let cover: { mime: string; data: Uint8Array } | undefined
+      try {
+        const coverResponse = await fetch(musicApi.coverUrl(track.id))
+        if (coverResponse.ok) {
+          const coverBytes = new Uint8Array(await coverResponse.arrayBuffer())
+          if (coverBytes.byteLength > 0 && coverBytes.byteLength <= 2 * 1024 * 1024) {
+            cover = { mime: sniffCoverMime(coverBytes), data: coverBytes }
+          }
+        }
+      } catch (error) {
+        logger.warn('music/components/SongRow', '[inkstone] Cover was omitted from the exported MP3 tag:', error)
+      }
+      const tagged = writeMp3Tags(raw, {
+        title: track.title,
+        artists: musicArtistNames(track),
+        album: track.album,
+        ...(lyrics ? { lyrics } : {}),
+        ...(cover ? { cover } : {}),
+      })
+      const body = tagged.buffer.slice(tagged.byteOffset, tagged.byteOffset + tagged.byteLength) as ArrayBuffer
+      const blobUrl = URL.createObjectURL(new Blob([body], { type: 'audio/mpeg' }))
+      saveAnchor(blobUrl)
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000)
+    } catch (error) {
+      logger.warn('music/components/SongRow', '[inkstone] MP3 tagging failed; downloading original bytes:', error)
+      saveAnchor(url)
+    }
   }
 
   const transferTo = (target: 'r2' | 'webdav' | 'alist'): void => {

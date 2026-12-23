@@ -79,13 +79,15 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
   const store = new MusicStore(c.env.DB, userId)
   const track = await store.getTrack(trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
-  if (track.provider !== 'netease') {
+  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
     throw new ApiError(409, 'music_source_unavailable', 'Only online tracks can be transferred to a cloud folder')
   }
 
   const settings = await store.getSettings()
-  const quality = settings?.downloadQuality ?? 'exhigh'
-  const provider = await musicProviderFor(c.env, userId)
+  const quality = settings?.downloadQualityBySource[track.provider] ?? settings?.downloadQuality ?? 'exhigh'
+  const provider = await musicProviderFor(c.env, userId, {
+    source: track.provider as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
+  })
   const resolver = createMusicSourceResolver(track, settings)
   const officialSource = async (): Promise<MusicStreamSource> => {
     try {

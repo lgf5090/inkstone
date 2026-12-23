@@ -27,6 +27,7 @@ import {
   type MusicTrackSort,
   type MusicTrackSortKey,
 } from '../track-order'
+import { runBatch, uniqueTracksByIdentity } from '../player/batch-run'
 import { PAGE_STACK, QueryError } from './parts/P2QueryState'
 
 const ORDER_KEY = 'inkstone.music.favoriteOrder'
@@ -136,22 +137,15 @@ export function FavoritesPage(): ReactElement {
     }
     setDownloading(true)
     try {
-      const queue = [...downloadable]
-      let started = 0
-      let failed = 0
-      const workers = Math.min(settings.downloadConcurrency, queue.length)
-      await Promise.all(Array.from({ length: workers }, async () => {
-        for (;;) {
-          const track = queue.shift()
-          if (!track) return
-          try {
-            await requestDownload(track, settings.downloadQuality, settings.downloadFormat)
-            started += 1
-          } catch {
-            failed += 1
-          }
-        }
-      }))
+      const queue = uniqueTracksByIdentity(downloadable)
+      const result = await runBatch(queue, {
+        concurrency: settings.downloadConcurrency,
+        run: async (track) => {
+          await requestDownload(track, settings.downloadQuality, settings.downloadFormat)
+        },
+      })
+      const started = result.completed
+      const failed = result.failed.length
       useUi.getState().toast({
         title: started > 0
           ? musicText('music.favorites.download_started', { count: started })

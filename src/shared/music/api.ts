@@ -326,6 +326,16 @@ export interface MusicLyricResponse {
   fetchedAt: number
 }
 
+export interface MusicLyricCandidate {
+  provider: MusicTrack['provider']
+  providerId: string
+  title: string
+  artists: string[]
+  album: string
+  durationMs: number
+  score: number
+}
+
 /** The largest file one WebDAV upload request may carry, envelope included. */
 export const MUSIC_DRIVE_UPLOAD_MAX_BYTES = 64 * 1024 * 1024
 /** The most paths one import call may name; the response reports each one's fate. */

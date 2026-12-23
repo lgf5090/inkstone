@@ -15,6 +15,8 @@ import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
 import { getOfflinePlaybackUrl, OfflineStorageError, revokeOfflineUrls } from '../offline/store'
 import { musicText } from '../components/labels'
+import { clearQueueContinuation, queueContinuationFor } from '../player/queue-continuation'
+import { useUi } from '../../../store/ui'
 import {
   MAX_CONSECUTIVE_FAILURES,
   RESTART_THRESHOLD_MS,
@@ -72,6 +74,7 @@ const { persistPlayer, readPlayerSnapshot } = createPlayerPersistence(() => useM
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   /** Increments whenever the track the element should hold changes; stale loads compare against it. */
   let generation = 0
+let queueContinuationBusy = false
   let refreshedStreamTrackId: string | null = null
   const listen = createListenTracker({
     state: () => ({
@@ -620,6 +623,36 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const step = nextInQueue(state.queue, queueReason)
       if (step.at === 'end') {
         if (state.radio) return get().radioNext()
+        const continuation = queueContinuationFor(state.queue)
+        if (continuation && continuation.hasMore() && !queueContinuationBusy) {
+          queueContinuationBusy = true
+          try {
+            const extra = await continuation.loadNext()
+            const latest = get()
+            if (latest.queue.tracks[0]?.id === state.queue.tracks[0]?.id) {
+              const existing = new Set(latest.queue.tracks.map((track) => track.id))
+              const appended = extra.filter((track) => !existing.has(track.id))
+              if (appended.length > 0) {
+                get().setQueue([...latest.queue.tracks, ...appended], {
+                  mode: latest.queue.mode,
+                  startTrackId: appended[0]!.id,
+                  autoplay: true,
+                })
+                return true
+              }
+            }
+          } catch {
+            if (!continuation.hasMore()) {
+              clearQueueContinuation()
+              useUi.getState().toast({ title: musicText('music.queue.continue_failed'), tone: 'danger' })
+            }
+          } finally {
+            queueContinuationBusy = false
+          }
+        } else if (continuation && !continuation.hasMore()) {
+          clearQueueContinuation()
+          useUi.getState().toast({ title: musicText('music.queue.continue_failed'), tone: 'danger' })
+        }
         if (reason === 'ended') {
           set({ status: 'ended', positionMs: state.durationMs })
           persistPlayer(state.queue, state.durationMs)

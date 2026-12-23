@@ -77,6 +77,7 @@ interface EqChain {
   gain: GainNode | null
   compressor: DynamicsCompressorNode | null
   filters: BiquadFilterNode[]
+  analyser: AnalyserNode | null
   normalizationGain: number
 }
 
@@ -252,7 +253,10 @@ export class MusicEqualizer {
         filter.gain.value = this.gains[index] ?? 0
         return filter
       })
-      const chain: EqChain = { source, gain, compressor, filters, normalizationGain: 1 }
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.82
+      const chain: EqChain = { source, gain, compressor, filters, analyser, normalizationGain: 1 }
       this.context = context
       this.chains.set(element, chain)
       this.activeElement = element
@@ -264,7 +268,7 @@ export class MusicEqualizer {
       if (context && source) {
         try {
           source.connect(context.destination)
-          this.chains.set(element, { source, gain, compressor: null, filters: [], normalizationGain: 1 })
+          this.chains.set(element, { source, gain, compressor: null, filters: [], analyser: null, normalizationGain: 1 })
           this.context = context
         } catch {
           this.context = null
@@ -283,6 +287,7 @@ export class MusicEqualizer {
       chain.source.disconnect()
       for (const filter of chain.filters) filter.disconnect()
       chain.compressor?.disconnect()
+      chain.analyser?.disconnect()
       chain.gain?.disconnect()
     } catch {
       this.reason = 'failed'
@@ -334,6 +339,16 @@ export class MusicEqualizer {
     this.writeGains()
   }
 
+  /** Copies the current FFT magnitudes into `target`; false when no audio graph is attached. */
+  readSpectrum(target: Uint8Array<ArrayBuffer>): boolean {
+    const element = this.activeElement
+    const analyser = element ? this.chains.get(element)?.analyser : null
+    if (!analyser) return false
+    if (target.length !== analyser.frequencyBinCount) return false
+    analyser.getByteFrequencyData(target)
+    return true
+  }
+
   /** Back to a flat curve and switched off, the state a panel's reset button promises. */
   reset(): void {
     this.enabled = false
@@ -361,13 +376,14 @@ export class MusicEqualizer {
   }
 
   private applyChain(chain: EqChain): void {
-    const { source, gain, filters, compressor } = chain
+    const { source, gain, filters, compressor, analyser } = chain
     const context = this.context
     if (!gain || !context) return
     try {
       source.disconnect()
       for (const filter of filters) filter.disconnect()
       compressor?.disconnect()
+      analyser?.disconnect()
       gain.disconnect()
     } catch {
       // Disconnecting a node that was never connected is legal in some engines and throws in
@@ -387,7 +403,12 @@ export class MusicEqualizer {
       }
       if (this.leveling && compressor) compressor.connect(gain)
       gain.gain.setValueAtTime(chain.normalizationGain, context.currentTime)
-      gain.connect(context.destination)
+      if (analyser) {
+        gain.connect(analyser)
+        analyser.connect(context.destination)
+      } else {
+        gain.connect(context.destination)
+      }
     } catch {
       this.reason = 'failed'
       try {
