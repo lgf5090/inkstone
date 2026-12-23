@@ -9,10 +9,12 @@ import { clearRateLimit } from '../src/worker/lib/rate-limit'
 import { requireClientHeader } from '../src/worker/middleware/auth'
 import {
   DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
 } from '../src/worker/development/xget/schema'
 import { developmentXgetRoutes } from '../src/worker/routes/development-xget'
+import { flushXgetStats } from '../src/worker/development/xget/stats'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
 
@@ -83,6 +85,7 @@ beforeEach(() => {
   sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) sqlite.exec(statement)
   for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  for (const statement of DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS) sqlite.exec(statement)
   for (const statement of DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS) sqlite.exec(statement)
   db = makeD1(sqlite)
   env = testBindings(db)
@@ -377,16 +380,17 @@ describe('Xget proxy API', () => {
       executionCtx,
     })
     expect(response.status).toBe(200)
-    expect(waitUntil).toHaveBeenCalledTimes(4)
+    expect(waitUntil).toHaveBeenCalledTimes(3)
 
     await Promise.all(waitUntil.mock.calls.map(([task]) => task))
+    await flushXgetStats(env.DB)
     const stat = sqlite
       .prepare('SELECT platform, ok, count FROM development_xget_stats')
       .get() as { platform: string; ok: number; count: number }
     expect(stat.platform).toBe('gh')
     expect(stat.count).toBe(1)
     const cache = sqlite
-      .prepare('SELECT status, count FROM development_xget_cache_stats')
+      .prepare('SELECT status, count FROM development_xget_cache_category_stats')
       .get() as { status: string; count: number }
     expect(cache).toEqual({ status: 'MISS', count: 1 })
   })
@@ -610,10 +614,10 @@ describe('Xget stats API', () => {
       .prepare('INSERT INTO development_xget_stats (day, platform, ok, count) VALUES (?, ?, ?, ?)')
       .run(new Date().toISOString().slice(0, 10), 'gh', 0, 1)
     sqlite
-      .prepare('INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?, ?, ?)')
+      .prepare("INSERT INTO development_xget_cache_category_stats (day, category, status, count) VALUES (?, 'unknown', ?, ?)")
       .run(new Date().toISOString().slice(0, 10), 'HIT', 3)
     sqlite
-      .prepare('INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?, ?, ?)')
+      .prepare("INSERT INTO development_xget_cache_category_stats (day, category, status, count) VALUES (?, 'unknown', ?, ?)")
       .run(new Date().toISOString().slice(0, 10), 'MISS', 1)
 
     const summary = await readJson<{ data: { total: number; ok: number; platformCount: number; platforms: { platform: string; pct: number }[]; cache: Record<string, number> } }>(

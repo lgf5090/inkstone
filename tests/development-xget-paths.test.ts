@@ -5,6 +5,7 @@ import { isXgetProxyPath } from '../src/worker/development/xget/paths'
 import { SCHEMA_MIGRATIONS, REQUIRED_TABLES } from '../src/worker/db/schema'
 import {
   DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS,
+  DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_REQUIRED_COLUMNS,
   DEVELOPMENT_XGET_REQUIRED_TABLES,
@@ -38,6 +39,8 @@ describe('the Xget tables', () => {
     expect(auditMigration?.statements).toEqual(DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS)
     const cacheMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 573)
     expect(cacheMigration?.statements).toEqual(DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS)
+    const categoryMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 610)
+    expect(categoryMigration?.statements).toEqual(DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS)
     for (const table of DEVELOPMENT_XGET_REQUIRED_TABLES) expect(REQUIRED_TABLES).toContain(table)
   })
 
@@ -45,6 +48,7 @@ describe('the Xget tables', () => {
     const db = new DatabaseSync(':memory:')
     for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) db.exec(statement)
     for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) db.exec(statement)
+    for (const statement of DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS) db.exec(statement)
     for (const statement of DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS) db.exec(statement)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
     const names = new Set(tables.map((table) => table.name))

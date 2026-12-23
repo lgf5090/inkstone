@@ -46,12 +46,13 @@ import {
 } from '../development/xget/settings'
 import {
   clearXgetStats,
+  flushXgetStats,
   readStatsRows,
   readStatsSummary,
-  recordCacheStat,
-  recordProxyStat,
+  recordProxyRequestStats,
   XGET_STATS_EXPORT_PAGE_SIZE,
 } from '../development/xget/stats'
+import type { XgetStatsCursor } from '../development/xget/stats'
 import { isXgetProxyPath } from '../development/xget/paths'
 import { normalizeMethods, normalizeOrigins } from '../development/xget/settings-validation'
 import { addCorsHeaders, addSecurityHeaders } from '../development/xget/lib/utils/security'
@@ -416,25 +417,26 @@ statsRoutes.get('/export', async (c) => {
   // The first page is read before the response starts, so a rejected query still answers with a
   // status line instead of a half-written file. Every later page is fetched inside the stream, which
   // keeps one export in bounded memory however long the history has grown.
+  let cursor: XgetStatsCursor | undefined
   let page = await readStatsRows(c.env.DB, days, category, {
     limit: XGET_STATS_EXPORT_PAGE_SIZE,
-    offset: 0,
   })
   const encoder = new TextEncoder()
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
         controller.enqueue(encoder.encode('day,platform,ok,count\n'))
-        let offset = 0
         for (;;) {
           if (page.length === 0) break
           const lines = page.map((row) => `${row.day},${row.platform},${row.ok},${row.count}`)
           controller.enqueue(encoder.encode(`${lines.join('\n')}\n`))
-          offset += page.length
           if (page.length < XGET_STATS_EXPORT_PAGE_SIZE) break
+          const last = page.at(-1)
+          if (!last) break
+          cursor = { day: last.day, platform: last.platform, ok: last.ok }
           page = await readStatsRows(c.env.DB, days, category, {
             limit: XGET_STATS_EXPORT_PAGE_SIZE,
-            offset,
+            after: cursor,
           })
         }
         controller.close()
@@ -569,20 +571,25 @@ developmentXgetRoutes.use('*', async (c, next) => {
     `${url.origin}${XGET_PROXY_PREFIX}`,
     waitUntil,
   )
-  const statWrite = recordProxyStat(c.env.DB, platformFromPath(pathname), response.status)
+  const isIndexRequest = pathname === '/' || pathname === ''
+  const platform = platformFromPath(pathname)
   const cacheHeader = response.headers.get('X-Cache-Status')
-  const cacheStatWrite =
+  const cacheStat: 'HIT' | 'MISS' | 'BYPASS' | null =
     cacheHeader === 'HIT' || cacheHeader === 'MISS' || cacheHeader === 'BYPASS'
-      ? recordCacheStat(c.env.DB, cacheHeader)
+      ? cacheHeader
       : null
   const prune = pruneXgetAuditIfDue(c.env.DB)
   if (waitUntil) {
-    waitUntil(statWrite)
-    if (cacheStatWrite) waitUntil(cacheStatWrite)
+    if (!isIndexRequest) {
+      waitUntil(recordProxyRequestStats(c.env.DB, platform, response.status, cacheStat, waitUntil))
+    }
     waitUntil(prune)
   } else {
-    await statWrite
-    if (cacheStatWrite) await cacheStatWrite
+    if (!isIndexRequest) {
+      await recordProxyRequestStats(c.env.DB, platform, response.status, cacheStat)
+      // Without waitUntil the runtime cannot finish a background flush, so pay the batch inline.
+      await flushXgetStats(c.env.DB)
+    }
     await prune
   }
   return response

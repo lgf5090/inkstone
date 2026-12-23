@@ -1,7 +1,7 @@
 import { BLOG_NEWSLETTER_INDEX_STATEMENTS, BLOG_NEWSLETTER_TABLE_STATEMENTS, BLOG_POST_SEARCH_SCHEMA_STATEMENTS, BLOG_POST_REVISION_SCHEMA_STATEMENTS, BLOG_VISIT_VISITOR_SCHEMA_STATEMENTS, BLOG_PERFORMANCE_INDEX_STATEMENTS, BLOG_ALIAS_NORMALIZATION_STATEMENTS } from '../blog/schema'
 import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@shared/assistant'
 import { DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION, DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION } from '../development/github/schema'
-import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS } from '../development/xget/schema'
+import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS, DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
 import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 
@@ -615,5 +615,9 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 601,
     skipIfColumnExists: { table: 'calculator_settings', column: 'graph_trig_mode' },
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
+  },
+  {
+    version: 610,
+    statements: DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   },
 ]

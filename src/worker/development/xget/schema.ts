@@ -36,6 +36,20 @@ export const DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
 ]
 
+// Cache outcomes gain a category dimension so a filtered stats view no longer reports the site-wide
+// hit rate. The legacy table is copied as `unknown` once and kept readable for older exports.
+export const DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_xget_cache_category_stats (
+    day TEXT NOT NULL,
+    category TEXT NOT NULL,
+    status TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, category, status)
+  )`,
+  `INSERT OR IGNORE INTO development_xget_cache_category_stats (day, category, status, count)
+   SELECT day, 'unknown', status, count FROM development_xget_cache_stats`,
+]
+
 export type XgetAuditAction =
   | 'settings.update'
   | 'token.set'
@@ -48,6 +62,7 @@ export const DEVELOPMENT_XGET_REQUIRED_TABLES: readonly string[] = [
   'development_xget_settings',
   'development_xget_stats',
   'development_xget_cache_stats',
+  'development_xget_cache_category_stats',
   'development_xget_audit',
 ]
 
@@ -59,5 +74,6 @@ export const DEVELOPMENT_XGET_REQUIRED_COLUMNS: Readonly<Record<string, readonly
   development_xget_settings: ['id', 'config_json', 'proxy_token_hash', 'updated_at'],
   development_xget_stats: ['day', 'platform', 'ok', 'count'],
   development_xget_cache_stats: ['day', 'status', 'count'],
+  development_xget_cache_category_stats: ['day', 'category', 'status', 'count'],
   development_xget_audit: ['id', 'at', 'actor', 'action', 'detail'],
 }

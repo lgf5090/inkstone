@@ -71,20 +71,20 @@ export async function readXgetAudit(
     params.push(options.action)
     where = `WHERE action = ?${params.length}`
   }
-  const rows = await db
-    .prepare(
-      `SELECT id, at, actor, action, detail FROM development_xget_audit ${where}
-       ORDER BY at DESC, id DESC LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`,
-    )
-    .bind(...params, options.limit, options.offset)
-    .all<XgetAuditEntry>()
-  const totalRow = await db
-    .prepare(`SELECT COUNT(*) AS total FROM development_xget_audit ${where}`)
-    .bind(...params)
-    .first<{ total: number }>()
+  const [rows, totalRow] = await db.batch([
+    db
+      .prepare(
+        `SELECT id, at, actor, action, detail FROM development_xget_audit ${where}
+         ORDER BY at DESC, id DESC LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`,
+      )
+      .bind(...params, options.limit, options.offset),
+    db
+      .prepare(`SELECT COUNT(*) AS total FROM development_xget_audit ${where}`)
+      .bind(...params),
+  ])
   return {
-    entries: rows.results,
-    total: Number(totalRow?.total ?? 0),
+    entries: ((rows?.results ?? []) as unknown as XgetAuditEntry[]),
+    total: Number((totalRow?.results?.[0] as { total?: number } | undefined)?.total ?? 0),
   }
 }
 

@@ -8,9 +8,167 @@ import type {
 } from '@shared/development/xget/types'
 
 const DAY_MS = 86_400_000
+const FLUSH_INTERVAL_MS = 5_000
+const FLUSH_THRESHOLD = 40
+
+type BackgroundScheduler = (task: Promise<unknown>) => void
+type CacheCategory = XgetCategory | 'unknown'
 
 /** A stats export is assembled from pages of this size, so a long history is never held whole. */
 export const XGET_STATS_EXPORT_PAGE_SIZE = 1000
+
+const PLATFORM_CATEGORY = new Map(
+  XGET_PLATFORMS.map((platform) => [platform.key, platform.category as CacheCategory]),
+)
+
+export function xgetPlatformCategory(platform: string | null): CacheCategory {
+  return platform === null ? 'unknown' : (PLATFORM_CATEGORY.get(platform) ?? 'unknown')
+}
+
+interface PendingProxyRow {
+  day: string
+  platform: string
+  ok: number
+  count: number
+}
+
+interface PendingCacheRow {
+  day: string
+  category: string
+  status: XgetCacheStatus
+  count: number
+}
+
+interface PendingStats {
+  proxy: Map<string, PendingProxyRow>
+  cache: Map<string, PendingCacheRow>
+  lastFlushAt: number
+  flushing: Promise<void> | null
+}
+
+const pendingByDb = new WeakMap<D1Database, PendingStats>()
+
+function pendingStats(db: D1Database): PendingStats {
+  let state = pendingByDb.get(db)
+  if (!state) {
+    state = { proxy: new Map(), cache: new Map(), lastFlushAt: Date.now(), flushing: null }
+    pendingByDb.set(db, state)
+  }
+  return state
+}
+
+function addProxyRow(state: PendingStats, platform: string | null, status: number): void {
+  const day = utcDay()
+  const key = platform ?? 'unknown'
+  const ok = status >= 200 && status < 400 ? 1 : 0
+  const mapKey = `${day}\u0000${key}\u0000${ok}`
+  const existing = state.proxy.get(mapKey)
+  if (existing) {
+    existing.count += 1
+  } else {
+    state.proxy.set(mapKey, { day, platform: key, ok, count: 1 })
+  }
+}
+
+function addCacheRow(
+  state: PendingStats,
+  status: XgetCacheStatus,
+  category: CacheCategory,
+): void {
+  const day = utcDay()
+  const mapKey = `${day}\u0000${category}\u0000${status}`
+  const existing = state.cache.get(mapKey)
+  if (existing) {
+    existing.count += 1
+  } else {
+    state.cache.set(mapKey, { day, category, status, count: 1 })
+  }
+}
+
+function mergeBack(state: PendingStats, proxy: PendingProxyRow[], cache: PendingCacheRow[]): void {
+  for (const row of proxy) {
+    const mapKey = `${row.day}\u0000${row.platform}\u0000${row.ok}`
+    const existing = state.proxy.get(mapKey)
+    if (existing) existing.count += row.count
+    else state.proxy.set(mapKey, { ...row })
+  }
+  for (const row of cache) {
+    const mapKey = `${row.day}\u0000${row.category}\u0000${row.status}`
+    const existing = state.cache.get(mapKey)
+    if (existing) existing.count += row.count
+    else state.cache.set(mapKey, { ...row })
+  }
+}
+
+/**
+ * Flush this isolate's buffered counters as one D1 batch. A proxy hit no longer waits on two D1
+ * writes: counters accumulate in memory and leave in batches, and a failed flush is re-queued so the
+ * next attempt can succeed instead of silently dropping the sample.
+ */
+export async function flushXgetStats(db: D1Database): Promise<void> {
+  const state = pendingByDb.get(db)
+  if (!state) return
+  if (state.flushing) await state.flushing
+  if (state.proxy.size === 0 && state.cache.size === 0) return
+
+  const proxyRows = [...state.proxy.values()]
+  const cacheRows = [...state.cache.values()]
+  state.proxy.clear()
+  state.cache.clear()
+  state.lastFlushAt = Date.now()
+
+  const task = (async () => {
+    try {
+      const statements: D1PreparedStatement[] = []
+      for (const row of proxyRows) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO development_xget_stats (day, platform, ok, count)
+               VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(day, platform, ok) DO UPDATE SET count = count + excluded.count`,
+            )
+            .bind(row.day, row.platform, row.ok, row.count),
+        )
+      }
+      for (const row of cacheRows) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO development_xget_cache_category_stats (day, category, status, count)
+               VALUES (?1, ?2, ?3, ?4)
+               ON CONFLICT(day, category, status) DO UPDATE SET count = count + excluded.count`,
+            )
+            .bind(row.day, row.category, row.status, row.count),
+        )
+      }
+      if (statements.length > 0) await db.batch(statements)
+    } catch (error) {
+      mergeBack(state, proxyRows, cacheRows)
+      console.warn('[inkstone] xget stats flush failed', error)
+    }
+  })()
+  state.flushing = task
+  try {
+    await task
+  } finally {
+    if (state.flushing === task) state.flushing = null
+  }
+}
+
+function scheduleFlushIfDue(
+  db: D1Database,
+  state: PendingStats,
+  waitUntil?: BackgroundScheduler,
+): void {
+  const pending = state.proxy.size + state.cache.size
+  if (pending === 0) return
+  const due = pending >= FLUSH_THRESHOLD || Date.now() - state.lastFlushAt >= FLUSH_INTERVAL_MS
+  if (!due) return
+  const task = flushXgetStats(db)
+  if (waitUntil) waitUntil(task)
+  else void task
+}
 
 function utcDay(timestamp = Date.now()): string {
   return new Date(timestamp).toISOString().slice(0, 10)
@@ -50,39 +208,57 @@ const CATEGORY_SUM_COLUMNS = XGET_CATEGORIES.map(
     `SUM(CASE WHEN platform IN (${CATEGORY_PLATFORM_KEYS[category]}) THEN count ELSE 0 END) AS ${category}`,
 ).join(', ')
 
-export async function recordProxyStat(
+export function recordProxyStat(
   db: D1Database,
   platform: string | null,
   status: number,
+  waitUntil?: BackgroundScheduler,
 ): Promise<void> {
   try {
-    const ok = status >= 200 && status < 400 ? 1 : 0
-    await db
-      .prepare(
-        `INSERT INTO development_xget_stats (day, platform, ok, count)
-         VALUES (?1, ?2, ?3, 1)
-         ON CONFLICT(day, platform, ok) DO UPDATE SET count = count + 1`,
-      )
-      .bind(utcDay(), platform ?? 'unknown', ok)
-      .run()
+    const state = pendingStats(db)
+    addProxyRow(state, platform, status)
+    scheduleFlushIfDue(db, state, waitUntil)
   } catch (error) {
     console.warn('[inkstone] xget recordProxyStat failed', error)
   }
+  return Promise.resolve()
 }
 
-export async function recordCacheStat(db: D1Database, status: XgetCacheStatus): Promise<void> {
+export function recordCacheStat(
+  db: D1Database,
+  status: XgetCacheStatus,
+  category: CacheCategory = 'unknown',
+  waitUntil?: BackgroundScheduler,
+): Promise<void> {
   try {
-    await db
-      .prepare(
-        `INSERT INTO development_xget_cache_stats (day, status, count)
-         VALUES (?1, ?2, 1)
-         ON CONFLICT(day, status) DO UPDATE SET count = count + 1`,
-      )
-      .bind(utcDay(), status)
-      .run()
+    const state = pendingStats(db)
+    addCacheRow(state, status, category)
+    scheduleFlushIfDue(db, state, waitUntil)
   } catch (error) {
     console.warn('[inkstone] xget recordCacheStat failed', error)
   }
+  return Promise.resolve()
+}
+
+/** Queue both counters for a proxy call and flush at most once for the pair. */
+export function recordProxyRequestStats(
+  db: D1Database,
+  platform: string | null,
+  status: number,
+  cacheStatus: XgetCacheStatus | null,
+  waitUntil?: BackgroundScheduler,
+): Promise<void> {
+  try {
+    const state = pendingStats(db)
+    addProxyRow(state, platform, status)
+    if (cacheStatus !== null) {
+      addCacheRow(state, cacheStatus, xgetPlatformCategory(platform))
+    }
+    scheduleFlushIfDue(db, state, waitUntil)
+  } catch (error) {
+    console.warn('[inkstone] xget recordProxyRequestStats failed', error)
+  }
+  return Promise.resolve()
 }
 
 export interface XgetStatsRow {
@@ -90,6 +266,12 @@ export interface XgetStatsRow {
   platform: string
   ok: number
   count: number
+}
+
+export interface XgetStatsCursor {
+  day: string
+  platform: string
+  ok: number
 }
 
 interface StatsFilter {
@@ -110,28 +292,65 @@ function statsFilter(days: number | null, category: XgetCategory | null): StatsF
   return { since, where: clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '', params }
 }
 
+function cacheStatsFilter(
+  days: number | null,
+  category: XgetCategory | null,
+): { where: string; params: string[] } {
+  const since = days !== null ? utcDay(Date.now() - (days - 1) * DAY_MS) : null
+  const clauses: string[] = []
+  const params: string[] = []
+  if (since !== null) {
+    params.push(since)
+    clauses.push(`day >= ?${params.length}`)
+  }
+  if (category !== null) {
+    params.push(category)
+    clauses.push(`category = ?${params.length}`)
+  }
+  return { where: clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '', params }
+}
+
 export async function readStatsRows(
   db: D1Database,
   days: number | null,
   category: XgetCategory | null = null,
-  page: { limit: number; offset: number } = { limit: XGET_STATS_EXPORT_PAGE_SIZE, offset: 0 },
+  page: { limit: number; after?: XgetStatsCursor } = { limit: XGET_STATS_EXPORT_PAGE_SIZE },
 ): Promise<XgetStatsRow[]> {
+  await flushXgetStats(db)
   const { where, params } = statsFilter(days, category)
-  const clause = where ? ` ${where}` : ''
+  const clauses: string[] = []
+  if (where) clauses.push(where.replace(/^WHERE /, ''))
+  if (page.after) {
+    const { day, platform, ok } = page.after
+    const base = params.length
+    params.push(day, day, platform, day, platform, ok)
+    clauses.push(
+      `(day > ?${base + 1} OR (day = ?${base + 2} AND platform > ?${base + 3}) OR (day = ?${base + 4} AND platform = ?${base + 5} AND ok > ?${base + 6}))`,
+    )
+  }
+  const clause = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : ''
   const rows = (
     await db
       .prepare(
-        `SELECT day, platform, ok, count FROM development_xget_stats${clause} ORDER BY day ASC, platform ASC, ok ASC LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`,
+        `SELECT day, platform, ok, count FROM development_xget_stats${clause} ORDER BY day ASC, platform ASC, ok ASC LIMIT ?${params.length + 1}`,
       )
-      .bind(...params, page.limit, page.offset)
+      .bind(...params, page.limit)
       .all<XgetStatsRow>()
   ).results
   return rows
 }
 
 export async function clearXgetStats(db: D1Database): Promise<void> {
-  await db.prepare('DELETE FROM development_xget_stats').run()
-  await db.prepare('DELETE FROM development_xget_cache_stats').run()
+  const state = pendingByDb.get(db)
+  if (state) {
+    state.proxy.clear()
+    state.cache.clear()
+  }
+  await db.batch([
+    db.prepare('DELETE FROM development_xget_stats'),
+    db.prepare('DELETE FROM development_xget_cache_stats'),
+    db.prepare('DELETE FROM development_xget_cache_category_stats'),
+  ])
 }
 
 export async function readStatsSummary(
@@ -139,9 +358,10 @@ export async function readStatsSummary(
   days: number | null,
   category: XgetCategory | null = null,
 ): Promise<XgetStatsSummary> {
+  await flushXgetStats(db)
   const today = utcDay()
   const filter = statsFilter(days, category)
-  const cacheFilter = category === null ? filter : statsFilter(days, null)
+  const cacheFilter = cacheStatsFilter(days, category)
 
   // Four grouped reads in one batch: SQLite sums every figure, the batch shares one snapshot, and a
   // decade of daily rows never crosses the wire. Reading the rows and adding them up in this isolate
@@ -164,7 +384,7 @@ export async function readStatsSummary(
       .bind(...filter.params),
     db
       .prepare(
-        `SELECT status, SUM(count) AS count FROM development_xget_cache_stats ${cacheFilter.where} GROUP BY status`,
+        `SELECT status, SUM(count) AS count FROM development_xget_cache_category_stats ${cacheFilter.where} GROUP BY status`,
       )
       .bind(...cacheFilter.params),
   ])

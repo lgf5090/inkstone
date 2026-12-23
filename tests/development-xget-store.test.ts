@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
 } from '../src/worker/development/xget/schema'
@@ -16,6 +17,7 @@ import {
   readStatsSummary,
   recordCacheStat,
   recordProxyStat,
+  flushXgetStats,
 } from '../src/worker/development/xget/stats'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -25,6 +27,7 @@ function makeStore(): D1Database {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of DEVELOPMENT_XGET_SCHEMA_STATEMENTS) sqlite.exec(statement)
   for (const statement of DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS) sqlite.exec(statement)
+  for (const statement of DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS) sqlite.exec(statement)
   return makeD1(sqlite)
 }
 
@@ -222,7 +225,7 @@ describe('the xget stats store', () => {
     await recordCacheStat(db, 'BYPASS')
     await db
       .prepare(
-        'INSERT INTO development_xget_cache_stats (day, status, count) VALUES (?1, ?2, ?3)',
+        "INSERT INTO development_xget_cache_category_stats (day, category, status, count) VALUES (?1, 'unknown', ?2, ?3)",
       )
       .bind(tenDaysAgo, 'HIT', 9)
       .run()
@@ -374,7 +377,34 @@ describe('the xget stats store', () => {
     } as unknown as D1Database
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await expect(recordProxyStat(db, 'gh', 200)).resolves.toBeUndefined()
+    await expect(flushXgetStats(db)).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps cache outcomes scoped to the selected category', async () => {
+    freezeClock()
+    const db = makeStore()
+    await recordCacheStat(db, 'HIT', 'code')
+    await recordCacheStat(db, 'MISS', 'package')
+    await recordCacheStat(db, 'HIT', 'package')
+    expect((await readStatsSummary(db, null, 'code')).cache).toEqual({
+      hits: 1,
+      misses: 0,
+      bypasses: 0,
+      hitRate: 100,
+    })
+    expect((await readStatsSummary(db, null, 'package')).cache).toEqual({
+      hits: 1,
+      misses: 1,
+      bypasses: 0,
+      hitRate: 50,
+    })
+    expect((await readStatsSummary(db, null, null)).cache).toEqual({
+      hits: 2,
+      misses: 1,
+      bypasses: 0,
+      hitRate: 66.7,
+    })
   })
 
   it('reports a year of history without losing a day or a platform', async () => {
