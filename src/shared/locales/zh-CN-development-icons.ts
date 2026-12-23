@@ -376,6 +376,7 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.errors.share_password_required': '该分享需要密码',
   'development.icons.errors.share_password_invalid': '分享密码不正确',
   'development.icons.toolbar.select_all': '全选',
+  'development.icons.toolbar.select_all_filtered': '选择全部筛选结果（前 {count} 个）',
   'development.icons.toolbar.invert_selection': '反选',
   'development.icons.import.stalled': '导入没有进展，已暂停，请稍后重试',
   'development.icons.job.kind.png': 'PNG',

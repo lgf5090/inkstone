@@ -1,3 +1,5 @@
+import { ICON_BUILTIN_PREFIXES } from './builtins'
+
 export const DEVELOPMENT_ICONS_CORE_SCHEMA_VERSION = 320
 export const DEVELOPMENT_ICONS_SETTINGS_SCHEMA_VERSION = 321
 /** Conversion outputs are their own ledger so quotas and cleanup can account for them. */
@@ -102,17 +104,7 @@ export const ICON_EXPORT_MAX_BYTES = 200 * 1024 * 1024
 export const ICON_EXPORT_TTL_MS = 24 * 60 * 60 * 1000
 export const ICON_IMPORT_MAX_ITEMS = 10_000
 
-export const ICON_ICONIFY_PREFIXES = [
-  'lucide',
-  'tabler',
-  'material-symbols',
-  'ph',
-  'heroicons',
-  'bi',
-  'fe',
-  'ri',
-  'simple-icons',
-] as const
+export const ICON_ICONIFY_PREFIXES = ICON_BUILTIN_PREFIXES
 export const ICON_SEED_IMPORT_LIMIT = 500
 export const ICON_ICONIFY_SOURCE = 'https://cdn.jsdelivr.net/npm/@iconify-json'
 /** Material Symbols ships one 8.5 MB `icons.json`; the ceiling has to clear the largest built-in set. */

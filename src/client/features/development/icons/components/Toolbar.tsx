@@ -56,6 +56,7 @@ export interface ToolbarProps {
   bootstrap: IconBootstrap | null
   state: BrowseState
   total: number
+  pageCount: number
   loading: boolean
   converting: boolean
   overQuota: boolean
@@ -72,6 +73,7 @@ export interface ToolbarProps {
   onRefresh: () => void
   onClearSelection: () => void
   onSelectAll: () => void
+  onSelectAllFiltered: () => void
   onInvertSelection: () => void
   onBatchDelete: () => void
   onBatchFavorite: () => void
@@ -95,6 +97,7 @@ export function Toolbar({
   bootstrap,
   state,
   total,
+  pageCount,
   loading,
   converting,
   overQuota,
@@ -111,6 +114,7 @@ export function Toolbar({
   onRefresh,
   onClearSelection,
   onSelectAll,
+  onSelectAllFiltered,
   onInvertSelection,
   onBatchDelete,
   onBatchFavorite,
@@ -375,6 +379,7 @@ export function Toolbar({
             <>
               <span className="tabular-nums">{total.toLocaleString()} {t('development.icons.toolbar.count')}</span>
               {total > 0 && <Button size="sm" variant="ghost" onClick={onSelectAll}>{t('development.icons.toolbar.select_all')}</Button>}
+              {total > pageCount && <Button size="sm" variant="ghost" onClick={onSelectAllFiltered}>{t('development.icons.toolbar.select_all_filtered', { count: Math.min(500, total) })}</Button>}
             </>
           )}
         </span>

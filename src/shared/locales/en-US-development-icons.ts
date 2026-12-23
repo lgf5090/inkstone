@@ -376,6 +376,7 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.errors.share_password_required': 'This share requires a password',
   'development.icons.errors.share_password_invalid': 'The share password is not correct',
   'development.icons.toolbar.select_all': 'Select all',
+  'development.icons.toolbar.select_all_filtered': 'Select all matched (first {count})',
   'development.icons.toolbar.invert_selection': 'Invert selection',
   'development.icons.import.stalled': 'The import stopped making progress; please retry later',
   'development.icons.job.kind.png': 'PNG',

@@ -135,7 +135,7 @@ export const ICON_FILL_PREFIXES = [
 
 export const ICON_BRAND_PREFIXES = ['simple-icons', 'devicon'] as const
 
-export const ICON_BUILTIN_PREFIXES = ICON_BUILTIN_LIBRARIES.map((library) => library.prefix)
+export const ICON_BUILTIN_PREFIXES = ICON_BUILTIN_LIBRARIES.map((library) => library.prefix) as [string, ...string[]]
 
 export function builtinLibrary(prefix: string): IconBuiltinLibrary | undefined {
   return ICON_BUILTIN_LIBRARIES.find((library) => library.prefix === prefix)

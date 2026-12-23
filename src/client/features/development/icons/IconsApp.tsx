@@ -142,6 +142,24 @@ export function IconsApp() {
     }
   }, [browse, cursor, debouncedQuery])
 
+  const selectAllFiltered = useCallback(async () => {
+    try {
+      const ids = new Set<string>()
+      let cursor: string | null = null
+      for (let round = 0; round < 3 && ids.size < 500; round += 1) {
+        const page = await fetchAssets({ ...browseQuery({ ...browse, q: debouncedQuery }), limit: 200, cursor: cursor ?? undefined })
+        for (const item of page.items) {
+          ids.add(item.id)
+          if (ids.size >= 500) break
+        }
+        cursor = page.nextCursor
+        if (!cursor || !page.hasMore) break
+      }
+      setSelection(ids)
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
+    }
+  }, [browse, debouncedQuery, toast])
   const refresh = useCallback(async () => {
     const [next, page] = await Promise.all([
       fetchBootstrap(),
@@ -652,6 +670,7 @@ export function IconsApp() {
           bootstrap={bootstrap}
           state={browse}
           total={total}
+          pageCount={items.length}
           loading={loading}
           converting={converting}
           overQuota={overQuota}
@@ -667,6 +686,7 @@ export function IconsApp() {
           onSettings={() => setSettingsOpen(true)}
           onRefresh={() => void refresh()}
           onClearSelection={() => setSelection(new Set())}
+          onSelectAllFiltered={() => void selectAllFiltered()}
           onSelectAll={() => setSelection(new Set(items.map((entry) => entry.id)))}
           onInvertSelection={() => setSelection((current) => new Set(items.filter((entry) => !current.has(entry.id)).map((entry) => entry.id)))}
           onBatchDelete={() => void batch('delete')}
