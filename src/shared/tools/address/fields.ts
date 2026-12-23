@@ -33,6 +33,7 @@ export const ADDRESS_FIELD_DEFINITIONS: readonly AddressFieldDefinition[] = [
   { key: 'hairColor', group: 'basic', labelKey: 'tools.address.fields.hair_color', defaultVisible: true, exportColumn: 'hair_color' },
 
   { key: 'street', group: 'address', labelKey: 'tools.address.fields.street', defaultVisible: true, exportColumn: 'street' },
+  { key: 'unit', group: 'address', labelKey: 'tools.address.fields.unit', defaultVisible: true, exportColumn: 'unit' },
   { key: 'city', group: 'address', labelKey: 'tools.address.fields.city', defaultVisible: true, exportColumn: 'city' },
   { key: 'district', group: 'address', labelKey: 'tools.address.fields.district', defaultVisible: true, exportColumn: 'district' },
   { key: 'state', group: 'address', labelKey: 'tools.address.fields.state', defaultVisible: true, exportColumn: 'state' },

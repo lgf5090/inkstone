@@ -2374,6 +2374,7 @@ export const ZH_CN_TOOLS = {
   "tools.address.fields.title": "称谓",
   "tools.address.fields.hair_color": "发色",
   "tools.address.fields.street": "街道",
+  "tools.address.fields.unit": "单元/公寓号",
   "tools.address.fields.city": "城市",
   "tools.address.fields.district": "区县/Barangay/坊社",
   "tools.address.fields.state": "州/省",

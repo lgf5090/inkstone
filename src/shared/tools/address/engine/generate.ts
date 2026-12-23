@@ -72,6 +72,22 @@ function birthdayToIso(birthday: Birthday): string {
   return `${birthday.year}-${pad2(birthday.month)}-${pad2(birthday.day)}`
 }
 
+const UNIT_LETTERS = 'ABCDEFGH'
+
+function generateUnit(country: AddressCountryCode, rng: Rng): string {
+  if (rng.int(0, 99) >= 40) return ''
+  switch (country) {
+    case 'gb':
+      return `Flat ${rng.int(1, 99)}`
+    case 'de':
+      return `Whg. ${rng.int(1, 99)}`
+    case 'fr':
+      return `Bât. ${rng.pick(UNIT_LETTERS.split(''))}, Apt ${rng.int(1, 99)}`
+    default:
+      return `Apt ${rng.int(1, 999)}${rng.pick(UNIT_LETTERS.split(''))}`
+  }
+}
+
 export function generateAddress(options: AddressGenerationOptions): GeneratedAddress {
   const country = getCountryData(options.country)
   const seed = options.seed?.trim() || randomSeed()
@@ -98,6 +114,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
 
   let firstName = firstNameRaw
   let lastName = lastNameRaw
+  const unit = generateUnit(country.code, rng)
   let street = formatStreet(country.code, streetName, houseNumber)
   if (country.code === 'hk' && options.displayMode === 'native') {
     firstName = toTraditionalText(firstName)
@@ -126,6 +143,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
   const fullAddress = formatFullAddress({
     country: country.code,
     street,
+    unit,
     city: cityName,
     district: districtName,
     regionCode: region.code,
@@ -148,6 +166,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
     city: cityName,
     district: districtName,
     street,
+    unit,
     addressAlias,
     zip,
     fullAddress,

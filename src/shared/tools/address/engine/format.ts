@@ -110,6 +110,7 @@ export function formatStreet(country: AddressCountryCode, streetName: string, ho
 export interface AddressFormatParts {
   country: AddressCountryCode
   street: string
+  unit?: string
   city: string
   district?: string
   regionCode: string
@@ -120,47 +121,55 @@ export interface AddressFormatParts {
 
 export function formatFullAddress(parts: AddressFormatParts): string {
   const district = parts.district || ''
+  const unit = parts.unit || ''
+  const streetLine = !unit
+    ? parts.street
+    : parts.country === 'fr'
+      ? `${unit}\n${parts.street}`
+      : parts.country === 'gb'
+        ? `${unit}, ${parts.street}`
+        : `${parts.street} ${unit}`
   switch (parts.country) {
     case 'gb':
-      return `${parts.street}\n${parts.city}\n${parts.zip}\n${parts.countryName}`
+      return `${streetLine}\n${parts.city}\n${parts.zip}\n${parts.countryName}`
     case 'de':
     case 'fr':
-      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.countryName}`
+      return `${streetLine}\n${parts.zip} ${parts.city}\n${parts.countryName}`
     case 'cn': {
       const regionLine =
         parts.city === parts.regionName ? parts.zip : `${parts.regionName} ${parts.zip}`
-      return `${parts.city}${district}${parts.street}\n${regionLine}\n${parts.countryName}`
+      return `${parts.city}${district}${streetLine}\n${regionLine}\n${parts.countryName}`
     }
     case 'hk':
-      return `香港${parts.city}${district}${parts.street}\n${parts.countryName}`
+      return `香港${parts.city}${district}${streetLine}\n${parts.countryName}`
     case 'tw':
-      return `${parts.zip}\n${parts.regionName}${parts.city}${district}${parts.street}\n${parts.countryName}`
+      return `${parts.zip}\n${parts.regionName}${parts.city}${district}${streetLine}\n${parts.countryName}`
     case 'jp':
-      return `〒${parts.zip}\n${parts.regionName}${parts.city}${district}${parts.street}`
+      return `〒${parts.zip}\n${parts.regionName}${parts.city}${district}${streetLine}`
     case 'kr':
-      return `${parts.zip}\n${parts.regionName} ${parts.city}${district ? ` ${district}` : ''} ${parts.street}\n${parts.countryName}`
+      return `${parts.zip}\n${parts.regionName} ${parts.city}${district ? ` ${district}` : ''} ${streetLine}\n${parts.countryName}`
     case 'sg':
-      return `${parts.street}\nSingapore ${parts.zip}\nSingapore`
+      return `${streetLine}\nSingapore ${parts.zip}\nSingapore`
     case 'it':
     case 'es':
-      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.regionName}\n${parts.countryName}`
+      return `${streetLine}\n${parts.zip} ${parts.city}\n${parts.regionName}\n${parts.countryName}`
     case 'nl':
-      return `${parts.street}\n${parts.zip} ${parts.city}\n${parts.countryName}`
+      return `${streetLine}\n${parts.zip} ${parts.city}\n${parts.countryName}`
     case 'my':
-      return `${parts.street}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
+      return `${streetLine}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
     case 'th':
-      return `${parts.street}\n${district} ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+      return `${streetLine}\n${district} ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
     case 'ph':
-      return `${parts.street}\n${district}, ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
+      return `${streetLine}\n${district}, ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
     case 'ar':
       return `${parts.street}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
     case 'vn':
       return `${parts.street}\n${district}, ${parts.city}\n${parts.regionName} ${parts.zip}\n${parts.countryName}`
     case 'tr':
-      return `${parts.street}\n${parts.zip} ${parts.city} / ${parts.regionName}\n${parts.countryName}`
+      return `${streetLine}\n${parts.zip} ${parts.city} / ${parts.regionName}\n${parts.countryName}`
     case 'ru':
-      return `${parts.zip}, ${parts.city}, ${parts.street}\n${parts.regionName}\n${parts.countryName}`
+      return `${parts.zip}, ${parts.city}, ${streetLine}\n${parts.regionName}\n${parts.countryName}`
     default:
-      return `${parts.street}\n${parts.city}, ${parts.regionCode} ${parts.zip}\n${parts.countryName}`
+      return `${streetLine}\n${parts.city}, ${parts.regionCode} ${parts.zip}\n${parts.countryName}`
   }
 }

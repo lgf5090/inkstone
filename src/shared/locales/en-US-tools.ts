@@ -2374,6 +2374,7 @@ export const EN_US_TOOLS = {
   "tools.address.fields.title": "Title",
   "tools.address.fields.hair_color": "Hair color",
   "tools.address.fields.street": "Street",
+  "tools.address.fields.unit": "Unit / Apt",
   "tools.address.fields.city": "City",
   "tools.address.fields.district": "District / Barangay / Ward",
   "tools.address.fields.state": "State / Province",

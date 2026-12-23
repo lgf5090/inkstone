@@ -49,6 +49,7 @@ export type AddressFieldKey =
   | 'title'
   | 'hairColor'
   | 'street'
+  | 'unit'
   | 'city'
   | 'district'
   | 'state'
@@ -101,6 +102,7 @@ export interface GeneratedAddress {
   city: string
   district: string
   street: string
+  unit: string
   addressAlias: string
   zip: string
   fullAddress: string

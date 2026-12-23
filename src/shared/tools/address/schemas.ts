@@ -44,6 +44,7 @@ export const GeneratedAddressSchema = z.object({
   city: text(160),
   district: text(160).default(''),
   street: text(240),
+  unit: text(24).default(''),
   addressAlias: text(240).default(''),
   zip: text(24),
   fullAddress: text(800),
