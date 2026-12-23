@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { GithubAssetPlatform, GithubRelease, GithubRepo } from '@shared/development/github/types'
+import type { GithubAssetPlatform, GithubDiscoverRelease, GithubRelease, GithubRepo } from '@shared/development/github/types'
 import { GITHUB_ASSET_PLATFORMS, assetPlatform } from '@shared/development/github/platforms'
 import { t } from '../../../../lib/i18n'
 import { Badge, Button } from '../../../../components/primitives'
@@ -14,8 +14,9 @@ export interface TrackAppValues {
   installedTag: string
 }
 
-function defaultPlatform(release: GithubRelease | null, fallback?: GithubAssetPlatform): GithubAssetPlatform {
-  const recommended = release?.assets.find((asset) => assetPlatform(asset.name) !== null) ?? release?.assets[0]
+function defaultPlatform(release: GithubRelease | GithubDiscoverRelease | null, fallback?: GithubAssetPlatform): GithubAssetPlatform {
+  const assets = release ? ('assets' in release ? release.assets : release.recommendedAsset ? [release.recommendedAsset] : []) : []
+  const recommended = assets.find((asset) => assetPlatform(asset.name) !== null) ?? assets[0]
   return (recommended ? assetPlatform(recommended.name) : null) ?? fallback ?? 'windows'
 }
 
@@ -30,7 +31,7 @@ export function TrackAppDialog({
 }: {
   open: boolean
   repo: GithubRepo | null
-  release: GithubRelease | null
+  release: GithubRelease | GithubDiscoverRelease | null
   initialPlatform?: GithubAssetPlatform
   initialTag?: string
   onClose: () => void

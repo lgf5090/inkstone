@@ -504,6 +504,7 @@ export function ReposPane({
   return (
     <>
       <GithubPanes
+        title={t('development.github.repos.title')}
         detailTitle={selectedRepo?.fullName ?? t('development.github.repos.title')}
         sidebarHeader={<ModuleTabs value={tab} onChange={onTabChange} />}
         sidebarFooter={<SidebarFooter onOpenAccounts={onOpenAccounts} onOpenMirrors={onOpenMirrors} currentMirrorName={currentMirror?.name} />}
