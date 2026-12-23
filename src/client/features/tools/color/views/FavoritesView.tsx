@@ -352,7 +352,8 @@ export function FavoritesView() {
                         </span>
                         <button
                           type="button"
-                          aria-label={p.isFavorite ? t('tools.color.toast.palette_favorite_removed') : t('tools.color.toast.palette_favorite_added')}
+                          aria-label={t('tools.color.favorites.toggle_palette_favorite')}
+                          aria-pressed={Boolean(p.isFavorite)}
                           onClick={() => togglePaletteFavorite(p.id)}
                           className={`p-1 rounded-full transition-colors ${
                             p.isFavorite

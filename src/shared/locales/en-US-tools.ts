@@ -649,6 +649,7 @@ export const EN_US_TOOLS = {
   'tools.color.module_name': 'Color Assistant',
   'tools.color.nav.studio': 'Color Studio',
   'tools.color.studio.color_wheel': 'Color wheel: arrow keys change hue, up and down change saturation',
+  'tools.color.studio.color_wheel_hint': 'Arrow keys adjust hue with left and right, and saturation with up and down.',
   'tools.color.studio.color_wheel_value': 'Hue {hue} degrees, saturation {saturation}%',
   'tools.color.token.step_label': 'Step {step}',
   'tools.color.token.copy_step': 'Copy step {step} ({hex})',
@@ -965,6 +966,7 @@ export const EN_US_TOOLS = {
   'tools.color.gradient.apply': 'Apply',
 
   'tools.color.favorites.palettes_desc': 'Saved color palettes & schemes',
+  'tools.color.favorites.toggle_palette_favorite': 'Toggle palette favorite',
   'tools.color.favorites.palette_meta': '{source} • {count} colors',
   'tools.color.favorites.delete_palette': 'Delete Palette',
   'tools.color.favorites.history_desc': 'Recent color selections ({count})',

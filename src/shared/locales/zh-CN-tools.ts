@@ -649,6 +649,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.module_name': '色彩助手',
   'tools.color.nav.studio': '调色工作室',
   'tools.color.studio.color_wheel': '色轮：方向键调整色相，上下键调整饱和度',
+  'tools.color.studio.color_wheel_hint': '左右方向键调整色相，上下方向键调整饱和度。',
   'tools.color.studio.color_wheel_value': '色相 {hue} 度，饱和度 {saturation}%',
   'tools.color.token.step_label': '色阶 {step}',
   'tools.color.token.copy_step': '复制色阶 {step}（{hex}）',
@@ -965,6 +966,7 @@ export const ZH_CN_TOOLS = {
   'tools.color.gradient.apply': '应用',
 
   'tools.color.favorites.palettes_desc': '已保存的调色板与配色方案',
+  'tools.color.favorites.toggle_palette_favorite': '收藏或取消收藏调色板',
   'tools.color.favorites.palette_meta': '{source} • {count} 种色彩',
   'tools.color.favorites.delete_palette': '删除调色板',
   'tools.color.favorites.history_desc': '近期探索的色彩记录 ({count})',
