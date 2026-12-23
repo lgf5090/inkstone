@@ -76,6 +76,17 @@ describe('the Xget conversion history', () => {
     )
   })
 
+  it('redacts legacy and GCS credential query keys by pattern', () => {
+    const saved = prependXgetHistory(USER_A, [], item(1, {
+      url: 'https://storage.googleapis.com/bucket/object.zip?X-Goog-Credential=cred&X-Goog-Signature=sig&api-key=key&keep=1',
+    }))
+    expect(saved[0]?.url).not.toContain('X-Goog-Credential')
+    expect(saved[0]?.url).not.toContain('X-Goog-Signature')
+    expect(saved[0]?.url).not.toContain('api-key')
+    expect(saved[0]?.url).toContain('keep=1')
+    expect(saved[0]?.redacted).toBe(true)
+  })
+
   it('sanitizes legacy entries and URL userinfo when loading', () => {
     localStorage.setItem(
       'inkstone.development.xget.history.user-a',

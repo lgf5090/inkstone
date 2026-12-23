@@ -10,8 +10,7 @@ import { useUiStore } from '../../../../lib/ui-store'
 import { xgetApi, describeXgetError } from '../api'
 import {
   buildCommands,
-  detectPlatform,
-  detectProxyUrl,
+  convertUrl,
   proxyPathFromUpstreamUrl,
   type DetectedProxyUrl,
   type DetectedUrl,
@@ -51,28 +50,22 @@ export function ConverterBar({
   const copyTimerRef = useRef<number | null>(null)
   const testRequestRef = useRef(0)
 
-  function perform(value: string): { detected: DetectedUrl | null; converted: string } {
+  function perform(value: string): void {
     testRequestRef.current += 1
     setTesting(false)
-    const nextDetected = detectPlatform(value)
-    const nextReversed = nextDetected ? null : detectProxyUrl(value)
-    const nextConverted =
-      nextDetected && proxyBase
-        ? `${proxyBase.replace(/\/+$/, '')}/${xgetPathPrefix(nextDetected.platform.key)}${proxyPathFromUpstreamUrl(nextDetected.platform, nextDetected.url.pathname)}${nextDetected.url.search}`
-        : ''
-    setDetected(nextDetected)
-    setReversed(nextReversed)
-    setConverted(nextConverted)
+    const result = convertUrl(value, proxyBase)
+    setDetected(result.detected)
+    setReversed(result.reversed)
+    setConverted(result.converted)
     setTestResult(null)
-    if (nextDetected && nextConverted) {
+    if (result.detected && result.converted) {
       onHistory({
         url: value.trim(),
-        result: nextConverted,
-        key: nextDetected.platform.key,
+        result: result.converted,
+        key: result.detected.platform.key,
         time: Date.now(),
       })
     }
-    return { detected: nextDetected, converted: nextConverted }
   }
 
   useEffect(() => {
@@ -89,14 +82,10 @@ export function ConverterBar({
       return
     }
     debounceRef.current = window.setTimeout(() => {
-      const nextDetected = detectPlatform(value)
-      setDetected(nextDetected)
-      setReversed(nextDetected ? null : detectProxyUrl(value))
-      setConverted(
-        nextDetected && proxyBase
-          ? `${proxyBase.replace(/\/+$/, '')}/${xgetPathPrefix(nextDetected.platform.key)}${proxyPathFromUpstreamUrl(nextDetected.platform, nextDetected.url.pathname)}${nextDetected.url.search}`
-          : '',
-      )
+      const result = convertUrl(value, proxyBase)
+      setDetected(result.detected)
+      setReversed(result.reversed)
+      setConverted(result.converted)
     }, 250)
     return () => {
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current)

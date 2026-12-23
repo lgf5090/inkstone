@@ -3,6 +3,7 @@ import {
   applyXgetPathTransform,
   stripXgetPathTransform,
 } from '@shared/development/xget/path-transforms'
+import type { MessageKey } from '@shared/locales/en-US'
 
 export interface DetectedUrl {
   platform: XgetPlatform
@@ -186,6 +187,49 @@ export interface CommandOptions {
   token?: boolean
 }
 
+export interface ConversionResult {
+  detected: DetectedUrl | null
+  reversed: DetectedProxyUrl | null
+  converted: string
+}
+
+/**
+ * Quote one shell argument for POSIX shells. URLs may contain `$()`, backticks, semicolons or
+ * quotes; double quotes do not neutralise command substitution, so every generated argument is
+ * wrapped in single quotes with embedded single quotes escaped as `'\''`.
+ */
+export function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+export function convertUrl(input: string, proxyBase: string): ConversionResult {
+  const detected = detectPlatform(input)
+  if (!detected) return { detected: null, reversed: detectProxyUrl(input), converted: '' }
+  const converted = proxyBase
+    ? buildProxyUrl(
+        proxyBase,
+        detected.platform.key,
+        proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname),
+        detected.url.search,
+      )
+    : ''
+  return { detected, reversed: null, converted }
+}
+
+function gitCloneUrl(acceleratedUrl: string): string | null {
+  let url: URL
+  try {
+    url = new URL(acceleratedUrl)
+  } catch {
+    return null
+  }
+  const path = url.pathname.replace(/\/+$/, '').replace(/\.git$/i, '')
+  if (!path) return null
+  url.pathname = `${path}.git`
+  url.hash = ''
+  return url.toString()
+}
+
 export function buildCommands(
   acceleratedUrl: string,
   platformKey: string,
@@ -194,48 +238,56 @@ export function buildCommands(
   const commands: { name: string; command: string }[] = []
   const header = options.token ? 'X-Xget-Token: <token>' : ''
   if (GIT_PLATFORMS.has(platformKey) && isRepoRoot(acceleratedUrl, platformKey)) {
-    const cloneUrl = acceleratedUrl.replace(/\/+$/, '').replace(/\.git$/, '')
-    const config = options.token ? `-c http.extraHeader="${header}" ` : ''
-    commands.push({ name: 'git clone', command: `git ${config}clone ${cloneUrl}.git` })
+    const cloneUrl = gitCloneUrl(acceleratedUrl)
+    if (cloneUrl) {
+      const config = options.token ? `-c ${shellSingleQuote(`http.extraHeader=${header}`)} ` : ''
+      commands.push({ name: 'git clone', command: `git ${config}clone ${shellSingleQuote(cloneUrl)}` })
+    }
   }
   commands.push({
     name: 'wget',
     command: options.token
-      ? `wget -c --header="${header}" "${acceleratedUrl}"`
-      : `wget -c "${acceleratedUrl}"`,
+      ? `wget -c --header=${shellSingleQuote(header)} ${shellSingleQuote(acceleratedUrl)}`
+      : `wget -c ${shellSingleQuote(acceleratedUrl)}`,
   })
   commands.push({
     name: 'curl',
     command: options.token
-      ? `curl -L -O -H "${header}" "${acceleratedUrl}"`
-      : `curl -L -O "${acceleratedUrl}"`,
+      ? `curl -L -O -H ${shellSingleQuote(header)} ${shellSingleQuote(acceleratedUrl)}`
+      : `curl -L -O ${shellSingleQuote(acceleratedUrl)}`,
   })
   commands.push({
     name: 'aria2',
     command: options.token
-      ? `aria2c -x 16 -s 16 --header="${header}" "${acceleratedUrl}"`
-      : `aria2c -x 16 -s 16 "${acceleratedUrl}"`,
+      ? `aria2c -x 16 -s 16 --header=${shellSingleQuote(header)} ${shellSingleQuote(acceleratedUrl)}`
+      : `aria2c -x 16 -s 16 ${shellSingleQuote(acceleratedUrl)}`,
   })
   return commands
+}
+
+export interface EcosystemCommand {
+  id: string
+  labelKey: MessageKey
+  command: string
 }
 
 export function buildEcosystemCommands(
   proxyBase: string,
   options: CommandOptions = {},
-): { name: string; command: string }[] {
+): EcosystemCommand[] {
   const base = proxyBase.replace(/\/+$/, '')
-  const gitConfig = `git config --global url."${base}/gh/".insteadOf "https://github.com/"`
+  const baseWithSlash = `${base}/`
+  const header = 'X-Xget-Token: <token>'
+  const gitInsteadOf = `git config --global ${shellSingleQuote(`url.${baseWithSlash}gh/.insteadOf`)} ${shellSingleQuote('https://github.com/')}`
+  const gitHeader = options.token
+    ? `git config --global ${shellSingleQuote(`http.${baseWithSlash}.extraHeader`)} ${shellSingleQuote(header)} && `
+    : ''
   return [
-    { name: 'pip', command: `pip config set global.index-url ${base}/pypi/simple/` },
-    { name: 'npm', command: `npm config set registry ${base}/npm/` },
-    {
-      name: 'git',
-      command: options.token
-        ? `git config --global http.extraHeader "X-Xget-Token: <token>" && ${gitConfig}`
-        : gitConfig,
-    },
-    { name: 'HF', command: `export HF_ENDPOINT='${base}/hf'` },
-    { name: 'conda', command: `conda config --set channel_alias ${base}/conda/community` },
-    { name: 'Go', command: `go env -w GOPROXY=${base}/golang,direct` },
+    { id: 'pip', labelKey: 'development.xget.settings.ecosystem.pip', command: `pip config set global.index-url ${shellSingleQuote(`${base}/pypi/simple/`)}` },
+    { id: 'npm', labelKey: 'development.xget.settings.ecosystem.npm', command: `npm config set registry ${shellSingleQuote(`${base}/npm/`)}` },
+    { id: 'git', labelKey: 'development.xget.settings.ecosystem.git', command: `${gitHeader}${gitInsteadOf}` },
+    { id: 'hf', labelKey: 'development.xget.settings.ecosystem.hf', command: `export HF_ENDPOINT=${shellSingleQuote(`${base}/hf`)}` },
+    { id: 'conda', labelKey: 'development.xget.settings.ecosystem.conda', command: `conda config --set channel_alias ${shellSingleQuote(`${base}/conda/community`)}` },
+    { id: 'go', labelKey: 'development.xget.settings.ecosystem.go', command: `go env -w GOPROXY=${shellSingleQuote(`${base}/golang,direct`)}` },
   ]
 }

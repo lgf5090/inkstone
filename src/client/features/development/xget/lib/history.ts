@@ -35,7 +35,17 @@ const SENSITIVE_QUERY_KEYS = new Set([
   'x-amz-credential',
   'x-amz-security-token',
   'x-amz-signature',
+  'x-goog-credential',
+  'x-goog-signature',
 ])
+
+const SENSITIVE_KEY_PATTERN =
+  /(?:^|[-_.])(?:token|secret|signature|sig|credential|password|passwd|auth|authorization|key|session|jwt|bearer)(?:$|[-_.])/
+
+function isSensitiveQueryKey(key: string): boolean {
+  const normalized = key.toLowerCase()
+  return SENSITIVE_QUERY_KEYS.has(normalized) || SENSITIVE_KEY_PATTERN.test(normalized)
+}
 
 function redactSensitive(value: string): { value: string; redacted: boolean } {
   let parsed: URL
@@ -52,7 +62,7 @@ function redactSensitive(value: string): { value: string; redacted: boolean } {
     redacted = true
   }
   for (const key of [...parsed.searchParams.keys()]) {
-    if (!SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) continue
+    if (!isSensitiveQueryKey(key)) continue
     parsed.searchParams.delete(key)
     redacted = true
   }

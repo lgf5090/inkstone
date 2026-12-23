@@ -23,15 +23,6 @@ const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
   'proxy.rate_limited': 'development.xget.settings.audit.proxy_rate_limited',
 }
 
-const ECOSYSTEM_LABEL_KEYS: MessageKey[] = [
-  'development.xget.settings.ecosystem.pip',
-  'development.xget.settings.ecosystem.npm',
-  'development.xget.settings.ecosystem.git',
-  'development.xget.settings.ecosystem.hf',
-  'development.xget.settings.ecosystem.conda',
-  'development.xget.settings.ecosystem.go',
-]
-
 interface EngineForm {
   timeout_seconds: string
   max_retries: string
@@ -672,16 +663,16 @@ export function SettingsPanel({
             </p>
           )}
           <div className="space-y-2">
-            {ecosystem.map((command, index) => (
-              <div key={command.command} className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">
+            {ecosystem.map((command) => (
+              <div key={command.id} className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">
                 <span className="w-28 shrink-0 text-[length:var(--text-11)] font-medium text-[var(--text-tertiary)]">
-                  {t(ECOSYSTEM_LABEL_KEYS[index] ?? ECOSYSTEM_LABEL_KEYS[0]!)}
+                  {t(command.labelKey)}
                 </span>
                 <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] text-[var(--text-primary)]" title={command.command}>
                   {command.command}
                 </code>
-                <Button variant="ghost" size="sm" aria-label={`${t('development.xget.settings.copy_cmd')}: ${command.command}`} onClick={() => void copy(command.command, command.command)} className="px-1.5">
-                  {copiedKey === command.command ? <Check size={13} className="text-[var(--success)]" /> : <Copy size={13} />}
+                <Button variant="ghost" size="sm" aria-label={`${t('development.xget.settings.copy_cmd')}: ${command.command}`} onClick={() => void copy(command.command, command.id)} className="px-1.5">
+                  {copiedKey === command.id ? <Check size={13} className="text-[var(--success)]" /> : <Copy size={13} />}
                 </Button>
               </div>
             ))}

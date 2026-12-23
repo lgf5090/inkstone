@@ -2,10 +2,14 @@
 import { describe, expect, it } from 'vitest'
 import { XGET_PLATFORMS } from '../src/shared/development/xget/catalog'
 import {
+  buildCommands,
+  buildEcosystemCommands,
   buildProxyUrl,
+  convertUrl,
   detectPlatform,
   detectProxyUrl,
   proxyPathFromUpstreamUrl,
+  shellSingleQuote,
   upstreamUrlForPlatformPath,
 } from '../src/client/features/development/xget/utils/commands'
 import { resolveProxyTarget } from '../src/worker/development/xget/lib/app/handle-request'
@@ -129,5 +133,47 @@ describe('the Xget URL converter', () => {
       platform: 'crates',
       targetUrl: 'https://crates.io/api/v1/crates?q=serde',
     })
+  })
+
+  it('builds the same converted result from the shared helper', () => {
+    const result = convertUrl('https://github.com/a/b/archive/main.zip?download=1', BASE)
+    expect(result.detected?.platform.key).toBe('gh')
+    expect(result.converted).toBe(`${BASE}/gh/a/b/archive/main.zip?download=1`)
+    expect(result.reversed).toBeNull()
+  })
+})
+
+describe('the generated Xget commands', () => {
+  it('single-quotes shell arguments so URL metacharacters cannot run commands', () => {
+    expect(shellSingleQuote("a'b")).toBe("'a'\\''b'")
+    const malicious = 'https://proxy.example/gh/a/$(id);b`id`.git?x=1&y=2'
+    const commands = buildCommands(malicious, 'gh', { token: true })
+    expect(commands).toHaveLength(4)
+    for (const entry of commands) expect(entry.command).not.toContain('"')
+    expect(commands[0]?.command).toContain("'http.extraHeader=X-Xget-Token: <token>'")
+    for (const entry of commands.slice(1)) {
+      expect(entry.command).toContain("'X-Xget-Token: <token>'")
+    }
+    expect(commands[0]?.command).toContain(
+      "'https://proxy.example/gh/a/$(id);b%60id%60.git?x=1&y=2'",
+    )
+  })
+
+  it('keeps query strings when normalising a git clone URL', () => {
+    const commands = buildCommands('https://proxy.example/gh/a/b/?ref=main', 'gh')
+    const clone = commands.find((entry) => entry.name === 'git clone')?.command
+    expect(clone).toBe("git clone 'https://proxy.example/gh/a/b.git?ref=main'")
+  })
+
+  it('scopes the git token header to the configured proxy URL', () => {
+    const commands = buildEcosystemCommands(BASE, { token: true })
+    const git = commands.find((entry) => entry.id === 'git')!
+    expect(git.command).toContain(
+      `git config --global 'http.${BASE}/.extraHeader' 'X-Xget-Token: <token>'`,
+    )
+    expect(git.command).not.toContain('--global http.extraHeader')
+    expect(commands.find((entry) => entry.id === 'npm')?.labelKey).toBe(
+      'development.xget.settings.ecosystem.npm',
+    )
   })
 })
