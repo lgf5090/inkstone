@@ -7,6 +7,7 @@ export type IconColorMode = 'mono' | 'multi' | 'unknown'
 export type IconSmartView = 'all' | 'favorites' | 'pinned' | 'recent' | 'uncategorized'
 
 export type IconSort = 'created' | 'updated' | 'name' | 'used'
+export type IconSortDirection = 'asc' | 'desc'
 
 export type IconUsageAction = 'copy' | 'download' | 'view'
 

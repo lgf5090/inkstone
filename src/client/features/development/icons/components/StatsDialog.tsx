@@ -7,7 +7,6 @@ import { fetchStats } from '../api'
 
 const RANGES = [7, 30, 90, 365] as const
 
-// Usage panel backed by the existing `/stats` endpoint; bars stay SVG-free so no chart dependency is needed.
 export function StatsDialog({ open, onClose, onOpenAsset }: {
   open: boolean
   onClose: () => void

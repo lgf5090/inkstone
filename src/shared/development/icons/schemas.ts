@@ -15,6 +15,7 @@ import {
   ICON_PNG_PRESETS,
   ICON_SEARCH_MAX_LENGTH,
   ICON_SMART_VIEWS,
+  ICON_SORT_DIRECTIONS,
   ICON_SORTS,
   ICON_SPRITE_PADDING_DEFAULT,
   ICON_SPRITE_PADDING_MAX,
@@ -49,6 +50,7 @@ const SpriteScale = z.union([z.literal(1), z.literal(2)])
 
 export const IconCursorPayloadSchema = z.object({
   sort: z.enum(ICON_SORTS),
+  direction: z.enum(ICON_SORT_DIRECTIONS).optional(),
   key: z.union([z.string().max(512), z.number().finite()]),
   id: Id,
 })
@@ -214,21 +216,6 @@ export const IconImportCreateSchema = z.object({
 export const IconBulkImportSchema = z.object({
   prefix: z.enum(ICON_ICONIFY_PREFIXES),
   mode: z.enum(['full', 'missing', 'seed']).default('full'),
-})
-
-export const IconBulkStepSchema = z.object({
-  batch: z.number().int().min(1).max(50).default(50),
-})
-
-export const IconSvgQuerySchema = z.object({
-  size: z.coerce.number().int().min(8).max(512).default(24),
-  stroke: z.coerce.number().min(0.5).max(4).default(2),
-  color: z.string().max(32).regex(/^(currentColor|#[0-9a-fA-F]{3,8})$/).default('currentColor'),
-})
-
-export const IconImportItemMetaSchema = z.object({
-  itemKey: z.string().min(1).max(300),
-  filename: z.string().max(300).default(''),
 })
 
 export const IconBatchActions = ICON_BATCH_ACTIONS

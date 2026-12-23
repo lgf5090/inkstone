@@ -1,4 +1,4 @@
-import type { IconFormat, IconSmartView, IconSort } from '@shared/development/icons/types'
+import type { IconFormat, IconSmartView, IconSort, IconSortDirection } from '@shared/development/icons/types'
 import { ICON_SEARCH_MAX_LENGTH } from '@shared/development/icons/limits'
 
 export type IconViewMode = 'grid' | 'list' | 'table'
@@ -9,6 +9,7 @@ export type IconColorFilter = '' | 'mono' | 'multi'
 export interface BrowseState {
   q: string
   sort: IconSort
+  direction: IconSortDirection
   state: IconSmartView
   view: IconViewMode
   density: IconDensity
@@ -27,6 +28,7 @@ export interface BrowseState {
 export const DEFAULT_BROWSE: BrowseState = {
   q: '',
   sort: 'created',
+  direction: 'desc',
   state: 'all',
   view: 'grid',
   density: 'medium',
@@ -46,6 +48,7 @@ const STORAGE_KEY = 'inkstone.icons.browse.v2'
 const VIEWS: readonly IconViewMode[] = ['grid', 'list', 'table']
 const DENSITIES: readonly IconDensity[] = ['small', 'medium', 'large']
 const SORTS: readonly IconSort[] = ['created', 'updated', 'name', 'used']
+const DIRECTIONS: readonly IconSortDirection[] = ['asc', 'desc']
 const STATES: readonly IconSmartView[] = ['all', 'favorites', 'pinned', 'recent', 'uncategorized']
 const FORMATS: readonly IconFormat[] = ['svg', 'png', 'jpg', 'webp']
 const STYLES: readonly IconStyleFilter[] = ['', 'line', 'fill', 'duotone', 'brand']
@@ -101,6 +104,7 @@ export function readBrowseState(): BrowseState {
   return {
     q: text(value('q', stored.q), ICON_SEARCH_MAX_LENGTH),
     sort: pick(value('sort', stored.sort), SORTS, 'created'),
+    direction: pick(value('dir', stored.direction), DIRECTIONS, 'desc'),
     state: pick(value('state', stored.state), STATES, 'all'),
     view: pick(value('view', stored.view), VIEWS, 'grid'),
     density: pick(value('density', stored.density), DENSITIES, 'medium'),
@@ -128,6 +132,7 @@ export function writeBrowseState(state: BrowseState): void {
   set('view', state.view)
   set('density', state.density)
   set('sort', state.sort)
+  set('dir', state.direction === 'desc' ? '' : state.direction)
   set('state', state.state === 'all' ? '' : state.state)
   set('collections', state.collections.join(','))
   set('formats', state.formats.join(','))
@@ -156,6 +161,7 @@ export function browseQuery(state: BrowseState): Record<string, string | number 
     limit: state.pageSize,
     q: state.q.slice(0, ICON_SEARCH_MAX_LENGTH) || undefined,
     sort: state.sort,
+    direction: state.direction,
     state: state.state,
     collections: state.collections.length ? state.collections.join(',') : undefined,
     formats: state.formats.length ? state.formats.join(',') : undefined,

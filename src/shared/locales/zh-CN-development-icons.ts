@@ -26,6 +26,8 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.toolbar.sidebar': '打开筛选',
   'development.icons.toolbar.filters': '筛选',
   'development.icons.toolbar.sort': '排序',
+  'development.icons.toolbar.sort_asc': '升序',
+  'development.icons.toolbar.sort_desc': '降序',
   'development.icons.toolbar.sort.created': '最新',
   'development.icons.toolbar.sort.updated': '最近更新',
   'development.icons.toolbar.sort.name': '名称',

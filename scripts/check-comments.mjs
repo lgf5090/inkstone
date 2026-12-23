@@ -35219,7 +35219,6 @@ const allowed = new Map([
     "/** Records whether a job is meant to run in a queue consumer or in the browser. */",
     "/** The base cell of a PNG sheet; the padding is added on each side. */",
     "/** A per-user ceiling on conversion jobs created in one minute. */",
-    "/** How long a failed first-run seed is allowed to wait before another visit may retry it. */",
     "/** Material Symbols ships one 8.5 MB `icons.json`; the ceiling has to clear the largest built-in set. */",
     "/** Adds the job lease so a stopped worker or closed tab can be reclaimed. */",
   ]],

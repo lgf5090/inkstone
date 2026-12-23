@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   BarChart3,
   Download,
@@ -110,7 +112,14 @@ export function Toolbar({
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null
+      const typing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || Boolean(target?.isContentEditable)
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchRef.current?.focus()
+        return
+      }
+      if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault()
         searchRef.current?.focus()
       }
@@ -195,6 +204,15 @@ export function Toolbar({
           size="sm"
           className="w-32"
         />
+
+        <IconButton
+          label={state.direction === 'asc' ? t('development.icons.toolbar.sort_desc') : t('development.icons.toolbar.sort_asc')}
+          size="sm"
+          className="h-7 w-7"
+          onClick={() => onChange({ ...state, direction: state.direction === 'asc' ? 'desc' : 'asc' })}
+        >
+          {state.direction === 'asc' ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
+        </IconButton>
 
         <Segmented
           value={state.view}

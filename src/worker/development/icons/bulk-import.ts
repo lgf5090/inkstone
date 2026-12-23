@@ -6,6 +6,7 @@ import {
   ICON_ICONIFY_MAX_BYTES,
   ICON_ICONIFY_SOURCE,
   ICON_ICONIFY_TIMEOUT_MS,
+  ICON_IMPORT_MAX_ITEMS,
   ICON_SEED_IMPORT_LIMIT,
 } from '@shared/development/icons/limits'
 import { builtinLibrary } from '@shared/development/icons/builtins'
@@ -92,6 +93,7 @@ async function fetchSource(prefix: string): Promise<{ names: string[]; icons: Re
   // the planned total exceed the rows the grid can show (they collide on the content hash).
   const names = Object.keys(raw).sort()
   if (!names.length) throw new Error('The Iconify collection has no icons')
+  if (names.length > ICON_IMPORT_MAX_ITEMS) throw ApiError.badRequest('The Iconify collection exceeds the import limit')
   const icons: Record<string, PreparedIcon> = {}
   for (const name of names) {
     const icon = raw[name]

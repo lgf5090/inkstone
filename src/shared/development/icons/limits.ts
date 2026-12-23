@@ -16,6 +16,7 @@ export const DEVELOPMENT_ICONS_SCHEMA_VERSIONS = [
 
 export const ICON_FORMATS = ['svg', 'png', 'jpg', 'webp'] as const
 export const ICON_SORTS = ['created', 'updated', 'name', 'used'] as const
+export const ICON_SORT_DIRECTIONS = ['asc', 'desc'] as const
 export const ICON_SMART_VIEWS = ['all', 'favorites', 'pinned', 'recent', 'uncategorized'] as const
 export const ICON_USAGE_ACTIONS = ['copy', 'download', 'view'] as const
 export const ICON_JOB_KINDS = ['png', 'ico', 'sprite_svg', 'sprite_png'] as const
@@ -80,14 +81,10 @@ export const ICON_HARD_ZIP_LIMIT_BYTES = 200 * 1024 * 1024
 export const ICON_HARD_ZIP_LIMIT_ENTRIES = 5000
 
 export const ICON_MAX_PIXELS = 16_000_000
-export const ICON_MAX_ZIP_RATIO = 100
-export const ICON_MAX_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 export const ICON_JOB_MAX_ITEMS = 500
-export const ICON_JOB_MESSAGE_ITEMS = 50
 export const ICON_EXPORT_MAX_ITEMS = 500
 export const ICON_EXPORT_MAX_BYTES = 200 * 1024 * 1024
 export const ICON_EXPORT_TTL_MS = 24 * 60 * 60 * 1000
-export const ICON_USAGE_RETENTION_DAYS = 400
 export const ICON_IMPORT_MAX_ITEMS = 10_000
 
 export const ICON_ICONIFY_PREFIXES = [
@@ -101,12 +98,8 @@ export const ICON_ICONIFY_PREFIXES = [
   'ri',
   'simple-icons',
 ] as const
-/** How long a failed first-run seed is allowed to wait before another visit may retry it. */
-export const ICON_SEED_RETRY_MS = 10 * 60 * 1000
 export const ICON_SEED_IMPORT_LIMIT = 500
 export const ICON_ICONIFY_SOURCE = 'https://cdn.jsdelivr.net/npm/@iconify-json'
-export const ICON_ICONIFY_API = 'https://api.iconify.design'
 /** Material Symbols ships one 8.5 MB `icons.json`; the ceiling has to clear the largest built-in set. */
 export const ICON_ICONIFY_MAX_BYTES = 16 * 1024 * 1024
 export const ICON_ICONIFY_TIMEOUT_MS = 60_000
-export const ICON_ICONIFY_BATCH_ITEMS = 50

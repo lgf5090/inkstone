@@ -26,6 +26,8 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.toolbar.sidebar': 'Open filters',
   'development.icons.toolbar.filters': 'Filters',
   'development.icons.toolbar.sort': 'Sort',
+  'development.icons.toolbar.sort_asc': 'Ascending',
+  'development.icons.toolbar.sort_desc': 'Descending',
   'development.icons.toolbar.sort.created': 'Newest',
   'development.icons.toolbar.sort.updated': 'Recently updated',
   'development.icons.toolbar.sort.name': 'Name',

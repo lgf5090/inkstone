@@ -87,6 +87,7 @@ export interface IconListInput {
   to?: number
   state: string
   sort: string
+  direction?: 'asc' | 'desc'
 }
 
 export function sqlList(values: readonly string[]): string {
@@ -232,7 +233,7 @@ export async function listAssets(db: D1Database, userId: string, input: IconList
   const total = await countFiltered(db, where, values)
   const cursor = input.cursor ? decodeIconCursor(input.cursor) : null
   if (input.cursor && !cursor) throw ApiError.badRequest('The cursor is not valid')
-  const direction = input.sort === 'name' ? 'asc' : 'desc'
+  const direction = input.direction ?? (input.sort === 'name' ? 'asc' : 'desc')
   if (cursor) {
     const condition = cursorCondition(input.sort, cursor, direction)
     let offset = values.length
@@ -240,13 +241,14 @@ export async function listAssets(db: D1Database, userId: string, input: IconList
     const shifted = condition.sql.replace(/\?/g, () => `?${++offset}`)
     where.push(shifted)
   }
-  const order = input.sort === 'name'
-    ? 'a.name_key ASC, a.id ASC'
+  const column = input.sort === 'name'
+    ? 'a.name_key'
     : input.sort === 'updated'
-      ? 'a.updated_at DESC, a.id DESC'
+      ? 'a.updated_at'
       : input.sort === 'used'
-        ? 'COALESCE(s.last_used_at, 0) DESC, a.id DESC'
-        : 'a.created_at DESC, a.id DESC'
+        ? 'COALESCE(s.last_used_at, 0)'
+        : 'a.created_at'
+  const order = `${column} ${direction === 'asc' ? 'ASC' : 'DESC'}, a.id ${direction === 'asc' ? 'ASC' : 'DESC'}`
   const limit = input.limit
   values.push(limit + 1)
   const rows = await db.prepare(
