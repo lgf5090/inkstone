@@ -144,7 +144,7 @@ export async function getPlaybackTrack(store: MusicStore, id: string, accountUse
   const row = await store.db.prepare(
     `SELECT ${TRACK_COLUMNS_T},
             (SELECT cookie_ciphertext FROM music_account
-              WHERE user_id = ?3 AND provider = 'netease') AS account_cookie,
+              WHERE user_id = ?3 AND provider = t.provider) AS account_cookie,
             (SELECT settings FROM music_setting WHERE user_id = ?3) AS settings_json,
             (SELECT source FROM music_source_override
               WHERE user_id = ?3 AND track_key = t.provider || ':' || t.provider_id) AS override_source
