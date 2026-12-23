@@ -35,6 +35,7 @@ import { documentLabels } from './export-doc-labels'
 import { loadStudioLayout, saveStudioLayout, STUDIO_SIDEBAR_WIDTH } from './layout'
 import { clearStudioSession, loadStudioSession } from './session'
 import { readMaskPreference } from './sensitive-columns'
+import { useCloudPreferencesSync } from './cloud-preferences'
 import { saveGuards } from './guards'
 import type { StudioSelection, StudioTab } from './types'
 import { EMPTY_SCHEMA, ErdView, nextTabId, queryTab, sortConnections } from './studio-app-support'
@@ -42,6 +43,7 @@ import type { StudioTabState } from './studio-app-support'
 import { StudioAppView } from './StudioAppView'
 import { StudioMainRegion } from './StudioMainRegion'
 export function StudioApp() {
+  useCloudPreferencesSync()
   const studioId = useId()
   const breakpoint = useBreakpoint()
   const isSmall = breakpoint === 'mobile' || breakpoint === 'tablet'

@@ -17,6 +17,7 @@ import { consumePendingStudioObjectLocation, STUDIO_OBJECT_LOCATION_EVENT, type 
 import { ConnectionIcon, ConnectionItem, LocalFileItem, SIDEBAR_OBJECT_LIMIT, SchemaGroup, SidebarTruncatedHint, isStudioObjectLocation } from './studio-sidebar-support'
 import type { ConnectionMetadataDraft, StudioSidebarProps } from './studio-sidebar-support'
 import { ConnectionMetadataModal, metadataDraftFor } from './ConnectionMetadataModal'
+import { PREFERENCE_SYNC_APPLIED_EVENT } from './cloud-preferences'
 export type { ConnectionFilter, StudioSidebarProps } from './studio-sidebar-support'
 export function StudioSidebar(props: StudioSidebarProps) {
   const {
@@ -111,7 +112,11 @@ export function StudioSidebar(props: StudioSidebarProps) {
   useEffect(() => {
     const refresh = () => setConnectionMetadata(readConnectionMetadata())
     window.addEventListener(CONNECTION_HEALTH_EVENT, refresh)
-    return () => window.removeEventListener(CONNECTION_HEALTH_EVENT, refresh)
+    window.addEventListener(PREFERENCE_SYNC_APPLIED_EVENT, refresh)
+    return () => {
+      window.removeEventListener(CONNECTION_HEALTH_EVENT, refresh)
+      window.removeEventListener(PREFERENCE_SYNC_APPLIED_EVENT, refresh)
+    }
   }, [])
 
   useEffect(() => {
