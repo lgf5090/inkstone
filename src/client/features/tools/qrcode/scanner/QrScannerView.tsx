@@ -1,10 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   Check,
   Compass,
   Copy,
+  Download,
+  ExternalLink,
   FileImage,
+  KeyRound,
   RotateCcw,
   ScanLine,
   Sliders,
@@ -13,7 +16,13 @@ import {
 } from 'lucide-react'
 import { t } from '../../../../lib/i18n'
 import { useQrCodeStore } from '../store'
-import { detectQrContentType } from '../../../../../shared/tools/qrcode/payload'
+import {
+  detectQrContentType,
+  parseQrPayload,
+  type QrContentPatch,
+} from '../../../../../shared/tools/qrcode/payload'
+import { saveBlobAsFile } from '../engine/export-pipeline'
+import { useUi } from '../../../../store/ui'
 import { useToolsStore } from '../../store'
 import { CameraScanner } from './CameraScanner'
 import { ImageDropZone } from '../ImageDropZone'
@@ -31,6 +40,8 @@ export const QrScannerView: React.FC = () => {
   const [scanResult, setScanResult] = useState<ScanResult | null>(null)
   const [isScanning, setIsScanning] = useState<boolean>(false)
   const [copied, setCopied] = useState<boolean>(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const [cameraKey, setCameraKey] = useState<number>(0)
 
   const [preprocessOpts, setPreprocessOpts] = useState<PreprocessOptions>({
     contrast: 100,
@@ -39,6 +50,13 @@ export const QrScannerView: React.FC = () => {
     grayscale: false,
     resize: 1000,
   })
+  // Dragging a slider fires many change events; the decode runs on the settled values instead of
+  // re-reading the whole bitmap on every tick.
+  const [debouncedOpts, setDebouncedOpts] = useState<PreprocessOptions>(preprocessOpts)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedOpts(preprocessOpts), 200)
+    return () => window.clearTimeout(timer)
+  }, [preprocessOpts])
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -83,18 +101,21 @@ export const QrScannerView: React.FC = () => {
   useEffect(() => {
     if (!uploadedImageUrl) {
       setScanResult(null)
+      setScanError(null)
+      setIsScanning(false)
       return
     }
 
     let isMounted = true
     setIsScanning(true)
+    setScanError(null)
 
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.src = uploadedImageUrl
     img.onload = async () => {
       if (!isMounted) return
-      const processedCanvas = preprocessImageToCanvas(img, preprocessOpts)
+      const processedCanvas = preprocessImageToCanvas(img, debouncedOpts)
       const res = await scanCanvas(processedCanvas)
 
       if (isMounted) {
@@ -127,22 +148,57 @@ export const QrScannerView: React.FC = () => {
         }
       }
     }
+    img.onerror = () => {
+      if (!isMounted) return
+      setIsScanning(false)
+      setScanResult(null)
+      setScanError(t('tools.qrcode.scanner.scan_failed'))
+      useUi.getState().toast({ title: t('tools.qrcode.scanner.scan_failed'), tone: 'danger' })
+    }
 
     return () => {
       isMounted = false
     }
-  }, [uploadedImageUrl, preprocessOpts])
+  }, [uploadedImageUrl, debouncedOpts])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) showImage(file)
   }
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!scanResult?.text) return
-    navigator.clipboard.writeText(scanResult.text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(scanResult.text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      useUi.getState().toast({ title: t('tools.qrcode.scanner.copy_failed'), tone: 'danger' })
+    }
+  }
+
+  const handleCopyPassword = async (password: string) => {
+    try {
+      await navigator.clipboard.writeText(password)
+      useUi.getState().toast({ title: t('tools.qrcode.export.copied'), tone: 'success' })
+    } catch {
+      useUi.getState().toast({ title: t('tools.qrcode.scanner.copy_failed'), tone: 'danger' })
+    }
+  }
+
+  const structuredResult = useMemo(() => {
+    if (!scanResult) return null
+    const type = detectQrContentType(scanResult.text)
+    if (type === 'text') return null
+    const parsed = parseQrPayload(type, scanResult.text)
+    if (!parsed.structured) return null
+    return { type, state: parsed.state as QrContentPatch }
+  }, [scanResult])
+
+  const handleRescan = () => {
+    setScanResult(null)
+    setScanError(null)
+    setCameraKey((prev) => prev + 1)
   }
 
   const handleSendToGenerator = () => {
@@ -181,9 +237,14 @@ export const QrScannerView: React.FC = () => {
           </h3>
         </div>
         {scanResult && (
-          <span className="rounded-full bg-success/10 px-2 py-0.5 text-[length:var(--text-11)] font-mono text-success">
-            {`${scanResult.durationMs}ms`}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {`${t('tools.qrcode.scanner.bytes_label', { count: new TextEncoder().encode(scanResult.text).length })}${scanResult.version ? ` · v${scanResult.version}` : ''}`}
+            </span>
+            <span className="rounded-full bg-success/10 px-2 py-0.5 text-[length:var(--text-11)] font-mono text-success">
+              {`${scanResult.durationMs}ms`}
+            </span>
+          </div>
         )}
       </div>
 
@@ -200,6 +261,79 @@ export const QrScannerView: React.FC = () => {
             </p>
           </div>
 
+          {structuredResult && (
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-3 text-xs">
+              <div className="font-semibold text-[var(--text-primary)]">
+                {t(`tools.qrcode.content.tab_${structuredResult.type}`)}
+              </div>
+              {structuredResult.state.wifiContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  <div>{`${t('tools.qrcode.content.wifi_ssid')}: ${structuredResult.state.wifiContent.ssid}`}</div>
+                  <div>{`${t('tools.qrcode.content.wifi_encryption')}: ${structuredResult.state.wifiContent.encryption}`}</div>
+                  {structuredResult.state.wifiContent.password && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate">{`${t('tools.qrcode.content.wifi_password')}: ••••`}</span>
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        icon={<KeyRound size={13} />}
+                        onClick={() => handleCopyPassword(structuredResult.state.wifiContent!.password || '')}
+                      >
+                        {t('tools.qrcode.scanner.copy_wifi_password')}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {structuredResult.state.vcardContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  <div>{[structuredResult.state.vcardContent.lastName, structuredResult.state.vcardContent.firstName].filter(Boolean).join(' ')}</div>
+                  {structuredResult.state.vcardContent.organization && <div>{structuredResult.state.vcardContent.organization}</div>}
+                  {structuredResult.state.vcardContent.phone && <div>{structuredResult.state.vcardContent.phone}</div>}
+                  {structuredResult.state.vcardContent.email && <div>{structuredResult.state.vcardContent.email}</div>}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Download size={13} />}
+                    onClick={() =>
+                      saveBlobAsFile(
+                        new Blob([scanResult.text], { type: 'text/vcard;charset=utf-8' }),
+                        'contact.vcf',
+                      )
+                    }
+                  >
+                    {t('tools.qrcode.scanner.download_vcf')}
+                  </Button>
+                </div>
+              )}
+              {structuredResult.state.emailContent && (
+                <div className="space-y-1 text-[var(--text-secondary)]">
+                  <div>{`${t('tools.qrcode.content.email_to')}: ${structuredResult.state.emailContent.to}`}</div>
+                  {structuredResult.state.emailContent.subject && (
+                    <div>{`${t('tools.qrcode.content.email_subject')}: ${structuredResult.state.emailContent.subject}`}</div>
+                  )}
+                </div>
+              )}
+              {structuredResult.state.phoneContent && (
+                <div className="text-[var(--text-secondary)]">
+                  {`${t('tools.qrcode.content.phone_number')}: ${structuredResult.state.phoneContent.phone}`}
+                </div>
+              )}
+              {structuredResult.state.urlContent && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<ExternalLink size={13} />}
+                  onClick={() =>
+                    window.open(structuredResult.state.urlContent, '_blank', 'noopener,noreferrer')
+                  }
+                >
+                  {t('tools.qrcode.scanner.open_link')}
+                </Button>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-2">
             <Button variant="secondary" size="sm" block onClick={handleCopy}>
               {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
@@ -213,7 +347,16 @@ export const QrScannerView: React.FC = () => {
             <Button variant="secondary" size="sm" block onClick={handleSendToCompare} icon={<Compass size={14} />}>
               {t('tools.qrcode.scanner.send_to_compare')}
             </Button>
+
+            <Button variant="subtle" size="sm" block onClick={handleRescan} icon={<RotateCcw size={14} />}>
+              {t('tools.qrcode.scanner.rescan')}
+            </Button>
           </div>
+        </div>
+      ) : scanError ? (
+        <div role="alert" className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--danger)]">
+          <ScanLine size={32} className="mb-2 opacity-40" />
+          <p>{scanError}</p>
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-[var(--text-tertiary)]">
@@ -238,13 +381,19 @@ export const QrScannerView: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-1">
+          <div
+            role="tablist"
+            aria-label={t('tools.qrcode.scanner.title')}
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-1"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'file'}
               onClick={() => setMode('file')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'file'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -253,10 +402,12 @@ export const QrScannerView: React.FC = () => {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === 'camera'}
               onClick={() => setMode('camera')}
               className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'camera'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -270,6 +421,7 @@ export const QrScannerView: React.FC = () => {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="lg:col-span-7">
               <CameraScanner
+                key={cameraKey}
                 onScan={(res) => {
                   setIsScanning(false)
                   setScanResult(res)
@@ -338,15 +490,14 @@ export const QrScannerView: React.FC = () => {
                       {t('tools.qrcode.scanner.preprocess_title')}
                     </span>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="subtle"
+                    size="sm"
                     onClick={resetFilters}
-                    className="flex items-center gap-1 text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                    title={t('tools.qrcode.scanner.reset_filters')}
+                    icon={<RotateCcw size={12} />}
                   >
-                    <RotateCcw size={12} />
-                    <span>{t('tools.qrcode.scanner.reset_filters')}</span>
-                  </button>
+                    {t('tools.qrcode.scanner.reset_filters')}
+                  </Button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">

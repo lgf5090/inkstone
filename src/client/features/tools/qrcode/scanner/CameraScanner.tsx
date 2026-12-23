@@ -98,9 +98,13 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, preprocess
   useEffect(() => {
     let timer: number
     let isCancelled = false
+    let inFlight = false
 
     async function tick() {
-      if (!isCancelled && isScanning && videoRef.current && videoRef.current.readyState >= 2) {
+      // A hidden tab still fires timers; skipping the frame avoids burning CPU and battery while the
+      // reader is looking at another tab.
+      if (!isCancelled && isScanning && !document.hidden && !inFlight && videoRef.current && videoRef.current.readyState >= 2) {
+        inFlight = true
         try {
           // Four canvases a second were allocated, decoded and dropped; one is reused instead.
           if (!scratchCanvasRef.current) scratchCanvasRef.current = document.createElement('canvas')
@@ -118,7 +122,10 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, preprocess
             setIsScanning(false)
           }
         } catch {
-          // Ignore frame decode errors
+          // A single frame that fails to decode is expected while the camera moves or refocuses; the
+          // next tick retries, so there is nothing to surface to the reader.
+        } finally {
+          inFlight = false
         }
       }
       if (!isCancelled) {
@@ -126,17 +133,25 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, preprocess
       }
     }
 
+    function handleVisibilityChange() {
+      if (document.hidden || isCancelled) return
+      clearTimeout(timer)
+      timer = window.setTimeout(tick, 0)
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     timer = window.setTimeout(tick, 500)
 
     return () => {
       isCancelled = true
       clearTimeout(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [isScanning])
 
   return (
     <div className="flex flex-col items-center gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
-      <div className="relative aspect-square w-full max-w-[420px] overflow-hidden rounded-xl bg-black">
+      <div className="relative aspect-square w-full max-w-[420px] overflow-hidden rounded-xl bg-[var(--media-stage)]">
         <video
           ref={videoRef}
           playsInline
@@ -153,7 +168,7 @@ export const CameraScanner: React.FC<CameraScannerProps> = ({ onScan, preprocess
         )}
 
         {errorMessage && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 p-4 text-center text-xs text-red-300">
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--media-stage)] p-4 text-center text-xs text-[var(--danger)]">
             <CameraOff size={32} className="mb-2 text-danger" />
             <p>{errorMessage}</p>
           </div>

@@ -16,6 +16,8 @@ export interface ScanPoint {
 export interface ScanResult {
   text: string
   durationMs: number
+  /** QR version reported by decoders that expose it (jsQR). */
+  version?: number
   location?: {
     topLeft: ScanPoint
     topRight: ScanPoint
@@ -135,6 +137,7 @@ export async function scanCanvas(canvas: HTMLCanvasElement): Promise<ScanResult 
     return {
       text: code.data,
       durationMs,
+      version: code.version,
       location: code.location
         ? {
             topLeft: code.location.topLeftCorner,
