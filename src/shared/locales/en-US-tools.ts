@@ -694,6 +694,9 @@ export const EN_US_TOOLS = {
   'tools.color.toast.palette_deleted': 'Palette deleted',
   'tools.color.toast.palette_delete_failed': 'Failed to delete palette',
   'tools.color.toast.history_cleared': 'Color history cleared',
+  'tools.color.toast.history_clear_failed': 'Failed to clear the color history',
+  'tools.color.favorites.history_loading': 'Loading color history…',
+  'tools.color.favorites.history_load_failed': 'Could not read your color history — try again',
 
   'tools.color.studio.seed_color': 'Seed Color',
   'tools.color.studio.apply_accent': 'Use as the interface accent',

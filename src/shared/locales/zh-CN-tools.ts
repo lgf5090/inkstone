@@ -694,6 +694,9 @@ export const ZH_CN_TOOLS = {
   'tools.color.toast.palette_deleted': '已删除色板组',
   'tools.color.toast.palette_delete_failed': '删除色板失败',
   'tools.color.toast.history_cleared': '历史记录已清空',
+  'tools.color.toast.history_clear_failed': '清空历史记录失败',
+  'tools.color.favorites.history_loading': '正在读取色彩历史…',
+  'tools.color.favorites.history_load_failed': '没读到色彩历史记录，可以重试一次',
 
   'tools.color.studio.seed_color': '基准种子色',
   'tools.color.studio.apply_accent': '设为界面主色',

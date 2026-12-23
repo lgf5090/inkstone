@@ -31,10 +31,10 @@ type FavoritesSubTab = 'colors' | 'palettes' | 'history'
  * Both used to render "nothing saved yet", which tells a reader on a flaky connection that their colors
  * are gone — and invites them to save the same hex a second time.
  */
-function LoadFailed({ onRetry }: { onRetry: () => void }) {
+function LoadFailed({ onRetry, message }: { onRetry: () => void; message?: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-center text-[var(--text-tertiary)]">
-      <p className="text-[length:var(--text-14)]">{t('tools.color.favorites.load_failed')}</p>
+      <p className="text-[length:var(--text-14)]">{message ?? t('tools.color.favorites.load_failed')}</p>
       <Button size="sm" variant="secondary" onClick={onRetry}>
         {t('common.retry')}
       </Button>
@@ -50,8 +50,10 @@ export function FavoritesView() {
   const history = useColorStudioStore((s) => s.history)
   const isLoadingFavorites = useColorStudioStore((s) => s.isLoadingFavorites)
   const isLoadingPalettes = useColorStudioStore((s) => s.isLoadingPalettes)
+  const isLoadingHistory = useColorStudioStore((s) => s.isLoadingHistory)
   const favoritesLoadFailed = useColorStudioStore((s) => s.favoritesLoadFailed)
   const palettesLoadFailed = useColorStudioStore((s) => s.palettesLoadFailed)
+  const historyLoadFailed = useColorStudioStore((s) => s.historyLoadFailed)
 
   const fetchFavorites = useColorStudioStore((s) => s.fetchFavorites)
   const fetchPalettes = useColorStudioStore((s) => s.fetchPalettes)
@@ -442,7 +444,13 @@ export function FavoritesView() {
             )}
           </div>
 
-          {history.length === 0 ? (
+          {isLoadingHistory ? (
+            <p className="py-16 text-center text-[length:var(--text-14)] text-[var(--text-tertiary)]">
+              {t('tools.color.favorites.history_loading')}
+            </p>
+          ) : historyLoadFailed ? (
+            <LoadFailed onRetry={fetchHistory} message={t('tools.color.favorites.history_load_failed')} />
+          ) : history.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center text-[var(--text-tertiary)]">
               <Clock size={32} className="mb-2 opacity-50" />
               <p className="text-[length:var(--text-14)]">{t('tools.color.favorites.history_empty')}</p>

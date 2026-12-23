@@ -12,6 +12,7 @@ import { getColorSpaceValues } from '@shared/tools/color/spaces'
 import { ConfirmHost } from '../../../components/overlay'
 import { renderElement, type RenderedElement } from '../../../lib/test-render'
 import { initI18n, t } from '../../../lib/i18n'
+import { useUi } from '../../../store/ui'
 import { useColorStudioStore } from './store'
 import { FavoritesView } from './views/FavoritesView'
 import { colorApi } from './api'
@@ -34,6 +35,7 @@ vi.mock('./api', async (importOriginal) => {
       listPalettes: vi.fn().mockResolvedValue([]),
       deleteFavorite: vi.fn().mockResolvedValue({ ok: true }),
       deletePalette: vi.fn().mockResolvedValue({ ok: true }),
+      clearHistory: vi.fn().mockResolvedValue({ ok: true }),
     },
   }
 })
@@ -68,10 +70,15 @@ beforeEach(async () => {
     history: [],
     isLoadingFavorites: false,
     isLoadingPalettes: false,
+    isLoadingHistory: false,
     favoritesLoadFailed: false,
     palettesLoadFailed: false,
+    historyLoadFailed: false,
     isCreatePaletteModalOpen: false,
   })
+  vi.mocked(colorApi.listHistory).mockResolvedValue([])
+  vi.mocked(colorApi.clearHistory).mockResolvedValue({ ok: true })
+  useUi.setState({ toasts: [] })
 })
 
 describe('collection loading', () => {
@@ -108,6 +115,64 @@ describe('collection loading', () => {
     expect(listFavorites).toHaveBeenCalledTimes(2)
     expect(textInPanel()).toContain('#22aa33')
     expect(textInPanel()).not.toContain(t('tools.color.favorites.load_failed'))
+  })
+
+  it('keeps a failed history read apart from an empty trail', async () => {
+    vi.mocked(colorApi.listHistory).mockRejectedValueOnce(new Error('offline'))
+    rendered = mountView()
+    await act(async () => {
+      switchSubTab(t('tools.color.favorites.tab_history'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(textInPanel()).toContain(t('tools.color.favorites.history_load_failed'))
+    expect(textInPanel()).not.toContain(t('tools.color.favorites.history_empty'))
+
+    vi.mocked(colorApi.listHistory).mockResolvedValue([
+      { id: 'h1', hex: '#22aa33', source: 'studio', createdAt: 1 },
+    ])
+    const retry = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(t('common.retry')))!
+    await act(async () => {
+      retry.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(textInPanel()).toContain('#22aa33')
+    expect(textInPanel()).not.toContain(t('tools.color.favorites.history_load_failed'))
+  })
+
+  it('keeps the history rows and says so when clearing fails', async () => {
+    vi.mocked(colorApi.listHistory).mockResolvedValue([
+      { id: 'h1', hex: '#22aa33', source: 'studio', createdAt: 1 },
+    ])
+    vi.mocked(colorApi.clearHistory).mockRejectedValueOnce(new Error('offline'))
+    rendered = mountView()
+    await act(async () => {
+      switchSubTab(t('tools.color.favorites.tab_history'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const clear = Array.from(document.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes(t('tools.color.favorites.clear_history')),
+    )!
+    await act(async () => {
+      clear.click()
+    })
+    const confirms = Array.from(document.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === t('tools.color.favorites.clear_history'),
+    )
+    await act(async () => {
+      confirms[confirms.length - 1]!.click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(useColorStudioStore.getState().history).toHaveLength(1)
+    expect(useUi.getState().toasts.map((toast) => toast.title)).toContain(
+      t('tools.color.toast.history_clear_failed'),
+    )
   })
 
   it('keeps a failed palette list apart from an empty one', async () => {

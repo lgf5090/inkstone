@@ -37,9 +37,11 @@ export interface ColorStudioState {
   history: ColorHistoryItem[]
   isLoadingFavorites: boolean
   isLoadingPalettes: boolean
+  isLoadingHistory: boolean
   /** Which collection panel could not be read — an empty list and a failed one look the same otherwise. */
   favoritesLoadFailed: boolean
   palettesLoadFailed: boolean
+  historyLoadFailed: boolean
 
   // Modals visibility
   isContrastModalOpen: boolean
@@ -180,8 +182,10 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   history: [],
   isLoadingFavorites: false,
   isLoadingPalettes: false,
+  isLoadingHistory: false,
   favoritesLoadFailed: false,
   palettesLoadFailed: false,
+  historyLoadFailed: false,
 
   isContrastModalOpen: false,
   isTokenScaleModalOpen: false,
@@ -237,8 +241,9 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     try {
       const settings = await colorApi.getSettings()
       set({ settings })
-    } catch {
-      // Best effort
+    } catch (error: unknown) {
+      // Best effort: without the server copy the studio keeps the local defaults above and stays usable.
+      console.debug('[tools/color] settings fetch failed', error)
     }
   },
 
@@ -497,26 +502,34 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
   },
 
   fetchHistory: async () => {
+    set({ isLoadingHistory: true })
     try {
       const history = await colorApi.listHistory(COLOR_HISTORY_WINDOW)
-      set({ history })
-    } catch {
-      // Best effort
+      set({ history, isLoadingHistory: false, historyLoadFailed: false })
+    } catch (error: unknown) {
+      // A failed read must not pass for an empty trail; the panel names it and offers the same fetch again.
+      set({ isLoadingHistory: false, historyLoadFailed: true })
+      console.debug('[tools/color] history fetch failed', error)
     }
   },
 
   clearHistory: async () => {
     try {
       await colorApi.clearHistory()
-      set({ history: [] })
+      set({ history: [], historyLoadFailed: false })
       // The trail is empty now, so the next color is worth recording even if it was the last one logged.
       lastLoggedHex = null
       useUi.getState().toast({
         title: t('tools.color.toast.history_cleared'),
         tone: 'default',
       })
-    } catch {
-      // Best effort
+    } catch (error: unknown) {
+      // The reader asked for this, so a failure has to be said out loud; the rows stay where they are.
+      console.debug('[tools/color] history clear failed', error)
+      useUi.getState().toast({
+        title: t('tools.color.toast.history_clear_failed'),
+        tone: 'danger',
+      })
     }
   },
 
