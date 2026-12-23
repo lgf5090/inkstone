@@ -9,6 +9,9 @@ import {
   MAX_KV_KEY_CHARS,
   MAX_KV_VALUE_CHARS,
   MAX_DESCRIPTION_CHARS,
+  MAX_MOCK_BODY_BYTES,
+  MAX_MOCK_DELAY_MS,
+  MAX_MOCK_HEADERS,
   MAX_MULTIPART_FIELDS,
   MAX_NAME_CHARS,
   MAX_NODES,
@@ -257,6 +260,25 @@ export const StateDataSchema = z
     activeEnvId: z.string().max(64).nullable(),
   })
   .passthrough()
+
+const MockHeaderSchema = z.object({
+  key: HeaderNameSchema,
+  value: HeaderValueSchema,
+})
+
+export const MockRouteInputSchema = z.object({
+  workspaceId: ApiTesterIdSchema,
+  name: z.string().trim().min(1).max(MAX_NAME_CHARS),
+  method: z.enum([...HTTP_METHODS, 'ANY']),
+  path: z.string().trim().min(1).max(MAX_URL_CHARS).regex(/^\/[^\s?#]*$/, 'Path must start with / and cannot contain spaces, ? or #'),
+  status: z.number().int().min(200).max(599),
+  delayMs: z.number().int().min(0).max(MAX_MOCK_DELAY_MS),
+  headers: z.array(MockHeaderSchema).max(MAX_MOCK_HEADERS),
+  body: z.string().max(MAX_MOCK_BODY_BYTES),
+  enabled: z.boolean(),
+})
+
+export const MockRouteUpdateSchema = MockRouteInputSchema.omit({ workspaceId: true })
 
 export const StatePutSchema = z.object({
   workspaceId: ApiTesterIdSchema,

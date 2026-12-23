@@ -406,3 +406,43 @@ export interface ApiTesterStateResponse {
 export interface ApiTesterSaveResponse {
   rev: number
 }
+
+export type MockMethod = HttpMethod | 'ANY'
+
+export interface MockHeader {
+  key: string
+  value: string
+}
+
+export interface MockRoute {
+  id: string
+  name: string
+  method: MockMethod
+  /** Path pattern starting with `/`; `:param` segments and a trailing `*` are supported. */
+  path: string
+  status: number
+  delayMs: number
+  headers: MockHeader[]
+  body: string
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MockWorkspace {
+  /** Unguessable workspace token used by the public mock URL. */
+  token: string
+  routes: MockRoute[]
+}
+
+export interface MockRouteInput {
+  workspaceId: string
+  name: string
+  method: MockMethod
+  path: string
+  status: number
+  delayMs: number
+  headers: MockHeader[]
+  body: string
+  enabled: boolean
+}

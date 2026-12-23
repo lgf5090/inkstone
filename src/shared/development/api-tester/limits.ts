@@ -94,6 +94,12 @@ export const HISTORY_RATE_LIMIT = { maxAttempts: 120, windowMs: 60_000, lockMs: 
 export const HISTORY_BULK_RATE_LIMIT = { maxAttempts: 60, windowMs: 60_000, lockMs: 60_000 } as const
 export const WORKSPACE_WRITE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 
+export const MAX_MOCKS_PER_WORKSPACE = 50
+export const MAX_MOCK_BODY_BYTES = 64 * 1024
+export const MAX_MOCK_DELAY_MS = 10_000
+export const MAX_MOCK_HEADERS = 20
+export const MOCK_RATE_LIMIT = { maxAttempts: 600, windowMs: 60_000, lockMs: 60_000 } as const
+
 export const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',

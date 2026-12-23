@@ -95,6 +95,7 @@ import { developmentDatabaseRoutes } from './routes/development-database'
 import { developmentXgetRoutes } from './routes/development-xget'
 import { isXgetProxyPath } from './development/xget/paths'
 import { developmentApiTesterRoutes } from './routes/development-api-tester'
+import { mockPublicRoutes } from './development/api-tester/mock'
 import { developmentGithubRoutes } from './routes/development-github'
 import { developmentCerthubRoutes } from './routes/development-certhub'
 import { developmentCerthubOpenRoutes } from './routes/development-certhub-open'
@@ -415,6 +416,7 @@ export function createApp() {
   app.route('/api/tools/address', toolsAddressExportRoutes)
   app.route('/api/development/database', developmentDatabaseRoutes)
   app.route('/api/development/xget', developmentXgetRoutes)
+  app.route('/api/development/api-tester', mockPublicRoutes)
   app.route('/api/development/api-tester', developmentApiTesterRoutes)
   app.route('/api/development/github', developmentGithubRoutes)
   app.route('/api/development/certhub', developmentCerthubOpenRoutes)

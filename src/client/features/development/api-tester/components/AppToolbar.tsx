@@ -29,7 +29,7 @@ import { cn } from '../../../../lib/cn'
 import { TIMEOUT_OPTIONS } from '@shared/development/api-tester/limits'
 import { useApiTesterStore } from '../store'
 
-export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'io' | 'cookies' | 'workspaces' | 'docs'
+export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'mocks' | 'io' | 'cookies' | 'workspaces' | 'docs'
 
 export function AppToolbar({
   compact,
@@ -111,6 +111,7 @@ export function AppToolbar({
     { id: 'docs', label: t('development.apitester.toolbar.docs'), icon: <FileText size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('docs') } },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), icon: <Cookie size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('cookies') } },
     { id: 'mock', label: t('development.apitester.toolbar.mock'), icon: <Sparkles size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('mock') } },
+    { id: 'mocks', label: t('development.apitester.toolbar.mock_server'), icon: <Globe size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('mocks') } },
     { id: 'io', label: t('development.apitester.toolbar.io'), icon: <Upload size={14} />, separatorBefore: true, onSelect: () => { setSettingsOpen(false); onOpen('io') } },
     { id: 'redirects', label: t('development.apitester.toolbar.follow_redirects'), checked: settings.followRedirects, separatorBefore: true, onSelect: () => patchSettings({ followRedirects: !settings.followRedirects }) },
     { id: 'prettify', label: t('development.apitester.toolbar.auto_prettify'), checked: settings.autoPrettify, onSelect: () => patchSettings({ autoPrettify: !settings.autoPrettify }) },

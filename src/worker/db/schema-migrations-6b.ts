@@ -4,6 +4,7 @@ import { DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION, DEVELOPMENT_GITHUB_GIS
 import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
 import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
+import { DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -622,5 +623,10 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     statements: [
       `ALTER TABLE development_apitester_history ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
     ],
+  },
+  {
+    // Online mock server routes and the per-workspace public token that guards them.
+    version: 611,
+    statements: DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS,
   },
 ]

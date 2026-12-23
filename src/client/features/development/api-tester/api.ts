@@ -5,6 +5,9 @@ import type {
   ApiTesterStateResponse,
   FileKind,
   HistoryEntry,
+  MockRoute,
+  MockRouteInput,
+  MockWorkspace,
   OAuthTokenRequest,
   OAuthTokenResponse,
   ProxyRequest,
@@ -168,6 +171,28 @@ export async function sendProxyStream(
   if (finished) return finished
   if (!current) throw new Error('The stream relay ended before sending response metadata')
   return current
+}
+
+export function listMocks(workspaceId: string): Promise<MockWorkspace> {
+  return data(`/mocks?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function createMock(input: MockRouteInput): Promise<MockRoute[]> {
+  return data('/mocks', { method: 'POST', body: input })
+}
+
+export function updateMock(workspaceId: string, id: string, input: Omit<MockRouteInput, 'workspaceId'>): Promise<MockRoute[]> {
+  return data(`/mocks/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'PUT', body: input })
+}
+
+export function deleteMock(workspaceId: string, id: string): Promise<MockRoute[]> {
+  return data(`/mocks/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
+}
+
+export function mockUrl(workspaceId: string, token: string, path: string): string {
+  const base = `${BASE}/mock/${encodeURIComponent(workspaceId)}/${encodeURIComponent(token)}`
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  return `${window.location.origin}${base}${normalized}`
 }
 
 export function exchangeOAuthToken(payload: OAuthTokenRequest): Promise<OAuthTokenResponse> {

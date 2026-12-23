@@ -135,11 +135,17 @@ function isProjectTokenRequest(c: Context<AppBindings>): boolean {
   return projectTokenFromAuthorization(c.req.header('Authorization')) !== null
 }
 
+/** Online mock endpoints are called by external HTTP clients; their unguessable URL token is the grant. */
+function isApiTesterMockRequest(c: Context<AppBindings>): boolean {
+  return c.req.path.startsWith('/api/development/api-tester/mock/')
+}
+
 export const requireClientHeader = createMiddleware<AppBindings>(async (c, next) => {
   const method = c.req.method.toUpperCase()
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
     if (
       !isXgetProxyPath(c.req.path) &&
+      !isApiTesterMockRequest(c) &&
       !isMemoPatRequest(c) &&
       !isImgbedTokenRequest(c) &&
       !isShortlinksApiKeyRequest(c) &&

@@ -144,6 +144,8 @@ export async function deleteWorkspace(db: D1Database, userId: string, id: string
   await db.batch([
     db.prepare('DELETE FROM development_apitester_state WHERE user_id = ? AND workspace_id = ?').bind(userId, id),
     db.prepare('DELETE FROM development_apitester_history WHERE user_id = ? AND workspace_id = ?').bind(userId, id),
+    db.prepare('DELETE FROM development_apitester_mocks WHERE workspace_id = ?').bind(id),
+    db.prepare('DELETE FROM development_apitester_mock_tokens WHERE workspace_id = ?').bind(id),
   ])
   return listWorkspaces(db, userId)
 }

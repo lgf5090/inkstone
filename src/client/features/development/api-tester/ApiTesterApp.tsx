@@ -25,6 +25,7 @@ import { CookieJarDialog } from './components/CookieJarDialog'
 import { CurlImportDialog } from './components/CurlImportDialog'
 import { ImportExportDialog } from './components/ImportExportDialog'
 import { MockGeneratorDialog } from './components/MockGeneratorDialog'
+import { MockServerDialog } from './components/MockServerDialog'
 import { TagManagerHost } from './components/TagManagerHost'
 import { CollectionRunner } from './components/CollectionRunner'
 import { CommandPalette, type PaletteAction } from './components/CommandPalette'
@@ -157,6 +158,7 @@ export function ApiTesterApp() {
     { id: 'tags', label: t('development.apitester.toolbar.tags'), run: () => setDialog('tags') },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), run: () => setDialog('cookies') },
     { id: 'mock', label: t('development.apitester.toolbar.mock'), run: () => setDialog('mock') },
+    { id: 'mocks', label: t('development.apitester.toolbar.mock_server'), run: () => setDialog('mocks') },
     { id: 'import-export', label: t('development.apitester.toolbar.io'), run: () => setDialog('io') },
     { id: 'workspaces', label: t('development.apitester.toolbar.manage_workspaces'), run: () => setDialog('workspaces') },
   ]
@@ -298,6 +300,7 @@ export function ApiTesterApp() {
       />
       <ImportExportDialog open={dialog === 'io'} onClose={() => setDialog(null)} />
       <MockGeneratorDialog open={dialog === 'mock'} onClose={() => setDialog(null)} />
+      <MockServerDialog open={dialog === 'mocks'} onClose={() => setDialog(null)} />
       <TagManagerHost open={dialog === 'tags'} onClose={() => setDialog(null)} />
       <CollectionRunner open={runnerFolder !== null} folder={runnerFolder} onClose={() => setRunnerFolder(null)} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
