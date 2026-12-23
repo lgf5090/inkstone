@@ -86,6 +86,7 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
   const counts = bootstrap.counts
   const toggle = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value])
   const active = activeFilterCount(state)
+  const setSmartView = (view: BrowseState['state']): void => onChange({ ...state, state: view, collections: [], tags: [], style: '', colorMode: '' })
 
   return (
     <Modal
@@ -97,7 +98,7 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
       footer={(
         <div className="flex w-full items-center gap-2">
           <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.icons.filter.active')}: {active}</span>
-          <Button size="sm" variant="ghost" onClick={() => onChange(clearFilters(state))} disabled={!active}><RotateCcw size={12} />{t('development.icons.filter.reset')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => onChange(clearFilters(state))} disabled={!active && !state.q}><RotateCcw size={12} />{t('development.icons.filter.reset')}</Button>
           <Button size="sm" className="ml-auto" onClick={onClose}><Check size={12} />{t('development.icons.filter.done')}</Button>
         </div>
       )}
@@ -220,12 +221,12 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
           <div className="flex flex-wrap gap-3">
             <Checkbox
               checked={state.state === 'favorites'}
-              onChange={(checked) => onChange({ ...state, state: checked ? 'favorites' : 'all' })}
+              onChange={(checked) => setSmartView(checked ? 'favorites' : 'all')}
               label={t('development.icons.sidebar.favorites')}
             />
             <Checkbox
               checked={state.state === 'pinned'}
-              onChange={(checked) => onChange({ ...state, state: checked ? 'pinned' : 'all' })}
+              onChange={(checked) => setSmartView(checked ? 'pinned' : 'all')}
               label={t('development.icons.sidebar.pinned')}
             />
           </div>

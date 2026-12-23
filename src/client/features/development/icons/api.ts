@@ -52,10 +52,11 @@ export function deleteAsset(id: string): Promise<void> {
   return request(`${BASE}/assets/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
-export function uploadAsset(file: File, collectionId?: string): Promise<IconUploadResult> {
+export function uploadAsset(file: File, collectionId?: string, name?: string): Promise<IconUploadResult> {
   const form = new FormData()
   form.set('file', file)
   if (collectionId) form.set('collectionId', collectionId)
+  if (name) form.set('name', name)
   return request<Envelope<IconUploadResult>>(`${BASE}/assets`, { method: 'POST', formData: form }).then((response) => response.data)
 }
 
@@ -70,9 +71,6 @@ export function recordUsage(id: string, action: 'copy' | 'download' | 'view'): P
   return request(`${BASE}/assets/${id}/usage`, { method: 'POST', body: { action } }).then(() => undefined)
 }
 
-export function fetchStats(): Promise<{ daily: { day: string; count: number }[]; top: { id: string; name: string; count: number }[] }> {
-  return readData('/stats')
-}
 
 export function createCollection(input: Record<string, unknown>): Promise<IconCollection> {
   return request<Envelope<IconCollection>>(`${BASE}/collections`, { method: 'POST', body: input }).then((response) => response.data)
@@ -98,9 +96,6 @@ export function deleteTag(id: string): Promise<void> {
   return request(`${BASE}/tags/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
-export function fetchSettings(): Promise<{ settings: IconSettings; limits: IconLimits }> {
-  return readData('/settings')
-}
 
 export function updateSettings(patch: Record<string, number>): Promise<IconSettings> {
   return request<Envelope<IconSettings>>(`${BASE}/settings`, { method: 'PATCH', body: patch }).then((response) => response.data)
@@ -132,6 +127,10 @@ export function cancelJob(id: string): Promise<void> {
 
 export function retryJob(id: string): Promise<void> {
   return request(`${BASE}/jobs/${id}/retry`, { method: 'POST' }).then(() => undefined)
+}
+
+export function heartbeatJob(id: string): Promise<{ status: string }> {
+  return request<Envelope<{ status: string }>>(`${BASE}/jobs/${id}/heartbeat`, { method: 'POST' }).then((response) => response.data)
 }
 
 export function uploadJobItemOutputs(

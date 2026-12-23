@@ -1,5 +1,5 @@
 /** Icon app import/upload, settings, collection and tag management, and job bar components. */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Images, Loader2, Trash2, Upload } from 'lucide-react'
 import type { IconBootstrap, IconCollection, IconJob, IconLimits, IconSettings, IconTag, IconUsageSummary } from '@shared/development/icons/types'
 import { ICON_BUILTIN_LIBRARIES } from '@shared/development/icons/builtins'
@@ -11,31 +11,71 @@ import { SelectMenu } from '../../../components/select-menu'
 import { Modal, confirm } from '../../../components/overlay'
 import { createCollection, createTag, deleteCollection, deleteTag, fetchCollectionStats, updateCollection, updateGlobalLimits, updateSettings, updateTag } from './api'
 import { formatBytes } from './icons-app-support'
+
+const JOB_KIND_KEYS: Record<IconJob['kind'], string> = {
+  png: 'development.icons.job.kind.png',
+  ico: 'development.icons.job.kind.ico',
+  sprite_svg: 'development.icons.job.kind.sprite_svg',
+  sprite_png: 'development.icons.job.kind.sprite_png',
+}
+
+const JOB_MODE_KEYS: Record<IconJob['mode'], string> = {
+  queue: 'development.icons.job.mode.queue',
+  browser: 'development.icons.job.mode.browser',
+}
+
+const JOB_STATUS_KEYS: Record<IconJob['status'], string> = {
+  queued: 'development.icons.job.status.queued',
+  running: 'development.icons.job.status.running',
+  partial: 'development.icons.job.status.partial',
+  done: 'development.icons.job.status.done',
+  failed: 'development.icons.job.status.failed',
+  canceled: 'development.icons.job.status.canceled',
+}
 export interface UploadDialogProps {
   open: boolean
   onClose: () => void
-  onFiles: (files: FileList | File[]) => Promise<void>
+  onFiles: (files: FileList | File[], collectionId?: string) => Promise<void>
   collections: IconCollection[]
   collectionId: string
   onCollection: (id: string) => void
 }
 
+function mergeFiles(current: File[], incoming: File[]): File[] {
+  const seen = new Set(current.map((file) => `${file.name}:${file.size}:${file.lastModified}`))
+  const next = [...current]
+  for (const file of incoming) {
+    const key = `${file.name}:${file.size}:${file.lastModified}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      next.push(file)
+    }
+  }
+  return next
+}
+
 export function UploadDialog({ open, onClose, onFiles, collections, collectionId, onCollection }: UploadDialogProps) {
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
+  const [dragging, setDragging] = useState(false)
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.upload.title')} width={520}>
       <div className="space-y-3">
-        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--r-md)] border border-dashed border-[var(--border-default)] p-4 text-center text-[length:var(--text-12)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]">
+        <label
+          className={cn('flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-[var(--r-md)] border border-dashed p-4 text-center text-[length:var(--text-12)] text-[var(--text-secondary)]', dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-default)] hover:border-[var(--border-strong)]')}
+          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); setFiles((current) => mergeFiles(current, Array.from(event.dataTransfer.files))) }}
+        >
           <Upload size={20} />
           <span>{t('development.icons.upload.drop')}</span>
-          <input type="file" multiple accept=".svg,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
+          <input type="file" multiple accept=".svg,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={(event) => setFiles((current) => mergeFiles(current, Array.from(event.target.files ?? [])))} />
         </label>
         <SelectMenu label={t('development.icons.upload.prefix')} value={collectionId} onChange={onCollection} options={[{ value: '', label: t('development.icons.sidebar.uncategorized') }, ...collections.map((item) => ({ value: item.id, label: item.name }))]} />
         {files.length > 0 && <div className="max-h-32 overflow-auto text-[length:var(--text-11)] text-[var(--text-secondary)]">{files.map((file) => <div key={`${file.name}-${file.size}`} className="truncate">{file.name}</div>)}</div>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.upload.cancel')}</Button>
-          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); void onFiles(files).finally(() => setBusy(false)) }}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.upload.start')}</Button>
+          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); void onFiles(files, collectionId || undefined).finally(() => { setBusy(false); setFiles([]) }) }}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.upload.start')}</Button>
         </div>
       </div>
     </Modal>
@@ -54,23 +94,52 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
 }) {
   const [draft, setDraft] = useState<IconSettings | null>(settings)
   const [draftLimits, setDraftLimits] = useState<IconLimits | null>(limits)
-  useEffect(() => { setDraft(settings) }, [settings])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => { setDraft(settings); setError('') }, [settings])
   useEffect(() => { setDraftLimits(limits) }, [limits])
   if (!draft) return null
+  const parsePositive = (raw: string): number => {
+    const value = Math.trunc(Number(raw))
+    return Number.isFinite(value) && value >= 1 ? value : 1
+  }
   const field = (label: string, key: keyof IconSettings) => (
     <label className="flex items-center justify-between gap-3 text-[length:var(--text-12)]">
       <span className="text-[var(--text-secondary)]">{label}</span>
-      <Input value={String(draft[key])} onChange={(event) => setDraft({ ...draft, [key]: Number(event.target.value) || 0 })} type="number" aria-label={label} className="w-32" />
+      <Input value={String(draft[key])} onChange={(event) => setDraft({ ...draft, [key]: parsePositive(event.target.value) })} type="number" min={1} aria-label={label} className="w-32" />
     </label>
   )
   const limitField = (label: string, key: keyof IconLimits) => (
     <label className="flex items-center justify-between gap-3 text-[length:var(--text-12)]">
       <span className="text-[var(--text-secondary)]">{label}</span>
       {draftLimits && (
-        <Input value={String(draftLimits[key])} onChange={(event) => setDraftLimits({ ...draftLimits, [key]: Number(event.target.value) || 0 })} type="number" aria-label={label} className="w-32" />
+        <Input value={String(draftLimits[key])} onChange={(event) => setDraftLimits({ ...draftLimits, [key]: parsePositive(event.target.value) })} type="number" min={1} aria-label={label} className="w-32" />
       )}
     </label>
   )
+  const saveSettings = async (): Promise<void> => {
+    setSaving(true)
+    setError('')
+    try {
+      onSaved(await updateSettings({ ...draft }))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const saveLimits = async (): Promise<void> => {
+    if (!draftLimits) return
+    setSaving(true)
+    setError('')
+    try {
+      onLimitsSaved(await updateGlobalLimits({ ...draftLimits }))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
+    } finally {
+      setSaving(false)
+    }
+  }
   const percent = usage && usage.quotaBytes ? Math.min(100, Math.round((usage.usedBytes / usage.quotaBytes) * 100)) : 0
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.settings.title')} width={520}>
@@ -93,9 +162,10 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
         {field(t('development.icons.settings.batch_limit'), 'batchLimit')}
         {field(t('development.icons.settings.zip_limit'), 'zipLimitBytes')}
         {field(t('development.icons.settings.zip_entries'), 'zipLimitEntries')}
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
-          <Button onClick={() => void updateSettings({ ...draft }).then(onSaved)}>{t('development.icons.settings.save')}</Button>
+          <Button disabled={saving} onClick={() => void saveSettings()}>{t('development.icons.settings.save')}</Button>
         </div>
         {isOwner && draftLimits && (
           <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
@@ -109,7 +179,7 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
             {limitField(t('development.icons.settings.zip_limit'), 'hardZipLimitBytes')}
             {limitField(t('development.icons.settings.zip_entries'), 'hardZipLimitEntries')}
             <div className="flex justify-end">
-              <Button size="sm" onClick={() => void updateGlobalLimits({ ...draftLimits }).then(onLimitsSaved)}>{t('development.icons.settings.save_global')}</Button>
+              <Button size="sm" disabled={saving} onClick={() => void saveLimits()}>{t('development.icons.settings.save_global')}</Button>
             </div>
           </div>
         )}
@@ -118,41 +188,61 @@ export function SettingsDialog({ open, onClose, settings, limits, usage, isOwner
   )
 }
 
-export function CollectionManager({ open, onClose, collections, onChanged, notify }: {
+export function CollectionManager({ open, onClose, collections, onChanged, notify, startCreating = false }: {
   open: boolean
   onClose: () => void
   collections: IconCollection[]
   onChanged: () => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
+  startCreating?: boolean
 }) {
   const [name, setName] = useState('')
   const [edits, setEdits] = useState<Record<string, string>>({})
+  const nameRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (open && startCreating) nameRef.current?.focus()
+  }, [open, startCreating])
+  const report = (cause: unknown): void => {
+    notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
+  }
   const create = async (): Promise<void> => {
     if (!name.trim()) return
-    await createCollection({ name: name.trim(), description: '', source: 'upload', license: '', homepage: '', sortOrder: 0 })
-    setName('')
-    await onChanged()
-    notify({ title: t('development.icons.collection.created'), tone: 'success' })
+    try {
+      await createCollection({ name: name.trim(), description: '', source: 'upload', license: '', homepage: '', sortOrder: 0 })
+      setName('')
+      await onChanged()
+      notify({ title: t('development.icons.collection.created'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   const save = async (collection: IconCollection): Promise<void> => {
     const next = (edits[collection.id] ?? collection.name).trim()
     if (!next || next === collection.name) return
-    await updateCollection(collection.id, { name: next })
-    setEdits((current) => { const copy = { ...current }; delete copy[collection.id]; return copy })
-    await onChanged()
-    notify({ title: t('development.icons.collection.updated'), tone: 'success' })
+    try {
+      await updateCollection(collection.id, { name: next })
+      setEdits((current) => { const copy = { ...current }; delete copy[collection.id]; return copy })
+      await onChanged()
+      notify({ title: t('development.icons.collection.updated'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   const remove = async (collection: IconCollection): Promise<void> => {
-    if (!(await confirm({ title: t('development.icons.collection.delete_title'), description: t('development.icons.collection.delete_description'), tone: 'danger' }))) return
-    await deleteCollection(collection.id)
-    await onChanged()
-    notify({ title: t('development.icons.collection.deleted'), tone: 'success' })
+    try {
+      if (!(await confirm({ title: t('development.icons.collection.delete_title'), description: t('development.icons.collection.delete_description'), tone: 'danger' }))) return
+      await deleteCollection(collection.id)
+      await onChanged()
+      notify({ title: t('development.icons.collection.deleted'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.collection.manage')} width={520}>
       <div className="space-y-2">
         <div className="flex gap-2">
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.icons.collection.name')} aria-label={t('development.icons.collection.name')} />
+          <Input ref={nameRef} value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.icons.collection.name')} aria-label={t('development.icons.collection.name')} />
           <Button disabled={!name.trim()} onClick={() => void create()}>{t('development.icons.common.create')}</Button>
         </div>
         <div className="max-h-80 space-y-1 overflow-auto">
@@ -182,6 +272,18 @@ export function tagDepth(tags: readonly IconTag[], tag: IconTag): number {
   return depth
 }
 
+function isTagDescendant(tags: readonly IconTag[], ancestorId: string, candidateId: string): boolean {
+  const byId = new Map(tags.map((entry) => [entry.id, entry]))
+  let current = byId.get(candidateId)?.parentId ?? null
+  let steps = 0
+  while (current && steps < 16) {
+    if (current === ancestorId) return true
+    current = byId.get(current)?.parentId ?? null
+    steps += 1
+  }
+  return false
+}
+
 export function TagManager({ open, onClose, tags, onChanged, notify }: {
   open: boolean
   onClose: () => void
@@ -197,32 +299,47 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
   const setDraft = (tag: IconTag, patch: Partial<{ name: string; color: string; parentId: string }>) => {
     setEdits((current) => ({ ...current, [tag.id]: { ...draftFor(tag), ...patch } }))
   }
+  const report = (cause: unknown): void => {
+    notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
+  }
   const create = async (): Promise<void> => {
     if (!name.trim()) return
-    await createTag({ name: name.trim(), color, parentId: parentId || null, sortOrder: 0 })
-    setName('')
-    await onChanged()
-    notify({ title: t('development.icons.tag.created'), tone: 'success' })
+    try {
+      await createTag({ name: name.trim(), color, parentId: parentId || null, sortOrder: 0 })
+      setName('')
+      await onChanged()
+      notify({ title: t('development.icons.tag.created'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   const save = async (tag: IconTag): Promise<void> => {
     const draft = draftFor(tag)
-    await updateTag(tag.id, { name: draft.name.trim(), color: draft.color, parentId: draft.parentId || null })
-    setEdits((current) => { const copy = { ...current }; delete copy[tag.id]; return copy })
-    await onChanged()
-    notify({ title: t('development.icons.tag.updated'), tone: 'success' })
+    try {
+      await updateTag(tag.id, { name: draft.name.trim(), color: draft.color, parentId: draft.parentId || null })
+      setEdits((current) => { const copy = { ...current }; delete copy[tag.id]; return copy })
+      await onChanged()
+      notify({ title: t('development.icons.tag.updated'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   const remove = async (tag: IconTag): Promise<void> => {
-    if (!(await confirm({ title: t('development.icons.tag.delete_title'), description: t('development.icons.tag.delete_description'), tone: 'danger' }))) return
-    await deleteTag(tag.id)
-    await onChanged()
-    notify({ title: t('development.icons.tag.deleted'), tone: 'success' })
+    try {
+      if (!(await confirm({ title: t('development.icons.tag.delete_title'), description: t('development.icons.tag.delete_description'), tone: 'danger' }))) return
+      await deleteTag(tag.id)
+      await onChanged()
+      notify({ title: t('development.icons.tag.deleted'), tone: 'success' })
+    } catch (cause) {
+      report(cause)
+    }
   }
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.tag.manage')} width={560}>
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('development.icons.tag.name')} aria-label={t('development.icons.tag.name')} />
-          <Input value={color} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.tag.color')} className="w-28" />
+          <Input type="color" value={/^#[0-9a-fA-F]{6}$/.test(color) ? color : '#64748b'} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.tag.color')} className="w-12 px-0.5" />
           <SelectMenu label={t('development.icons.tag.parent')} value={parentId} onChange={setParentId} options={[{ value: '', label: t('development.icons.tag.no_parent') }, ...tags.map((tag) => ({ value: tag.id, label: tag.name }))]} size="sm" />
           <Button size="sm" disabled={!name.trim()} onClick={() => void create()}>{t('development.icons.common.create')}</Button>
         </div>
@@ -232,8 +349,8 @@ export function TagManager({ open, onClose, tags, onChanged, notify }: {
             return (
               <div key={tag.id} className="flex flex-wrap items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1" style={{ marginLeft: tagDepth(tags, tag) * 16 }}>
                 <Input value={draft.name} onChange={(event) => setDraft(tag, { name: event.target.value })} aria-label={t('development.icons.tag.name')} />
-                <Input value={draft.color} onChange={(event) => setDraft(tag, { color: event.target.value })} aria-label={t('development.icons.tag.color')} className="w-24" />
-                <SelectMenu label={t('development.icons.tag.parent')} value={draft.parentId} onChange={(value) => setDraft(tag, { parentId: value })} options={[{ value: '', label: t('development.icons.tag.no_parent') }, ...tags.filter((entry) => entry.id !== tag.id).map((entry) => ({ value: entry.id, label: entry.name }))]} size="sm" />
+                <Input type="color" value={/^#[0-9a-fA-F]{6}$/.test(draft.color) ? draft.color : '#64748b'} onChange={(event) => setDraft(tag, { color: event.target.value })} aria-label={t('development.icons.tag.color')} className="w-10 px-0.5" />
+                <SelectMenu label={t('development.icons.tag.parent')} value={draft.parentId} onChange={(value) => setDraft(tag, { parentId: value })} options={[{ value: '', label: t('development.icons.tag.no_parent') }, ...tags.filter((entry) => entry.id !== tag.id && !isTagDescendant(tags, tag.id, entry.id)).map((entry) => ({ value: entry.id, label: entry.name }))]} size="sm" />
                 <Button size="sm" variant="secondary" onClick={() => void save(tag)}>{t('development.icons.common.save')}</Button>
                 <IconButton label={t('development.icons.common.delete')} size="sm" onClick={() => void remove(tag)}><Trash2 size={12} /></IconButton>
               </div>
@@ -262,14 +379,22 @@ export function JobStrip({ jobs, onCancel, onRetry }: {
         const active = job.status === 'queued' || job.status === 'running'
         const percent = job.totalItems ? Math.round(((job.processedItems + job.failedItems) / job.totalItems) * 100) : 0
         return (
-          <div key={job.id} className="pointer-events-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-sm">
+          <div key={job.id} role="status" aria-live="polite" className="pointer-events-auto rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 shadow-sm">
             <div className="flex items-center gap-2 text-[length:var(--text-11)]">
               {active && <Loader2 size={12} className="animate-spin" />}
-              <span className="truncate text-[var(--text-secondary)]">{job.kind} · {job.mode}</span>
-              <span className="ml-auto text-[var(--text-tertiary)]">{job.status} {percent}%</span>
+              <span className="truncate text-[var(--text-secondary)]">{t(JOB_KIND_KEYS[job.kind] as never)} · {t(JOB_MODE_KEYS[job.mode] as never)}</span>
+              <span className="ml-auto text-[var(--text-tertiary)]">{t(JOB_STATUS_KEYS[job.status] as never)} {percent}%</span>
             </div>
             <div className="mt-1 flex items-center gap-2">
-              <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+                aria-valuetext={`${percent}%`}
+                aria-label={t('development.icons.job.queued')}
+                className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--bg-hover)]"
+              >
                 <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${percent}%` }} />
               </div>
               {active && <Button size="sm" variant="ghost" onClick={() => void onCancel(job.id)}>{t('development.icons.common.cancel')}</Button>}
@@ -290,12 +415,13 @@ export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll
   onStartAll: () => void
 }) {
   const [totals, setTotals] = useState<Record<string, number>>({})
+  const collections = useMemo(() => bootstrap?.collections ?? [], [bootstrap?.collections])
   useEffect(() => {
     if (!open) return
     let alive = true
     const load = async (): Promise<void> => {
       const next: Record<string, number> = {}
-      await Promise.all((bootstrap?.collections ?? []).map(async (collection) => {
+      await Promise.all(collections.map(async (collection) => {
         try {
           next[collection.slug] = (await fetchCollectionStats(collection.id)).total
         } catch {
@@ -306,7 +432,7 @@ export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll
     }
     void load()
     return () => { alive = false }
-  }, [open, bootstrap])
+  }, [open, collections])
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.import.title')} description={t('development.icons.import.description')} width={720}>
       <div className="space-y-3">

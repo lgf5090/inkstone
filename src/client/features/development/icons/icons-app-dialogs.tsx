@@ -9,6 +9,15 @@ import { Checkbox, Slider } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal } from '../../../components/overlay'
 import { createExport } from './api'
+
+const IMPORT_STATUS_KEYS: Record<IconCollectionStats['status'], string> = {
+  idle: 'development.icons.import.status.idle',
+  pending: 'development.icons.import.status.pending',
+  running: 'development.icons.import.status.running',
+  done: 'development.icons.import.status.done',
+  failed: 'development.icons.import.status.failed',
+  canceled: 'development.icons.import.status.canceled',
+}
 export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull, onMissing }: {
   collection: IconCollection | null
   stats: IconCollectionStats | null
@@ -46,7 +55,7 @@ export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull
               </div>
               <div className="flex items-center justify-between text-[var(--text-secondary)]">
                 <span>{t('development.icons.stats.status')}</span>
-                <span className="text-[var(--text-tertiary)]">{stats.status}{stats.failedItems ? ` · ${stats.failedItems} ${t('development.icons.import.failures')}` : ''}</span>
+                <span className="text-[var(--text-tertiary)]">{t(IMPORT_STATUS_KEYS[stats.status] as never)}{stats.failedItems ? ` · ${stats.failedItems} ${t('development.icons.import.failures')}` : ''}</span>
               </div>
               {stats.duplicates > 0 && (
                 <div className="flex items-center justify-between text-[var(--text-secondary)]">
@@ -101,9 +110,11 @@ export function IconExportDialog({ open, onClose, onDone, assetIds }: {
   const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png'>('zip')
   const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const toggle = (size: number) => setSizes((current) => current.includes(size) ? current.filter((value) => value !== size) : [...current, size].sort((a, b) => a - b))
   const start = async (): Promise<void> => {
     setBusy(true)
+    setError('')
     try {
       const options = format === 'png'
         ? { kind: 'png', sizes }
@@ -116,6 +127,8 @@ export function IconExportDialog({ open, onClose, onDone, assetIds }: {
               : undefined
       const exported = await createExport(format, assetIds, options)
       await onDone(exported)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
     } finally {
       setBusy(false)
     }
@@ -141,6 +154,7 @@ export function IconExportDialog({ open, onClose, onDone, assetIds }: {
             {ICON_ICO_PRESETS.map((size) => <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>)}
           </div>
         )}
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
           <Button disabled={busy || !assetIds.length} onClick={() => void start()}>{busy ? <Loader2 size={14} className="animate-spin" /> : null}{t('development.icons.export.start')}</Button>

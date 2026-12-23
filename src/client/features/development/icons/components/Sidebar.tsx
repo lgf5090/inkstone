@@ -49,15 +49,19 @@ const STYLE_OPTIONS: { id: Exclude<IconStyleFilter, ''>; label: string }[] = [
   { id: 'brand', label: 'development.icons.style.brand' },
 ]
 
-function tagDepth(tags: readonly IconTag[], tag: IconTag): number {
-  let depth = 0
-  let parent = tag.parentId
+function computeTagDepths(tags: readonly IconTag[]): Map<string, number> {
   const byId = new Map(tags.map((entry) => [entry.id, entry]))
-  while (parent && depth < 8) {
-    depth += 1
-    parent = byId.get(parent)?.parentId ?? null
+  const depths = new Map<string, number>()
+  for (const tag of tags) {
+    let depth = 0
+    let parent = tag.parentId
+    while (parent && depth < 16 && !depths.has(tag.id)) {
+      depth += 1
+      parent = byId.get(parent)?.parentId ?? null
+    }
+    depths.set(tag.id, depth)
   }
-  return depth
+  return depths
 }
 
 function Group({
@@ -141,6 +145,7 @@ export interface SidebarProps {
   state: BrowseState
   onChange: (state: BrowseState) => void
   onManageCollections: () => void
+  onNewCollection?: () => void
   onManageTags: () => void
   onStats?: (collection: IconCollection) => void
   /** The mobile drawer already prints the title and the close button, so the rail drops its own. */
@@ -151,7 +156,7 @@ export interface SidebarProps {
  * The rail is a tree of filters, not a list of links: every row toggles a facet, carries the number
  * of icons behind it, and remembers which groups the reader folded away.
  */
-export function Sidebar({ bootstrap, state, onChange, onManageCollections, onManageTags, onStats, embedded }: SidebarProps) {
+export function Sidebar({ bootstrap, state, onChange, onManageCollections, onNewCollection, onManageTags, onStats, embedded }: SidebarProps) {
   const [groups, setGroups] = useState<GroupState>(readGroups)
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set())
 
@@ -174,6 +179,7 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onMan
     }
     return map
   }, [bootstrap.tags])
+  const tagDepths = useMemo(() => computeTagDepths(bootstrap.tags), [bootstrap.tags])
 
   const toggleCollection = (id: string): void => {
     const has = state.collections.includes(id)
@@ -195,7 +201,7 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onMan
 
   const renderTag = (tag: IconTag): React.ReactNode => {
     const children = tagsByParent.get(tag.id) ?? []
-    const depth = tagDepth(bootstrap.tags, tag)
+    const depth = tagDepths.get(tag.id) ?? 0
     const open = expandedTags.has(tag.id)
     return (
       <div key={tag.id}>
@@ -257,7 +263,7 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onMan
           {smartViews.map((view) => (
             <Row
               key={view.id}
-              active={state.state === view.id && !state.collections.length && !state.tags.length && !state.style && !state.colorMode}
+              active={state.state === view.id && !state.collections.length && !state.tags.length && !state.style && !state.colorMode && !state.formats.length && !state.q}
               label={view.label}
               icon={view.icon}
               count={view.count}
@@ -275,7 +281,7 @@ export function Sidebar({ bootstrap, state, onChange, onManageCollections, onMan
         >
           <div className="flex items-center justify-end px-1 pb-0.5">
             <IconButton label={t('development.icons.sidebar.manage_collections')} size="sm" className="h-6 w-6" onClick={onManageCollections}><Settings2 size={11} /></IconButton>
-            <IconButton label={t('development.icons.sidebar.new_collection')} size="sm" className="h-6 w-6" onClick={onManageCollections}><Plus size={11} /></IconButton>
+            <IconButton label={t('development.icons.sidebar.new_collection')} size="sm" className="h-6 w-6" onClick={onNewCollection ?? onManageCollections}><Plus size={11} /></IconButton>
           </div>
           {bootstrap.collections.length === 0 && <p className="px-2 py-1.5 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.icons.collection.empty')}</p>}
           {bootstrap.collections.map((collection: IconCollection) => (

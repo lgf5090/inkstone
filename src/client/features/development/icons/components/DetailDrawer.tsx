@@ -10,7 +10,7 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Segmented, Slider } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Drawer } from '../../../../components/overlay'
-import { buildPreviewSvg, downloadBlob, inferPreviewMode, pngBlobFromSvg, type PreviewMode } from '../lib/preview'
+import { buildPreviewSvg, downloadBlob, extractSvgParts, inferPreviewMode, pngBlobFromSvg, viewBoxAspect, type PreviewMode } from '../lib/preview'
 
 const CODEGEN_TABS: { id: IconCodegenTab; label: string }[] = [
   { id: 'svg', label: 'development.icons.codegen.svg' },
@@ -26,7 +26,7 @@ const CODEGEN_TABS: { id: IconCodegenTab; label: string }[] = [
 
 export interface DetailDrawerProps {
   detail: IconAssetDetail | null
-  source: { body: string; viewBox: string } | null
+  source: { svg: string } | null
   collections: readonly IconCollection[]
   tags: readonly IconTag[]
   onClose: () => void
@@ -56,6 +56,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [codegenTab, setCodegenTab] = useState<IconCodegenTab>('svg')
   const [addTagId, setAddTagId] = useState('')
   const [busy, setBusy] = useState('')
+  const [previewUrl, setPreviewUrl] = useState('')
 
   useEffect(() => {
     setSize(64)
@@ -65,6 +66,8 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     setCodegenTab('svg')
     setAddTagId('')
   }, [detail?.id])
+
+  const parts = useMemo(() => source ? extractSvgParts(source.svg) : null, [source])
 
   const collection = collections.find((entry) => entry.id === detail?.collectionId)
   const collectionStyle = collection?.slug === 'simple-icons' || collection?.slug === 'devicon'
@@ -78,25 +81,35 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     ? 'multi'
     : collectionStyle === 'brand'
       ? 'fill'
-      : inferPreviewMode(source?.body ?? '', collectionStyle)
-  const viewBox = source?.viewBox ?? detail?.viewBox ?? '0 0 24 24'
-  const previewSvg = source ? buildPreviewSvg(source.body, viewBox, { size, stroke, color: monoColor ? 'currentColor' : color, mode }) : ''
-  const codegen = useMemo(() => source && detail
-    ? buildCodegen(codegenTab, {
-        body: source.body,
-        viewBox,
-        size,
-        strokeWidth: stroke,
-        color: monoColor ? 'currentColor' : color,
-        slug: detail.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'icon',
-      })
-    : '', [codegenTab, color, detail, monoColor, size, source, stroke, viewBox])
+      : inferPreviewMode(parts?.body ?? '', collectionStyle)
+  const viewBox = parts?.viewBox ?? detail?.viewBox ?? '0 0 24 24'
+  const previewSvg = source ? buildPreviewSvg(source.svg, { size, stroke, color: monoColor ? 'currentColor' : color, mode }) : ''
+  const previewHeight = Math.max(8, Math.round(size * viewBoxAspect(viewBox)))
+
+  useEffect(() => {
+    if (!previewSvg) {
+      setPreviewUrl('')
+      return
+    }
+    const url = URL.createObjectURL(new Blob([previewSvg], { type: 'image/svg+xml' }))
+    setPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [previewSvg])
+
+  const codegen = useMemo(() => parts && detail ? buildCodegen(codegenTab, {
+    body: parts.body,
+    viewBox,
+    size,
+    strokeWidth: stroke,
+    color: monoColor ? 'currentColor' : color,
+    slug: detail.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'icon',
+  }) : '', [codegenTab, color, detail, monoColor, parts, size, stroke, viewBox])
 
   const downloadPng = async (target: number): Promise<void> => {
     if (!source || !detail) return
     setBusy(`png-${target}`)
     try {
-      const svg = buildPreviewSvg(source.body, viewBox, { size: target, stroke, color: monoColor ? 'currentColor' : color, mode })
+      const svg = buildPreviewSvg(source.svg, { size: target, stroke, color: monoColor ? 'currentColor' : color, mode })
       downloadBlob(await pngBlobFromSvg(svg, target), `${detail.name}-${target}.png`)
     } catch (error) {
       notify({ title: error instanceof Error ? error.message : t('development.icons.detail.download_failed'), tone: 'danger' })
@@ -107,8 +120,12 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
 
   const copy = async (value: string): Promise<void> => {
     if (!value) return
-    await copyText(value)
-    notify({ title: t('development.icons.codegen.copied'), tone: 'success' })
+    try {
+      await copyText(value)
+      notify({ title: t('development.icons.codegen.copied'), tone: 'success' })
+    } catch (error) {
+      notify({ title: error instanceof Error ? error.message : t('development.icons.grid.error'), tone: 'danger' })
+    }
   }
 
   const availableTags = tags.filter((tag) => !detail?.tags.some((entry) => entry.id === tag.id))
@@ -130,8 +147,8 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               className="flex items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4"
               style={{ minHeight: 176, backgroundImage: 'radial-gradient(circle at 1px 1px, var(--border-subtle) 1px, transparent 0)', backgroundSize: '12px 12px' }}
             >
-              {source ? (
-                <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: previewSvg }} />
+              {source && previewUrl ? (
+                <img src={previewUrl} alt="" width={size} height={previewHeight} className="max-h-40 max-w-full object-contain" style={{ aspectRatio: `${size} / ${previewHeight}` }} />
               ) : (
                 <img src={detail.rawUrl} alt={detail.name} className="max-h-40 max-w-full object-contain" />
               )}
@@ -149,7 +166,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               <IconButton label={t('development.icons.common.delete')} size="sm" onClick={() => onDelete(detail)}><Trash2 size={14} /></IconButton>
             </div>
 
-            {source && (
+            {source && parts && (
               <div className="space-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2.5">
                 <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.preview')}</div>
                 <Slider value={size} min={16} max={160} onChange={setSize} label={t('development.icons.detail.preview_size')} suffix="px" />
@@ -212,7 +229,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               )}
             </div>
 
-            {source && (
+            {source && parts && (
               <div className="space-y-1.5">
                 <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.codegen.title')}</div>
                 <Segmented

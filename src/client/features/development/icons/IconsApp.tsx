@@ -39,13 +39,14 @@ export function IconsApp() {
   const [cursor, setCursor] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [detail, setDetail] = useState<IconAssetDetail | null>(null)
-  const [detailSource, setDetailSource] = useState<{ body: string; viewBox: string } | null>(null)
+  const [detailSource, setDetailSource] = useState<{ svg: string } | null>(null)
   const [detailBusy, setDetailBusy] = useState('')
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [uploadOpen, setUploadOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
   const [collectionOpen, setCollectionOpen] = useState(false)
+  const [collectionCreating, setCollectionCreating] = useState(false)
   const [convertOpen, setConvertOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [activeImport, setActiveImport] = useState<IconImport | null>(null)
@@ -55,10 +56,12 @@ export function IconsApp() {
   const [collectionStats, setCollectionStats] = useState<IconCollectionStats | null>(null)
   const [statsBusy, setStatsBusy] = useState(false)
   const importRun = useRef<string | null>(null)
+  const browserResumeRef = useRef(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [filterOpen, setFilterOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const requestId = useRef(0)
+  const detailRequest = useRef(0)
   const browserAbort = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -252,38 +255,50 @@ export function IconsApp() {
   }, [refreshCounts])
 
   const toggleFavorite = useCallback(async (item: IconAssetSummary) => {
-    await batchAssets(item.favorited ? 'unfavorite' : 'favorite', [item.id])
-    const favorited = !item.favorited
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, favorited } : entry))
-    setDetail((current) => current && current.id === item.id ? { ...current, favorited } : current)
-    if (browse.state === 'favorites' && !favorited) {
-      setItems((current) => current.filter((entry) => entry.id !== item.id))
-      setTotal((current) => Math.max(0, current - 1))
+    try {
+      await batchAssets(item.favorited ? 'unfavorite' : 'favorite', [item.id])
+      const favorited = !item.favorited
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, favorited } : entry))
+      setDetail((current) => current && current.id === item.id ? { ...current, favorited } : current)
+      if (browse.state === 'favorites' && !favorited) {
+        setItems((current) => current.filter((entry) => entry.id !== item.id))
+        setTotal((current) => Math.max(0, current - 1))
+      }
+      await refreshCounts()
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
     }
-    await refreshCounts()
-  }, [browse.state, refreshCounts])
+  }, [browse.state, refreshCounts, toast])
 
   const togglePinned = useCallback(async (item: IconAssetSummary) => {
-    await batchAssets(item.pinned ? 'unpin' : 'pin', [item.id])
-    const pinned = !item.pinned
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, pinned } : entry))
-    setDetail((current) => current && current.id === item.id ? { ...current, pinned } : current)
-    if (browse.state === 'pinned' && !pinned) {
-      setItems((current) => current.filter((entry) => entry.id !== item.id))
-      setTotal((current) => Math.max(0, current - 1))
+    try {
+      await batchAssets(item.pinned ? 'unpin' : 'pin', [item.id])
+      const pinned = !item.pinned
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, pinned } : entry))
+      setDetail((current) => current && current.id === item.id ? { ...current, pinned } : current)
+      if (browse.state === 'pinned' && !pinned) {
+        setItems((current) => current.filter((entry) => entry.id !== item.id))
+        setTotal((current) => Math.max(0, current - 1))
+      }
+      await refreshCounts()
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
     }
-    await refreshCounts()
-  }, [browse.state, refreshCounts])
+  }, [browse.state, refreshCounts, toast])
 
   const remove = useCallback(async (item: IconAssetSummary) => {
-    if (!(await confirm({ title: t('development.icons.common.delete_title'), description: t('development.icons.common.delete_description'), tone: 'danger' }))) return
-    await deleteAsset(item.id)
-    setItems((current) => current.filter((entry) => entry.id !== item.id))
-    setTotal((current) => Math.max(0, current - 1))
-    setSelection((current) => { const next = new Set(current); next.delete(item.id); return next })
-    setDetail((current) => current?.id === item.id ? null : current)
-    await refreshCounts()
-    toast({ title: t('development.icons.common.delete'), tone: 'success' })
+    try {
+      if (!(await confirm({ title: t('development.icons.common.delete_title'), description: t('development.icons.common.delete_description'), tone: 'danger' }))) return
+      await deleteAsset(item.id)
+      setItems((current) => current.filter((entry) => entry.id !== item.id))
+      setTotal((current) => Math.max(0, current - 1))
+      setSelection((current) => { const next = new Set(current); next.delete(item.id); return next })
+      setDetail((current) => current?.id === item.id ? null : current)
+      await refreshCounts()
+      toast({ title: t('development.icons.common.delete'), tone: 'success' })
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
+    }
   }, [refreshCounts, toast])
 
   const toggleSelect = useCallback((id: string, checked: boolean) => {
@@ -312,40 +327,61 @@ export function IconsApp() {
   }, [markUsed, toast])
 
   const openDetail = useCallback(async (item: IconAssetSummary) => {
+    const sequence = ++detailRequest.current
     setDetailBusy(item.id)
     try {
       const full = await fetchAsset(item.id)
+      if (sequence !== detailRequest.current) return
       setDetail(full)
       void markUsed(full.id, 'view')
       if (full.format === 'svg') {
         const response = await fetch(full.rawUrl)
-        const body = response.ok ? await response.text() : ''
-        const viewBox = /viewBox\s*=\s*["']([^"']+)["']/i.exec(body)?.[1] ?? full.viewBox ?? '0 0 24 24'
-        const inner = body.replace(/^[\s\S]*?<svg\b[^>]*>/i, '').replace(/<\/svg>[\s\S]*$/i, '').trim()
-        setDetailSource(inner ? { body: inner, viewBox } : null)
+        const svg = response.ok ? await response.text() : ''
+        if (sequence !== detailRequest.current) return
+        setDetailSource(svg.trim() ? { svg } : null)
       } else {
         setDetailSource(null)
       }
     } catch (cause) {
-      toast({ title: message(cause), tone: 'danger' })
+      if (sequence === detailRequest.current) toast({ title: message(cause), tone: 'danger' })
     } finally {
-      setDetailBusy('')
+      if (sequence === detailRequest.current) setDetailBusy('')
     }
   }, [markUsed, toast])
 
   const updateTags = useCallback(async (item: IconAssetDetail, tagIds: string[]) => {
-    await updateAsset(item.id, { tagIds })
-    const tags = (bootstrap?.tags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: tag.name, color: tag.color }))
-    setDetail((current) => current?.id === item.id ? { ...current, tags } : current)
-    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, tags } : entry))
-    await refreshCounts()
-  }, [bootstrap, refreshCounts])
+    try {
+      await updateAsset(item.id, { tagIds })
+      const tags = (bootstrap?.tags ?? []).filter((tag) => tagIds.includes(tag.id)).map((tag) => ({ id: tag.id, name: tag.name, color: tag.color }))
+      setDetail((current) => current?.id === item.id ? { ...current, tags } : current)
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, tags } : entry))
+      await refreshCounts()
+    } catch (cause) {
+      toast({ title: message(cause), tone: 'danger' })
+    }
+  }, [bootstrap, refreshCounts, toast])
 
 
-  const { uploadFiles, startConvert, batch } = useIconsJobActions({
+  const { uploadFiles, startConvert, resumeBrowserJob, batch } = useIconsJobActions({
     browseCollections: browse.collections, refresh, refreshJobs, toast, selection, setSelection, items,
     setUploadOpen, setConvertOpen, setJobs, setConverting, setConvertProgress, browserAbort,
   })
+
+  useEffect(() => {
+    if (browserResumeRef.current) return
+    browserResumeRef.current = true
+    void (async () => {
+      try {
+        const list = await fetchJobs()
+        setJobs(list)
+        for (const job of list) {
+          if (job.mode === 'browser' && (job.status === 'queued' || job.status === 'running')) void resumeBrowserJob(job)
+        }
+      } catch {
+        // The job strip retries on the next poll; a failed lookup must not block the grid.
+      }
+    })()
+  }, [resumeBrowserJob])
 
   const showSidebar = breakpoint !== 'mobile'
   const overQuota = Boolean(usage?.overQuota)
@@ -445,7 +481,8 @@ export function IconsApp() {
       bootstrap={bootstrap}
       state={browse}
       onChange={setBrowse}
-      onManageCollections={() => setCollectionOpen(true)}
+      onManageCollections={() => { setCollectionCreating(false); setCollectionOpen(true) }}
+      onNewCollection={() => { setCollectionCreating(true); setCollectionOpen(true) }}
       onManageTags={() => setTagOpen(true)}
       onStats={(collection) => void openStats(collection)}
     />
@@ -474,6 +511,8 @@ export function IconsApp() {
           onSettings={() => setSettingsOpen(true)}
           onRefresh={() => void refresh()}
           onClearSelection={() => setSelection(new Set())}
+          onSelectAll={() => setSelection(new Set(items.map((entry) => entry.id)))}
+          onInvertSelection={() => setSelection((current) => new Set(items.filter((entry) => !current.has(entry.id)).map((entry) => entry.id)))}
           onBatchDelete={() => void batch('delete')}
           onBatchFavorite={() => void batch('favorite')}
           onBatchPin={() => void batch('pin')}
@@ -488,7 +527,7 @@ export function IconsApp() {
         )}
 
         {seeding && (
-          <div data-testid="icons-seeding" className="flex flex-wrap items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          <div data-testid="icons-seeding" role="status" aria-live="polite" className="flex flex-wrap items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
             <Loader2 size={14} className="animate-spin" />
             <span>{t('development.icons.seed.running')}</span>
             <span className="tabular-nums text-[var(--text-tertiary)]">{t('development.icons.seed.count')} {counts?.all ?? 0}</span>
@@ -496,7 +535,7 @@ export function IconsApp() {
         )}
 
         {converting && (
-          <div data-testid="icons-converting" className="flex items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+          <div data-testid="icons-converting" role="status" aria-live="polite" className="flex items-center gap-2 bg-[var(--accent-soft)] px-4 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
             <Loader2 size={14} className="animate-spin" />
             <span>{t('development.icons.convert.browser')} {convertProgress}</span>
           </div>
@@ -507,7 +546,15 @@ export function IconsApp() {
             {activeImport.status === 'running' ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} className="text-[var(--warning)]" />}
             <span className="font-medium text-[var(--text-primary)]">{activeImport.prefix}</span>
             <span className="tabular-nums">{activeImport.processedItems} / {activeImport.totalItems}</span>
-            <div className="h-1.5 w-32 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+            <div
+              role="progressbar"
+              aria-label={t('development.icons.import.title')}
+              aria-valuemin={0}
+              aria-valuemax={activeImport.totalItems}
+              aria-valuenow={activeImport.processedItems}
+              aria-valuetext={`${activeImport.processedItems} / ${activeImport.totalItems}`}
+              className="h-1.5 w-32 overflow-hidden rounded-full bg-[var(--bg-hover)]"
+            >
               <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${activeImport.totalItems ? Math.round((activeImport.processedItems / activeImport.totalItems) * 100) : 0}%` }} />
             </div>
             {activeImport.failedItems > 0 && (
@@ -535,7 +582,7 @@ export function IconsApp() {
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 bg-[var(--danger-soft)] px-4 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
+          <div role="alert" className="flex items-center gap-2 bg-[var(--danger-soft)] px-4 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
             <AlertCircle size={14} />
             <span className="min-w-0 flex-1 truncate">{error}</span>
             <Button size="sm" variant="ghost" onClick={() => void load(true)}>{t('development.icons.grid.retry')}</Button>
@@ -553,6 +600,7 @@ export function IconsApp() {
             })
           }}
           className="min-h-0 flex-1 overflow-auto p-3"
+          aria-busy={loading || loadingMore}
         >
           {loading ? (
             <GridSkeleton view={browse.view} cols={cols} cardHeight={cardHeight} />
@@ -685,7 +733,8 @@ export function IconsApp() {
             bootstrap={bootstrap}
             state={browse}
             onChange={setBrowse}
-            onManageCollections={() => setCollectionOpen(true)}
+            onManageCollections={() => { setCollectionCreating(false); setCollectionOpen(true) }}
+            onNewCollection={() => { setCollectionCreating(true); setCollectionOpen(true) }}
             onManageTags={() => setTagOpen(true)}
             onStats={(collection) => void openStats(collection)}
             embedded
@@ -700,7 +749,7 @@ export function IconsApp() {
         source={detailSource}
         collections={bootstrap?.collections ?? []}
         tags={bootstrap?.tags ?? []}
-        onClose={() => { setDetail(null); setDetailSource(null) }}
+        onClose={() => { detailRequest.current += 1; setDetail(null); setDetailSource(null) }}
         onFavorite={(entry) => void toggleFavorite(entry)}
         onPin={(entry) => void togglePinned(entry)}
         onDelete={(entry) => void remove(entry)}
@@ -708,7 +757,7 @@ export function IconsApp() {
         notify={toast}
       />
 
-      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={uploadFiles} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} />
+      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={(files, collectionId) => uploadFiles(files, collectionId)} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -719,7 +768,7 @@ export function IconsApp() {
         onSaved={(next) => { setSettings(next); setSettingsOpen(false); void refresh() }}
         onLimitsSaved={(next) => { setLimits(next); void refresh() }}
       />
-      <CollectionManager open={collectionOpen} onClose={() => setCollectionOpen(false)} collections={bootstrap?.collections ?? []} onChanged={refresh} notify={toast} />
+      <CollectionManager open={collectionOpen} startCreating={collectionCreating} onClose={() => setCollectionOpen(false)} collections={bootstrap?.collections ?? []} onChanged={refresh} notify={toast} />
       <TagManager open={tagOpen} onClose={() => setTagOpen(false)} tags={bootstrap?.tags ?? []} onChanged={refresh} notify={toast} />
       <ConvertDialog open={convertOpen} onClose={() => setConvertOpen(false)} onStart={startConvert} />
       <IconImportDialog
@@ -744,7 +793,16 @@ export function IconsApp() {
         onDone={async (exported) => { setExportOpen(false); toast({ title: t('development.icons.export.done'), tone: 'success' }); window.location.href = exported.downloadUrl }}
         assetIds={selection.size ? [...selection] : items.slice(0, 20).map((item) => item.id)}
       />
-      <JobStrip jobs={jobs} onCancel={async (id) => { browserAbort.current?.abort(); await cancelJob(id); await refreshJobs() }} onRetry={async (id) => { await retryJob(id); await refreshJobs() }} />
+      <JobStrip jobs={jobs} onCancel={async (id) => { browserAbort.current?.abort(); await cancelJob(id); await refreshJobs() }} onRetry={async (id) => {
+        try {
+          const job = jobs.find((entry) => entry.id === id)
+          await retryJob(id)
+          await refreshJobs()
+          if (job?.mode === 'browser') void resumeBrowserJob({ ...job, status: 'queued' })
+        } catch (cause) {
+          toast({ title: message(cause), tone: 'danger' })
+        }
+      }} />
     </div>
   )
 }

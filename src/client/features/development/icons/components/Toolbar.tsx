@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { IconBootstrap } from '@shared/development/icons/types'
+import { ICON_SEARCH_MAX_LENGTH } from '@shared/development/icons/limits'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { Button, IconButton } from '../../../../components/primitives'
@@ -59,6 +60,8 @@ export interface ToolbarProps {
   onSettings: () => void
   onRefresh: () => void
   onClearSelection: () => void
+  onSelectAll: () => void
+  onInvertSelection: () => void
   onBatchDelete: () => void
   onBatchFavorite: () => void
   onBatchPin: () => void
@@ -87,6 +90,8 @@ export function Toolbar({
   onSettings,
   onRefresh,
   onClearSelection,
+  onSelectAll,
+  onInvertSelection,
   onBatchDelete,
   onBatchFavorite,
   onBatchPin,
@@ -141,14 +146,15 @@ export function Toolbar({
     <header className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <Tooltip label={t('development.icons.toolbar.sidebar')}>
-          <IconButton label={t('development.icons.toolbar.sidebar')} size="sm" variant="secondary" className="h-8 w-8 shrink-0 lg:hidden" onClick={onOpenSidebar}><Menu size={15} /></IconButton>
+          <IconButton label={t('development.icons.toolbar.sidebar')} size="sm" variant="secondary" className="h-8 w-8 shrink-0 md:hidden" onClick={onOpenSidebar}><Menu size={15} /></IconButton>
         </Tooltip>
 
         <div className="min-w-[180px] flex-1 sm:max-w-xs">
           <Input
             ref={searchRef}
             value={state.q}
-            onChange={(event) => onChange({ ...state, q: event.target.value })}
+            onChange={(event) => onChange({ ...state, q: event.target.value.slice(0, ICON_SEARCH_MAX_LENGTH) })}
+            maxLength={ICON_SEARCH_MAX_LENGTH}
             placeholder={t('development.icons.search.placeholder')}
             aria-label={t('development.icons.search.placeholder')}
             leading={<Search size={14} />}
@@ -267,13 +273,17 @@ export function Toolbar({
           {selectionCount > 0 ? (
             <>
               <span className="tabular-nums">{t('development.icons.toolbar.selected')} {selectionCount}</span>
+              <Button size="sm" variant="ghost" onClick={onInvertSelection}>{t('development.icons.toolbar.invert_selection')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchFavorite}><Star size={12} />{t('development.icons.card.favorite')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchPin}><Pin size={12} />{t('development.icons.card.pin')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchDelete}><Trash2 size={12} />{t('development.icons.common.delete')}</Button>
               <Button size="sm" variant="ghost" onClick={onClearSelection}>{t('development.icons.common.cancel')}</Button>
             </>
           ) : (
-            <span className="tabular-nums">{total.toLocaleString()} {t('development.icons.toolbar.count')}</span>
+            <>
+              <span className="tabular-nums">{total.toLocaleString()} {t('development.icons.toolbar.count')}</span>
+              {total > 0 && <Button size="sm" variant="ghost" onClick={onSelectAll}>{t('development.icons.toolbar.select_all')}</Button>}
+            </>
           )}
         </span>
       </div>
