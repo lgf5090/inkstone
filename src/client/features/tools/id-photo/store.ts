@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useSession } from '../../../store/session'
 import { PRINT_SHEET_PRESETS } from '@shared/tools/id-photo/presets'
 import { BUILTIN_ID_PHOTO_SPECS } from '@shared/tools/id-photo/specs'
+import { IdPhotoOptionsPatchSchema } from '@shared/tools/id-photo/schemas'
 import type {
   IdPhotoAdjustOptions,
   IdPhotoExportFormat,
@@ -183,9 +184,11 @@ export interface IdPhotoState {
   toggleGuides: () => void
   draftMeta: IdPhotoDraftMeta | null
   draftStatus: 'idle' | 'pending' | 'saved' | 'too_large' | 'failed'
+  draftOwnerId: string | null
   refreshDraftMeta: () => void
   clearDraft: () => Promise<void>
   restoreDraft: () => Promise<boolean>
+  resetForUserChange: () => void
   fullscreenModalOpen: boolean
   setFullscreenModalOpen: (open: boolean) => void
   customSpecModalOpen: boolean
@@ -210,7 +213,9 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
       cropWidth: undefined,
       cropHeight: undefined,
     })
+    clearDraftTimer()
     if (!src) {
+      const scope = draftScope()
       set((s) => ({
         imageSrc: null,
         originalImageSrc: null,
@@ -219,10 +224,19 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         workingSize: null,
         lastExport: null,
         headBox: null,
+        draftMeta: null,
+        draftStatus: 'idle',
+        draftOwnerId: null,
         adjustOptions: uncrop(s.adjustOptions),
       }))
-      return Promise.resolve(false)
+      return clearStoredDraft(scope)
+        .catch(() => {
+          // The local draft is already gone from memory; a blocked IndexedDB must not keep the portrait loaded.
+          set({ draftStatus: 'failed' })
+        })
+        .then(() => false)
     }
+    const ownerId = draftScope()
     return new Promise<boolean>((resolve) => {
       const img = new Image()
       img.onload = () => {
@@ -235,6 +249,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
           sourceSize: { width: img.naturalWidth, height: img.naturalHeight },
           workingSize: { width: working.width, height: working.height },
           lastExport: null,
+          draftOwnerId: ownerId,
           adjustOptions: uncrop(s.adjustOptions),
         }))
         resolve(true)
@@ -432,12 +447,15 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
   draftMeta: null,
   draftStatus: 'idle',
+  draftOwnerId: null,
   refreshDraftMeta: () => set({ draftMeta: readDraftMeta(draftScope()) }),
   clearDraft: async () => {
+    clearDraftTimer()
     await clearStoredDraft(draftScope())
     set({ draftMeta: null, draftStatus: 'idle' })
   },
   restoreDraft: async () => {
+    clearDraftTimer()
     const draft = await loadDraft(draftScope())
     if (!draft) {
       set({ draftMeta: null })
@@ -445,16 +463,40 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
     }
     if (!(await get().setImageSrc(draft.src))) return false
     const known = [...get().customSpecs, ...BUILTIN_ID_PHOTO_SPECS].some((spec) => spec.id === draft.specId)
+    const parsed = IdPhotoOptionsPatchSchema.safeParse(draft.options)
+    const safeOptions = parsed.success ? parsed.data : {}
     set((s) => ({
       adjustOptions: {
         ...s.adjustOptions,
-        ...draft.options,
-        ...(known ? { specId: draft.specId } : {}),
+        ...safeOptions,
+        ...(known ? { specId: draft.specId } : { specId: s.selectedSpecId }),
       },
       ...(known ? { selectedSpecId: draft.specId } : {}),
       draftStatus: 'saved',
     }))
     return true
+  },
+  resetForUserChange: () => {
+    clearDraftTimer()
+    set((s) => ({
+      imageSrc: null,
+      originalImageSrc: null,
+      imageElement: null,
+      sourceSize: null,
+      workingSize: null,
+      lastExport: null,
+      headBox: null,
+      draftMeta: readDraftMeta(draftScope()),
+      draftStatus: 'idle',
+      draftOwnerId: null,
+      adjustOptions: {
+        ...s.adjustOptions,
+        cropX: undefined,
+        cropY: undefined,
+        cropWidth: undefined,
+        cropHeight: undefined,
+      },
+    }))
   },
 }))
 
@@ -466,28 +508,42 @@ function draftScope(): string {
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null
 
-function writeDraftNow(): void {
+function clearDraftTimer(): void {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+}
+
+function writeDraftNow(expectedScope: string): void {
   draftTimer = null
   const state = useIdPhotoStore.getState()
+  if (state.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
   const src = draftSource(state.imageSrc)
   if (!src) return
-  void saveDraft({ src, specId: state.selectedSpecId, options: state.adjustOptions, scope: draftScope() })
+  void saveDraft({ src, specId: state.selectedSpecId, options: state.adjustOptions, scope: expectedScope })
     .then((result) => {
-      const store = useIdPhotoStore.getState()
+      const current = useIdPhotoStore.getState()
+      if (current.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
       if (result.ok) {
-        store.refreshDraftMeta()
+        current.refreshDraftMeta()
         useIdPhotoStore.setState({ draftStatus: 'saved' })
       } else {
         useIdPhotoStore.setState({ draftStatus: 'too_large' })
       }
     })
     .catch(() => {
+      const current = useIdPhotoStore.getState()
+      if (current.draftOwnerId !== expectedScope || draftScope() !== expectedScope) return
       // A draft is a convenience, so a device whose storage refuses does not break the studio.
       useIdPhotoStore.setState({ draftStatus: 'failed' })
     })
 }
 
 useIdPhotoStore.subscribe((state, previous) => {
+  if (
+    state.draftOwnerId !== previous.draftOwnerId
+  ) {
+    clearDraftTimer()
+  }
   if (
     state.adjustOptions !== previous.adjustOptions ||
     state.selectedSpecId !== previous.selectedSpecId ||
@@ -498,12 +554,27 @@ useIdPhotoStore.subscribe((state, previous) => {
   }
   if (state.imageSrc === previous.imageSrc && state.adjustOptions === previous.adjustOptions && state.selectedSpecId === previous.selectedSpecId) return
   if (!state.imageSrc) {
-    if (draftTimer) clearTimeout(draftTimer)
-    draftTimer = null
-    useIdPhotoStore.setState({ draftStatus: 'idle' })
+    clearDraftTimer()
+    if (state.draftStatus !== 'idle' && state.draftStatus !== 'failed') {
+      useIdPhotoStore.setState({ draftStatus: 'idle' })
+    }
     return
   }
+  const ownerId = state.draftOwnerId
+  if (ownerId === null || ownerId !== draftScope()) return
   useIdPhotoStore.setState({ draftStatus: 'pending' })
-  if (draftTimer) clearTimeout(draftTimer)
-  draftTimer = setTimeout(writeDraftNow, DRAFT_DEBOUNCE_MS)
+  clearDraftTimer()
+  draftTimer = setTimeout(() => writeDraftNow(ownerId), DRAFT_DEBOUNCE_MS)
+})
+
+let lastDraftSessionUser: string | undefined
+useSession.subscribe((session) => {
+  const userId = session.user?.id ?? ''
+  if (lastDraftSessionUser === undefined) {
+    lastDraftSessionUser = userId
+    return
+  }
+  if (userId === lastDraftSessionUser) return
+  lastDraftSessionUser = userId
+  useIdPhotoStore.getState().resetForUserChange()
 })

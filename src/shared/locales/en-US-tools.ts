@@ -1287,6 +1287,8 @@ export const EN_US_TOOLS = {
   'tools.id_photo.draft.clear': 'Delete draft',
   'tools.id_photo.draft.too_large': 'The photo is too large, so the draft was not saved',
   'tools.id_photo.draft.failed': 'Local storage is unavailable, so the draft was not saved',
+  'tools.id_photo.draft.clear_failed': 'Could not clear the local draft, please try again',
+  'tools.id_photo.draft.restore_failed': 'Could not restore the draft, please upload the portrait again',
 
   // Attire tab
   'tools.id_photo.attire.none': 'Original Clothes',

@@ -1287,6 +1287,8 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.draft.clear': '清除草稿',
   'tools.id_photo.draft.too_large': '照片太大，草稿没有保存',
   'tools.id_photo.draft.failed': '本机存储不可用，草稿没有保存',
+  'tools.id_photo.draft.clear_failed': '清除本机草稿失败，请重试',
+  'tools.id_photo.draft.restore_failed': '恢复草稿失败，请重新上传人像',
 
   // Formal-wear tab
   'tools.id_photo.attire.none': '保持原着',
