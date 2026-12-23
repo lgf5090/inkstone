@@ -4,6 +4,7 @@ import { defaultRequest } from '../src/shared/development/api-tester/state'
 import { generateCode } from '../src/client/features/development/api-tester/lib/codegen'
 import {
   MULTIPART_BOUNDARY,
+  prepareCodegenRequest,
   toCodegenRequest,
 } from '../src/client/features/development/api-tester/lib/codegen-request'
 
@@ -120,6 +121,77 @@ describe('codegen request shaping', () => {
     }
     expect(toCodegenRequest(templated, 'rest', VARIABLES).auth).toEqual({ type: 'bearer', token: 'abc', tokenType: 'Token' })
     expect(generateCode('curl', toCodegenRequest(templated, 'rest', VARIABLES))).toContain('Authorization: Token abc')
+  })
+
+  it('pre-signs JWT and AWS SigV4 into generated headers and notes runtime Digest', async () => {
+    const now = Date.UTC(2024, 0, 2, 3, 4, 5)
+    const jwtRequest = {
+      ...defaultRequest(),
+      url: 'https://api.example.com/users?page={{page}}',
+      auth: {
+        ...defaultRequest().auth,
+        type: 'jwt' as const,
+        jwt: { algorithm: 'HS256' as const, secret: '{{secret}}', issuer: 'inkstone', audience: '', subject: '', expiresInSec: 60 },
+      },
+    }
+    const jwt = await prepareCodegenRequest(jwtRequest, 'rest', [{ key: 'secret', value: 's3cr3t' }, { key: 'page', value: '2' }], now)
+    expect(jwt.notice).toBeUndefined()
+    expect(jwt.request.auth).toBeUndefined()
+    const jwtHeader = jwt.request.headers.find((header) => header.key === 'Authorization')?.value
+    expect(jwtHeader).toMatch(/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
+    const token = jwtHeader?.slice('Bearer '.length) ?? ''
+    const payloadText = token.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/') ?? ''
+    expect(JSON.parse(atob(payloadText))).toEqual({
+      iat: Math.floor(now / 1000),
+      exp: Math.floor(now / 1000) + 60,
+      iss: 'inkstone',
+    })
+    expect(generateCode('curl', jwt.request)).toContain(`Authorization: Bearer ${token}`)
+
+    const awsRequest = {
+      ...defaultRequest(),
+      method: 'POST' as const,
+      url: 'https://examplebucket.s3.amazonaws.com/test.txt',
+      bodyType: 'json' as const,
+      body: '{"a":1}',
+      auth: {
+        ...defaultRequest().auth,
+        type: 'aws-sigv4' as const,
+        awsSigV4: {
+          accessKeyId: 'AKIDEXAMPLE',
+          secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY',
+          region: 'us-east-1',
+          service: 's3',
+          sessionToken: '',
+        },
+      },
+    }
+    const aws = await prepareCodegenRequest(awsRequest, 'rest', [], now)
+    expect(aws.notice).toBeUndefined()
+    expect(aws.request.headers.find((header) => header.key === 'Authorization')?.value).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/20240102\/us-east-1\/s3\/aws4_request/)
+    expect(aws.request.headers.find((header) => header.key === 'x-amz-date')?.value).toBe('20240102T030405Z')
+    expect(generateCode('curl', aws.request)).toContain('x-amz-date: 20240102T030405Z')
+
+    const digestRequest = {
+      ...defaultRequest(),
+      auth: {
+        ...defaultRequest().auth,
+        type: 'digest' as const,
+        digest: { username: 'alice', password: 'pw', algorithm: 'MD5' as const },
+      },
+    }
+    const digest = await prepareCodegenRequest(digestRequest, 'rest', [])
+    expect(digest.notice).toBe('digest_challenge')
+    expect(digest.request.authNotice).toBe('digest_challenge')
+    expect(generateCode('curl', digest.request)).toContain("Digest authentication answers the server's 401 WWW-Authenticate challenge at runtime")
+    expect(generateCode('curl', digest.request)).not.toContain('Authorization: Digest')
+
+    const missing = await prepareCodegenRequest({
+      ...jwtRequest,
+      auth: { ...defaultRequest().auth, type: 'jwt' as const },
+    }, 'rest', [])
+    expect(missing.notice).toBe('auth_config')
+    expect(generateCode('curl', missing.request)).toContain('Authentication credentials are incomplete')
   })
 
   it('appends an API key query parameter once to the generated URL', () => {

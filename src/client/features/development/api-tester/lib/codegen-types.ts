@@ -19,6 +19,8 @@ export interface CodegenRequest {
   };
   /** Structured multipart fields so generators that can upload files natively emit real uploads. */
   formFields?: Array<{ key: string; value: string; isFile?: boolean; fileName?: string }>;
+  /** A comment the aggregator adds when credentials need a runtime step or are incomplete. */
+  authNotice?: "digest_challenge" | "auth_config";
 }
 
 export interface CodegenLanguage {

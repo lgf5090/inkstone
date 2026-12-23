@@ -60,8 +60,8 @@ const SOCKET = request('req-socket', 'Live updates', ROOT.id, 1, {
 const NODES = [ROOT, NESTED, LIST, CREATE, SOCKET]
 
 describe('API Tester cURL export', () => {
-  it('writes every request under the folder as one shell script', () => {
-    const script = collectionCurlScript(NODES, ROOT, [{ key: 'base', value: 'https://api.example.com' }])
+  it('writes every request under the folder as one shell script', async () => {
+    const script = await collectionCurlScript(NODES, ROOT, [{ key: 'base', value: 'https://api.example.com' }])
     expect(script.startsWith('#!/usr/bin/env bash')).toBe(true)
     expect(script).toContain('# Payments')
     expect(script).toContain('# List payments')
@@ -72,16 +72,33 @@ describe('API Tester cURL export', () => {
     expect(script).toContain('--data')
   })
 
-  it('names a WebSocket node instead of dropping it silently', () => {
-    const script = collectionCurlScript(NODES, ROOT, [])
+  it('names a WebSocket node instead of dropping it silently', async () => {
+    const script = await collectionCurlScript(NODES, ROOT, [])
     expect(script).toContain('# Live updates:')
     expect(script).not.toContain('wss://api.example.com/live')
   })
 
-  it('says so when a folder has nothing to export', () => {
+  it('says so when a folder has nothing to export', async () => {
     const empty = folder('folder-empty', 'Empty', null, 1)
-    const script = collectionCurlScript([empty], empty, [])
+    const script = await collectionCurlScript([empty], empty, [])
     expect(script).toContain('no requests to export')
+  })
+
+  it('signs dynamic auth while exporting a collection script', async () => {
+    const signed = request('req-jwt', 'Signed request', ROOT.id, 1, {
+      request: {
+        ...defaultRequest(),
+        url: 'https://api.example.com/secure',
+        auth: {
+          ...defaultRequest().auth,
+          type: 'jwt',
+          jwt: { algorithm: 'HS256', secret: 'secret', issuer: '', audience: '', subject: '', expiresInSec: 60 },
+        },
+      },
+    })
+    const script = await collectionCurlScript([ROOT, signed], ROOT, [])
+    expect(script).toContain('Authorization: Bearer ')
+    expect(script).not.toContain('{{')
   })
 
   it('builds a filename a shell can keep', () => {

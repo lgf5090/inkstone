@@ -58,7 +58,7 @@ function utf8Base64(text: string): string {
   return btoa(binary)
 }
 
-function resolveAuth(auth: AuthConfig, variables: readonly Variable[]): AuthConfig {
+export function resolveAuth(auth: AuthConfig, variables: readonly Variable[]): AuthConfig {
   return {
     ...auth,
     token: resolveVariable(auth.token, variables),

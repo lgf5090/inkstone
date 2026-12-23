@@ -1,5 +1,14 @@
 import type { HttpRequestConfig, RequestKind } from '@shared/development/api-tester/types'
 import type { CodegenRequest } from './codegen'
+import { buildUrl } from './codegen-helpers'
+import {
+  defaultAwsSigV4Config,
+  defaultDigestConfig,
+  defaultJwtConfig,
+  signAwsV4,
+  signJwt,
+} from './auth-signing'
+import { resolveAuth } from './relay-client'
 import { paramsFromUrl, urlWithoutQuery } from './url-params'
 import { resolveVariable, type Variable } from './variables'
 
@@ -142,4 +151,89 @@ export function toCodegenRequest(
     auth,
     ...(formFields ? { formFields } : {}),
   }
+}
+
+export type CodegenAuthNotice = NonNullable<CodegenRequest['authNotice']>
+
+export interface PreparedCodegenRequest {
+  request: CodegenRequest
+  notice?: CodegenAuthNotice
+}
+
+function withGeneratedHeaders(
+  request: CodegenRequest,
+  generated: Array<{ key: string; value: string }>,
+): CodegenRequest {
+  const replaced = new Set(generated.map((header) => header.key.toLowerCase()))
+  const manual = request.headers.filter((header) => !replaced.has(header.key.toLowerCase()))
+  return {
+    ...request,
+    headers: [
+      ...manual,
+      ...generated.map((header) => ({ ...header, enabled: true })),
+    ],
+    auth: undefined,
+  }
+}
+
+/**
+ * Shapes the request and fills in signing headers that can be computed locally.
+ *
+ * JWT and AWS SigV4 signatures are concrete request headers, so the snippet is immediately usable;
+ * Digest needs the server's 401 challenge and stays a runtime notice.
+ */
+export async function prepareCodegenRequest(
+  request: HttpRequestConfig,
+  kind: RequestKind,
+  variables: readonly Variable[] = [],
+  now = Date.now(),
+): Promise<PreparedCodegenRequest> {
+  const shaped = toCodegenRequest(request, kind, variables)
+  const authType = request.auth.type
+  if (authType !== 'jwt' && authType !== 'aws-sigv4' && authType !== 'digest') {
+    return { request: shaped }
+  }
+  const auth = resolveAuth(request.auth, variables)
+  if (authType === 'jwt') {
+    const jwt = { ...defaultJwtConfig(), ...auth.jwt }
+    if (!jwt.secret) {
+      return {
+        request: { ...shaped, auth: undefined, authNotice: 'auth_config' },
+        notice: 'auth_config',
+      }
+    }
+    const token = await signJwt(jwt, now)
+    return {
+      request: withGeneratedHeaders(shaped, [{ key: 'Authorization', value: `Bearer ${token}` }]),
+    }
+  }
+  if (authType === 'aws-sigv4') {
+    const aws = { ...defaultAwsSigV4Config(), ...auth.awsSigV4 }
+    if (!aws.accessKeyId || !aws.secretAccessKey) {
+      return {
+        request: { ...shaped, auth: undefined, authNotice: 'auth_config' },
+        notice: 'auth_config',
+      }
+    }
+    const signed = await signAwsV4({
+      method: shaped.method,
+      url: buildUrl(shaped),
+      headers: shaped.headers
+        .filter((header) => header.enabled)
+        .map((header) => ({ key: header.key, value: header.value })),
+      body: shaped.bodyType === 'none' ? null : shaped.body,
+      unsignedPayload: request.bodyType === 'binary' || request.bodyType === 'form-data',
+    }, aws, now)
+    return { request: withGeneratedHeaders(shaped, signed) }
+  }
+  const digest = { ...defaultDigestConfig(), ...auth.digest }
+  return digest.username
+    ? {
+        request: { ...shaped, auth: undefined, authNotice: 'digest_challenge' },
+        notice: 'digest_challenge',
+      }
+    : {
+        request: { ...shaped, auth: undefined, authNotice: 'auth_config' },
+        notice: 'auth_config',
+      }
 }

@@ -175,6 +175,16 @@ export function multipartNotice(req: CodegenRequest, langId: string): string {
   return commentPrefix(langId) + " Attach the multipart file field(s), replacing each placeholder path with the real file: " + list;
 }
 
+export function authGenerationNotice(req: CodegenRequest, langId: string): string {
+  if (req.authNotice === "digest_challenge") {
+    return commentPrefix(langId) + " Digest authentication answers the server's 401 WWW-Authenticate challenge at runtime; add the Authorization header after reading it.";
+  }
+  if (req.authNotice === "auth_config") {
+    return commentPrefix(langId) + " Authentication credentials are incomplete, so no signature or Authorization header was generated.";
+  }
+  return "";
+}
+
 export function binaryNotice(langId: string): string {
   const prefix =
     langId === "clojure-cljhttp"

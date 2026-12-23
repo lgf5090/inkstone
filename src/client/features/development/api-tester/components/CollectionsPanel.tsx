@@ -7,6 +7,7 @@ import type { MenuItem } from '../../../../components/overlay'
 import { Menu, confirm } from '../../../../components/overlay'
 import { IconButton, Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
+import { useUi } from '../../../../store/ui'
 import { useApiTesterStore } from '../store'
 import { childrenIndex, indexedChildren, collectionMatches, collectionNodesOf, filterByTag, filterFavorites, subtreeIds, tagCounts } from '../lib/tree'
 import type { CollectionDragState } from '../lib/collection-drag'
@@ -264,10 +265,15 @@ function CollectionsPanelBase({
     })),
   ]
 
-  const exportCurl = (folder: CollectionNode) => {
+  const exportCurl = async (folder: CollectionNode) => {
     const snapshot = useApiTesterStore.getState()
-    const script = collectionCurlScript(snapshot.state.nodes, folder, activeVariables(snapshot.state))
-    downloadBlob(curlExportFileName(folder.name), new Blob([script], { type: 'text/x-shellscript' }))
+    try {
+      const script = await collectionCurlScript(snapshot.state.nodes, folder, activeVariables(snapshot.state))
+      downloadBlob(curlExportFileName(folder.name), new Blob([script], { type: 'text/x-shellscript' }))
+    } catch (error) {
+      console.warn('[inkstone] API Tester cURL export failed', error)
+      useUi.getState().toast({ title: t('development.apitester.curl_export_failed'), tone: 'danger' })
+    }
   }
 
   const move = (id: string, parentId: string | null) => {
