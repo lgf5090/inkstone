@@ -391,6 +391,7 @@ export const ZH_CN_MUSIC = {
   'music.lyrics.poster': '导出歌词海报',
   'music.lyrics.poster_success': '歌词海报已导出',
   'music.lyrics.poster_failed': '歌词海报导出失败',
+  'music.miniplayer.pip': '画中画迷你窗',
   'music.miniplayer.label': '迷你播放器',
   'music.miniplayer.expand': '打开正在播放',
   'music.nowplaying.title': '正在播放',

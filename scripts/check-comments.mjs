@@ -10164,6 +10164,9 @@ const allowed = new Map([
     "// an empty queue instead of the one this session had.",
     "// A half-written record is discarded; restore falls back to the saved preferences.",
   ]],
+  ["src/client/features/music/player/pip.ts", [
+    "/**\n * Document Picture-in-Picture mini transport.\n *\n * The popup document owns plain DOM controls that mirror the music player store; it never receives\n * credentials or stream URLs. Stylesheets and CSS custom properties are copied from the opener so\n * the floating window matches the app theme. Browsers without the API keep the in-page mini player.\n */",
+  ]],
   ["src/client/features/music/player/queue-actions.ts", [
     "/**\n * Queue-editing and restore actions for the player store: remove, snapshot refresh, append, play-next\n * and the validated localStorage restore.\n *\n * The factory receives the store getters/setters and transition commands so these edits follow the\n * same generation, persistence and media-session rules as the core playback sequence.\n */",
     "// A station is restored only with a track to attach it to; it never starts playback by",
@@ -35988,6 +35991,8 @@ const allowed = new Map([
     "/** The Netease programme id of a podcast episode; absent for every other kind. */",
     "/** The provider's description of a podcast episode; absent for every other kind. */",
     "/** Netease's fee code: 0 free, 1 VIP, 4 paid album, 8 free standard quality. Absent on local tracks. */",
+    "/** Per-source playback quality override; missing entries fall back to `quality`. */",
+    "/** Per-source download quality override; missing entries fall back to `downloadQuality`. */",
   ]],
   ["src/shared/music/provider-meta.ts", [
     "/**\n * Whitelisted source-owned identifiers kept beside a track snapshot.\n *\n * Only stable ids and entitlement flags belong here. Signed URLs and credentials stay out of the\n * database and out of backups.\n */",

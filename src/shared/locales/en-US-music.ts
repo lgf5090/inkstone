@@ -391,6 +391,7 @@ export const EN_US_MUSIC = {
   'music.lyrics.poster': 'Export lyric poster',
   'music.lyrics.poster_success': 'Lyric poster exported',
   'music.lyrics.poster_failed': 'Could not export the lyric poster',
+  'music.miniplayer.pip': 'Mini player window',
   'music.miniplayer.label': 'Mini player',
   'music.miniplayer.expand': 'Open now playing',
   'music.nowplaying.title': 'Now playing',
