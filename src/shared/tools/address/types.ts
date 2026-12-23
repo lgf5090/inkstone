@@ -211,6 +211,11 @@ export interface AddressHistoryEntry {
   createdAt: number
 }
 
+export interface AddressHistoryInput {
+  displayMode: AddressDisplayMode
+  address: GeneratedAddress
+}
+
 export interface AddressShare {
   token: string
   recordId: string

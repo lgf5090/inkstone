@@ -9,6 +9,7 @@ import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { generateAddress } from '@shared/tools/address/engine/generate'
 import { randomSeed } from '@shared/tools/address/engine/random'
 import { serializeAddresses } from '@shared/tools/address/engine/export'
+import { isKnownAddressDistrict, isKnownAddressRegion } from '@shared/tools/address/engine/validation'
 import { ApiError } from '../../lib/errors'
 import {
   deleteAddressExport,
@@ -97,6 +98,12 @@ export class AddressExportStore {
       seed?: string
     },
   ): Promise<AddressExportJob> {
+    if (!isKnownAddressRegion(input.country, input.regionCode)) {
+      throw ApiError.badRequest('Unknown region for the selected country')
+    }
+    if (!isKnownAddressDistrict(input.country, input.districtCode, input.regionCode)) {
+      throw ApiError.badRequest('Unknown district for the selected region')
+    }
     const seed = input.seed?.trim() || randomSeed()
     const addresses = Array.from({ length: input.count }, (_, index) =>
       generateAddress({

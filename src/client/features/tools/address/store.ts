@@ -3,6 +3,7 @@ import type {
   AddressCountryCode,
   AddressDisplayMode,
   AddressFieldKey,
+  AddressHistoryInput,
   AddressSettings,
   GeneratedAddress,
 } from '@shared/tools/address/types'
@@ -43,7 +44,7 @@ export interface AddressUiState {
   generate: (seedOverride?: string) => GeneratedAddress | null
   restore: (address: GeneratedAddress, displayMode?: AddressDisplayMode) => void
   markSaved: (recordId: string) => void
-  enqueueHistory: (address: GeneratedAddress) => void
+  enqueueHistory: (address: GeneratedAddress, displayMode: AddressDisplayMode) => void
   flushHistory: () => Promise<void>
   retryHistory: () => Promise<void>
 }
@@ -57,15 +58,23 @@ const initialOptions: AddressOptions = {
   fieldKeys: [...DEFAULT_ADDRESS_FIELD_KEYS],
 }
 
-let pendingHistory: GeneratedAddress[] = []
-let flushTimer: ReturnType<typeof setTimeout> | null = null
+const MAX_PENDING_HISTORY = ADDRESS_LIMITS.maxHistory
+const HISTORY_FLUSH_DELAY_MS = 2000
+const HISTORY_RETRY_DELAY_MS = 10_000
 
-function scheduleFlush(): void {
+let pendingHistory: AddressHistoryInput[] = []
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+let flushing = false
+let lastHistoryKey: string | null = null
+
+function scheduleFlush(delay = HISTORY_FLUSH_DELAY_MS): void {
   if (flushTimer) return
   flushTimer = setTimeout(() => {
     flushTimer = null
-    void useAddressStore.getState().flushHistory()
-  }, 2000)
+    void useAddressStore.getState().flushHistory().then(() => {
+      if (pendingHistory.length > 0) scheduleFlush()
+    })
+  }, delay)
 }
 
 export const useAddressStore = create<AddressUiState>((set, get) => ({
@@ -124,7 +133,7 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
         locale: getLocale(),
       })
       set({ current: address, savedRecordId: null, generating: false })
-      get().enqueueHistory(address)
+      get().enqueueHistory(address, options.displayMode)
       return address
     } catch {
       set({ generating: false, error: true })
@@ -149,25 +158,42 @@ export const useAddressStore = create<AddressUiState>((set, get) => ({
 
   markSaved: (recordId) => set({ savedRecordId: recordId }),
 
-  enqueueHistory: (address) => {
+  enqueueHistory: (address, displayMode) => {
     if (!get().settings.autoSaveHistory) return
-    pendingHistory.push(address)
+    const key = `${displayMode}:${address.country}:${address.seed}:${address.fullAddress}:${address.firstName}:${address.lastName}`
+    if (key === lastHistoryKey) return
+    lastHistoryKey = key
+    pendingHistory.push({ address, displayMode })
+    if (pendingHistory.length > MAX_PENDING_HISTORY) {
+      pendingHistory.splice(0, pendingHistory.length - MAX_PENDING_HISTORY)
+    }
     scheduleFlush()
   },
 
   flushHistory: async () => {
-    if (pendingHistory.length === 0) return
-    const items = pendingHistory.splice(0, ADDRESS_LIMITS.maxHistoryItemsPerRequest)
+    if (flushing || pendingHistory.length === 0) return
+    flushing = true
     try {
-      await addressApi.appendHistory(items)
-      set({ historySyncError: pendingHistory.length > 0 ? get().historySyncError : false })
-    } catch {
-      pendingHistory = [...items, ...pendingHistory]
+      while (pendingHistory.length > 0) {
+        const items = pendingHistory.slice(0, ADDRESS_LIMITS.maxHistoryItemsPerRequest)
+        await addressApi.appendHistory(items)
+        pendingHistory.splice(0, items.length)
+      }
+      set({ historySyncError: false })
+    } catch (error) {
+      console.warn('[address] history sync failed', error)
       set({ historySyncError: true })
+      scheduleFlush(HISTORY_RETRY_DELAY_MS)
+    } finally {
+      flushing = false
     }
   },
 
   retryHistory: async () => {
+    if (flushTimer) {
+      clearTimeout(flushTimer)
+      flushTimer = null
+    }
     set({ historySyncError: false })
     await get().flushHistory()
   },

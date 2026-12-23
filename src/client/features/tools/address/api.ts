@@ -6,6 +6,7 @@ import type {
   AddressExportJob,
   AddressFieldKey,
   AddressHistoryEntry,
+  AddressHistoryInput,
   AddressRecord,
   AddressRecordFacets,
   AddressSettings,
@@ -177,7 +178,7 @@ export const addressApi = {
     return request<AddressListResult<AddressHistoryEntry>>(`/history${queryString(params)}`)
   },
 
-  appendHistory(items: GeneratedAddress[]) {
+  appendHistory(items: AddressHistoryInput[]) {
     return request<{ inserted: number }>('/history', {
       method: 'POST',
       body: JSON.stringify({ items }),

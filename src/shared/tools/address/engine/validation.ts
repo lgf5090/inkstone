@@ -1,4 +1,5 @@
 import type { AddressCountryCode, GeneratedAddress } from '../types'
+import { getCountryData } from '../data'
 
 export interface CountryValidationRule {
   postalPattern: RegExp
@@ -38,6 +39,27 @@ export function isValidPostalCode(country: AddressCountryCode, zip: string): boo
 
 export function isValidPhoneNumber(country: AddressCountryCode, phone: string): boolean {
   return ADDRESS_VALIDATION_RULES[country].phonePattern.test(phone)
+}
+
+export function isKnownAddressRegion(country: AddressCountryCode, regionCode: string | null | undefined): boolean {
+  if (!regionCode) return true
+  return Boolean(getCountryData(country).regions[regionCode])
+}
+
+export function isKnownAddressDistrict(
+  country: AddressCountryCode,
+  districtCode: string | null | undefined,
+  regionCode?: string | null,
+): boolean {
+  if (!districtCode) return true
+  for (const region of Object.values(getCountryData(country).regions)) {
+    for (const city of region.cities) {
+      if (!city.districts?.some((district) => district.code === districtCode)) continue
+      if (regionCode && region.code !== regionCode) return false
+      return true
+    }
+  }
+  return false
 }
 
 /** Returns human-readable problems; an empty list means the generated record is consistent. */

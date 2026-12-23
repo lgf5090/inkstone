@@ -4,6 +4,7 @@ import type {
   AddressDisplayMode,
   AddressFieldKey,
   AddressHistoryEntry,
+  AddressHistoryInput,
   AddressRecord,
   AddressRecordFacets,
   AddressSettings,
@@ -81,9 +82,13 @@ function searchTextOf(
     address.email,
     address.phone,
     address.city,
+    address.district,
     address.regionName,
     address.zip,
     address.countryName,
+    address.fullAddress,
+    address.translatedAddress,
+    address.translatedAddressZh,
   ]
     .join(' ')
     .toLowerCase()
@@ -581,22 +586,23 @@ export class AddressStore {
     }
   }
 
-  async appendHistory(items: readonly GeneratedAddress[]): Promise<number> {
+  async appendHistory(items: readonly AddressHistoryInput[]): Promise<number> {
     const now = Date.now()
     const statements = items.map((item) =>
       this.db
         .prepare(
           `INSERT INTO tools_address_t_history (
              user_id, id, country, region_code, display_mode, data_json, search_text, created_at
-           ) VALUES (?1, ?2, ?3, ?4, 'ui', ?5, ?6, ?7)`,
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
         )
         .bind(
           this.userId,
           crypto.randomUUID(),
-          item.country,
-          item.regionCode,
-          JSON.stringify(item),
-          searchTextOf(item, ''),
+          item.address.country,
+          item.address.regionCode,
+          item.displayMode,
+          JSON.stringify(item.address),
+          searchTextOf(item.address, ''),
           now,
         ),
     )

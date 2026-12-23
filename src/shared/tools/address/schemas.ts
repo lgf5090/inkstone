@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ADDRESS_COUNTRY_CODES, ADDRESS_LIMITS } from './constants'
 import { ADDRESS_FIELD_KEYS } from './fields'
 import { ADDRESS_HISTORY_RETENTION_DAYS, ADDRESS_SHARE_EXPIRY_DAYS } from './constants'
+import { isKnownAddressDistrict, isKnownAddressRegion } from './engine/validation'
 import {
   isValidAddressCategory,
   isValidAddressTag,
@@ -166,8 +167,16 @@ export const AddressRecordQuerySchema = AddressListQuerySchema.extend({
   tag: z.string().trim().max(ADDRESS_LIMITS.maxTagLength * 2).optional(),
 })
 
+const AddressHistoryItemSchema = z.union([
+  z.object({ displayMode: AddressDisplayModeSchema, address: GeneratedAddressSchema }),
+  GeneratedAddressSchema.transform((address) => ({ displayMode: 'ui' as const, address })),
+])
+
 export const AddressHistoryAppendSchema = z.object({
-  items: z.array(GeneratedAddressSchema).min(1).max(ADDRESS_LIMITS.maxHistoryItemsPerRequest),
+  items: z
+    .array(AddressHistoryItemSchema)
+    .min(1)
+    .max(ADDRESS_LIMITS.maxHistoryItemsPerRequest),
 })
 
 export const AddressShareCreateSchema = z.object({
@@ -178,38 +187,53 @@ export const AddressShareCreateSchema = z.object({
   ]),
 })
 
-export const AddressExportCreateSchema = z.object({
-  country: AddressCountryCodeSchema,
-  regionCode: z.string().trim().max(16).optional().nullable(),
-  districtCode: z.string().trim().max(16).optional().nullable(),
-  displayMode: AddressDisplayModeSchema,
-  locale: AddressLocaleSchema.default('zh-CN'),
-  count: z.number().int().min(1).max(ADDRESS_LIMITS.maxBatchCount),
-  format: AddressExportFormatSchema,
-  fieldKeys: z.array(AddressFieldKeySchema).min(1).max(ADDRESS_FIELD_KEYS.length),
-  seed: optionalText(ADDRESS_LIMITS.maxSeedLength),
-})
+export const AddressExportCreateSchema = z
+  .object({
+    country: AddressCountryCodeSchema,
+    regionCode: z.string().trim().max(16).optional().nullable(),
+    districtCode: z.string().trim().max(16).optional().nullable(),
+    displayMode: AddressDisplayModeSchema,
+    locale: AddressLocaleSchema.default('zh-CN'),
+    count: z.number().int().min(1).max(ADDRESS_LIMITS.maxBatchCount),
+    format: AddressExportFormatSchema,
+    fieldKeys: z.array(AddressFieldKeySchema).min(1).max(ADDRESS_FIELD_KEYS.length),
+    seed: optionalText(ADDRESS_LIMITS.maxSeedLength),
+  })
+  .superRefine((value, ctx) => {
+    if (!isKnownAddressRegion(value.country, value.regionCode)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['regionCode'], message: 'Unknown region' })
+    }
+    if (!isKnownAddressDistrict(value.country, value.districtCode, value.regionCode)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['districtCode'], message: 'Unknown district' })
+    }
+  })
 
-export const AddressSettingsUpdateSchema = z.object({
-  defaultCountry: AddressCountryCodeSchema,
-  defaultRegion: z.string().trim().max(16),
-  displayMode: AddressDisplayModeSchema,
-  fieldKeys: z.array(AddressFieldKeySchema).max(ADDRESS_FIELD_KEYS.length),
-  autoSaveHistory: z.boolean(),
-  historyRetentionDays: z.union(
-    ADDRESS_HISTORY_RETENTION_DAYS.map((days) => z.literal(days)) as [
+export const AddressSettingsUpdateSchema = z
+  .object({
+    defaultCountry: AddressCountryCodeSchema,
+    defaultRegion: z.string().trim().max(16),
+    displayMode: AddressDisplayModeSchema,
+    fieldKeys: z.array(AddressFieldKeySchema).max(ADDRESS_FIELD_KEYS.length),
+    autoSaveHistory: z.boolean(),
+    historyRetentionDays: z.union(
+      ADDRESS_HISTORY_RETENTION_DAYS.map((days) => z.literal(days)) as [
+        z.ZodLiteral<7>,
+        z.ZodLiteral<30>,
+        z.ZodLiteral<90>,
+        z.ZodLiteral<365>,
+      ],
+    ),
+    shareExpiryDays: z.union(ADDRESS_SHARE_EXPIRY_DAYS.map((days) => z.literal(days)) as [
+      z.ZodLiteral<1>,
       z.ZodLiteral<7>,
       z.ZodLiteral<30>,
-      z.ZodLiteral<90>,
-      z.ZodLiteral<365>,
-    ],
-  ),
-  shareExpiryDays: z.union(ADDRESS_SHARE_EXPIRY_DAYS.map((days) => z.literal(days)) as [
-    z.ZodLiteral<1>,
-    z.ZodLiteral<7>,
-    z.ZodLiteral<30>,
-  ]),
-  defaultExportFormat: AddressExportFormatSchema,
-})
+    ]),
+    defaultExportFormat: AddressExportFormatSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (!isKnownAddressRegion(value.defaultCountry, value.defaultRegion)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['defaultRegion'], message: 'Unknown region' })
+    }
+  })
 
 export type GeneratedAddressInput = z.infer<typeof GeneratedAddressSchema>
