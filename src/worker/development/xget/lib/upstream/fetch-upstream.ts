@@ -338,61 +338,33 @@ function createFetchOptions({
 
 async function executeFetch({
   fetchOptions,
-  request,
-  requestHeaders,
   targetUrl,
 }: {
   fetchOptions: RequestInit
-  request: Request
-  requestHeaders: Headers
   targetUrl: string
 }): Promise<Response> {
-  const finalFetchOptions: RequestInit = { ...fetchOptions, signal: fetchOptions.signal, redirect: 'manual' }
-  const upstreamUrl = new URL(targetUrl)
+  // A HEAD request is one upstream call. The old ranged-GET fallback doubled traffic for every
+  // upstream that omits Content-Length without changing what the caller can do with the answer.
+  return await fetchWithSafeRedirects(new URL(targetUrl), {
+    ...fetchOptions,
+    signal: fetchOptions.signal,
+    redirect: 'manual',
+  })
+}
 
-  if (request.method === 'HEAD') {
-    const response = await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
+function remainingBudgetMs(deadline: number): number {
+  return deadline - Date.now()
+}
 
-    if (response.ok && !response.headers.get('Content-Length')) {
-      const rangeHeaders = new Headers(requestHeaders)
-      rangeHeaders.set('Range', 'bytes=0-0')
-
-      const rangeResponse = await fetchWithSafeRedirects(upstreamUrl, {
-        ...finalFetchOptions,
-        method: 'GET',
-        headers: rangeHeaders,
-      })
-
-      let contentLength: string | null = null
-      if (rangeResponse.status === 206) {
-        const contentRange = rangeResponse.headers.get('Content-Range')
-        const match = contentRange?.match(/bytes\s+\d+-\d+\/(\d+)/)
-        if (match) contentLength = match[1]
-      } else if (rangeResponse.ok) {
-        contentLength = rangeResponse.headers.get('Content-Length')
-      }
-
-      // The probe only needed the header; dropping the stream keeps a large body off the wire.
-      await rangeResponse.body?.cancel().catch(() => undefined)
-
-      if (contentLength) {
-        const headHeaders = new Headers(response.headers)
-        headHeaders.set('Content-Length', contentLength)
-        return new Response(null, {
-          status: response.status,
-          statusText: response.statusText,
-          headers: headHeaders,
-        })
-      }
-    }
-
-    return response
-  }
-
-  return await fetchWithSafeRedirects(upstreamUrl, finalFetchOptions)
+async function waitBeforeRetry(delayMs: number, deadline: number): Promise<boolean> {
+  const remaining = remainingBudgetMs(deadline)
+  if (remaining <= 0) return false
+  await new Promise((resolve) => setTimeout(resolve, Math.min(delayMs, remaining)))
+  return remainingBudgetMs(deadline) > 0
 }
 
 async function retryDockerWithAnonymousToken({
+  deadline,
   effectivePath,
   finalFetchOptions,
   platform,
@@ -403,6 +375,7 @@ async function retryDockerWithAnonymousToken({
   targetUrl,
   timeoutSeconds,
 }: {
+  deadline: number
   effectivePath: string
   finalFetchOptions: RequestInit
   platform: string
@@ -415,15 +388,27 @@ async function retryDockerWithAnonymousToken({
 }): Promise<Response> {
   const authenticateStr = response.headers.get('WWW-Authenticate')
   const scope = getScopeFromUrl(requestContext.url, effectivePath, platform)
+  if (remainingBudgetMs(deadline) <= 0) return createErrorResponse('Request timeout', 408)
 
   if (authenticateStr) {
     try {
       const wwwAuthenticate = parseAuthenticate(authenticateStr)
-      const tokenResponse = await fetchToken(wwwAuthenticate, scope || '', '', timeoutSeconds, platform)
+      const tokenTimeoutSeconds = Math.max(
+        0.001,
+        Math.min(timeoutSeconds, remainingBudgetMs(deadline) / 1000),
+      )
+      const tokenResponse = await fetchToken(
+        wwwAuthenticate,
+        scope || '',
+        '',
+        tokenTimeoutSeconds,
+        platform,
+      )
 
       if (tokenResponse.ok) {
         const token = await readRegistryTokenResponse(tokenResponse)
         if (token) {
+          if (remainingBudgetMs(deadline) <= 0) return createErrorResponse('Request timeout', 408)
           const retryHeaders = new Headers(requestHeaders)
           retryHeaders.set('Authorization', `Bearer ${token}`)
 
@@ -519,14 +504,24 @@ export async function fetchUpstreamResponse({
   }
 
   let attempts = 0
+  const deadline = Date.now() + config.TOTAL_TIMEOUT_SECONDS * 1000
   while (attempts < config.MAX_RETRIES) {
     let timeoutId: ReturnType<typeof setTimeout> | undefined
 
     try {
       monitor.mark(`attempt_${attempts}`)
+      const remainingMs = remainingBudgetMs(deadline)
+      if (remainingMs <= 0) {
+        response = createErrorResponse('Request timeout', 408)
+        responseGeneratedLocally = true
+        break
+      }
 
       const controller = new AbortController()
-      timeoutId = setTimeout(() => controller.abort(), config.TIMEOUT_SECONDS * 1000)
+      timeoutId = setTimeout(
+        () => controller.abort(),
+        Math.min(config.TIMEOUT_SECONDS * 1000, remainingMs),
+      )
 
       const attemptOptions: RequestInit = {
         ...fetchOptions,
@@ -536,8 +531,6 @@ export async function fetchUpstreamResponse({
 
       response = await executeFetch({
         fetchOptions: attemptOptions,
-        request,
-        requestHeaders,
         targetUrl,
       })
 
@@ -553,6 +546,7 @@ export async function fetchUpstreamResponse({
       ) {
         monitor.mark('docker_auth_challenge')
         response = await retryDockerWithAnonymousToken({
+          deadline,
           effectivePath,
           finalFetchOptions: attemptOptions,
           platform,
@@ -579,7 +573,12 @@ export async function fetchUpstreamResponse({
 
       attempts++
       if (attempts < config.MAX_RETRIES) {
-        await new Promise((resolve) => setTimeout(resolve, config.RETRY_DELAY_MS * attempts))
+        const waited = await waitBeforeRetry(config.RETRY_DELAY_MS * attempts, deadline)
+        if (!waited) {
+          response = createErrorResponse('Request timeout', 408)
+          responseGeneratedLocally = true
+          break
+        }
       }
     } catch (error) {
       attempts++
@@ -606,7 +605,12 @@ export async function fetchUpstreamResponse({
         break
       }
 
-      await new Promise((resolve) => setTimeout(resolve, config.RETRY_DELAY_MS * attempts))
+      const waited = await waitBeforeRetry(config.RETRY_DELAY_MS * attempts, deadline)
+      if (!waited) {
+        response = createErrorResponse('Request timeout', 408)
+        responseGeneratedLocally = true
+        break
+      }
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId)
     }

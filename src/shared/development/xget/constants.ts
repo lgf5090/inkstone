@@ -4,6 +4,7 @@ export const XGET_PROXY_PREFIX = '/api/development/xget'
 
 export const XGET_CONFIG_DEFAULTS: XgetSettingsConfig = {
   timeout_seconds: 30,
+  total_timeout_seconds: 60,
   max_retries: 3,
   retry_delay_ms: 1000,
   cache_duration: 300,
@@ -18,6 +19,7 @@ export const XGET_CONFIG_DEFAULTS: XgetSettingsConfig = {
 
 export const XGET_CONFIG_LIMITS = {
   timeoutSeconds: { min: 1, max: 120 },
+  totalTimeoutSeconds: { min: 1, max: 120 },
   maxRetries: { min: 1, max: 10 },
   retryDelayMs: { min: 0, max: 30_000 },
   cacheDuration: { min: 1, max: 86_400 },

@@ -40,6 +40,8 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.engine_desc": "Timeout, retry and cache values apply to later proxy requests",
   "development.xget.settings.timeout_seconds": "Request timeout (seconds)",
   "development.xget.settings.timeout_seconds_desc": "Upper bound for an upstream request; 1–120",
+  "development.xget.settings.total_timeout_seconds": "Total request budget (seconds)",
+  "development.xget.settings.total_timeout_seconds_desc": "Shared deadline across retries, backoff and registry token requests; 1–120",
   "development.xget.settings.max_retries": "Total attempts",
   "development.xget.settings.max_retries_desc": "Maximum attempts per proxy request, including the first; 1–10",
   "development.xget.settings.retry_delay_ms": "Retry delay (ms)",

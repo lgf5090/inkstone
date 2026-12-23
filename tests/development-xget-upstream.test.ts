@@ -316,25 +316,35 @@ describe('the Xget upstream retries', () => {
 })
 
 describe('the Xget HEAD handling', () => {
-  it('fills Content-Length from a ranged GET when the HEAD response has none', async () => {
+  it('uses a single HEAD request even when the upstream omits Content-Length', async () => {
     const calls: { method: string; range: string | null }[] = []
     const fetchMock = stubFetch(async (_input, init) => {
       const headers = new Headers(init?.headers as Headers)
       calls.push({ method: init?.method ?? 'GET', range: headers.get('range') })
-      if (init?.method === 'HEAD') {
-        return new Response(null, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } })
-      }
-      return new Response(null, {
-        status: 206,
-        headers: { 'Content-Range': 'bytes 0-0/4242' },
-      })
+      return new Response(null, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } })
     })
 
     const response = await call('/npm/react', { method: 'HEAD' })
     expect(response.status).toBe(200)
-    expect(response.headers.get('content-length')).toBe('4242')
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(calls[1]).toEqual({ method: 'GET', range: 'bytes=0-0' })
+    expect(response.headers.get('content-length')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual([{ method: 'HEAD', range: null }])
+  })
+})
+
+describe('the Xget total timeout budget', () => {
+  it('stops retrying once the shared deadline is exhausted', async () => {
+    const fetchMock = stubFetch(async () => new Response('unavailable', { status: 503 }))
+    const started = Date.now()
+    const response = await call(
+      '/npm/react',
+      {},
+      { MAX_RETRIES: 5, RETRY_DELAY_MS: 400, TOTAL_TIMEOUT_SECONDS: 1 },
+    )
+    const elapsed = Date.now() - started
+    expect(response.status).toBe(408)
+    expect(elapsed).toBeLessThan(1900)
+    expect(fetchMock.mock.calls.length).toBeLessThan(5)
   })
 })
 

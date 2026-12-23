@@ -7,6 +7,7 @@ function boundedInteger(range: { readonly min: number; readonly max: number }) {
 
 export const XgetSettingsPatchSchema = z.object({
   timeout_seconds: boundedInteger(XGET_CONFIG_LIMITS.timeoutSeconds).optional(),
+  total_timeout_seconds: boundedInteger(XGET_CONFIG_LIMITS.totalTimeoutSeconds).optional(),
   max_retries: boundedInteger(XGET_CONFIG_LIMITS.maxRetries).optional(),
   retry_delay_ms: boundedInteger(XGET_CONFIG_LIMITS.retryDelayMs).optional(),
   cache_duration: boundedInteger(XGET_CONFIG_LIMITS.cacheDuration).optional(),

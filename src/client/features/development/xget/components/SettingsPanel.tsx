@@ -25,6 +25,7 @@ const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
 
 interface EngineForm {
   timeout_seconds: string
+  total_timeout_seconds: string
   max_retries: string
   retry_delay_ms: string
   cache_duration: string
@@ -38,6 +39,7 @@ interface EngineForm {
 function formFrom(settings: XgetSettings): EngineForm {
   return {
     timeout_seconds: String(settings.config.timeout_seconds),
+    total_timeout_seconds: String(settings.config.total_timeout_seconds),
     max_retries: String(settings.config.max_retries),
     retry_delay_ms: String(settings.config.retry_delay_ms),
     cache_duration: String(settings.config.cache_duration),
@@ -57,10 +59,11 @@ function parseOrigins(value: string): string[] {
   return value.split(',').map((entry) => entry.trim()).filter(Boolean)
 }
 
-type NumericField = 'timeout_seconds' | 'max_retries' | 'retry_delay_ms' | 'cache_duration' | 'rate_limit_per_minute' | 'max_path_length'
+type NumericField = 'timeout_seconds' | 'total_timeout_seconds' | 'max_retries' | 'retry_delay_ms' | 'cache_duration' | 'rate_limit_per_minute' | 'max_path_length'
 
 const NUMERIC_FIELDS: readonly { key: NumericField; range: { readonly min: number; readonly max: number } }[] = [
   { key: 'timeout_seconds', range: XGET_CONFIG_LIMITS.timeoutSeconds },
+  { key: 'total_timeout_seconds', range: XGET_CONFIG_LIMITS.totalTimeoutSeconds },
   { key: 'max_retries', range: XGET_CONFIG_LIMITS.maxRetries },
   { key: 'retry_delay_ms', range: XGET_CONFIG_LIMITS.retryDelayMs },
   { key: 'cache_duration', range: XGET_CONFIG_LIMITS.cacheDuration },
@@ -259,6 +262,7 @@ export function SettingsPanel({
     try {
       await xgetApi.saveSettings({
         timeout_seconds: numbers.timeout_seconds,
+        total_timeout_seconds: numbers.total_timeout_seconds,
         max_retries: numbers.max_retries,
         retry_delay_ms: numbers.retry_delay_ms,
         cache_duration: numbers.cache_duration,
@@ -283,6 +287,7 @@ export function SettingsPanel({
     if (!(await confirm({ title: t('development.xget.settings.reset'), description: t('development.xget.settings.reset_confirm'), tone: 'danger' }))) return
     const defaults: EngineForm = {
       timeout_seconds: String(XGET_CONFIG_DEFAULTS.timeout_seconds),
+      total_timeout_seconds: String(XGET_CONFIG_DEFAULTS.total_timeout_seconds),
       max_retries: String(XGET_CONFIG_DEFAULTS.max_retries),
       retry_delay_ms: String(XGET_CONFIG_DEFAULTS.retry_delay_ms),
       cache_duration: String(XGET_CONFIG_DEFAULTS.cache_duration),
@@ -435,6 +440,9 @@ export function SettingsPanel({
         <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <Field label={t('development.xget.settings.timeout_seconds')} hint={errorHint('timeout_seconds') ?? t('development.xget.settings.timeout_seconds_desc')}>
             <Input type="number" min={XGET_CONFIG_LIMITS.timeoutSeconds.min} max={XGET_CONFIG_LIMITS.timeoutSeconds.max} value={form.timeout_seconds} disabled={disabled} invalid={Boolean(errors.timeout_seconds)} onChange={(event) => setNumber('timeout_seconds', event.target.value)} />
+          </Field>
+          <Field label={t('development.xget.settings.total_timeout_seconds')} hint={errorHint('total_timeout_seconds') ?? t('development.xget.settings.total_timeout_seconds_desc')}>
+            <Input type="number" min={XGET_CONFIG_LIMITS.totalTimeoutSeconds.min} max={XGET_CONFIG_LIMITS.totalTimeoutSeconds.max} value={form.total_timeout_seconds} disabled={disabled} invalid={Boolean(errors.total_timeout_seconds)} onChange={(event) => setNumber('total_timeout_seconds', event.target.value)} />
           </Field>
           <Field label={t('development.xget.settings.max_retries')} hint={errorHint('max_retries') ?? t('development.xget.settings.max_retries_desc')}>
             <Input type="number" min={XGET_CONFIG_LIMITS.maxRetries.min} max={XGET_CONFIG_LIMITS.maxRetries.max} value={form.max_retries} disabled={disabled} invalid={Boolean(errors.max_retries)} onChange={(event) => setNumber('max_retries', event.target.value)} />

@@ -19,6 +19,7 @@ export type XgetProxyAccessMode = 'members' | 'strict'
 
 export interface XgetConfigOverrides {
   TIMEOUT_SECONDS?: number
+  TOTAL_TIMEOUT_SECONDS?: number
   MAX_RETRIES?: number
   RETRY_DELAY_MS?: number
   CACHE_DURATION?: number
@@ -31,6 +32,7 @@ export interface XgetConfigOverrides {
 
 export interface XgetSettingsConfig {
   timeout_seconds: number
+  total_timeout_seconds: number
   max_retries: number
   retry_delay_ms: number
   cache_duration: number

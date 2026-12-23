@@ -40,6 +40,8 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.engine_desc": "超时、重试与缓存参数保存后对后续代理请求生效",
   "development.xget.settings.timeout_seconds": "请求超时（秒）",
   "development.xget.settings.timeout_seconds_desc": "上游请求超时上限；1–120",
+  "development.xget.settings.total_timeout_seconds": "请求总预算（秒）",
+  "development.xget.settings.total_timeout_seconds_desc": "重试、退避与镜像令牌请求共享的总时限；1–120",
   "development.xget.settings.max_retries": "总尝试次数",
   "development.xget.settings.max_retries_desc": "单次代理请求最多尝试次数（含首次）；1–10",
   "development.xget.settings.retry_delay_ms": "重试间隔（毫秒）",

@@ -17,6 +17,7 @@ export interface SecurityConfig {
 
 export interface XgetConfig {
   TIMEOUT_SECONDS: number
+  TOTAL_TIMEOUT_SECONDS: number
   MAX_RETRIES: number
   RETRY_DELAY_MS: number
   CACHE_DURATION: number
@@ -69,6 +70,12 @@ export function createConfig(overrides: XgetConfigOverrides = {}): XgetConfig {
       defaults.timeout_seconds,
       XGET_CONFIG_LIMITS.timeoutSeconds.min,
       XGET_CONFIG_LIMITS.timeoutSeconds.max,
+    ),
+    TOTAL_TIMEOUT_SECONDS: parseBoundedInteger(
+      overrides.TOTAL_TIMEOUT_SECONDS,
+      defaults.total_timeout_seconds,
+      XGET_CONFIG_LIMITS.totalTimeoutSeconds.min,
+      XGET_CONFIG_LIMITS.totalTimeoutSeconds.max,
     ),
     MAX_RETRIES: parseBoundedInteger(
       overrides.MAX_RETRIES,

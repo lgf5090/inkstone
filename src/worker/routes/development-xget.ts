@@ -70,6 +70,7 @@ function configFromOverrides(overrides: XgetConfigOverrides): XgetConfig {
 function overridesFromConfig(config: XgetConfig): XgetConfigOverrides {
   return {
     TIMEOUT_SECONDS: config.TIMEOUT_SECONDS,
+    TOTAL_TIMEOUT_SECONDS: config.TOTAL_TIMEOUT_SECONDS,
     MAX_RETRIES: config.MAX_RETRIES,
     RETRY_DELAY_MS: config.RETRY_DELAY_MS,
     CACHE_DURATION: config.CACHE_DURATION,
@@ -88,6 +89,7 @@ function overridesFromConfig(config: XgetConfig): XgetConfigOverrides {
 function configView(config: XgetConfig): XgetSettingsConfig {
   return {
     timeout_seconds: config.TIMEOUT_SECONDS,
+    total_timeout_seconds: config.TOTAL_TIMEOUT_SECONDS,
     max_retries: config.MAX_RETRIES,
     retry_delay_ms: config.RETRY_DELAY_MS,
     cache_duration: config.CACHE_DURATION,
@@ -104,6 +106,7 @@ function configView(config: XgetConfig): XgetSettingsConfig {
 function patchToOverrides(
   body: {
     timeout_seconds?: number
+    total_timeout_seconds?: number
     max_retries?: number
     retry_delay_ms?: number
     cache_duration?: number
@@ -122,6 +125,9 @@ function patchToOverrides(
     SECURITY: { ...existing.SECURITY },
   }
   if (body.timeout_seconds !== undefined) next.TIMEOUT_SECONDS = body.timeout_seconds
+  if (body.total_timeout_seconds !== undefined) {
+    next.TOTAL_TIMEOUT_SECONDS = body.total_timeout_seconds
+  }
   if (body.max_retries !== undefined) next.MAX_RETRIES = body.max_retries
   if (body.retry_delay_ms !== undefined) next.RETRY_DELAY_MS = body.retry_delay_ms
   if (body.cache_duration !== undefined) next.CACHE_DURATION = body.cache_duration
