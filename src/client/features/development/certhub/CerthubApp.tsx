@@ -1,4 +1,3 @@
-/** Cert hub shell: module tabs, responsive content container, and route dispatch. */
 import { useEffect, useState } from 'react'
 import { BadgeCheck, Plus } from 'lucide-react'
 import { request } from '../../../lib/api'

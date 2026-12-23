@@ -134,7 +134,6 @@ async function deleteDomainDnsRecord(env: Env, db: D1Database, userId: string, d
   }
 }
 
-/** Removes the TXT/CNAME records this order created and clears the stale pointers on its domains. */
 export async function cleanupOrderDnsRecords(env: Env, db: D1Database, userId: string, orderId: string): Promise<void> {
   const domains = await listDomains(db, userId, orderId)
   for (const domain of domains) {

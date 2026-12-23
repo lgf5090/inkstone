@@ -1,4 +1,3 @@
-/** Certificate list with filters, cursor pagination, row actions, and DNS provider binding. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { navigateToPath, replaceAddress, useSearch } from '../../../lib/app-history'

@@ -73,7 +73,6 @@ export function canRunAction(action: CerthubAction, status: CerthubOrderStatus):
   return ACTION_TRANSITIONS[action].has(status)
 }
 
-/** Slows challenge polling as an order ages instead of hammering the CA every few minutes forever. */
 function pollingDelay(order: OrderRow, baseMs: number): number {
   const steps = Math.floor(Math.max(0, now() - order.created_at) / (30 * 60_000))
   return Math.min(baseMs * 2 ** Math.min(steps, 4), 30 * 60_000)
@@ -152,8 +151,6 @@ async function verifyChallenges(
       continue
     }
     allValid = false
-    // One authorization fetch per verification pass: every domain in the order shares the same
-    // ACME order URL, so refetching inside the loop multiplied external requests by domain count.
     authorizationsPromise ??= fetchAuthorizations(bundle, order.acme_order_url)
     const authorizations = await authorizationsPromise
     const authz = authorizations.find((entry) => entry.url === domain.authz_url)
@@ -219,8 +216,6 @@ async function issueCertificate(
       privateKeyPem: privateKey,
     })
   } catch (error) {
-    // The CA response is not trusted until the certificate covers the requested identifiers, is
-    // currently valid and matches the private key generated for this order. Nothing is written to R2.
     const reason = error instanceof Error ? error.message : 'certificate_invalid'
     await failOrder(env, db, order.user_id, order, 'cert_validation_failed', `Issued certificate failed validation: ${reason}`)
     return (await findOrder(db, order.user_id, order.id))!
@@ -283,10 +278,6 @@ async function finalize(
   return { ...order, status: 'finalizing', version: order.version + 1, updated_at: now() }
 }
 
-/**
- * Uses the ACME account the order was created with. Older orders may carry an empty or stale
- * account id; those are rebound to the newest matching account and persisted with a CAS write.
- */
 async function resolveOrderAccount(
   env: Env,
   db: D1Database,
@@ -515,12 +506,6 @@ async function failOrder(env: Env, db: D1Database, userId: string, order: OrderR
   }
 }
 
-/**
- * Pushes a failed renewal back with exponential cooldown on the source certificate.
- *
- * Without this, a failed or canceled renewal child stops blocking `listDueRenewals` and the next
- * one-minute cron tick creates another order, burning CA limits and the user's quota.
- */
 export async function recordRenewalFailure(
   env: Env,
   db: D1Database,
@@ -748,7 +733,6 @@ export async function cancelOrder(
   if (!changed) throw ApiError.conflict('The order changed while it was being canceled')
   await cleanupOrderDnsRecords(env, db, userId, orderId)
   if (order.renew_from_order_id) {
-    // Canceling a renewal child must not hand the source straight back to the next cron tick.
     const source = await findOrder(db, userId, order.renew_from_order_id)
     if (source) {
       await updateOrder(db, userId, source.id, {

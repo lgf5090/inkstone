@@ -12,7 +12,7 @@ import { Modal, confirm, prompt } from '../../../components/overlay'
 import { dnsConnectionErrorKeys, dnsLabelErrorKey } from './rules'
 import { relativeTime } from '../../../lib/time'
 import type { CerthubDnsProviderView } from '../../../../shared/development/certhub/types'
-import { api, toastDnsFailure, toastError } from './certhub-app-support'
+import { api, toastDnsFailure } from './certhub-app-support'
 import { Info } from './CerthubShared'
 import { FormField, Panel } from './CerthubShared'
 export function DnsPage({ compact }: { compact: boolean }) {

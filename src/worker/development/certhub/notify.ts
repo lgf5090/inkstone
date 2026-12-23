@@ -87,7 +87,6 @@ export async function notifyCerthub(env: Env, db: D1Database, input: NotifyInput
     await store.createNotification({ title: copy.title, body: copy.body })
   } catch (error) {
     console.warn('[certhub] notification delivery failed:', error instanceof Error ? error.name : 'unknown')
-    // No marker is written before delivery, so the next tick can retry the notification.
     await appendEvent(db, {
       userId: input.userId,
       orderId: input.orderId,

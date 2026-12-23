@@ -21,11 +21,6 @@ export async function countLiveCertificates(db: D1Database, userId: string): Pro
   return Number(row?.c ?? 0)
 }
 
-/**
- * Reserves one unit of a quota counter in a single conditional upsert. Returns false when the
- * counter is already at its limit, so two concurrent requests cannot both pass a read-then-write
- * check.
- */
 export async function tryReserveUsage(
   db: D1Database,
   userId: string,
@@ -171,7 +166,6 @@ export async function claimJobForOrder(
     .first<JobRow>()
 }
 
-/** Put a claimed but never-started job back in the queue without spending an attempt. */
 export async function releaseJob(db: D1Database, job: JobRow): Promise<boolean> {
   const result = await db.prepare(`UPDATE development_certhub_jobs
     SET status = 'queued', lock_owner = NULL, locked_until = NULL,

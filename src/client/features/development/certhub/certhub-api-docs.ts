@@ -1,4 +1,3 @@
-/** OpenAPI 3.1 description and request snippets for the public cert hub API. */
 import { BASE } from './certhub-app-support'
 import { CERTHUB_LIMITS } from '../../../../shared/development/certhub/limits'
 

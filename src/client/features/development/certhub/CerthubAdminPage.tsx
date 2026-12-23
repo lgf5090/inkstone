@@ -1,4 +1,3 @@
-/** Owner operations: deployment overview, filterable orders, order detail, and per-user quota edits. */
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { t } from '../../../lib/i18n'

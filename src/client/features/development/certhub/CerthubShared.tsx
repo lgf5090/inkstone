@@ -59,7 +59,6 @@ export function eventSubject(event: CerthubEventView, fallback?: string): string
     .find((value) => typeof value === 'string' && value.trim())
   if (typeof candidate !== 'string') return ''
   const value = candidate.trim()
-  // An event row can outlive the order it describes; a raw identifier is worse than nothing.
   return value === event.orderId || value === event.id ? '' : value
 }
 

@@ -1,4 +1,3 @@
-/** Public API reference: every open endpoint, auth headers, snippets, errors, limits, and OpenAPI export. */
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { t } from '../../../lib/i18n'

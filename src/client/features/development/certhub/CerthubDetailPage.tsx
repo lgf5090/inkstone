@@ -1,4 +1,3 @@
-/** Certificate order detail: status, actions, downloads, domains, and audit events. */
 import { useEffect, useRef, useState } from 'react'
 import { CircleAlert, Download, FileKey2, RefreshCw } from 'lucide-react'
 import { navigateToPath } from '../../../lib/app-history'
@@ -127,8 +126,6 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
   }
   const download = async (kind: string, exportKind?: 'zip' | 'pfx') => {
     if (!order) return
-    // Only the private key and the bundles that carry it need the re-auth gate; a certificate alone
-    // is public material and asking for a password made the "Certificate" button look broken.
     const needsPassword = kind === 'key' || Boolean(exportKind)
     let password = ''
     if (needsPassword) {

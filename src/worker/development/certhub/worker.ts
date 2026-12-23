@@ -101,8 +101,6 @@ async function runBounded<T>(items: T[], concurrency: number, run: (item: T) => 
 async function runClaimedJobs(env: Env, db: D1Database, jobs: JobRow[], startedAt: number): Promise<void> {
   await runBounded(jobs, JOB_CONCURRENCY, async (job) => {
     if (Date.now() - startedAt >= TICK_JOB_BUDGET_MS) {
-      // A tick that runs out of wall time hands its untouched jobs back instead of letting the lease
-      // expire and spending an attempt.
       await releaseJob(db, job)
       return
     }

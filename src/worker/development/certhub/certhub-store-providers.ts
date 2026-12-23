@@ -332,7 +332,6 @@ export interface AdminOrderListOptions {
   cursor?: string
 }
 
-/** The admin order list, newest first, with filters and a stable cursor for large deployments. */
 export async function listAdminOrders(
   db: D1Database,
   options: AdminOrderListOptions,
