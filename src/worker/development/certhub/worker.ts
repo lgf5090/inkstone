@@ -3,6 +3,7 @@ import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { advanceOrder, recordRenewalFailure, renewOrder, revokeOrder } from './state-machine'
 import { cleanupOrderDnsRecords } from './state-machine-providers'
+import { redactError } from './redact'
 import {
   appendEvent,
   claimJobForOrder,
@@ -46,18 +47,19 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
     }
     await finishJob(db, job, { ok: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'The certificate job failed'
+    const redacted = redactError(error)
+    const message = redacted.message || 'The certificate job failed'
     const exhausted = job.attempts >= job.max_attempts
     const finished = await finishJob(db, job, {
       ok: false,
       errorCode: 'job_failed',
-      errorMessage: message.slice(0, 160),
+      errorMessage: message,
     })
     if (exhausted && finished) {
       await updateOrder(db, job.user_id, job.order_id, {
         status: 'failed',
         failure_code: 'job_failed',
-        failure_message: message.slice(0, 160),
+        failure_message: message,
         updated_at: Date.now(),
       })
       await appendEvent(db, {
@@ -67,7 +69,7 @@ async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
         kind: 'job.dead',
         level: 'error',
         messageCode: 'job.dead',
-        detail: { message: message.slice(0, 160) },
+        detail: { errorCode: redacted.code || 'job_failed', message },
       })
     }
   } finally {

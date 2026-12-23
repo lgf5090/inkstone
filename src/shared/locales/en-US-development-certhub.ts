@@ -106,6 +106,7 @@ export const EN_US_DEVELOPMENT_CERTHUB = {
   "development.certhub.failure.order_invalid": "The authority marked the order invalid, usually after a failed challenge. Complete the challenge as instructed and request again.",
   "development.certhub.failure.cert_validation_failed": "The issued certificate failed validation (domain coverage, validity window or key match), so it was not stored. Request again or contact an administrator.",
   "development.certhub.failure.revoke_failed": "The authority could not revoke the certificate; it will retry automatically. Check the CA account and network, then revoke again.",
+  "development.certhub.failure.invalid_order_data": "The stored order metadata is damaged and cannot be processed. Request again; contact an administrator if this repeats.",
   "development.certhub.failure.unknown": "Unrecognised failure. Read the raw message above or the common failures section behind the ? at the top right.",
   "development.certhub.apply.algorithm": "Key algorithm",
   "development.certhub.apply.auto_renew": "Renew automatically",

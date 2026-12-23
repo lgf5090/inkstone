@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../src/worker/development/certhub/schema'
-import { ACTION_TRANSITIONS, canRunAction, handleOrderAction } from '../src/worker/development/certhub/state-machine'
+import { ACTION_TRANSITIONS, advanceOrder, canRunAction, handleOrderAction } from '../src/worker/development/certhub/state-machine'
 import { listRevokingOrders } from '../src/worker/development/certhub/store'
 import { newId } from '../src/worker/lib/id'
 import { makeD1 } from './doubles/d1-sqlite'
@@ -79,5 +79,13 @@ describe('order action matrix', () => {
     await insertOrder('issued', now - 5 * 60_000)
     const rows = await listRevokingOrders(db, 10)
     expect(rows.map((row) => row.id)).toEqual([stale])
+  })
+
+  it('fails an order whose stored subject JSON is corrupt instead of throwing 500', async () => {
+    const orderId = await insertOrder('queued')
+    await db.prepare(`UPDATE development_certhub_orders SET subject_json = ? WHERE id = ?`).bind('{broken', orderId).run()
+    const result = await advanceOrder({} as never, db, USER, orderId, 'system')
+    expect(result.order.status).toBe('failed')
+    expect(result.order.failure_code).toBe('invalid_order_data')
   })
 })

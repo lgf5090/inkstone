@@ -82,11 +82,16 @@ export const INTRO_DISMISSED_KEY = 'certhub.intro.dismissed'
 
 export function IntroCard() {
   const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(INTRO_DISMISSED_KEY) === '1' } catch { return false }
+    try { return localStorage.getItem(INTRO_DISMISSED_KEY) === '1' } catch (reason) {
+      console.warn('[certhub] intro preference read failed:', reason instanceof Error ? reason.name : 'unknown')
+      return false
+    }
   })
   if (dismissed) return null
   const dismiss = () => {
-    try { localStorage.setItem(INTRO_DISMISSED_KEY, '1') } catch {}
+    try { localStorage.setItem(INTRO_DISMISSED_KEY, '1') } catch (reason) {
+      console.warn('[certhub] intro preference write failed:', reason instanceof Error ? reason.name : 'unknown')
+    }
     setDismissed(true)
   }
   return (

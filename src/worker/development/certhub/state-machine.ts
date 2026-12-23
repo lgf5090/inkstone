@@ -89,6 +89,17 @@ export function isTerminal(status: string): boolean {
   return TERMINAL.has(status as CerthubOrderStatus)
 }
 
+function parseOrderSubject(raw: string): CerthubSubject | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    return parsed as CerthubSubject
+  } catch (error) {
+    console.warn('[certhub] order subject parse failed:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+}
+
 function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: string } {
   return { type: domain.isIp ? 'ip' : 'dns', value: certificateName(domain) }
 }
@@ -385,7 +396,12 @@ export async function advanceOrder(
       isIp,
     }
   })
-  const subject: CerthubSubject = JSON.parse(order.subject_json) as CerthubSubject
+  const subject = parseOrderSubject(order.subject_json)
+  if (!subject) {
+    console.warn('[certhub] order subject_json is invalid:', order.id)
+    await failOrder(env, db, userId, order, 'invalid_order_data', 'The stored order metadata is invalid')
+    return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 0 }
+  }
   const resolved = await resolveOrderAccount(env, db, userId, order)
   order = resolved.order
   const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)

@@ -9,6 +9,7 @@ import { buildAcmeClient, registerAccount, type AcmeBundle } from './acme/client
 import { parseAcmeFailure } from './acme/errors'
 import { findAccount, findAccountForCa, insertAccount, updateAccount, type AccountRow } from './store'
 import { generateKey } from './crypto/keys'
+import { redactError } from './redact'
 
 const EAB_REQUIRED: ReadonlySet<CerthubCa> = new Set(['google-trust', 'zerossl', 'sslcom'])
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -27,7 +28,7 @@ export function acmeContactEmail(login: string): string {
 
 export function accountRegistrationApiError(error: unknown): ApiError {
   const failure = parseAcmeFailure(error)
-  console.error('[certhub] account registration failed:', error)
+  console.error('[certhub] account registration failed:', redactError(error))
   return new ApiError(502, 'acme_error', failure.detail || 'The certificate authority rejected the account registration')
 }
 

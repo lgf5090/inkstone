@@ -106,6 +106,7 @@ export const ZH_CN_DEVELOPMENT_CERTHUB = {
   "development.certhub.failure.order_invalid": "CA 将会话标记为无效，通常由验证失败导致。按提示完成验证后重新申请。",
   "development.certhub.failure.cert_validation_failed": "签发结果未通过校验（域名覆盖、有效期或私钥匹配失败），证书未保存。请重新申请或联系管理员。",
   "development.certhub.failure.revoke_failed": "CA 吊销失败，系统会自动重试；请检查 CA 账号与网络后重新吊销。",
+  "development.certhub.failure.invalid_order_data": "订单保存的元数据已损坏，无法继续处理。请重新申请；如反复出现请联系管理员。",
   "development.certhub.failure.unknown": "未能识别的失败。请查看上方原始信息或右上角「?」中的常见失败说明。",
   "development.certhub.apply.algorithm": "密钥算法",
   "development.certhub.apply.auto_renew": "自动续期",

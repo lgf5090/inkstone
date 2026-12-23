@@ -53,10 +53,26 @@ export function ApplyPage({ compact }: { compact: boolean }) {
   const [quota, setQuota] = useState<CerthubQuotaView | null>(null)
   const [captcha, setCaptcha] = useState({ enabled: false, siteKey: '' })
   const [captchaToken, setCaptchaToken] = useState('')
+  const [providersError, setProvidersError] = useState(false)
   const captchaRef = useRef<HTMLDivElement>(null)
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null)
-  useEffect(() => { api<{ items: CerthubDnsProviderView[] }>('/dns-providers').then((data) => setProviders(data.items)).catch(() => setProviders([])) }, [])
-  useEffect(() => { api<CerthubOverview>('/overview').then((data) => setQuota(data.quota)).catch(() => setQuota(null)) }, [])
+  useEffect(() => {
+    api<{ items: CerthubDnsProviderView[] }>('/dns-providers')
+      .then((data) => { setProviders(data.items); setProvidersError(false) })
+      .catch((reason) => {
+        console.warn('[certhub] DNS providers failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        setProviders([])
+        setProvidersError(true)
+      })
+  }, [])
+  useEffect(() => {
+    api<CerthubOverview>('/overview')
+      .then((data) => setQuota(data.quota))
+      .catch((reason) => {
+        console.warn('[certhub] quota failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        setQuota(null)
+      })
+  }, [])
   // A provider that covers the typed domain is the one the automatic path can actually write to.
   // The fill only touches rows the reader has not pinned: choosing the manual option explicitly is a
   // decision, and a later keystroke in the name must not silently undo it.
@@ -77,7 +93,10 @@ export function ApplyPage({ compact }: { compact: boolean }) {
   useEffect(() => {
     api<{ captcha: { enabled: boolean; siteKey: string } }>('/health')
       .then((data) => setCaptcha(data.captcha))
-      .catch(() => setCaptcha({ enabled: false, siteKey: '' }))
+      .catch((reason) => {
+        console.warn('[certhub] captcha health failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        setCaptcha({ enabled: false, siteKey: '' })
+      })
   }, [])
   useEffect(() => {
     if (!captcha.enabled || !captcha.siteKey || !captchaRef.current) return
@@ -174,6 +193,7 @@ export function ApplyPage({ compact }: { compact: boolean }) {
           ))}
           <Button size="sm" icon={<Plus size={14} />} onClick={() => setDomains((current) => [...current, { id: crypto.randomUUID(), name: '', wildcard: false, primary: false, challengeMode: 'dns-01', dnsProviderId: '' }])}>{t('development.certhub.apply.add_domain')}</Button>
           {formError ? <p role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{t(formError as never)}</p> : null}
+          {providersError ? <p role="status" className="text-[length:var(--text-11-5)] text-[var(--danger)]">{t('development.certhub.error.generic')}</p> : null}
         </div>
         <div className="min-w-0 space-y-3">
           <SectionLabel>{t('development.certhub.apply.step_settings')}</SectionLabel>

@@ -31,7 +31,10 @@ export function CerthubApp() {
   useEffect(() => {
     request<{ user?: { role?: string } }>('/api/auth/session')
       .then((session) => setIsOwner(session.user?.role === 'owner'))
-      .catch(() => setIsOwner(false))
+      .catch((reason) => {
+        console.warn('[certhub] session role failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        setIsOwner(false)
+      })
   }, [])
   const tabs = [
     { id: 'overview', label: t('development.certhub.nav.overview') },

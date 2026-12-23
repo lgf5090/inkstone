@@ -210,9 +210,14 @@ export function orderWithDomains(row: OrderRow, domains: DomainRow[]): CerthubOr
 
 export function domainsForSubject(row: OrderRow): { subject: CerthubSubject; primary: string } {
   try {
-    const subject = JSON.parse(row.subject_json) as CerthubSubject
-    return { subject, primary: '' }
-  } catch {
+    const parsed: unknown = JSON.parse(row.subject_json)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      console.warn('[certhub] order subject_json is not an object:', row.id)
+      return { subject: {}, primary: '' }
+    }
+    return { subject: parsed as CerthubSubject, primary: '' }
+  } catch (error) {
+    console.warn('[certhub] order subject_json parse failed:', row.id, error instanceof Error ? error.name : 'unknown')
     return { subject: {}, primary: '' }
   }
 }

@@ -138,8 +138,10 @@ export function eventView(row: EventRow): CerthubEventView {
   try {
     const parsed = JSON.parse(row.detail_json) as unknown
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) detail = parsed as Record<string, unknown>
-  } catch {
-    detail = {}
+    else console.warn('[certhub] event detail_json is not an object:', row.id)
+  } catch (error) {
+    console.warn('[certhub] event detail_json parse failed:', row.id, error instanceof Error ? error.name : 'unknown')
+    detail = { malformed: true }
   }
   return {
     id: row.id,
