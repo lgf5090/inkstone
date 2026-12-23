@@ -51,7 +51,17 @@ describe('API Tester variable interpolation', () => {
     expect(variableRecord(variables)).toEqual({ base: 'https://stored.example.com', token: 'local' })
   })
 
-  it('keeps the first variable in script lookups, matching {{var}} resolution', () => {
+  it('matches variable names case-insensitively like Postman', () => {
+    const variables = [
+      { key: 'baseUrl', value: 'https://example.com' },
+      { key: 'Token', value: 'abc' },
+    ]
+    expect(resolveVariable('{{baseurl}}/users?t={{TOKEN}}', variables)).toBe('https://example.com/users?t=abc')
+    expect(collectVarNames('{{BaseUrl}} {{baseurl}}')).toEqual(['BaseUrl'])
+    expect(variableRecord(variables)).toEqual({ baseUrl: 'https://example.com', Token: 'abc' })
+  })
+
+  it('keeps first variable in script lookups, matching {{var}} resolution', () => {
     const variables = [
       { key: 'region', value: 'from-data', enabled: true },
       { key: 'region', value: 'from-env', enabled: true },

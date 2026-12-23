@@ -68,6 +68,16 @@ const PRELUDE = `(function () {
     }
     return -1;
   };
+  const lookupRecord = function (record, key) {
+    const name = String(key);
+    if (Object.prototype.hasOwnProperty.call(record, name)) return record[name];
+    const needle = name.toLowerCase();
+    const keys = Object.keys(record);
+    for (let index = 0; index < keys.length; index += 1) {
+      if (keys[index].toLowerCase() === needle) return record[keys[index]];
+    }
+    return undefined;
+  };
   const headerApi = {
     add: function (entry) { headers.push(mk(entry.key, entry.value)); },
     upsert: function (entry) {
@@ -377,15 +387,22 @@ const PRELUDE = `(function () {
       set: function (key, value) { vars[String(key)] = String(value); },
       get: function (key) {
         const name = String(key);
-        if (vars[name] !== undefined) return vars[name];
-        if (env[name] !== undefined) return env[name];
-        return globals[name] === undefined ? '' : globals[name];
+        const fromVars = lookupRecord(vars, name);
+        if (fromVars !== undefined) return fromVars;
+        const fromEnv = lookupRecord(env, name);
+        if (fromEnv !== undefined) return fromEnv;
+        const fromGlobals = lookupRecord(globals, name);
+        return fromGlobals === undefined ? '' : fromGlobals;
       },
       has: function (key) {
         const name = String(key);
-        return vars[name] !== undefined || env[name] !== undefined || globals[name] !== undefined;
+        return lookupRecord(vars, name) !== undefined || lookupRecord(env, name) !== undefined || lookupRecord(globals, name) !== undefined;
       },
-      unset: function (key) { delete vars[String(key)]; },
+      unset: function (key) {
+        const name = String(key);
+        const existing = Object.keys(vars).find((entry) => entry.toLowerCase() === name.toLowerCase());
+        if (existing !== undefined) delete vars[existing];
+      },
       toObject: function () {
         return Object.assign({}, globals, env, vars);
       }

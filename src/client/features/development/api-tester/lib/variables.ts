@@ -10,7 +10,13 @@ export interface Variable {
   secret?: boolean
 }
 
-/** What a variable resolves to: its working copy, or the stored value it starts from. */
+/**
+ * What a variable resolves to: its working copy, or the stored value it starts from.
+ *
+ * An empty working copy is treated as "not overridden yet", so the stored `initialValue` wins.
+ * Clearing a variable to an empty string therefore cannot mask a non-empty initial value; the
+ * variable row hint explains this to the reader.
+ */
 function valueOf(variable: Variable): string {
   return variable.value || variable.initialValue || ''
 }
@@ -44,11 +50,12 @@ function expandVariable(
     const key = name.trim()
     const dynamic = DYNAMIC_FNS[key]
     if (dynamic) return dynamic()
-    if (stack.has(key)) return match
-    const found = variables.find((variable) => variable.enabled !== false && variable.key === key)
+    const normalized = key.toLowerCase()
+    if (stack.has(normalized)) return match
+    const found = variables.find((variable) => variable.enabled !== false && variable.key.toLowerCase() === normalized)
     if (!found) return match
     const nextStack = new Set(stack)
-    nextStack.add(key)
+    nextStack.add(normalized)
     return expandVariable(valueOf(found), variables, depth + 1, nextStack)
   })
 }
@@ -60,14 +67,15 @@ export function resolveVariable(raw: string, variables: readonly Variable[]): st
 
 export function collectVarNames(raw: string): string[] {
   if (!raw) return []
-  const found = new Set<string>()
+  const found = new Map<string, string>()
   const pattern = /\{\{\s*([^}]+?)\s*\}\}/g
   let match: RegExpExecArray | null
   while ((match = pattern.exec(raw))) {
     const name = match[1]!.trim()
-    if (!DYNAMIC_FNS[name]) found.add(name)
+    const normalized = name.toLowerCase()
+    if (!DYNAMIC_FNS[name] && !found.has(normalized)) found.set(normalized, name)
   }
-  return [...found]
+  return [...found.values()]
 }
 
 export function activeVariables(state: ApiTesterState): Variable[] {
@@ -75,9 +83,11 @@ export function activeVariables(state: ApiTesterState): Variable[] {
   if (!state.activeEnvId) return globals
   const environment = state.environments.find((entry) => entry.id === state.activeEnvId)
   if (!environment) return globals
-  const environmentKeys = new Set(environment.variables.filter((variable) => variable.enabled).map((variable) => variable.key))
+  const environmentKeys = new Set(
+    environment.variables.filter((variable) => variable.enabled).map((variable) => variable.key.toLowerCase()),
+  )
   return [
-    ...globals.filter((variable) => !environmentKeys.has(variable.key)),
+    ...globals.filter((variable) => !environmentKeys.has(variable.key.toLowerCase())),
     ...environment.variables.filter((variable) => variable.enabled),
   ]
 }
@@ -91,8 +101,12 @@ export function activeVariables(state: ApiTesterState): Variable[] {
  */
 export function variableRecord(variables: readonly Variable[]): Record<string, string> {
   const record: Record<string, string> = {}
+  const seen = new Set<string>()
   for (const variable of variables) {
-    if (variable.enabled !== false && variable.key && !Object.prototype.hasOwnProperty.call(record, variable.key)) {
+    if (!variable.key) continue
+    const normalized = variable.key.toLowerCase()
+    if (variable.enabled !== false && !seen.has(normalized)) {
+      seen.add(normalized)
       record[variable.key] = valueOf(variable)
     }
   }

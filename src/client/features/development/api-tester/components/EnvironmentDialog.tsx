@@ -103,6 +103,9 @@ function VariableEditor({
         <span className="min-w-0 truncate">{t('development.apitester.variable_value')}</span>
         <span aria-hidden="true" />
       </div>
+      <p className="px-1 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+        {t('development.apitester.variable_empty_fallback_hint')}
+      </p>
       {variables.map((variable, index) => (
         <VariableRow
           key={variable.id}
