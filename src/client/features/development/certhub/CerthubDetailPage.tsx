@@ -96,6 +96,20 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
       setBusy(false)
     }
   }
+  const redeploy = async () => {
+    if (!order || busy) return
+    setBusy(true)
+    try {
+      await api(`/orders/${id}/deploy`, { method: 'POST' })
+      useUi.getState().toast({ title: t('development.certhub.detail.deploy_sent'), tone: 'success' })
+      load()
+    } catch (reason) {
+      console.warn('[certhub] deployment failed:', reason instanceof Error ? reason.name : 'unknown')
+      toastError(new Error(t('development.certhub.detail.deploy_failed')))
+    } finally {
+      setBusy(false)
+    }
+  }
   const bindProvider = async (domainId: string, providerId: string) => {
     if (busy) return
     setBusy(true)
@@ -216,6 +230,7 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
           {active ? <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await typedConfirm(t('development.certhub.detail.confirm_cancel'), order.id)) runAction('cancel') }}>{t('development.certhub.detail.cancel')}</Button> : null}
           <CopyButton text={order.id} label={t('development.certhub.detail.copy_id')} />
           {issued ? <Button size="sm" disabled={busy} onClick={() => runAction('renew')}>{t('development.certhub.detail.renew')}</Button> : null}
+          {issued ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void redeploy() }}>{t('development.certhub.detail.deploy')}</Button> : null}
           {issued ? <Button size="sm" variant="danger" disabled={busy} onClick={async () => { if (await typedConfirm(t('development.certhub.detail.confirm_revoke'), order.id)) runAction('revoke', { confirm: order.id }) }}>{t('development.certhub.detail.revoke')}</Button> : null}
           {order.hasPrivateKey ? <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await typedConfirm(t('development.certhub.detail.confirm_purge'), order.id)) runAction('purge_key', { confirm: order.id }) }}>{t('development.certhub.detail.purge')}</Button> : null}
           {deletable ? <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { if (await typedConfirm(t('development.certhub.detail.confirm_delete'), order.id)) runAction('delete', { confirm: order.id }) }}>{t('development.certhub.detail.delete')}</Button> : null}

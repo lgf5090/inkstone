@@ -29,12 +29,15 @@ export function SettingsPage({ compact }: { compact: boolean }) {
   const [creating, setCreating] = useState(false)
   const [renewDays, setRenewDays] = useState('')
   const [renewError, setRenewError] = useState<string | null>(null)
+  const [deployUrl, setDeployUrl] = useState('')
+  const [deploySecret, setDeploySecret] = useState('')
   const load = () => {
     setSettingsFailed(false)
     setTokensFailed(false)
     api<{ settings: CerthubSettingsView }>('/settings').then((data) => {
       setSettings(data.settings)
       setRenewDays(String(data.settings.renewDaysBefore))
+      setDeployUrl(data.settings.deployWebhookUrl)
     }).catch((reason) => {
       console.warn('[certhub] settings failed to load:', reason instanceof Error ? reason.name : 'unknown')
       setSettingsFailed(true)
@@ -57,7 +60,25 @@ export function SettingsPage({ compact }: { compact: boolean }) {
     setRenewError(null)
     setBusy(true)
     try {
-      await api('/settings', { method: 'PUT', body: { ...settings, renewDaysBefore: days } })
+      await api('/settings', {
+        method: 'PUT',
+        body: {
+          defaultCa: settings.defaultCa,
+          defaultKeyAlgorithm: settings.defaultKeyAlgorithm,
+          defaultChallengeMode: settings.defaultChallengeMode,
+          defaultAutoRenew: settings.defaultAutoRenew,
+          renewDaysBefore: days,
+          notifyOnIssued: settings.notifyOnIssued,
+          notifyOnFailed: settings.notifyOnFailed,
+          notifyOnExpiring: settings.notifyOnExpiring,
+          notifyOnExpired: settings.notifyOnExpired,
+          maxActiveCerts: settings.maxActiveCerts,
+          requireReauthForKeys: settings.requireReauthForKeys,
+          deployWebhookUrl: deployUrl.trim(),
+          ...(deploySecret.trim() ? { deployWebhookSecret: deploySecret.trim() } : {}),
+        },
+      })
+      setDeploySecret('')
       load()
     } catch (reason) { toastError(reason) } finally { setBusy(false) }
   }
@@ -104,6 +125,14 @@ export function SettingsPage({ compact }: { compact: boolean }) {
             <Field label={t('development.certhub.settings.renew_days')} error={renewError ?? undefined}><Input type="number" min={7} max={60} value={renewDays} aria-invalid={Boolean(renewError)} onChange={(event) => { setRenewDays(event.target.value); setRenewError(null) }} /></Field>
             <Toggle label={t('development.certhub.settings.auto_renew')} checked={settings.defaultAutoRenew} onChange={(value) => setSettings({ ...settings, defaultAutoRenew: value })} />
             <Toggle label={t('development.certhub.settings.require_reauth')} checked={settings.requireReauthForKeys} onChange={(value) => setSettings({ ...settings, requireReauthForKeys: value })} />
+            <SectionLabel>{t('development.certhub.settings.deploy_section')}</SectionLabel>
+            <Field label={t('development.certhub.settings.deploy_url')}>
+              <Input value={deployUrl} maxLength={500} onChange={(event) => setDeployUrl(event.target.value)} placeholder={t('development.certhub.settings.deploy_url_placeholder')} />
+            </Field>
+            <Field label={t('development.certhub.settings.deploy_secret')} hint={settings.deployWebhookConfigured ? t('development.certhub.settings.deploy_secret_placeholder') : undefined}>
+              <Input type="password" autoComplete="off" value={deploySecret} maxLength={256} onChange={(event) => setDeploySecret(event.target.value)} placeholder={t('development.certhub.settings.deploy_secret_placeholder')} />
+            </Field>
+            <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('development.certhub.settings.deploy_hint')}</p>
             <SectionLabel>{t('development.certhub.settings.notifications')}</SectionLabel>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {([['notifyOnIssued', 'notify_issued'], ['notifyOnFailed', 'notify_failed'], ['notifyOnExpiring', 'notify_expiring'], ['notifyOnExpired', 'notify_expired']] as const).map(([key, label]) => (
