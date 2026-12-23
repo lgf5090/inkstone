@@ -141,6 +141,29 @@ export async function exportQrToDataUrl(
   return canvas.toDataURL('image/png')
 }
 
+/**
+ * Base64 data URL variant for the cloud record endpoint, which decodes base64 payloads only.
+ * SVG goes through UTF-8 bytes so non-ASCII text in decorated labels survives the trip.
+ */
+export async function exportQrToBase64DataUrl(
+  engine: QrEngine,
+  options?: ExportOptions
+): Promise<string> {
+  const format = options?.format || 'png'
+  if (format !== 'svg') {
+    return exportQrToDataUrl(engine, { ...options, format })
+  }
+  const width = Math.max(50, Math.min(4000, options?.width || 1000))
+  const svgString = await engine.renderSvg(width, width)
+  const bytes = new TextEncoder().encode(svgString)
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return `data:image/svg+xml;base64,${btoa(binary)}`
+}
+
 export async function downloadQrCode(
   engine: QrEngine,
   options?: ExportOptions

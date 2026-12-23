@@ -141,14 +141,23 @@ describe('QR workbench honours the saved preferences', () => {
     view.unmount()
   })
 
-  it('saves the three defaults without a switch nothing reads', async () => {
+  it('saves the four defaults and applies them to the open workbench', async () => {
     await initI18n()
     useToolsStore.setState({ activeQrCodeView: 'settings' })
+    useQrCodeStore.setState({ defaultsApplied: true, exportSize: 500, exportFormat: 'png', autoSaveHistory: false })
     vi.mocked(fetchQrSettings).mockResolvedValue(SETTINGS)
-    vi.mocked(updateQrSettings).mockResolvedValue(SETTINGS)
+    vi.mocked(updateQrSettings).mockResolvedValue({ ...SETTINGS, autoSaveHistory: false })
 
     const view = renderElement(<QrSettingsView />)
     await settle()
+
+    const autoSave = view.container.querySelector('[role="switch"]')
+    expect(autoSave).not.toBeNull()
+    expect(autoSave?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => {
+      autoSave?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await Promise.resolve()
+    })
 
     const save = Array.from(view.container.querySelectorAll('button')).find((b) =>
       (b.textContent ?? '').includes(t('tools.qrcode.settings.save_button'))
@@ -164,7 +173,13 @@ describe('QR workbench honours the saved preferences', () => {
       defaultErrorCorrection: 'H',
       defaultFormat: 'webp',
       defaultSize: 1600,
+      autoSaveHistory: false,
     })
+    const state = useQrCodeStore.getState()
+    expect(state.exportSize).toBe(1600)
+    expect(state.exportFormat).toBe('webp')
+    expect(state.autoSaveHistory).toBe(false)
+    expect(state.options.errorCorrectionLevel).toBe('H')
     view.unmount()
   })
 })

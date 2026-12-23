@@ -51,6 +51,7 @@ export interface QrCodeState {
 
   exportSize: number
   exportFormat: QrExportFormat
+  autoSaveHistory: boolean
   defaultsApplied: boolean
 
   infoModalOpen: boolean
@@ -81,6 +82,7 @@ export interface QrCodeState {
   setExportSize: (size: number) => void
   setExportFormat: (format: QrExportFormat) => void
   applyServerDefaults: (settings: QrCodeSettings) => void
+  applyServerSettings: (settings: QrCodeSettings) => void
 
   setInfoModalOpen: (open: boolean) => void
   setFullscreenModalOpen: (open: boolean) => void
@@ -126,6 +128,7 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
 
   exportSize: EXPORT_SIZE_DEFAULT,
   exportFormat: 'png',
+  autoSaveHistory: true,
   defaultsApplied: false,
 
   infoModalOpen: false,
@@ -219,12 +222,17 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
     // Starting values land once per session: re-applying them on every visit to the tools tab would
     // overwrite styling the reader already changed in this workbench.
     if (get().defaultsApplied) return
+    get().applyServerSettings(settings)
+  },
+
+  applyServerSettings: (settings) => {
     const size = Math.min(EXPORT_SIZE_MAX, Math.max(EXPORT_SIZE_MIN, Math.round(settings.defaultSize)))
     const eccKnown = QR_ECC_LEVELS.includes(settings.defaultErrorCorrection)
     set((s) => ({
       defaultsApplied: true,
       exportSize: size,
       exportFormat: settings.defaultFormat,
+      autoSaveHistory: settings.autoSaveHistory !== false,
       options: eccKnown ? { ...s.options, errorCorrectionLevel: settings.defaultErrorCorrection } : s.options,
     }))
   },

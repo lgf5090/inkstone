@@ -274,7 +274,7 @@ export const UpdateQrTemplateSchema = z.object({
 
 export const UpdateQrSettingsSchema = z.object({
   defaultErrorCorrection: QrErrorCorrectionSchema.optional(),
-  defaultSize: z.number().int().min(100).max(4000).optional(),
+  defaultSize: z.number().int().min(300).max(4000).optional(),
   defaultFormat: QrExportFormatSchema.optional(),
   autoSaveHistory: z.boolean().optional(),
 })

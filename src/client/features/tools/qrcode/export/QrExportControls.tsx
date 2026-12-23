@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, Cloud, Copy, Download } from 'lucide-react'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
-import { copyQrCodeToClipboard, downloadQrCode, exportQrToDataUrl } from '../engine/export-pipeline'
+import { copyQrCodeToClipboard, downloadQrCode, exportQrToBase64DataUrl } from '../engine/export-pipeline'
 import { QrEngine } from '../engine/qr-engine'
 import {
   EXPORT_SIZE_MAX,
@@ -24,12 +24,28 @@ export function QrExportControls() {
 
   const exportSize = useQrCodeStore((s) => s.exportSize)
   const setExportSize = useQrCodeStore((s) => s.setExportSize)
+  const exportFormat = useQrCodeStore((s) => s.exportFormat)
+  const autoSaveHistory = useQrCodeStore((s) => s.autoSaveHistory)
   const options = useQrCodeStore((s) => s.options)
   const contentType = useQrCodeStore((s) => s.contentType)
   const payload = useQrPayload()
   const hasContent = Boolean(payload.trim())
 
   const getEngine = () => new QrEngine(options, payload)
+
+  const persistRecord = async (format: QrExportFormat) => {
+    const engine = getEngine()
+    const dataUrl = await exportQrToBase64DataUrl(engine, { width: exportSize, format })
+    await saveQrRecord({
+      contentType,
+      contentRaw: payload,
+      options,
+      fileData: dataUrl,
+      fileType: format,
+      width: exportSize,
+      height: exportSize,
+    })
+  }
 
   const handleDownload = async (format: QrExportFormat) => {
     if (!hasContent) return
@@ -42,6 +58,14 @@ export function QrExportControls() {
         filename: `qrcode-${Date.now()}.${format === 'jpeg' ? 'jpg' : format}`,
       })
       useUi.getState().toast({ title: t('tools.qrcode.export.download_success'), tone: 'success' })
+      if (autoSaveHistory) {
+        try {
+          await persistRecord(format)
+        } catch {
+          // Download already succeeded; a failed history write only downgrades to a warning toast.
+          useUi.getState().toast({ title: t('tools.qrcode.export.auto_save_error'), tone: 'warning' })
+        }
+      }
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.export.download_error'), tone: 'danger' })
     } finally {
@@ -73,17 +97,7 @@ export function QrExportControls() {
     if (!hasContent) return
     setSavingCloud(true)
     try {
-      const engine = getEngine()
-      const dataUrl = await exportQrToDataUrl(engine, { width: exportSize, format: 'png' })
-      await saveQrRecord({
-        contentType,
-        contentRaw: payload,
-        options,
-        fileData: dataUrl,
-        fileType: 'png',
-        width: exportSize,
-        height: exportSize,
-      })
+      await persistRecord(exportFormat)
       useUi.getState().toast({ title: t('tools.qrcode.export.cloud_save_success'), tone: 'success' })
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.export.cloud_save_error'), tone: 'danger' })
@@ -125,7 +139,7 @@ export function QrExportControls() {
           {(['png', 'jpeg', 'svg', 'webp'] as const).map((fmt) => (
             <Button
               key={fmt}
-              variant="secondary"
+              variant={fmt === exportFormat ? 'primary' : 'secondary'}
               size="sm"
               disabled={!hasContent || downloading}
               onClick={() => handleDownload(fmt)}
