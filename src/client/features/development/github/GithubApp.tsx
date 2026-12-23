@@ -108,7 +108,7 @@ export function GithubApp() {
         onClose={() => setMirrorsOpen(false)}
         mirrors={normalizedMirrors}
         currentMirrorId={currentMirror?.id ?? ''}
-        onSave={(next) => void saveMirrors(next)}
+        onSave={(next) => saveMirrors(next)}
         onCurrentChange={changeMirror}
         onProbe={probeMirrors}
       />

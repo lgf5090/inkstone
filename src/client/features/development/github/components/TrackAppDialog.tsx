@@ -54,7 +54,9 @@ export function TrackAppDialog({
     pendingRef.current = true
     setPending(true)
     try {
-      await onSubmit({ platform, assetPattern: pattern, installedTag })
+      const saved = await onSubmit({ platform, assetPattern: pattern, installedTag })
+      if (saved === false) return
+      onClose()
     } finally {
       pendingRef.current = false
       setPending(false)

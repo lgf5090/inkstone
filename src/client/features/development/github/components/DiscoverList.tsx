@@ -105,7 +105,7 @@ export function DiscoverList({
         <span className="min-w-0 max-w-full truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {query ? t('development.github.store.search_results', { query }) : chartLabel(result)}
         </span>
-        {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
+        {result && <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-quaternary)]" aria-live="polite">{t('development.github.store.results', { count: formatNumber(result.total) })}</span>}
         {result?.incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.store.search_incomplete')}</span>}
         {loading && result && <Spinner size={12} className="text-[var(--text-quaternary)]" />}
         {result && (

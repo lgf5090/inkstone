@@ -264,12 +264,12 @@ export function RepoList({
               />
               <LanguageMenu value={prefs.language} onChange={(language) => onUpdatePrefs({ language }, draft)} />
             </div>
-            <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
+            <span className="ml-auto shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]" aria-live="polite">{t('development.github.repos.result_count', { count: formatNumber(totalCount) })}</span>
             {incomplete && <span role="status" className="text-[length:var(--text-11)] text-[var(--warning)]">{t('development.github.repos.search_incomplete')}</span>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 px-2 pb-2 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-            <span>{t('development.github.repos.repo_count', { count: totalCount })}</span>
+            <span aria-live="polite">{t('development.github.repos.repo_count', { count: totalCount })}</span>
             {savedTruncated && <>
               <span className="text-[var(--warning)]">{t('development.github.repos.partial_saved', { shown: totalCount, total: savedTotal })}</span>
               <Button variant="ghost" size="sm" onClick={onLoadAllSaved}><RefreshCw size={11} />{t('development.github.repos.load_all')}</Button>
