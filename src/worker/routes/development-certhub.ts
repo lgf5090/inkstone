@@ -47,6 +47,7 @@ import {
   keyReferencedElsewhere,
   listAccountsForUser,
   listAdminOrders,
+  listApiLogs,
   listDomains,
   listEvents,
   listOrders,
@@ -712,6 +713,15 @@ developmentCerthubRoutes.put('/settings', async (c) => {
 
 developmentCerthubRoutes.get('/tokens', async (c) => {
   return c.json({ ok: true, data: { items: await listTokens(c.env.DB, userIdOf(c)) } })
+})
+
+developmentCerthubRoutes.get('/api-logs', async (c) => {
+  const userId = userIdOf(c)
+  const tokenId = c.req.query('tokenId')?.trim() ?? ''
+  const limitRaw = Number(c.req.query('limit') ?? 50)
+  const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50
+  const items = await listApiLogs(c.env.DB, userId, { tokenId: tokenId || undefined, limit })
+  return c.json({ ok: true, data: { items } })
 })
 
 developmentCerthubRoutes.post('/tokens', async (c) => {

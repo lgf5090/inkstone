@@ -20,6 +20,7 @@ import {
   decodeCursor,
   findOrder,
   findTokenByHash,
+  insertApiLog,
   listDomains,
   listOrders,
   orderWithDomains,
@@ -34,6 +35,53 @@ import { readCerthubText } from '../development/certhub/storage'
 import { assertCerthubTestOverridesAllowed } from '../development/certhub/environment-guard'
 
 export const developmentCerthubOpenRoutes = new Hono<AppBindings>()
+
+developmentCerthubOpenRoutes.use('/v1/*', async (c, next) => {
+  const startedAt = Date.now()
+  let failureStatus = 0
+  let failureCode: string | null = null
+  try {
+    await next()
+  } catch (reason) {
+    if (reason instanceof ApiError) {
+      failureStatus = reason.status
+      failureCode = reason.code
+    } else {
+      failureStatus = 500
+      failureCode = 'internal_error'
+    }
+    throw reason
+  } finally {
+    const userId = c.get('certhubApiUserId')
+    const tokenId = c.get('certhubApiTokenId')
+    if (userId && tokenId) {
+      const status = failureStatus || c.res.status
+      let errorCode = failureCode
+      if (!errorCode && status >= 400) {
+        try {
+          const payload = await c.res.clone().json() as { error?: { code?: string } }
+          errorCode = payload.error?.code ?? 'unknown'
+        } catch (reason) {
+          console.warn('[certhub] api log error code parse failed:', reason instanceof Error ? reason.name : 'unknown')
+        }
+      }
+      const pathname = new URL(c.req.url).pathname
+      const suffix = pathname.indexOf('/v1/')
+      const path = suffix >= 0 ? pathname.slice(suffix) : pathname
+      await insertApiLog(c.env.DB, {
+        userId,
+        tokenId,
+        method: c.req.method,
+        path,
+        status,
+        durationMs: Date.now() - startedAt,
+        errorCode,
+      }).catch((reason) => {
+        console.warn('[certhub] api log write failed:', reason instanceof Error ? reason.name : 'unknown')
+      })
+    }
+  }
+})
 
 interface ApiAuth {
   userId: string
@@ -63,6 +111,8 @@ async function authenticate(c: Context<AppBindings>): Promise<ApiAuth> {
   const allowed = await tryReserveUsage(c.env.DB, row.user_id, 'api_calls', today, CERTHUB_LIMITS.apiRequestsPerDay)
   if (!allowed) throw new ApiError(429, 'too_many_attempts', 'The daily API request budget is exhausted')
   await touchToken(c.env.DB, row.user_id, row.id, row.last_used_at)
+  c.set('certhubApiUserId', row.user_id)
+  c.set('certhubApiTokenId', row.id)
   return { userId: row.user_id, tokenId: row.id, scopes: new Set(row.scopes.split(',')), lastUsedAt: row.last_used_at }
 }
 

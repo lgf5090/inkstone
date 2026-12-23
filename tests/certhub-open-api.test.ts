@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
 import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../src/worker/development/certhub/schema'
 import { developmentCerthubOpenRoutes } from '../src/worker/routes/development-certhub-open'
-import { insertToken } from '../src/worker/development/certhub/store'
+import { insertToken, listApiLogs } from '../src/worker/development/certhub/store'
 import { requireClientHeader } from '../src/worker/middleware/auth'
 import { sha256Hex } from '../src/worker/lib/encoding'
 import { readResponseTextLimited } from '../src/worker/lib/response-body'
@@ -73,6 +73,27 @@ describe('open API hardening', () => {
       lastStatus = response.status
     }
     expect(lastStatus).toBe(429)
+  })
+
+  it('records open API call logs with status, duration and error code', async () => {
+    const failed = await app.request('/api/development/certhub/v1/orders/order-1/revoke', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: '{"reason":',
+    }, env)
+    expect(failed.status).toBe(400)
+    const listed = await app.request('/api/development/certhub/v1/orders?limit=5', {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    }, env)
+    expect(listed.status).toBe(200)
+    const logs = await listApiLogs(env.DB, USER)
+    expect(logs).toHaveLength(2)
+    const latest = logs[0]!
+    expect(latest).toMatchObject({ method: 'GET', path: '/v1/orders', status: 200, errorCode: null })
+    expect(latest.durationMs).toBeGreaterThanOrEqual(0)
+    const errorLog = logs[1]!
+    expect(errorLog).toMatchObject({ method: 'POST', path: '/v1/orders/order-1/revoke', status: 400, errorCode: 'bad_request' })
+    await expect(listApiLogs(env.DB, USER, { tokenId: 'other-token' })).resolves.toEqual([])
   })
 
   it('aborts oversized upstream bodies before reading them fully', async () => {

@@ -557,6 +557,25 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
+    version: 614,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS development_certhub_api_logs (
+        user_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        token_id TEXT NOT NULL,
+        method TEXT NOT NULL,
+        path TEXT NOT NULL,
+        status INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        error_code TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_certhub_api_logs_user_created
+         ON development_certhub_api_logs(user_id, created_at DESC, id DESC)`,
+    ],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

@@ -166,6 +166,20 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
      ON development_certhub_api_tokens(token_hash)`,
   `CREATE INDEX IF NOT EXISTS idx_certhub_tokens_user_created
      ON development_certhub_api_tokens(user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS development_certhub_api_logs (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    token_id TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    error_code TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_certhub_api_logs_user_created
+     ON development_certhub_api_logs(user_id, created_at DESC, id DESC)`,
 ]
 
 export const DEVELOPMENT_CERTHUB_ASYNC_SCHEMA_STATEMENTS: readonly string[] = [
@@ -285,6 +299,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_TABLES: readonly string[] = [
   'development_certhub_order_domains',
   'development_certhub_settings',
   'development_certhub_api_tokens',
+  'development_certhub_api_logs',
   'development_certhub_jobs',
   'development_certhub_events',
   'development_certhub_usage',
@@ -307,6 +322,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_INDEXES: readonly string[] = [
   'idx_certhub_domains_user_status',
   'idx_certhub_tokens_hash',
   'idx_certhub_tokens_user_created',
+  'idx_certhub_api_logs_user_created',
   'idx_certhub_jobs_claim',
   'idx_certhub_jobs_user_order',
   'idx_certhub_jobs_order_kind_active',
@@ -333,6 +349,9 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
     'key_purged_at', 'failure_code', 'failure_message', 'attempts', 'last_attempt_at', 'lock_owner',
     'locked_until', 'renew_from_order_id', 'idempotency_key', 'request_hash', 'deleted_at', 'version', 'created_at',
     'updated_at',
+  ],
+  development_certhub_api_logs: [
+    'user_id', 'id', 'token_id', 'method', 'path', 'status', 'duration_ms', 'error_code', 'created_at',
   ],
   development_certhub_order_domains: [
     'user_id', 'id', 'order_id', 'name', 'wildcard', 'is_primary', 'challenge_mode', 'status',

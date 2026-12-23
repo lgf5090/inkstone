@@ -208,6 +208,17 @@ export interface CerthubTokenView {
   createdAt: number
 }
 
+export interface CerthubApiLogView {
+  id: string
+  tokenId: string
+  method: string
+  path: string
+  status: number
+  durationMs: number
+  errorCode: string | null
+  createdAt: number
+}
+
 export interface CerthubQuotaView {
   maxActiveCerts: number
   activeCerts: number

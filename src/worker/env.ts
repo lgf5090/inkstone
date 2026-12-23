@@ -296,6 +296,8 @@ export interface Variables {
   memoPatScope?: 'read' | 'memos' | 'owner'
   /** Set only when the request authenticated with a project API token rather than a session. */
   projectTokenId?: string
+  certhubApiTokenId?: string
+  certhubApiUserId?: string
   projectAuditInput?: unknown
   projectAuditBefore?: Array<{
     entity: 'board' | 'card' | 'comment' | 'content' | 'view'
