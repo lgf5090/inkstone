@@ -1326,4 +1326,7 @@ export const ZH_CN_MUSIC = {
   'api.error.music_quota_exceeded': '音乐存储配额已用完',
   'api.error.music_upload_invalid': '该文件不是支持的音频格式',
   'api.error.music_lyrics_unavailable': '当前歌曲暂无歌词',
+  'api.error.music_recognition_disabled': '当前部署未启用听歌识曲',
+  'api.error.music_recognition_invalid': '音频指纹无效，请重新采集',
+  'api.error.music_recognition_unavailable': '听歌识曲服务暂时不可用，请稍后重试',
 }

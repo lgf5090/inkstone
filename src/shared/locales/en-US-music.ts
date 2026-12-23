@@ -1326,4 +1326,7 @@ export const EN_US_MUSIC = {
   'api.error.music_quota_exceeded': 'The music storage quota has been reached',
   'api.error.music_upload_invalid': 'The file is not a supported audio file',
   'api.error.music_lyrics_unavailable': 'No lyrics are available for this track',
+  'api.error.music_recognition_disabled': 'Music recognition is disabled on this deployment',
+  'api.error.music_recognition_invalid': 'The audio fingerprint is invalid. Please capture again',
+  'api.error.music_recognition_unavailable': 'Music recognition is temporarily unavailable. Try again later',
 }

@@ -20,6 +20,15 @@ import { MusicStore } from '../music/store'
 import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
 import { musicProviderFor } from '../music/providers/account'
+import {
+  MusicRecognizeError,
+  isValidRecognizeFingerprint,
+  matchRecognizedSources,
+  recognitionEnabled,
+  recognizeBucketSec,
+  requestNeteaseRecognition,
+  spendRecognitionBudget,
+} from '../music/recognize-afp'
 import { MUSIC_SOURCE_IDS, isMusicSourceId, musicSourceCapabilities, musicSourceEnabled, type MusicSourceId } from '../music/providers/capabilities'
 import { MusicProviderError, type MusicProvider } from '../music/providers/types'
 import { createMusicDiscoveryRoutes } from './music-discovery'
@@ -340,6 +349,50 @@ musicRoutes.get('/providers', async (c) => {
     }
   }))
   return c.json({ items })
+})
+
+const RECOGNIZE_BODY_MAX_BYTES = 256 * 1024
+
+musicRoutes.post('/recognize', async (c) => {
+  if (!recognitionEnabled(c.env)) {
+    throw new ApiError(403, 'music_recognition_disabled', 'Recognition is disabled on this deployment')
+  }
+  const userId = c.get('userId')
+  spendRecognitionBudget(userId)
+  const text = await c.req.text()
+  if (text.length > RECOGNIZE_BODY_MAX_BYTES) {
+    throw ApiError.tooLarge('The recognition payload is too large')
+  }
+  let body: Record<string, unknown>
+  try {
+    const value = JSON.parse(text) as unknown
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not object')
+    body = value as Record<string, unknown>
+  } catch {
+    throw new ApiError(400, 'music_recognition_invalid', 'The recognition request is invalid')
+  }
+  const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint.trim() : ''
+  const durationMs = typeof body.durationMs === 'number' ? body.durationMs : Number.NaN
+  const bucketSec = recognizeBucketSec(durationMs)
+  if (!isValidRecognizeFingerprint(fingerprint) || bucketSec === null) {
+    throw new ApiError(400, 'music_recognition_invalid', 'The audio fingerprint is invalid')
+  }
+  try {
+    const hit = await requestNeteaseRecognition(fingerprint, bucketSec)
+    if (!hit) return c.json({ matched: false, best: null, candidates: [], durationMs: 0 })
+    let candidates: Awaited<ReturnType<typeof matchRecognizedSources>> = []
+    try {
+      candidates = await matchRecognizedSources(c.env, userId, hit.meta, hit.directId)
+    } catch (error) {
+      if (!(error instanceof MusicRecognizeError) || error.code !== 'no_source') throw error
+    }
+    return c.json({ matched: true, best: hit.meta, candidates, durationMs: hit.durationMs })
+  } catch (error) {
+    if (error instanceof MusicRecognizeError && error.code === 'no_source') {
+      return c.json({ matched: false, best: null, candidates: [], durationMs: 0 })
+    }
+    throw new ApiError(502, 'music_recognition_unavailable', 'Music recognition is temporarily unavailable')
+  }
 })
 
 musicRoutes.route('/library', musicLibraryRoutes)
