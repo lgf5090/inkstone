@@ -8,7 +8,7 @@
 import type { AssistantModel, AssistantSettings } from '@shared/assistant'
 import { PROMPT_OPTIMIZER_LIMITS, PROMPT_OPTIMIZER_R2_PREFIX, type AssetRecord } from '@shared/tools/prompt-optimizer/types'
 import { fromBase64, toBase64 } from '../../lib/encoding'
-import { ApiError } from '../../lib/errors'
+import { ApiError, errorLogContext } from '../../lib/errors'
 import { extensionFor, hasExpectedImageSignature, readImageSize, safeAttachmentMime } from '../../lib/image'
 import { newId } from '../../lib/id'
 import { loadModelAndProvider, modelEndpoint } from '../../assistant/model-config'
@@ -168,7 +168,8 @@ export async function generateImageAsset(input: {
       ...(size ? { size } : {}),
     })
   } catch (error) {
-    throw new ApiError(502, 'internal', error instanceof Error ? error.message : 'The image model failed')
+    console.error('[inkstone] prompt-optimizer image generation failed', errorLogContext(error))
+    throw new ApiError(502, 'internal', 'The image model failed to generate an image')
   }
   const id = newId()
   const key = assetKey(input.userId, id, drawn.mime)

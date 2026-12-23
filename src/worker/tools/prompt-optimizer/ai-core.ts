@@ -20,7 +20,8 @@ export class PromptOptimizerAiError extends Error {
 export function failureOf(error: unknown): PromptOptimizerAiError {
   if (error instanceof OneShotError) return new PromptOptimizerAiError(error.kind, error.message)
   if (error instanceof PromptOptimizerAiError) return error
-  return new PromptOptimizerAiError('upstream', error instanceof Error ? error.message : 'The model call failed')
+  console.error('[inkstone] prompt-optimizer upstream failure', error instanceof Error ? error.name : 'unknown')
+  return new PromptOptimizerAiError('upstream', 'The model call failed')
 }
 
 export function failureStatus(kind: AiFailure): 400 | 409 | 429 | 502 | 503 {
