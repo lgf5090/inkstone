@@ -12,7 +12,7 @@ export const DENSITY_MIN: Record<IconDensity, number> = { small: 80, medium: 96,
 
 export const LIST_ROW = 52
 
-export const TABLE_ROW = 40
+export const TABLE_ROW = 44
 
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : t('development.icons.grid.error')
@@ -47,4 +47,14 @@ export function GridSkeleton({ view, cols, cardHeight }: { view: BrowseState['vi
       {Array.from({ length: Math.max(12, cols * 3) }).map((_, index) => <Skeleton key={index} className="rounded-[var(--r-md)]" style={{ height: cardHeight }} />)}
     </div>
   )
+}
+
+export function triggerDownload(url: string, filename?: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = url
+  if (filename) anchor.download = filename
+  anchor.rel = 'noopener'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
 }

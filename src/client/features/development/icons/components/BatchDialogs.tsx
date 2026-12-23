@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react'
+import type { IconCollection, IconTag } from '@shared/development/icons/types'
+import { t } from '../../../../lib/i18n'
+import { Button } from '../../../../components/primitives'
+import { Checkbox } from '../../../../components/form'
+import { SelectMenu } from '../../../../components/select-menu'
+import { Modal } from '../../../../components/overlay'
+
+export function BatchMoveDialog({ open, collections, busy, error, onClose, onSubmit }: {
+  open: boolean
+  collections: readonly IconCollection[]
+  busy: boolean
+  error: string
+  onClose: () => void
+  onSubmit: (collectionId: string | null) => void
+}) {
+  const [collectionId, setCollectionId] = useState('')
+  useEffect(() => { if (open) setCollectionId('') }, [open])
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.batch.move_title')} width={400}>
+      <div className="space-y-3">
+        <SelectMenu
+          label={t('development.icons.batch.move_title')}
+          value={collectionId}
+          onChange={setCollectionId}
+          options={[
+            { value: '', label: t('development.icons.batch.uncategorized') },
+            ...collections.map((collection) => ({ value: collection.id, label: collection.name })),
+          ]}
+        />
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={busy} onClick={() => onSubmit(collectionId || null)}>{t('development.icons.batch.confirm')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function BatchTagDialog({ open, tags, busy, error, onClose, onSubmit }: {
+  open: boolean
+  tags: readonly IconTag[]
+  busy: boolean
+  error: string
+  onClose: () => void
+  onSubmit: (tagIds: string[]) => void
+}) {
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  useEffect(() => { if (open) setSelected(new Set()) }, [open])
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.batch.tag_title')} width={420}>
+      <div className="space-y-3">
+        <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{t('development.icons.batch.tag_hint')}</p>
+        {tags.length ? (
+          <div className="max-h-56 space-y-1 overflow-y-auto">
+            {tags.map((tag) => (
+              <div key={tag.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1">
+                <Checkbox
+                  checked={selected.has(tag.id)}
+                  onChange={(checked) => setSelected((current) => {
+                    const next = new Set(current)
+                    if (checked) next.add(tag.id)
+                    else next.delete(tag.id)
+                    return next
+                  })}
+                  label={tag.name}
+                />
+                <span className="ml-auto h-3 w-3 rounded-full" style={{ backgroundColor: tag.color }} aria-hidden="true" />
+              </div>
+            ))}
+          </div>
+        ) : <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.icons.batch.empty_tags')}</p>}
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={busy || !selected.size} onClick={() => onSubmit([...selected])}>{t('development.icons.batch.confirm')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

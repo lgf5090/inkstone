@@ -64,7 +64,7 @@ export function CollectionStatsDialog({ collection, stats, busy, onClose, onFull
                 </div>
               )}
               {stats.total > 0 && (
-                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
+                <div role="progressbar" aria-label={t('development.icons.stats.imported')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((stats.imported / stats.total) * 100))} aria-valuetext={`${stats.imported} / ${stats.total}`} className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-hover)]">
                   <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.min(100, Math.round((stats.imported / stats.total) * 100))}%` }} />
                 </div>
               )}
@@ -101,11 +101,12 @@ export function FailuresDialog({ open, onClose, failures }: {
   )
 }
 
-export function IconExportDialog({ open, onClose, onDone, assetIds }: {
+export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelection }: {
   open: boolean
   onClose: () => void
   onDone: (exported: { downloadUrl: string }) => Promise<void>
   assetIds: string[]
+  usingSelection: boolean
 }) {
   const [format, setFormat] = useState<'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png'>('zip')
   const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
@@ -136,6 +137,7 @@ export function IconExportDialog({ open, onClose, onDone, assetIds }: {
   return (
     <Modal open={open} onClose={onClose} title={t('development.icons.export.title')} width={460}>
       <div className="space-y-3">
+        <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{usingSelection ? t('development.icons.export.scope_selected', { count: assetIds.length }) : t('development.icons.export.scope_default', { count: assetIds.length })}</p>
         <SelectMenu label={t('development.icons.export.format')} value={format} onChange={(value) => { setFormat(value as typeof format); setSizes(value === 'ico' ? [...ICON_ICO_PRESETS] : [...ICON_PNG_PRESETS]) }} options={[
           { value: 'zip', label: 'ZIP' },
           { value: 'svg', label: 'SVG' },
@@ -146,12 +148,12 @@ export function IconExportDialog({ open, onClose, onDone, assetIds }: {
         ]} />
         {format === 'png' && (
           <div className="flex flex-wrap gap-2">
-            {ICON_PNG_PRESETS.map((size) => <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>)}
+            {ICON_PNG_PRESETS.map((size) => <Checkbox key={size} checked={sizes.includes(size)} onChange={() => toggle(size)} label={t('development.icons.convert.size_option', { size })} />)}
           </div>
         )}
         {format === 'ico' && (
           <div className="flex flex-wrap gap-2">
-            {ICON_ICO_PRESETS.map((size) => <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>)}
+            {ICON_ICO_PRESETS.map((size) => <Checkbox key={size} checked={sizes.includes(size)} onChange={() => toggle(size)} label={t('development.icons.convert.size_option', { size })} />)}
           </div>
         )}
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
@@ -188,7 +190,7 @@ export function ConvertDialog({ open, onClose, onStart }: {
         {(kind === 'png' || kind === 'ico') && (
           <div className="flex flex-wrap gap-2">
             {(kind === 'png' ? ICON_PNG_PRESETS : ICON_ICO_PRESETS).map((size) => (
-              <label key={size} className="flex items-center gap-1 text-[length:var(--text-12)]"><Checkbox checked={sizes.includes(size)} onChange={() => toggle(size)} label="" />{size}</label>
+              <Checkbox key={size} checked={sizes.includes(size)} onChange={() => toggle(size)} label={t('development.icons.convert.size_option', { size })} />
             ))}
           </div>
         )}
@@ -197,9 +199,9 @@ export function ConvertDialog({ open, onClose, onStart }: {
           <>
             <div className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
               <span>{t('development.icons.convert.scale')}</span>
-              {[1, 2].map((scale) => <label key={scale} className="flex items-center gap-1"><Checkbox checked={scales.includes(scale)} onChange={() => toggleScale(scale)} label="" />{`${scale}x`}</label>)}
+              {[1, 2].map((scale) => <Checkbox key={scale} checked={scales.includes(scale)} onChange={() => toggleScale(scale)} label={`${scale}x`} />)}
             </div>
-            <label className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]"><Checkbox checked={scss} onChange={setScss} label="" />{t('development.icons.convert.scss')}</label>
+            <Checkbox checked={scss} onChange={setScss} label={t('development.icons.convert.scss')} />
           </>
         )}
         <div className="flex justify-end gap-2">

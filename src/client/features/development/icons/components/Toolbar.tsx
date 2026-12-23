@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import {
   ArrowUpDown,
+  BarChart3,
   Download,
+  FolderInput,
   Grid3x3,
   Images,
   List,
@@ -14,6 +16,7 @@ import {
   SlidersHorizontal,
   Star,
   Table2,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -65,6 +68,9 @@ export interface ToolbarProps {
   onBatchDelete: () => void
   onBatchFavorite: () => void
   onBatchPin: () => void
+  onBatchMove: () => void
+  onBatchTag: () => void
+  onStats: () => void
 }
 
 /**
@@ -95,6 +101,9 @@ export function Toolbar({
   onBatchDelete,
   onBatchFavorite,
   onBatchPin,
+  onBatchMove,
+  onBatchTag,
+  onStats,
 }: ToolbarProps) {
   const searchRef = useRef<HTMLInputElement>(null)
   const activeCount = activeFilterCount(state)
@@ -259,6 +268,9 @@ export function Toolbar({
         )}
 
         <div className="ml-auto flex items-center gap-1">
+          <Tooltip label={t('development.icons.toolbar.stats')}>
+            <IconButton label={t('development.icons.toolbar.stats')} size="sm" className="h-7 w-7" onClick={onStats}><BarChart3 size={13} /></IconButton>
+          </Tooltip>
           <Tooltip label={t('development.icons.toolbar.refresh')}>
             <IconButton label={t('development.icons.toolbar.refresh')} size="sm" className="h-7 w-7" onClick={onRefresh}>
               <RefreshCw size={13} className={cn(loading && 'animate-spin')} />
@@ -276,6 +288,8 @@ export function Toolbar({
               <Button size="sm" variant="ghost" onClick={onInvertSelection}>{t('development.icons.toolbar.invert_selection')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchFavorite}><Star size={12} />{t('development.icons.card.favorite')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchPin}><Pin size={12} />{t('development.icons.card.pin')}</Button>
+              <Button size="sm" variant="secondary" onClick={onBatchMove}><FolderInput size={12} />{t('development.icons.toolbar.move')}</Button>
+              <Button size="sm" variant="secondary" onClick={onBatchTag}><Tag size={12} />{t('development.icons.toolbar.tag')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchDelete}><Trash2 size={12} />{t('development.icons.common.delete')}</Button>
               <Button size="sm" variant="ghost" onClick={onClearSelection}>{t('development.icons.common.cancel')}</Button>
             </>

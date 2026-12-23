@@ -118,6 +118,29 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     }
   }
 
+  const copyImage = async (): Promise<void> => {
+    if (!detail) return
+    try {
+      const response = await fetch(detail.rawUrl)
+      if (!response.ok) throw new Error(t('development.icons.detail.download_failed'))
+      const blob = await response.blob()
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })])
+      } else {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.onerror = () => reject(new Error(t('development.icons.detail.download_failed')))
+          reader.readAsDataURL(blob)
+        })
+        await copyText(dataUrl)
+      }
+      notify({ title: t('development.icons.codegen.copied'), tone: 'success' })
+    } catch (error) {
+      notify({ title: error instanceof Error ? error.message : t('development.icons.grid.error'), tone: 'danger' })
+    }
+  }
+
   const copy = async (value: string): Promise<void> => {
     if (!value) return
     try {
@@ -143,10 +166,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
       {detail && (
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-            <div
-              className="flex items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4"
-              style={{ minHeight: 176, backgroundImage: 'radial-gradient(circle at 1px 1px, var(--border-subtle) 1px, transparent 0)', backgroundSize: '12px 12px' }}
-            >
+            <div className="flex min-h-44 items-center justify-center rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] bg-[radial-gradient(circle_at_1px_1px,var(--border-subtle)_1px,transparent_0)] p-4 [background-size:12px_12px]">
               {source && previewUrl ? (
                 <img src={previewUrl} alt="" width={size} height={previewHeight} className="max-h-40 max-w-full object-contain" style={{ aspectRatio: `${size} / ${previewHeight}` }} />
               ) : (
@@ -191,6 +211,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
               <span>{t('development.icons.detail.format')}: <b className="font-medium uppercase text-[var(--text-primary)]">{detail.format}</b></span>
               <span>{t('development.icons.detail.size')}: <b className="font-medium text-[var(--text-primary)]">{detail.width ?? '—'} × {detail.height ?? '—'}</b></span>
               <span>{t('development.icons.detail.bytes')}: <b className="font-medium text-[var(--text-primary)]">{formatBytes(detail.bytes)}</b></span>
+              <span>{t('development.icons.detail.viewbox')}: <b className="font-mono font-medium text-[var(--text-primary)]">{detail.viewBox || (source ? viewBox : '—')}</b></span>
               <span className="truncate" title={detail.sha256}>{t('development.icons.detail.hash')}: <b className="font-mono font-medium text-[var(--text-primary)]">{detail.sha256.slice(0, 10)}</b></span>
               <span>{t('development.icons.detail.used')}: <b className="font-medium text-[var(--text-primary)]">{detail.useCount}</b></span>
               <span>{t('development.icons.detail.colors')}: <b className="font-medium text-[var(--text-primary)]">{detail.colorMode}</b></span>
@@ -261,9 +282,9 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
           </div>
 
           <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-            <Button block variant="secondary" onClick={() => void copy(codegen || detail.rawUrl)}><Copy size={14} />{t('development.icons.detail.copy.svg')}</Button>
+            <Button block variant="secondary" onClick={() => { if (source) void copy(codegen); else void copyImage() }}><Copy size={14} />{source ? t('development.icons.detail.copy.svg') : t('development.icons.detail.copy.image')}</Button>
             <a href={detail.rawUrl} download={`${detail.name}.${detail.format}`} className={cn('inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--r-sm)] border border-[var(--border-default)] px-3 text-[length:var(--text-12)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]')}>
-              <Download size={14} />{t('development.icons.detail.download.svg')}
+              <Download size={14} />{source ? t('development.icons.detail.download.svg') : t('development.icons.detail.download.image')}
             </a>
           </div>
         </div>

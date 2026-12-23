@@ -14,6 +14,7 @@ import type {
   IconSettings,
   IconTag,
   IconUploadResult,
+  IconUsageStats,
 } from '@shared/development/icons/types'
 import { request } from '../../../lib/api'
 
@@ -65,6 +66,10 @@ export function batchAssets(action: string, ids: string[], extra: Record<string,
     method: 'POST',
     body: { action, ids, ...extra },
   }).then((response) => response.data)
+}
+
+export function fetchStats(days = 30): Promise<IconUsageStats> {
+  return readData(`/stats?days=${days}`)
 }
 
 export function recordUsage(id: string, action: 'copy' | 'download' | 'view'): Promise<void> {

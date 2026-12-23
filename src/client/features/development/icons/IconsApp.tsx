@@ -17,8 +17,10 @@ import { DetailDrawer } from './components/DetailDrawer'
 import { IconCard, IconRow, IconTableRow } from './components/IconCard'
 import { CollectionManager, IconImportDialog, JobStrip, SettingsDialog, TagManager, UploadDialog } from './icons-app-collections'
 import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog } from './icons-app-dialogs'
+import { BatchMoveDialog, BatchTagDialog } from './components/BatchDialogs'
+import { StatsDialog } from './components/StatsDialog'
 import { useIconsImports, useIconsJobActions } from './icons-app-hooks'
-import { CARD_CAPTION, DENSITY_MIN, EMPTY_BOOTSTRAP, GAP, GridSkeleton, LIST_ROW, TABLE_ROW, formatBytes, message } from './icons-app-support'
+import { triggerDownload, CARD_CAPTION, DENSITY_MIN, EMPTY_BOOTSTRAP, GAP, GridSkeleton, LIST_ROW, TABLE_ROW, formatBytes, message } from './icons-app-support'
 export function IconsApp() {
   const breakpoint = useBreakpoint()
   const toast = useUi((state) => state.toast)
@@ -58,6 +60,8 @@ export function IconsApp() {
   const importRun = useRef<string | null>(null)
   const browserResumeRef = useRef(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [statsOpen, setStatsOpen] = useState(false)
+  const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const requestId = useRef(0)
@@ -326,7 +330,7 @@ export function IconsApp() {
     }
   }, [markUsed, toast])
 
-  const openDetail = useCallback(async (item: IconAssetSummary) => {
+  const openDetail = useCallback(async (item: { id: string }) => {
     const sequence = ++detailRequest.current
     setDetailBusy(item.id)
     try {
@@ -516,6 +520,9 @@ export function IconsApp() {
           onBatchDelete={() => void batch('delete')}
           onBatchFavorite={() => void batch('favorite')}
           onBatchPin={() => void batch('pin')}
+          onBatchMove={() => setBatchDialog('move')}
+          onBatchTag={() => setBatchDialog('tag')}
+          onStats={() => setStatsOpen(true)}
         />
 
         {overQuota && usage && (
@@ -787,11 +794,15 @@ export function IconsApp() {
         onMissing={() => { if (statsCollection) void startImport(statsCollection.slug, 'missing') }}
       />
       <FailuresDialog open={failuresOpen} onClose={() => setFailuresOpen(false)} failures={importFailures} />
+      <StatsDialog open={statsOpen} onClose={() => setStatsOpen(false)} onOpenAsset={(id) => { setStatsOpen(false); void openDetail({ id }) }} />
+      <BatchMoveDialog open={batchDialog === 'move'} collections={bootstrap?.collections ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(collectionId) => { setBatchDialog(null); void batch('move', { collectionId }) }} />
+      <BatchTagDialog open={batchDialog === 'tag'} tags={bootstrap?.tags ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(tagIds) => { setBatchDialog(null); void batch('tag', { tagIds }) }} />
       <IconExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
-        onDone={async (exported) => { setExportOpen(false); toast({ title: t('development.icons.export.done'), tone: 'success' }); window.location.href = exported.downloadUrl }}
+        onDone={async (exported) => { setExportOpen(false); toast({ title: t('development.icons.export.done'), tone: 'success' }); triggerDownload(exported.downloadUrl) }}
         assetIds={selection.size ? [...selection] : items.slice(0, 20).map((item) => item.id)}
+        usingSelection={selection.size > 0}
       />
       <JobStrip jobs={jobs} onCancel={async (id) => { browserAbort.current?.abort(); await cancelJob(id); await refreshJobs() }} onRetry={async (id) => {
         try {

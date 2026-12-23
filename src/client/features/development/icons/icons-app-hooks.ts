@@ -274,7 +274,7 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
     }
   }, [runBrowser, toast])
 
-  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin') => {
+  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin' | 'move' | 'tag', extra: { collectionId?: string | null; tagIds?: string[] } = {}) => {
     const ids = [...selection]
     if (!ids.length) return
     if (action === 'delete' && !(await confirm({ title: t('development.icons.common.delete_title'), description: t('development.icons.common.delete_description'), tone: 'danger' }))) return
@@ -282,7 +282,7 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
       const failed = new Set<string>()
       for (let offset = 0; offset < ids.length; offset += ICON_MAX_BATCH_IDS) {
         const chunk = ids.slice(offset, offset + ICON_MAX_BATCH_IDS)
-        const result = await batchAssets(action, chunk)
+        const result = await batchAssets(action, chunk, extra)
         for (const entry of result.results) if (!entry.ok) failed.add(entry.id)
       }
       setSelection(failed)

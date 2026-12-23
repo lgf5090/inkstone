@@ -286,3 +286,8 @@ export interface IconUploadResult {
   asset: IconAssetDetail
   deduped: boolean
 }
+
+export interface IconUsageStats {
+  daily: { day: string; count: number }[]
+  top: { id: string; name: string; count: number }[]
+}
