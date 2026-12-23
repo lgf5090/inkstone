@@ -92,6 +92,8 @@ export const IconAssetPatchSchema = z.object({
   collectionId: Id.nullable().optional(),
   keywords: KeywordText.optional(),
   tagIds: z.array(Id).max(ICON_MAX_TAG_IDS).optional(),
+  license: z.string().trim().max(120).optional(),
+  sourceUrl: z.string().trim().max(2048).refine((value) => value === '' || /^https?:\/\//i.test(value), 'URL must use http or https').optional(),
 }).refine((value) => Object.keys(value).length > 0, 'At least one field is required')
 
 const IconBatchBase = {

@@ -184,6 +184,8 @@ export async function setAsset(db: D1Database, userId: string, id: string, patch
   }
   if (patch.collectionId !== undefined) set('collection_id', patch.collectionId)
   if (patch.keywords !== undefined) set('keywords', patch.keywords)
+  if (patch.license !== undefined) set('license', patch.license)
+  if (patch.sourceUrl !== undefined) set('source_url', patch.sourceUrl)
   const hasTags = Array.isArray(patch.tagIds)
   if (!fields.length && !hasTags) return
   await assertAssetOwned(db, userId, id)

@@ -37,6 +37,7 @@ export interface DetailDrawerProps {
   onTags: (item: IconAssetDetail, tagIds: string[]) => Promise<void>
   onOptimize: (item: IconAssetDetail, mode: 'safe' | 'aggressive') => Promise<IconOptimizeResult>
   onSaveStyled: (item: IconAssetDetail, svg: string) => Promise<void>
+  onMeta: (item: IconAssetDetail, patch: { license: string; sourceUrl: string }) => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
 }
 
@@ -45,7 +46,7 @@ export interface DetailDrawerProps {
  * code and download controls sit under it. Copy and download stay pinned to the bottom so a long
  * metadata list never pushes the primary verbs out of reach.
  */
-export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, onOptimize, onSaveStyled, notify }: DetailDrawerProps) {
+export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, onOptimize, onSaveStyled, onMeta, notify }: DetailDrawerProps) {
   const [size, setSize] = useState(64)
   const [stroke, setStroke] = useState(2)
   const [color, setColor] = useState('#111827')
@@ -56,6 +57,8 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [previewUrl, setPreviewUrl] = useState('')
   const [optimizeMode, setOptimizeMode] = useState<'safe' | 'aggressive'>('safe')
   const [optimizeResult, setOptimizeResult] = useState<{ before: number; after: number } | null>(null)
+  const [licenseDraft, setLicenseDraft] = useState('')
+  const [sourceDraft, setSourceDraft] = useState('')
 
   useEffect(() => {
     setSize(64)
@@ -65,6 +68,8 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     setCodegenTab('svg')
     setAddTagId('')
     setOptimizeResult(null)
+    setLicenseDraft(detail?.license ?? '')
+    setSourceDraft(detail?.sourceUrl ?? '')
   }, [detail?.id])
 
   const parts = useMemo(() => source ? extractSvgParts(source.svg) : null, [source])
@@ -96,6 +101,18 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     return () => URL.revokeObjectURL(url)
   }, [previewSvg])
 
+  const saveMeta = async (): Promise<void> => {
+    if (!detail) return
+    setBusy('meta')
+    try {
+      await onMeta(detail, { license: licenseDraft.trim(), sourceUrl: sourceDraft.trim() })
+      notify({ title: t('development.icons.detail.save_meta'), tone: 'success' })
+    } catch (cause) {
+      notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
+    } finally {
+      setBusy('')
+    }
+  }
   const runOptimize = async (): Promise<void> => {
     if (!detail || detail.format !== 'svg') return
     setBusy('optimize')
@@ -278,6 +295,15 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
                   width={220}
                 />
               )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.compliance')}</div>
+              <div className="grid gap-1.5">
+                <Input value={licenseDraft} onChange={(event) => setLicenseDraft(event.target.value)} aria-label={t('development.icons.detail.license')} placeholder={t('development.icons.detail.license')} className="w-full" />
+                <Input value={sourceDraft} onChange={(event) => setSourceDraft(event.target.value)} aria-label={t('development.icons.detail.source_url')} placeholder={t('development.icons.detail.source_url')} className="w-full font-mono" />
+                <Button size="sm" variant="secondary" disabled={busy === 'meta'} onClick={() => void saveMeta()}>{t('development.icons.detail.save_meta')}</Button>
+              </div>
             </div>
 
             {source && parts && (

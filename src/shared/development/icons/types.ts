@@ -29,7 +29,7 @@ export type IconImportStatus = 'pending' | 'running' | 'done' | 'failed' | 'canc
 
 export type IconImportItemStatus = 'pending' | 'done' | 'failed' | 'skipped'
 
-export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework'
+export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses'
 
 export type IconBatchAction = 'delete' | 'move' | 'tag' | 'favorite' | 'unfavorite' | 'pin' | 'unpin' | 'optimize'
 

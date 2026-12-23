@@ -573,7 +573,15 @@ developmentIconsRoutes.post('/exports', async (c) => {
   let contentType = 'application/octet-stream'
   const licenses = { generatedAt: new Date().toISOString(), assets: assets.map((asset) => ({ id: asset.id, name: asset.name, license: asset.license, sourceUrl: asset.sourceUrl })) }
 
-  if (body.format === 'framework') {
+  if (body.format === 'licenses') {
+    const escapeCsv = (value: string): string => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+    const rows = ['id,name,license,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.sourceUrl].map(escapeCsv).join(','))]
+    files['LICENSES.csv'] = new TextEncoder().encode(rows.join('\n'))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'framework') {
     const framework = body.framework ?? 'react'
     const entries: { id: string; name: string; viewBox: string; body: string; license: string; sourceUrl: string }[] = []
     for (const asset of assets) {

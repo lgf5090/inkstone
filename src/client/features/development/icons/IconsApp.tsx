@@ -397,6 +397,12 @@ export function IconsApp() {
     await refresh()
   }, [refresh])
 
+  const updateMeta = useCallback(async (item: IconAssetDetail, patch: { license: string; sourceUrl: string }) => {
+    const updated = await updateAsset(item.id, patch)
+    setDetail((current) => current?.id === item.id ? { ...current, ...updated } : current)
+    setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, license: updated.license, sourceUrl: updated.sourceUrl } : entry))
+  }, [])
+
   const { uploadFiles, startConvert, resumeBrowserJob, batch } = useIconsJobActions({
     browseCollections: browse.collections, refresh, refreshJobs, toast, selection, setSelection, items,
     setUploadOpen, setConvertOpen, setJobs, setConverting, setConvertProgress, browserAbort,
@@ -864,6 +870,7 @@ export function IconsApp() {
         onTags={updateTags}
         onOptimize={optimizeIcon}
         onSaveStyled={saveStyled}
+        onMeta={updateMeta}
         notify={toast}
       />
 
