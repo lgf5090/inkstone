@@ -14,6 +14,8 @@ export const CERTHUB_LIMITS = {
   eventsPageDefault: 20,
   eventsPageMax: 100,
   maxTokenNameLength: 60,
+  tokenDefaultTtlMs: 90 * 24 * 60 * 60 * 1000,
+  tokenExpiryOptionsDays: [30, 90, 180],
   maxProviderLabelLength: 60,
   maxSubjectFieldLength: 128,
   maxCertBytes: 64 * 1024,

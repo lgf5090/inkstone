@@ -3,21 +3,28 @@ import { useEffect, useState } from 'react'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { Button, SectionLabel } from '../../../components/primitives'
-import { Field, Input } from '../../../components/form'
+import { Checkbox, Field, Input } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { confirm } from '../../../components/overlay'
 import { CopyButton } from '../../../components/copy-button'
-import type { CerthubSettingsView, CerthubTokenView } from '../../../../shared/development/certhub/types'
+import { CERTHUB_LIMITS } from '../../../../shared/development/certhub/limits'
+import type { CerthubSettingsView, CerthubTokenScope, CerthubTokenView } from '../../../../shared/development/certhub/types'
 import { ALGORITHM_OPTIONS, CA_OPTIONS, api, toastError } from './certhub-app-support'
 import { TokenRow } from './CerthubApp'
 import { Panel, Toggle } from './CerthubShared'
+const TOKEN_SCOPES: CerthubTokenScope[] = ['read', 'issue', 'revoke', 'read-key']
+const DAY_MS = 24 * 60 * 60 * 1000
+
 export function SettingsPage({ compact }: { compact: boolean }) {
   const [settings, setSettings] = useState<CerthubSettingsView | null>(null)
   const [tokens, setTokens] = useState<CerthubTokenView[]>([])
   const [tokenName, setTokenName] = useState('')
+  const [tokenScopes, setTokenScopes] = useState<CerthubTokenScope[]>(['read', 'issue'])
+  const [tokenExpiry, setTokenExpiry] = useState<'never' | '30' | '90' | '180'>('90')
   const [revealed, setRevealed] = useState('')
   const [busy, setBusy] = useState(false)
+  const [creating, setCreating] = useState(false)
   const load = () => {
     api<{ settings: CerthubSettingsView }>('/settings').then((data) => setSettings(data.settings)).catch(toastError)
     api<{ items: CerthubTokenView[] }>('/tokens').then((data) => setTokens(data.items)).catch(toastError)
@@ -28,14 +35,22 @@ export function SettingsPage({ compact }: { compact: boolean }) {
     setBusy(true)
     try { await api('/settings', { method: 'PUT', body: settings }); load() } catch (reason) { toastError(reason) } finally { setBusy(false) }
   }
+  const toggleScope = (scope: CerthubTokenScope) => {
+    setTokenScopes((current) => current.includes(scope) ? current.filter((entry) => entry !== scope) : [...current, scope])
+  }
   const createToken = async () => {
-    if (!tokenName.trim()) return
+    if (!tokenName.trim() || tokenScopes.length === 0 || creating) return
+    setCreating(true)
     try {
-      const result = await api<{ token: string; item: CerthubTokenView }>('/tokens', { method: 'POST', body: { name: tokenName.trim() } })
+      const expiresAt = tokenExpiry === 'never' ? undefined : Date.now() + Number(tokenExpiry) * DAY_MS
+      const result = await api<{ token: string; item: CerthubTokenView }>('/tokens', {
+        method: 'POST',
+        body: { name: tokenName.trim(), scopes: tokenScopes, ...(expiresAt !== undefined ? { expiresAt } : {}) },
+      })
       setRevealed(result.token)
       setTokenName('')
       load()
-    } catch (reason) { toastError(reason) }
+    } catch (reason) { toastError(reason) } finally { setCreating(false) }
   }
   const revoke = async (id: string) => { if (await confirm({ title: t('development.certhub.settings.token_revoke'), tone: 'danger' })) { await api(`/tokens/${id}`, { method: 'DELETE' }).then(load).catch(toastError) } }
   const rotateToken = async (id: string) => {
@@ -65,7 +80,38 @@ export function SettingsPage({ compact }: { compact: boolean }) {
         )}
       </Panel>
       <Panel title={t('development.certhub.settings.tokens')}>
-        <div className="mb-2 flex gap-2"><Input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder={t('development.certhub.settings.token_name')} /><Button onClick={createToken}>{t('development.certhub.settings.token_create')}</Button></div>
+        <div className="mb-3 space-y-2">
+          <Field label={t('development.certhub.settings.token_name')}>
+            <Input value={tokenName} maxLength={CERTHUB_LIMITS.maxTokenNameLength} onChange={(event) => setTokenName(event.target.value)} placeholder={t('development.certhub.settings.token_name')} />
+          </Field>
+          <Field label={t('development.certhub.settings.token_scopes')}>
+            <div className="flex flex-wrap gap-2">
+              {TOKEN_SCOPES.map((scope) => (
+                <Checkbox
+                  key={scope}
+                  label={t(`development.certhub.scope.${scope.replace('-', '_')}` as never)}
+                  checked={tokenScopes.includes(scope)}
+                  onChange={() => toggleScope(scope)}
+                />
+              ))}
+            </div>
+          </Field>
+          <Field label={t('development.certhub.settings.token_expiry')}>
+            <SelectMenu
+              label={t('development.certhub.settings.token_expiry')}
+              value={tokenExpiry}
+              options={[
+                { value: 'never', label: t('development.certhub.settings.token_never_expires') },
+                ...CERTHUB_LIMITS.tokenExpiryOptionsDays.map((days) => ({
+                  value: String(days),
+                  label: t('development.certhub.settings.token_expiry_days', { days }),
+                })),
+              ]}
+              onChange={(value) => setTokenExpiry(value as 'never' | '30' | '90' | '180')}
+            />
+          </Field>
+          <Button onClick={createToken} loading={creating} disabled={!tokenName.trim() || tokenScopes.length === 0}>{t('development.certhub.settings.token_create')}</Button>
+        </div>
         {revealed ? <div className="mb-2 rounded-[var(--r-md)] bg-[var(--accent-soft)] p-2 text-[length:var(--text-11-5)] text-[var(--accent-on-soft)]"><div>{t('development.certhub.settings.token_reveal')}</div><code className="break-all">{revealed}</code><CopyButton text={revealed} label={t('common.copy')} /></div> : null}
         {tokens.length ? (
           <div className="space-y-2">

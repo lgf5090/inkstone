@@ -187,14 +187,20 @@ export const dnsProviderSchema = z
 export const tokenCreateSchema = z
   .object({
     name: z.string().trim().min(1).max(CERTHUB_LIMITS.maxTokenNameLength),
-    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).optional(),
+    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).refine((scopes) => new Set(scopes).size === scopes.length, {
+      message: 'duplicate_scope',
+    }).optional(),
     expiresAt: z.number().int().positive().optional(),
   })
   .strict()
 
 export const tokenPatchSchema = z
   .object({
-    confirm: z.string().trim().max(64).optional(),
+    name: z.string().trim().min(1).max(CERTHUB_LIMITS.maxTokenNameLength).optional(),
+    scopes: z.array(z.enum(CERTHUB_TOKEN_SCOPES)).min(1).refine((scopes) => new Set(scopes).size === scopes.length, {
+      message: 'duplicate_scope',
+    }).optional(),
+    expiresAt: z.union([z.number().int().positive(), z.null()]).optional(),
   })
   .strict()
 

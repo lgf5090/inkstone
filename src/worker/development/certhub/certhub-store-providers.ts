@@ -186,6 +186,56 @@ export async function revokeToken(db: D1Database, userId: string, tokenId: strin
     .bind(Date.now(), userId, tokenId).run()
 }
 
+export async function updateToken(
+  db: D1Database,
+  userId: string,
+  tokenId: string,
+  patch: { name?: string; scopes?: CerthubTokenScope[]; expiresAt?: number | null },
+): Promise<void> {
+  const assignments: string[] = []
+  const values: unknown[] = []
+  if (patch.name !== undefined) {
+    assignments.push('name = ?')
+    values.push(patch.name)
+  }
+  if (patch.scopes !== undefined) {
+    assignments.push('scopes = ?')
+    values.push(patch.scopes.join(','))
+  }
+  if (patch.expiresAt !== undefined) {
+    assignments.push('expires_at = ?')
+    values.push(patch.expiresAt)
+  }
+  if (assignments.length === 0) return
+  values.push(userId, tokenId)
+  await db.prepare(`UPDATE development_certhub_api_tokens SET ${assignments.join(', ')}
+    WHERE user_id = ? AND id = ?`).bind(...values).run()
+}
+
+export async function replaceTokenAtomic(
+  db: D1Database,
+  userId: string,
+  oldTokenId: string,
+  row: {
+    id: string
+    name: string
+    tokenHash: string
+    tokenPrefix: string
+    scopes: CerthubTokenScope[]
+    expiresAt: number | null
+  },
+): Promise<void> {
+  const now = Date.now()
+  await db.batch([
+    db.prepare(`INSERT INTO development_certhub_api_tokens (
+      user_id, id, name, token_hash, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at
+    ) VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,NULL,?8)`)
+      .bind(userId, row.id, row.name, row.tokenHash, row.tokenPrefix, row.scopes.join(','), row.expiresAt, now),
+    db.prepare(`UPDATE development_certhub_api_tokens SET revoked_at = ?1
+      WHERE user_id = ?2 AND id = ?3 AND revoked_at IS NULL`).bind(now, userId, oldTokenId),
+  ])
+}
+
 export async function touchToken(db: D1Database, userId: string, tokenId: string, lastUsedAt: number | null): Promise<void> {
   if (lastUsedAt && Date.now() - lastUsedAt < 60_000) return
   await db.prepare(`UPDATE development_certhub_api_tokens SET last_used_at = ?1 WHERE user_id = ?2 AND id = ?3`)

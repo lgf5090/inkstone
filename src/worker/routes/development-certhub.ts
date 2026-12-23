@@ -19,6 +19,7 @@ import {
   providerBindSchema,
   settingsSchema,
   tokenCreateSchema,
+  tokenPatchSchema,
 } from '@shared/development/certhub/validation'
 import type { CerthubAction, CerthubActor, CerthubConfigView } from '@shared/development/certhub/types'
 import { parseOrderSort } from '@shared/development/certhub/sorting'
@@ -54,9 +55,11 @@ import {
   providerReferenced,
   readConfig,
   readSettings,
+  replaceTokenAtomic,
   revokeToken,
   updateProvider,
   updateSettings,
+  updateToken,
   usageDay,
   usageMonth,
   type OrderCursor,
@@ -626,6 +629,9 @@ developmentCerthubRoutes.get('/tokens', async (c) => {
 developmentCerthubRoutes.post('/tokens', async (c) => {
   const userId = userIdOf(c)
   const body = await parseBody(c, tokenCreateSchema)
+  if (body.expiresAt !== undefined && body.expiresAt <= Date.now()) {
+    throw ApiError.badRequest('The token expiry must be in the future')
+  }
   const token = `crt_${newSlugToken()}`
   const id = newId()
   await insertToken(c.env.DB, {
@@ -652,22 +658,46 @@ function newSlugToken(): string {
   return out
 }
 
+developmentCerthubRoutes.patch('/tokens/:id', async (c) => {
+  const userId = userIdOf(c)
+  const tokenId = c.req.param('id')
+  const body = await parseBody(c, tokenPatchSchema)
+  const existing = (await listTokens(c.env.DB, userId)).find((entry) => entry.id === tokenId)
+  if (!existing) throw ApiError.notFound('The API token was not found')
+  if (existing.revokedAt !== null) throw ApiError.conflict('A revoked API token cannot be edited')
+  if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt <= Date.now()) {
+    throw ApiError.badRequest('The token expiry must be in the future')
+  }
+  if (body.name === undefined && body.scopes === undefined && body.expiresAt === undefined) {
+    throw ApiError.badRequest('No token fields were provided')
+  }
+  await updateToken(c.env.DB, userId, tokenId, body)
+  await appendEvent(c.env.DB, {
+    userId, actor: actionActor(c), kind: 'token.updated', level: 'warn', messageCode: 'token.updated', detail: { id: tokenId },
+  })
+  return c.json({ ok: true, data: { item: (await listTokens(c.env.DB, userId)).find((entry) => entry.id === tokenId) } })
+})
+
 developmentCerthubRoutes.post('/tokens/:id/rotate', async (c) => {
   const userId = userIdOf(c)
   const tokenId = c.req.param('id')
   const existing = (await listTokens(c.env.DB, userId)).find((entry) => entry.id === tokenId)
   if (!existing) throw ApiError.notFound('The API token was not found')
-  await revokeToken(c.env.DB, userId, tokenId)
+  const at = Date.now()
+  if (existing.revokedAt !== null) throw ApiError.conflict('A revoked API token cannot be rotated')
+  if (existing.expiresAt !== null && existing.expiresAt <= at) {
+    throw ApiError.conflict('An expired API token cannot be rotated')
+  }
   const token = `crt_${newSlugToken()}`
   const id = newId()
-  await insertToken(c.env.DB, {
-    userId,
+  const expiresAt = existing.expiresAt ?? at + CERTHUB_LIMITS.tokenDefaultTtlMs
+  await replaceTokenAtomic(c.env.DB, userId, tokenId, {
     id,
     name: existing.name,
     tokenHash: await sha256Hex(token),
     tokenPrefix: token.slice(0, 10),
     scopes: existing.scopes,
-    expiresAt: existing.expiresAt,
+    expiresAt,
   })
   await appendEvent(c.env.DB, {
     userId, actor: actionActor(c), kind: 'token.rotated', level: 'warn', messageCode: 'token.rotated', detail: { id },
