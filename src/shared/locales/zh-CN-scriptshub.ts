@@ -18,6 +18,7 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.trash.purge_body": "片段、文件、版本历史、发布和附件将被永久删除。",
   "scriptshub.trash.editor_banner": "这个片段在回收站中，恢复后才能编辑或发布。",
   "scriptshub.sidebar.stats": "统计",
+  "scriptshub.sidebar.publications": "分发管理",
   "scriptshub.sidebar.folders": "文件夹",
   "scriptshub.sidebar.tags": "标签",
   "scriptshub.sidebar.new_folder": "新建文件夹",
@@ -279,6 +280,13 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.publish.shortlink": "生成短链",
   "scriptshub.publish.shortlink_hint": "复用短链管理器的地址，一个列表里集中看到这个账号分享的全部链接。",
   "scriptshub.publish.shortlink_token": "需要令牌的脚本不能用短链：令牌必须随地址一起传递。",
+
+  "scriptshub.publications.title": "分发管理",
+  "scriptshub.publications.subtitle": "查看和管理账号内全部脚本分发",
+  "scriptshub.publications.empty": "还没有任何分发",
+  "scriptshub.publications.empty_hint": "在片段里发布文件后，会集中显示在这里。",
+  "scriptshub.publications.no_file": "未找到文件",
+  "scriptshub.publications.stats": "下载 {downloads} 次 · 独立访客 {visitors}",
 
   "scriptshub.revisions.title": "版本历史",
   "scriptshub.revisions.open": "版本历史（{count}）",

@@ -18,6 +18,7 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.trash.purge_body": "The snippet, its files, history, publications and attachments will be removed permanently.",
   "scriptshub.trash.editor_banner": "This snippet is in the trash. Restore it before editing or publishing.",
   "scriptshub.sidebar.stats": "Statistics",
+  "scriptshub.sidebar.publications": "Publications",
   "scriptshub.sidebar.folders": "Folders",
   "scriptshub.sidebar.tags": "Tags",
   "scriptshub.sidebar.new_folder": "New folder",
@@ -279,6 +280,13 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.publish.shortlink": "Create a short link",
   "scriptshub.publish.shortlink_hint": "Uses the Link Manager's own short addresses, so one link list holds every address this account shares.",
   "scriptshub.publish.shortlink_token": "A token-gated script cannot use a short link: the token would have to travel in the address.",
+
+  "scriptshub.publications.title": "Publications",
+  "scriptshub.publications.subtitle": "Review and manage every script distribution in this account",
+  "scriptshub.publications.empty": "No distributions yet",
+  "scriptshub.publications.empty_hint": "Publish a file from a snippet and it will appear here.",
+  "scriptshub.publications.no_file": "Missing file",
+  "scriptshub.publications.stats": "{downloads} downloads · {visitors} unique visitors",
 
   "scriptshub.revisions.title": "Version history",
   "scriptshub.revisions.open": "Version history ({count})",

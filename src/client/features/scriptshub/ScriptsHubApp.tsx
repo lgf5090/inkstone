@@ -20,6 +20,7 @@ import { SnippetsSidebar } from './sidebar'
 import { SnippetList } from './snippet-list'
 import { SnippetEditor, EditorError, EditorLoading, EditorPlaceholder, clearStoredDraft, confirmScriptsHubDraftDiscard } from './snippet-editor'
 import { StatsPage } from './stats-page'
+import { PublicationsPage } from './publications-page'
 import { ImportDialog } from './import-dialog'
 import { scriptshubApi } from './api'
 import { useScriptsHub, folderPathOf } from './store'
@@ -59,6 +60,7 @@ export function ScriptsHubApp() {
   const exportAnchor = useRef<HTMLButtonElement>(null)
   const draftDirtyRef = useRef(false)
   const isStats = pathname === '/scripts/stats'
+  const isPublications = pathname === '/scripts/publications'
   const routeId = pathname.startsWith('/scripts/') ? pathname.slice('/scripts/'.length) : null
   const setDraftDirty = useCallback((dirty: boolean) => {
     draftDirtyRef.current = dirty
@@ -135,18 +137,18 @@ export function ScriptsHubApp() {
   }, [bootstrap])
 
   useEffect(() => {
-    if (isStats) return
+    if (isStats || isPublications) return
     if (!routeId) {
       if (useScriptsHub.getState().selectedId) void guardSelectRef.current(null)
       return
     }
     try {
       const id = decodeURIComponent(routeId)
-      if (id !== 'stats') void guardSelectRef.current(id)
+      if (id !== 'stats' && id !== 'publications') void guardSelectRef.current(id)
     } catch {
       navigateToAddress('/scripts')
     }
-  }, [isStats, navigateToAddress, routeId])
+  }, [isPublications, isStats, navigateToAddress, routeId])
 
   useEffect(() => {
     try {
@@ -226,6 +228,9 @@ export function ScriptsHubApp() {
 
   if (isStats) {
     return <StatsPage onBack={() => navigateToAddress(selectedId ? `/scripts/${encodeURIComponent(selectedId)}` : '/scripts')} />
+  }
+  if (isPublications) {
+    return <PublicationsPage onBack={() => navigateToAddress(selectedId ? `/scripts/${encodeURIComponent(selectedId)}` : '/scripts')} />
   }
 
   const editor = detail

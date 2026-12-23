@@ -6,7 +6,7 @@
  * folder by accident. Nothing here owns data; it reads the store and asks it to filter.
  */
 import { useMemo, useState } from 'react'
-import { BarChart3, FolderPlus, Plus } from 'lucide-react'
+import { BarChart3, FolderPlus, Plus, Radio } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 
@@ -263,6 +263,25 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
         >
           <BarChart3 size={14} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{t('scriptshub.sidebar.stats')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (onBeforeStats) {
+              void onBeforeStats().then((allowed) => {
+                if (!allowed) return
+                navigateToPath('/scripts/publications')
+                onNavigate?.()
+              })
+              return
+            }
+            navigateToPath('/scripts/publications')
+            onNavigate?.()
+          }}
+          className="flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2.5 text-left text-[length:var(--text-12-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:h-[30px]"
+        >
+          <Radio size={14} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{t('scriptshub.sidebar.publications')}</span>
         </button>
       </nav>
 
