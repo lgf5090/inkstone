@@ -10,6 +10,7 @@ import type { LocalSqliteStorageInfo, StudioDriver } from './drivers'
 import { cleanupLocalSqliteStorage, getLocalSqliteStorageInfo } from './drivers'
 import { sqlLiteral } from './export-utils'
 import { MaskRulesSection } from './MaskRulesSection'
+import { ConnectionVaultSection } from './ConnectionVaultSection'
 
 function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) return '—'
@@ -242,6 +243,7 @@ export function LocalMaintenancePanel({ driver, schema, ensureWritable, onSchema
       </div>
       {busy && busy !== 'integrity' && <Loader2 size={13} className="animate-spin text-[var(--text-tertiary)]" aria-hidden="true" />}
       <MaskRulesSection />
+      <ConnectionVaultSection />
       <LocalStorageSection />
     </section>
   )

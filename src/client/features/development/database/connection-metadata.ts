@@ -58,8 +58,7 @@ function readHealth(value: unknown): ConnectionHealth | null {
   return { ...point, history }
 }
 
-export function readConnectionMetadata(): ConnectionMetadataMap {
-  const parsed = readJsonPreference<unknown>(STORAGE_KEY, {})
+export function sanitizeConnectionMetadata(parsed: unknown): ConnectionMetadataMap {
   if (!isRecord(parsed)) return {}
   const next: ConnectionMetadataMap = Object.create(null) as ConnectionMetadataMap
   for (const [id, value] of Object.entries(parsed)) {
@@ -77,6 +76,10 @@ export function readConnectionMetadata(): ConnectionMetadataMap {
     }
   }
   return next
+}
+
+export function readConnectionMetadata(): ConnectionMetadataMap {
+  return sanitizeConnectionMetadata(readJsonPreference<unknown>(STORAGE_KEY, {}))
 }
 
 export function writeConnectionMetadata(metadata: ConnectionMetadataMap): void {
