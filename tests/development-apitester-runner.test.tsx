@@ -36,6 +36,7 @@ const { CollectionRunner } = await import('../src/client/features/development/ap
 const views: RenderedElement[] = []
 const FOLDER_ID = '01m99dahkt0sam38qx3kvew1f1'
 const NODE_ID = '01m99dahkt0sam38qx3kvew1n1'
+const ENV_ID = '01m99dahkt0sam38qx3kvew1e1'
 
 function requestNode(patch: Partial<CollectionNode> = {}): CollectionNode {
   return {
@@ -153,7 +154,7 @@ describe('the collection runner', () => {
     await clickRun()
 
     expect(relayMock.executeRequest).toHaveBeenCalledTimes(2)
-    expect(apiMock.appendHistory).toHaveBeenCalledTimes(2)
+    expect(apiMock.appendHistory).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain(t('development.apitester.runner_attempts', { count: 2 }))
   })
 
@@ -181,14 +182,51 @@ describe('the collection runner', () => {
     expect(document.body.textContent).toContain(t('development.apitester.runner_data_invalid_json'))
   })
 
-  it('records a history entry and the last status for every request it runs', async () => {
+  it('updates the last status once at the end without writing a history row per request', async () => {
     await mountAndRun(requestNode())
 
     expect(relayMock.executeRequest).toHaveBeenCalledTimes(1)
-    expect(apiMock.appendHistory).toHaveBeenCalledTimes(1)
+    expect(apiMock.appendHistory).not.toHaveBeenCalled()
     const stored = useApiTesterStore.getState().state.nodes.find((node) => node.id === NODE_ID)
     expect(stored?.lastStatus).toBe(201)
-    expect(useApiTesterStore.getState().state.history).toHaveLength(1)
+    expect(useApiTesterStore.getState().state.history).toHaveLength(0)
+  })
+
+  it('keeps environment writes from a script in memory for the next request and flushes them once', async () => {
+    const secondId = '01m99dahkt0sam38qx3kvew1n2'
+    const first = requestNode({ preScript: 'pm.environment.set("token", "t-123")' })
+    seed(first)
+    useApiTesterStore.setState((current) => ({
+      ...current,
+      state: {
+        ...current.state,
+        nodes: [
+          ...current.state.nodes,
+          requestNode({
+            id: secondId,
+            name: 'second probe',
+            order: 2,
+            tests: 'pm.test("saw token", () => pm.expect(pm.environment.get("token")).to.equal("t-123"))',
+          }),
+        ],
+        activeEnvId: ENV_ID,
+        environments: [{ id: ENV_ID, name: 'staging', variables: [{ id: 'v1', key: 'token', value: 'old', enabled: true }] }],
+      },
+    }))
+    const view = renderElement(
+      <CollectionRunner open folder={{ id: FOLDER_ID, type: 'folder', name: 'runner folder', parentId: null, order: 1, tags: [], updatedAt: 0 }} onClose={() => undefined} />,
+    )
+    views.push(view)
+    await act(async () => { await Promise.resolve() })
+    const run = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes(t('development.apitester.run_selected', { count: 2 })))
+    if (!run) throw new Error('no run button')
+    await act(async () => { run.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+
+    const env = useApiTesterStore.getState().state.environments[0]
+    expect(env?.variables.find((variable) => variable.key === 'token')?.value).toBe('t-123')
+    const secondVariables = relayMock.executeRequest.mock.calls[1]?.[1] as { variables: Array<{ key: string; value: string }> }
+    expect(secondVariables.variables).toContainEqual(expect.objectContaining({ key: 'token', value: 't-123' }))
   })
 
   it('refreshes an expired OAuth token before the request leaves', async () => {

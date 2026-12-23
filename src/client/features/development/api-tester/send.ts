@@ -353,6 +353,40 @@ export function cancelActiveRequest(tabId: string): void {
  * pipeline silently skipped the OAuth refresh, the history entry and `lastStatus`, so a run could fail
  * on an expired token and leave no trace of what it did.
  */
+/** Keys a script scope touched during one pipeline, folded so a later write wins over an earlier one. */
+export interface ScopeWriteSet {
+  values: Record<string, string>
+  set: Set<string>
+  unset: Set<string>
+}
+
+export function emptyScopeWrites(): ScopeWriteSet {
+  return { values: {}, set: new Set(), unset: new Set() }
+}
+
+export function recordScopeWrites(
+  target: ScopeWriteSet,
+  snapshot: Record<string, string>,
+  setKeys: readonly string[],
+  unsetKeys: readonly string[],
+): void {
+  for (const key of unsetKeys) {
+    target.unset.add(key)
+    target.set.delete(key)
+    delete target.values[key]
+  }
+  for (const key of setKeys) {
+    if (snapshot[key] === undefined) continue
+    target.values[key] = snapshot[key]!
+    target.unset.delete(key)
+    target.set.add(key)
+  }
+}
+
+export function scopeWriteChanges(writes: ScopeWriteSet): { values: Record<string, string>; setKeys: string[]; unsetKeys: string[] } {
+  return { values: { ...writes.values }, setKeys: [...writes.set], unsetKeys: [...writes.unset] }
+}
+
 export type NodePipelineOutcome =
   | { kind: 'preScriptError'; error: string; logs: ScriptLog[]; logsTruncated: boolean }
   | {
@@ -362,6 +396,11 @@ export type NodePipelineOutcome =
       tests: TestsResult | null
       environment: Record<string, string>
       variables: Variable[]
+      /** Environment writes the pipeline made or deferred, depending on `persist`. */
+      envWrites: ScopeWriteSet
+      globals: Record<string, string>
+      /** Global writes the pipeline made or deferred, depending on `persist`. */
+      globalWrites: ScopeWriteSet
       logs: ScriptLog[]
       logsTruncated: boolean
     }
@@ -378,12 +417,21 @@ export async function runNodePipeline(
     iteration?: number
     /** Total run iterations exposed as `pm.info.iterationCount`. */
     iterationCount?: number
+    /**
+     * When false, script writes to environments and globals are reported on the outcome instead of
+     * being stored per request; the collection runner batches them once at the end of a run.
+     */
+    persist?: boolean
     signal: AbortSignal
     settings: ToolsSettings
   },
 ): Promise<NodePipelineOutcome> {
+  const persist = input.persist !== false
   let environment = input.environment
   let variables = input.variables
+  let globals = globalRecord(store)
+  const envWrites = emptyScopeWrites()
+  const globalWrites = emptyScopeWrites()
   const nodes = store.getState().state.nodes
   const scripts = effectiveScripts(nodes, node)
   let request = { ...node.request!, auth: effectiveAuth(nodes, node) }
@@ -404,7 +452,7 @@ export async function runNodePipeline(
     }, undefined, {
       variables: variableRecord(variables),
       iterationData: input.iterationData,
-      globals: globalRecord(store),
+      globals,
       info: { eventName: 'prerequest', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id },
     }))
     if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
@@ -417,8 +465,13 @@ export async function runNodePipeline(
       ...(paramsEdited ? { params: pre.params!, url: urlFromParams(request.url, pre.params!) } : {}),
       ...(pre.body !== undefined && pre.body !== (request.body ?? '') ? { body: pre.body } : {}),
     }
-    applyEnvironmentChanges(store, pre)
-    applyGlobalChanges(store, pre)
+    if (persist) {
+      applyEnvironmentChanges(store, pre)
+      applyGlobalChanges(store, pre)
+    }
+    recordScopeWrites(envWrites, pre.env, pre.envSetKeys, pre.envUnsetKeys)
+    recordScopeWrites(globalWrites, pre.globals ?? {}, pre.globalSetKeys, pre.globalUnsetKeys)
+    globals = pre.globals ?? globals
     variables = [
       ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env) && !(variable.key in (pre.globals ?? {}))),
       ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
@@ -469,15 +522,20 @@ export async function runNodePipeline(
           durationMs: result.durationMs,
           sizeBytes: result.sizeBytes,
         },
-        { variables: variableRecord(variables), iterationData: input.iterationData, globals: globalRecord(store), info: { eventName: 'test', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id } },
+        { variables: variableRecord(variables), iterationData: input.iterationData, globals, info: { eventName: 'test', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id } },
       ),
     )
-    applyEnvironmentChanges(store, tests)
-    applyGlobalChanges(store, tests)
+    if (persist) {
+      applyEnvironmentChanges(store, tests)
+      applyGlobalChanges(store, tests)
+    }
+    recordScopeWrites(envWrites, tests.env, tests.envSetKeys, tests.envUnsetKeys)
+    recordScopeWrites(globalWrites, tests.globals ?? globals, tests.globalSetKeys, tests.globalUnsetKeys)
+    globals = tests.globals ?? globals
     environment = tests.env
   }
 
-  return { kind: 'done', request, result, tests, environment, variables, logs, logsTruncated }
+  return { kind: 'done', request, result, tests, environment, variables, envWrites, globals, globalWrites, logs, logsTruncated }
 }
 
 /** Appends the history entry the send produced, locally first and then on the server. */

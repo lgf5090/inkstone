@@ -10,7 +10,14 @@ import { variableRecord, type Variable } from '../lib/variables'
 import { variablesForNode } from '../lib/inheritance'
 import { downloadJson } from '../lib/download'
 import { beginRequest, endRequest } from '../lib/inflight'
-import { recordHistory, runNodePipeline } from '../send'
+import {
+  applyEnvironmentChanges,
+  applyGlobalChanges,
+  emptyScopeWrites,
+  recordScopeWrites,
+  runNodePipeline,
+  scopeWriteChanges,
+} from '../send'
 import { useApiTesterStore } from '../store'
 
 /** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */
@@ -221,74 +228,111 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
     abortRef.current = controller
     const patch = (id: string, patchRow: (row: Row) => Row) =>
       setRows((current) => current.map((row) => (row.nodeId === id ? patchRow(row) : row)))
+    // A run keeps script writes in memory and flushes them once at the end, so a 50-iteration run
+    // does not persist the workspace state, its history and the environment table on every request.
+    const envWrites = emptyScopeWrites()
+    const globalWrites = emptyScopeWrites()
+    const lastStatuses = new Map<string, number>()
     let completed = 0
-    for (let round = 0; round < rounds && !controller.signal.aborted; round += 1) {
-      // A data row becomes the variables of this iteration; an empty file means the environment alone.
-      const row = data.rows.length > 0 ? data.rows[round % data.rows.length]! : null
-      const dataVariables: Variable[] = row
-        ? Object.entries(row).map(([key, value]) => ({ key, value, enabled: true }))
-        : []
-      for (const node of targets) {
-        if (controller.signal.aborted) break
-        setCurrentIndex(requests.findIndex((request) => request.id === node.id))
-        patch(node.id, (current) => ({ ...current, state: 'running', attempts: current.attempts + 1 }))
-        try {
-          // The run reads the store on every step rather than the render-time snapshot: a workspace
-          // switch cancels the run through inflight, and settings changed mid-run have to be honoured.
-          const snapshot = useApiTesterStore.getState()
-          const baseVariables = variablesForNode(snapshot.state, node)
-          const variables = [...dataVariables, ...baseVariables]
-          const outcome = await runNodePipeline(useApiTesterStore, node, {
-            // Each lookup table keeps the same order: data row first, then folder/env/global. The
-            // environment record never holds data columns, so `pm.environment.get` and
-            // `pm.iterationData.get` answer from their own scope while `{{var}}` and
-            // `pm.variables.get` see the row win.
-            environment: variableRecord(baseVariables),
-            variables,
-            iterationData: row ?? undefined,
-            signal: controller.signal,
-            settings: snapshot.state.settings,
-          })
+    try {
+      for (let round = 0; round < rounds && !controller.signal.aborted; round += 1) {
+        // A data row becomes the variables of this iteration; an empty file means the environment alone.
+        const row = data.rows.length > 0 ? data.rows[round % data.rows.length]! : null
+        const dataVariables: Variable[] = row
+          ? Object.entries(row).map(([key, value]) => ({ key, value, enabled: true }))
+          : []
+        for (const node of targets) {
           if (controller.signal.aborted) break
-          if (outcome.kind === 'preScriptError') {
-            patch(node.id, (current) => ({ ...current, state: 'done', error: t('development.apitester.pre_script_error_short', { msg: outcome.error }) }))
-            setAttempts((current) => [...current, { nodeId: node.id, name: node.name, iteration: round + 1, status: 0, durationMs: 0, error: outcome.error }])
-            completed += 1
-            setProgress({ current: completed, total })
-            continue
+          setCurrentIndex(requests.findIndex((request) => request.id === node.id))
+          patch(node.id, (current) => ({ ...current, state: 'running', attempts: current.attempts + 1 }))
+          try {
+            // The run reads the store on every step rather than the render-time snapshot: a workspace
+            // switch cancels the run through inflight, and settings changed mid-run have to be honoured.
+            const snapshot = useApiTesterStore.getState()
+            const baseVariables = variablesForNode(snapshot.state, node)
+            const touchedKeys = new Set([...envWrites.set, ...envWrites.unset])
+            const overlayEntries = Object.entries(envWrites.values).map(([key, value]) => ({ key, value, enabled: true }))
+            const variables = [
+              ...dataVariables,
+              ...baseVariables.filter((variable) => !touchedKeys.has(variable.key)),
+              ...overlayEntries,
+            ]
+            const environment = variableRecord(baseVariables)
+            for (const key of envWrites.unset) delete environment[key]
+            Object.assign(environment, envWrites.values)
+            const outcome = await runNodePipeline(useApiTesterStore, node, {
+              // Each lookup table keeps the same order: data row first, then folder/env/global. The
+              // environment record never holds data columns, so `pm.environment.get` and
+              // `pm.iterationData.get` answer from their own scope while `{{var}}` and
+              // `pm.variables.get` see the row win.
+              environment,
+              variables,
+              iterationData: row ?? undefined,
+              iteration: round,
+              iterationCount: rounds,
+              persist: false,
+              signal: controller.signal,
+              settings: snapshot.state.settings,
+            })
+            if (controller.signal.aborted) break
+            if (outcome.kind === 'preScriptError') {
+              patch(node.id, (current) => ({ ...current, state: 'done', error: t('development.apitester.pre_script_error_short', { msg: outcome.error }) }))
+              setAttempts((current) => [...current, { nodeId: node.id, name: node.name, iteration: round + 1, status: 0, durationMs: 0, error: outcome.error }])
+              completed += 1
+              setProgress({ current: completed, total })
+              continue
+            }
+            lastStatuses.set(node.id, outcome.result.status)
+            recordScopeWrites(envWrites, outcome.environment, [...outcome.envWrites.set], [...outcome.envWrites.unset])
+            recordScopeWrites(globalWrites, outcome.globals, [...outcome.globalWrites.set], [...outcome.globalWrites.unset])
+            patch(node.id, (current) => ({
+              ...current,
+              state: 'done',
+              status: outcome.result.status,
+              durationMs: outcome.result.durationMs,
+              error: outcome.result.error,
+              tests: outcome.tests ?? undefined,
+            }))
+            setAttempts((current) => [...current, {
+              nodeId: node.id,
+              name: node.name,
+              iteration: round + 1,
+              status: outcome.result.status,
+              durationMs: outcome.result.durationMs,
+              error: outcome.result.error,
+              tests: outcome.tests ?? undefined,
+            }])
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            patch(node.id, (current) => ({ ...current, state: 'done', error: message }))
+            setAttempts((current) => [...current, { nodeId: node.id, name: node.name, iteration: round + 1, status: 0, durationMs: 0, error: message }])
           }
-          useApiTesterStore.getState().updateNode(node.id, { lastStatus: outcome.result.status })
-          recordHistory(node, outcome.request, outcome.result)
-          patch(node.id, (current) => ({
-            ...current,
-            state: 'done',
-            status: outcome.result.status,
-            durationMs: outcome.result.durationMs,
-            error: outcome.result.error,
-            tests: outcome.tests ?? undefined,
-          }))
-          setAttempts((current) => [...current, {
-            nodeId: node.id,
-            name: node.name,
-            iteration: round + 1,
-            status: outcome.result.status,
-            durationMs: outcome.result.durationMs,
-            error: outcome.result.error,
-            tests: outcome.tests ?? undefined,
-          }])
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          patch(node.id, (current) => ({ ...current, state: 'done', error: message }))
-          setAttempts((current) => [...current, { nodeId: node.id, name: node.name, iteration: round + 1, status: 0, durationMs: 0, error: message }])
+          completed += 1
+          setProgress({ current: completed, total })
+          if (gap > 0 && completed < total && !controller.signal.aborted) await wait(gap, controller.signal)
         }
-        completed += 1
-        setProgress({ current: completed, total })
-        if (gap > 0 && completed < total && !controller.signal.aborted) await wait(gap, controller.signal)
       }
+    } finally {
+      const store = useApiTesterStore
+      if (envWrites.set.size > 0 || envWrites.unset.size > 0) {
+        const changes = scopeWriteChanges(envWrites)
+        applyEnvironmentChanges(store, { env: changes.values, envSetKeys: changes.setKeys, envUnsetKeys: changes.unsetKeys })
+      }
+      if (globalWrites.set.size > 0 || globalWrites.unset.size > 0) {
+        const changes = scopeWriteChanges(globalWrites)
+        applyGlobalChanges(store, { globals: changes.values, globalSetKeys: changes.setKeys, globalUnsetKeys: changes.unsetKeys })
+      }
+      if (lastStatuses.size > 0) {
+        const now = Date.now()
+        store.getState().patchState((state) => ({
+          ...state,
+          nodes: state.nodes.map((entry) => (lastStatuses.has(entry.id) ? { ...entry, lastStatus: lastStatuses.get(entry.id), updatedAt: now } : entry)),
+        }))
+      }
+      endRequest(RUNNER_INFLIGHT_ID, controller)
+      setRunning(false)
+      setCurrentIndex(-1)
     }
-    endRequest(RUNNER_INFLIGHT_ID, controller)
-    setRunning(false)
-    setCurrentIndex(-1)
   }
 
   const done = rows.filter((row) => row.state === 'done')
