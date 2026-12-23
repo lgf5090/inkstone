@@ -236,6 +236,8 @@ export const EN_US_DEVELOPMENT_ICONS = {
   'development.icons.export.licenses': 'Compliance report (CSV/JSON)',
   'development.icons.export.css_mask': 'CSS mask icons',
   'development.icons.export.data_urls': 'Base64 / Data URL bundle',
+  'development.icons.export.android_vector': 'Android Vector Drawable',
+  'development.icons.export.xcode_image_set': 'Xcode Image Set',
   'development.icons.export.title': 'Export icons',
   'development.icons.export.format': 'Format',
   'development.icons.export.start': 'Create export',

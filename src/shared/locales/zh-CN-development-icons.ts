@@ -236,6 +236,8 @@ export const ZH_CN_DEVELOPMENT_ICONS = {
   'development.icons.export.licenses': '合规报告 (CSV/JSON)',
   'development.icons.export.css_mask': 'CSS Mask 图标',
   'development.icons.export.data_urls': 'Base64 / Data URL 清单',
+  'development.icons.export.android_vector': 'Android Vector Drawable',
+  'development.icons.export.xcode_image_set': 'Xcode Image Set',
   'development.icons.export.title': '导出图标',
   'development.icons.export.format': '格式',
   'development.icons.export.start': '创建导出',

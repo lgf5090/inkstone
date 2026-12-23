@@ -320,6 +320,11 @@ export async function finalizeBrowserJob(env: Env, userId: string, jobId: string
   return (await finishJobIfComplete(env.DB, userId, jobId, key)) ?? 'running'
 }
 
+export async function renderAssetPng(env: Env, asset: JobAssetRow, size: number): Promise<Uint8Array> {
+  const rendered = await pngAt(env, asset, size)
+  return rendered.png
+}
+
 export interface ExportArtifacts {
   files: ConvertedFile[]
   perAsset: Record<string, Record<string, string>>

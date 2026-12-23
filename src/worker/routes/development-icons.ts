@@ -83,7 +83,7 @@ import {
 } from '../development/icons/r2'
 import { extractSvgMarkup, optimizeSvgText, readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
 import { webpThumbnail } from '../development/icons/raster'
-import { buildExportArtifacts, finalizeBrowserJob } from '../development/icons/convert'
+import { buildExportArtifacts, finalizeBrowserJob, renderAssetPng } from '../development/icons/convert'
 import { enqueueIconJob, iconQueueAvailable } from '../development/icons/queue'
 import { uploadJobOutputs, uploadSpriteOutputs } from '../development/icons/icon-browser-uploads'
 import {
@@ -97,6 +97,7 @@ import {
 import { reconcileIconObjects } from '../development/icons/reconcile'
 import { importIconFromUrl, storeIconBytes } from '../development/icons/upload-ingest'
 import { buildFrameworkFiles } from '@shared/development/icons/framework-export'
+import { svgToAndroidVector, xcodeContentsJson } from '@shared/development/icons/platform-export'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -540,6 +541,61 @@ developmentIconsRoutes.post('/exports', async (c) => {
     const escapeCsv = (value: string): string => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
     const rows = ['id,name,license,sourceUrl', ...assets.map((asset) => [asset.id, asset.name, asset.license, asset.sourceUrl].map(escapeCsv).join(','))]
     files['LICENSES.csv'] = new TextEncoder().encode(rows.join('\n'))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'android_vector') {
+    const entries: { id: string; name: string; file: string }[] = []
+    const usedNames = new Set<string>()
+    for (const asset of assets) {
+      if (asset.format !== 'svg') continue
+      const object = await getIconObject(c.env, asset.r2Key)
+      if (!object) continue
+      let vector: string
+      try {
+        vector = svgToAndroidVector(await object.text())
+      } catch {
+        continue
+      }
+      const base = safeName(asset.name, asset.id)
+      let file = base
+      let counter = 2
+      while (usedNames.has(file)) file = `${base}-${counter++}`
+      usedNames.add(file)
+      files[`res/drawable/${file}.xml`] = new TextEncoder().encode(vector)
+      entries.push({ id: asset.id, name: asset.name, file: `res/drawable/${file}.xml` })
+    }
+    if (!entries.length) throw ApiError.badRequest('Android Vector export requires SVG icons')
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, entries }, null, 2))
+    files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
+    bytes = zipSync(files)
+    extension = 'zip'
+    contentType = 'application/zip'
+  } else if (body.format === 'xcode_image_set') {
+    const entries: { id: string; name: string; files: string[] }[] = []
+    const usedNames = new Set<string>()
+    for (const asset of assets) {
+      const sizes = [24, 48, 72]
+      const rendered = await Promise.all(sizes.map((size) => renderAssetPng(c.env, asset, size)))
+      const base = safeName(asset.name, asset.id)
+      let folder = base
+      let counter = 2
+      while (usedNames.has(folder)) folder = `${base}-${counter++}`
+      usedNames.add(folder)
+      const names = sizes.map((size) => `${folder}.imageset/icon-${size}.png`)
+      sizes.forEach((size, index) => {
+        files[`${folder}.imageset/icon-${size}.png`] = rendered[index]!
+      })
+      files[`${folder}.imageset/Contents.json`] = new TextEncoder().encode(xcodeContentsJson([
+        { filename: 'icon-24.png', scale: '1x' },
+        { filename: 'icon-48.png', scale: '2x' },
+        { filename: 'icon-72.png', scale: '3x' },
+      ]))
+      entries.push({ id: asset.id, name: asset.name, files: names })
+    }
+    if (!entries.length) throw ApiError.badRequest('Xcode Image Set export requires renderable icons')
+    files['manifest.json'] = new TextEncoder().encode(JSON.stringify({ generatedAt: new Date().toISOString(), format: body.format, entries }, null, 2))
     files['LICENSES.json'] = new TextEncoder().encode(JSON.stringify(licenses, null, 2))
     bytes = zipSync(files)
     extension = 'zip'
