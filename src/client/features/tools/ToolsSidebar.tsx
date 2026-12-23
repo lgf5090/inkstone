@@ -264,6 +264,7 @@ export function ToolsSidebar({
   const handleNetworkPanelSlotClick = (slotId: NetworkPanelNavView) => {
     openSubmodule('network_panel')
     setActiveNetworkPanelView(slotId)
+    navigateToAddress(toolsPathForSubmodule('network_panel'), `view=${slotId}`)
     onNavigate?.()
   }
 

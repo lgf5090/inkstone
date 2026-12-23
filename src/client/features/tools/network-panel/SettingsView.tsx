@@ -3,12 +3,16 @@
  * the next test's behaviour rather than a preference this tab shows and forgets. The two ceilings
  * reuse the dialog the speed screen opens; the reset puts every field back to the shipped default.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { NETWORK_PANEL_LIMITS } from '@shared/tools/network-panel/types'
+import {
+  DURATION_OPTIONS,
+  NETWORK_PANEL_LIMITS,
+  type TransferDirection,
+} from '@shared/tools/network-panel/types'
 import { formatBandwidth, formatBytes } from '@shared/tools/network-panel/engine'
 import { Button } from '../../../components/primitives'
-import { SettingRow, Slider, Switch } from '../../../components/form'
+import { Segmented, SettingRow, Slider, Switch } from '../../../components/form'
 import { confirm } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { useNetworkPanelStore } from './store'
@@ -19,8 +23,27 @@ export function SettingsView() {
   const updateSettings = useNetworkPanelStore((s) => s.updateSettings)
   const resetSettings = useNetworkPanelStore((s) => s.resetSettings)
   const saveError = useNetworkPanelStore((s) => s.saveError)
+  const saving = useNetworkPanelStore((s) => s.saving)
   const flushSettings = useNetworkPanelStore((s) => s.flushSettings)
+  const setThreads = useNetworkPanelStore((s) => s.setThreads)
   const [capKind, setCapKind] = useState<'data' | 'speed' | null>(null)
+
+  const directionOptions = useMemo(
+    () => [
+      { value: 'download' as TransferDirection, label: t('tools.network_panel.direction.download') },
+      { value: 'upload' as TransferDirection, label: t('tools.network_panel.direction.upload') },
+    ],
+    [],
+  )
+  const durationOptions = useMemo(
+    () => DURATION_OPTIONS.map((seconds) => ({
+      value: String(seconds),
+      label: seconds === 0
+        ? t('tools.network_panel.duration.unlimited')
+        : t('tools.network_panel.duration.seconds', { count: seconds }),
+    })),
+    [],
+  )
 
   const reset = async () => {
     const answer = await confirm({
@@ -46,7 +69,7 @@ export function SettingsView() {
       {saveError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-2.5 text-[length:var(--text-12)] text-[var(--danger)]">
           <span className="min-w-0">{t('tools.network_panel.settings.save_failed')}</span>
-          <Button size="sm" variant="secondary" onClick={() => { void flushSettings() }}>
+          <Button size="sm" variant="secondary" loading={saving} disabled={saving} onClick={() => { void flushSettings() }}>
             {t('common.retry')}
           </Button>
         </div>
@@ -63,7 +86,38 @@ export function SettingsView() {
               value={settings.threads}
               min={NETWORK_PANEL_LIMITS.minThreads}
               max={NETWORK_PANEL_LIMITS.maxThreads}
-              onChange={(value) => updateSettings({ threads: value })}
+              valueText={t('tools.network_panel.history.threads_value', { count: settings.threads })}
+              onChange={setThreads}
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          title={t('tools.network_panel.settings.direction')}
+          description={t('tools.network_panel.settings.direction_hint')}
+        >
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              label={t('tools.network_panel.settings.direction')}
+              size="sm"
+              value={settings.direction}
+              options={directionOptions}
+              onChange={(next) => updateSettings({ direction: next })}
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          title={t('tools.network_panel.settings.duration')}
+          description={t('tools.network_panel.settings.duration_hint')}
+        >
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              label={t('tools.network_panel.settings.duration')}
+              size="sm"
+              value={String(settings.durationSec)}
+              options={durationOptions}
+              onChange={(next) => updateSettings({ durationSec: Number(next) })}
             />
           </div>
         </SettingRow>

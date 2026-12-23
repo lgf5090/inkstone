@@ -132,6 +132,18 @@ export type CompareNavView = 'text' | 'files' | 'folders' | 'images' | 'projects
 
 export type NetworkPanelNavView = 'speed' | 'info' | 'history' | 'settings'
 
+const NETWORK_PANEL_NAV_VIEWS: readonly NetworkPanelNavView[] = ['speed', 'info', 'history', 'settings']
+
+/** The network panel view a query names, so `/tools/network_panel?view=history` opens it. */
+export function networkPanelViewFromSearch(search: string): NetworkPanelNavView | null {
+  const candidate = new URLSearchParams(search).get('view') as NetworkPanelNavView | null
+  return candidate && NETWORK_PANEL_NAV_VIEWS.includes(candidate) ? candidate : null
+}
+
+export function networkPanelPathForView(view: NetworkPanelNavView): string {
+  return `/tools/network_panel?view=${view}`
+}
+
 const ADDRESS_NAV_VIEWS: readonly AddressNavView[] = ['generator', 'favorites', 'history', 'batch', 'settings']
 
 /** The address generator view a query names, so `/tools/address?view=favorites` opens it. */

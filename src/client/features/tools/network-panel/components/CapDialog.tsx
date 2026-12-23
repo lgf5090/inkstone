@@ -3,12 +3,14 @@
  *
  * A data cap and a bandwidth cap are both "a number and a unit", and both leave blank for no ceiling.
  * The stored value is always a byte count or a byte rate; the unit is only what the reader typed.
+ * Bandwidth units are decimal (1 Mbps = 1,000,000 bit/s), matching the way carriers sell a link.
  */
 import { useEffect, useState } from 'react'
 import { Button } from '../../../../components/primitives'
 import { Modal } from '../../../../components/overlay'
 import { Field, Input, Segmented } from '../../../../components/form'
 import { formatBandwidth, formatBytes } from '@shared/tools/network-panel/engine'
+import { NETWORK_PANEL_LIMITS } from '@shared/tools/network-panel/types'
 import { t } from '../../../../lib/i18n'
 
 export type CapKind = 'data' | 'speed'
@@ -24,7 +26,30 @@ function dataUnitBytes(unit: DataUnit): number {
 }
 
 function speedUnitBytes(unit: SpeedUnit): number {
-  return (unit === 'Mbps' ? 1024 ** 2 : 1024 ** 3) / 8
+  return (unit === 'Mbps' ? 1000 ** 2 : 1000 ** 3) / 8
+}
+
+/** Picks the largest unit that still reads as at least one, and a short exact amount beside it. */
+function describeValue(value: number, kind: CapKind): { amount: string; dataUnit: DataUnit; speedUnit: SpeedUnit } {
+  if (!Number.isFinite(value) || value <= 0) {
+    return { amount: '', dataUnit: 'GB', speedUnit: 'Mbps' }
+  }
+  if (kind === 'data') {
+    let dataUnit: DataUnit = 'MB'
+    if (value >= dataUnitBytes('TB')) dataUnit = 'TB'
+    else if (value >= dataUnitBytes('GB')) dataUnit = 'GB'
+    return {
+      amount: String(Number((value / dataUnitBytes(dataUnit)).toFixed(3))),
+      dataUnit,
+      speedUnit: 'Mbps',
+    }
+  }
+  const speedUnit: SpeedUnit = value >= speedUnitBytes('Gbps') ? 'Gbps' : 'Mbps'
+  return {
+    amount: String(Number((value / speedUnitBytes(speedUnit)).toFixed(3))),
+    dataUnit: 'GB',
+    speedUnit,
+  }
 }
 
 export function CapDialog({
@@ -44,13 +69,16 @@ export function CapDialog({
   const [amount, setAmount] = useState('')
   const [dataUnit, setDataUnit] = useState<DataUnit>('GB')
   const [speedUnit, setSpeedUnit] = useState<SpeedUnit>('Mbps')
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!open) return
-    setAmount('')
-    setDataUnit('GB')
-    setSpeedUnit('Mbps')
-  }, [open, kind])
+    const described = describeValue(value, kind)
+    setAmount(described.amount)
+    setDataUnit(described.dataUnit)
+    setSpeedUnit(described.speedUnit)
+    setError('')
+  }, [open, kind, value])
 
   const isData = kind === 'data'
   const units = isData ? DATA_UNITS : SPEED_UNITS
@@ -59,14 +87,20 @@ export function CapDialog({
     : value > 0 ? formatBandwidth(value) : t('tools.network_panel.cap.unlimited')
 
   const apply = () => {
-    const numeric = Number(amount)
-    if (!amount.trim() || !Number.isFinite(numeric) || numeric <= 0) {
+    const trimmed = amount.trim()
+    if (!trimmed) {
       onApply(0)
       onClose()
       return
     }
+    const numeric = Number(trimmed)
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      setError(t('tools.network_panel.cap.invalid'))
+      return
+    }
     const bytes = Math.floor(numeric * (isData ? dataUnitBytes(dataUnit) : speedUnitBytes(speedUnit)))
-    onApply(Math.max(0, bytes))
+    const ceiling = isData ? NETWORK_PANEL_LIMITS.maxDataBytes : NETWORK_PANEL_LIMITS.maxSpeedBps
+    onApply(Math.min(ceiling, Math.max(0, bytes)))
     onClose()
   }
 
@@ -88,13 +122,17 @@ export function CapDialog({
         <Field
           label={t('tools.network_panel.cap.amount')}
           hint={isData ? t('tools.network_panel.cap.data_hint') : t('tools.network_panel.cap.speed_hint')}
+          error={error || undefined}
         >
           <Input
             type="number"
             min={1}
             step="any"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => {
+              setAmount(event.target.value)
+              if (error) setError('')
+            }}
             placeholder={t('tools.network_panel.cap.blank')}
             autoComplete="off"
           />

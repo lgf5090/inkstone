@@ -2,11 +2,11 @@
  * The speed screen.
  *
  * One measurement at a time, drawn as the three numbers the reference panel showed — bytes moved,
- * speed, bandwidth — plus the same controls around them: a node list, a thread slider, two ceilings,
- * the live chart and the full-screen clock. Nothing here invents its data: every number is read from
- * the response stream the worker generates.
+ * speed, bandwidth — plus the same controls around them: direction, duration, a node list, a thread
+ * slider, two ceilings, latency readings, the live chart and the full-screen clock. Nothing here
+ * invents its data: every number is read from the response stream the worker generates.
  */
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   CalendarClock,
   Copy,
@@ -23,8 +23,11 @@ import type { MessageKey } from '@shared/locales/en-US'
 import type { ChartConfiguration } from 'chart.js'
 import {
   DOWNLOAD_PATH,
+  DURATION_OPTIONS,
   NETWORK_PANEL_LIMITS,
+  UPLOAD_PATH,
   type StopReason,
+  type TransferDirection,
 } from '@shared/tools/network-panel/types'
 import {
   formatBandwidth,
@@ -33,8 +36,9 @@ import {
   formatSpeed,
   predictUsage,
 } from '@shared/tools/network-panel/engine'
+import { qualityLabel } from '@shared/tools/network-panel/metrics'
 import { Button, IconButton, SectionLabel } from '../../../components/primitives'
-import { Slider, Switch } from '../../../components/form'
+import { Segmented, Slider } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Tooltip } from '../../../components/overlay'
 import { ChartCanvas, withAlpha, type ChartColors } from '../../../components/chart-canvas'
@@ -45,6 +49,7 @@ import { useNetworkPanelStore } from './store'
 import type { SpeedEngineError } from './speed-engine'
 import { CapDialog } from './components/CapDialog'
 import { NodeManagerModal } from './components/NodeManagerModal'
+import { MetricCard } from './components/MetricCard'
 import { FullscreenScreen } from './FullscreenScreen'
 
 const ERROR_KEY: Record<SpeedEngineError, MessageKey> = {
@@ -57,14 +62,79 @@ const REASON_KEY: Record<StopReason, MessageKey> = {
   manual: 'tools.network_panel.reason.manual',
   data_cap: 'tools.network_panel.reason.data_cap',
   hidden: 'tools.network_panel.reason.hidden',
+  duration: 'tools.network_panel.reason.duration',
   failed: 'tools.network_panel.reason.failed',
 }
 
+function durationLabel(seconds: number): string {
+  return seconds === 0
+    ? t('tools.network_panel.duration.unlimited')
+    : t('tools.network_panel.duration.seconds', { count: seconds })
+}
+
+/** Saves a canvas as a PNG on an opaque white sheet so dark-theme charts stay readable in viewers. */
+function exportCanvasPng(canvas: HTMLCanvasElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const sheet = document.createElement('canvas')
+    sheet.width = canvas.width
+    sheet.height = canvas.height
+    const context = sheet.getContext('2d')
+    if (!context) {
+      reject(new Error('no 2d context'))
+      return
+    }
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, sheet.width, sheet.height)
+    context.drawImage(canvas, 0, 0)
+    const trigger = (href: string, temporary: boolean) => {
+      const link = document.createElement('a')
+      link.download = `network-panel-${Date.now()}.png`
+      link.href = href
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      if (temporary) window.setTimeout(() => URL.revokeObjectURL(href), 1000)
+      resolve()
+    }
+    try {
+      if (typeof sheet.toBlob === 'function') {
+        sheet.toBlob((blob) => {
+          if (blob) trigger(URL.createObjectURL(blob), true)
+          else reject(new Error('no blob'))
+        }, 'image/png')
+      } else {
+        trigger(sheet.toDataURL('image/png'), false)
+      }
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('export failed'))
+    }
+  })
+}
+
 export function SpeedTestView() {
-  const settings = useNetworkPanelStore((s) => s.settings)
   const nodes = useNetworkPanelStore((s) => s.nodes)
   const loaded = useNetworkPanelStore((s) => s.loaded)
-  const runtime = useNetworkPanelStore((s) => s.runtime)
+  const showChart = useNetworkPanelStore((s) => s.settings.showChart)
+  const nodeId = useNetworkPanelStore((s) => s.settings.nodeId)
+  const threads = useNetworkPanelStore((s) => s.settings.threads)
+  const maxDataBytes = useNetworkPanelStore((s) => s.settings.maxDataBytes)
+  const maxSpeedBps = useNetworkPanelStore((s) => s.settings.maxSpeedBps)
+  const durationSec = useNetworkPanelStore((s) => s.settings.durationSec)
+  const direction = useNetworkPanelStore((s) => s.settings.direction)
+  const running = useNetworkPanelStore((s) => s.runtime.running)
+  const bytesUsed = useNetworkPanelStore((s) => s.runtime.bytesUsed)
+  const speedBps = useNetworkPanelStore((s) => s.runtime.speedBps)
+  const elapsedMs = useNetworkPanelStore((s) => s.runtime.elapsedMs)
+  const series = useNetworkPanelStore((s) => s.runtime.series)
+  const stopReason = useNetworkPanelStore((s) => s.runtime.stopReason)
+  const error = useNetworkPanelStore((s) => s.runtime.error)
+  const activeLabel = useNetworkPanelStore((s) => s.runtime.activeLabel)
+  const activeUrl = useNetworkPanelStore((s) => s.runtime.activeUrl)
+  const latencyMs = useNetworkPanelStore((s) => s.runtime.latencyMs)
+  const jitterMs = useNetworkPanelStore((s) => s.runtime.jitterMs)
+  const loadedLatencyMs = useNetworkPanelStore((s) => s.runtime.loadedLatencyMs)
+  const failureRate = useNetworkPanelStore((s) => s.runtime.failureRate)
+  const score = useNetworkPanelStore((s) => s.runtime.qualityScore)
   const start = useNetworkPanelStore((s) => s.start)
   const stop = useNetworkPanelStore((s) => s.stop)
   const updateSettings = useNetworkPanelStore((s) => s.updateSettings)
@@ -79,11 +149,14 @@ export function SpeedTestView() {
   const chartSection = useRef<HTMLElement>(null)
 
   const builtinLabel = t('tools.network_panel.node.builtin')
-  const selected = settings.nodeId !== 'builtin'
-    ? nodes.find((node) => node.id === settings.nodeId) ?? null
+  const isUpload = direction === 'upload'
+  const selected = nodeId !== 'builtin'
+    ? nodes.find((node) => node.id === nodeId) ?? null
     : null
-  const nodeUrl = selected ? selected.url : DOWNLOAD_PATH
-  const nodeLabel = selected ? selected.label : builtinLabel
+  const chosenUrl = isUpload ? UPLOAD_PATH : selected ? selected.url : DOWNLOAD_PATH
+  const chosenLabel = isUpload ? builtinLabel : selected ? selected.label : builtinLabel
+  const nodeUrl = running && activeUrl ? activeUrl : chosenUrl
+  const nodeLabel = running && activeLabel ? activeLabel : chosenLabel
 
   const options = useMemo(
     () => [
@@ -91,6 +164,22 @@ export function SpeedTestView() {
       ...nodes.map((node) => ({ value: node.id, label: node.label })),
     ],
     [nodes, builtinLabel],
+  )
+
+  const directionOptions = useMemo(
+    () => [
+      { value: 'download' as TransferDirection, label: t('tools.network_panel.direction.download') },
+      { value: 'upload' as TransferDirection, label: t('tools.network_panel.direction.upload') },
+    ],
+    [],
+  )
+
+  const durationOptions = useMemo(
+    () => DURATION_OPTIONS.map((seconds) => ({
+      value: String(seconds),
+      label: durationLabel(seconds),
+    })),
+    [],
   )
 
   const copyUrl = async () => {
@@ -102,25 +191,30 @@ export function SpeedTestView() {
     }
   }
 
-  const exportChart = () => {
+  const exportChart = async () => {
     const canvas = chartSection.current?.querySelector('canvas')
     if (!canvas) {
       useUi.getState().toast({ title: t('tools.network_panel.chart.export_failed'), tone: 'danger' })
       return
     }
     try {
-      const link = document.createElement('a')
-      link.download = `network-panel-${Date.now()}.png`
-      link.href = canvas.toDataURL('image/png')
-      link.click()
+      await exportCanvasPng(canvas)
     } catch {
       useUi.getState().toast({ title: t('tools.network_panel.chart.export_failed'), tone: 'danger' })
     }
   }
 
+  const { lastSpeed, peakSpeed } = useMemo(() => {
+    let peak = 0
+    for (const point of series) {
+      if (point.v > peak) peak = point.v
+    }
+    return { lastSpeed: series.length > 0 ? series[series.length - 1]!.v : 0, peakSpeed: peak }
+  }, [series])
+
   const chartBuild = useMemo(() => {
-    const labels = runtime.series.map((point) => new Date(point.t * 1000).toLocaleTimeString())
-    const values = runtime.series.map((point) => point.v)
+    const labels = series.map((point) => new Date(point.t * 1000).toLocaleTimeString())
+    const values = series.map((point) => point.v)
     return (colors: ChartColors): ChartConfiguration<'line'> => ({
       type: 'line' as const,
       data: {
@@ -130,7 +224,7 @@ export function SpeedTestView() {
             label: t('tools.network_panel.chart.series'),
             data: values,
             borderColor: colors.palette[0],
-            backgroundColor: withAlpha(colors.palette[0] ?? '#888888', 0.14),
+            backgroundColor: withAlpha(colors.palette[0], 0.14),
             borderWidth: 1.5,
             pointRadius: 0,
             fill: true,
@@ -167,9 +261,9 @@ export function SpeedTestView() {
         },
       },
     })
-  }, [runtime.series])
+  }, [series])
 
-  const prediction = predictUsage(runtime.speedBps)
+  const prediction = predictUsage(speedBps)
   const predictionRows = [
     { label: t('tools.network_panel.predict.minute'), value: formatBytes(prediction.minute) },
     { label: t('tools.network_panel.predict.hour'), value: formatBytes(prediction.hour) },
@@ -177,11 +271,29 @@ export function SpeedTestView() {
     { label: t('tools.network_panel.predict.month'), value: formatBytes(prediction.month) },
   ]
 
-  const statusText = runtime.running
+  const statusText = running
     ? t('tools.network_panel.state.running')
-    : runtime.stopReason
-      ? t(REASON_KEY[runtime.stopReason])
+    : stopReason
+      ? t(REASON_KEY[stopReason])
       : t('tools.network_panel.state.idle')
+
+  const remainingMs = running && durationSec > 0 ? Math.max(0, durationSec * 1000 - elapsedMs) : null
+  const hasReading = running || stopReason !== null
+  const qualityText = score !== null
+    ? `${score} · ${t(`tools.network_panel.quality.${qualityLabel(score)}` as MessageKey)}`
+    : '—'
+  const secondaryMetrics = [
+    { label: t('tools.network_panel.metric.latency'), value: latencyMs !== null ? `${Math.round(latencyMs)} ms` : '—' },
+    { label: t('tools.network_panel.metric.jitter'), value: jitterMs !== null ? `${jitterMs} ms` : '—' },
+    { label: t('tools.network_panel.metric.loaded_latency'), value: loadedLatencyMs !== null ? `${Math.round(loadedLatencyMs)} ms` : '—' },
+    { label: t('tools.network_panel.metric.failure_rate'), value: hasReading ? `${(failureRate * 100).toFixed(1)}%` : '—' },
+    { label: t('tools.network_panel.metric.quality'), value: qualityText },
+  ]
+
+  const chartSummary = t('tools.network_panel.chart.label', {
+    last: formatSpeed(lastSpeed),
+    peak: formatSpeed(peakSpeed),
+  })
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-y-auto p-3 sm:p-4">
@@ -191,16 +303,18 @@ export function SpeedTestView() {
             {t('tools.network_panel.speed.title')}
           </h2>
           <p className="mt-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {t('tools.network_panel.speed.desc')}
+            {isUpload
+              ? t('tools.network_panel.speed.desc_upload')
+              : t('tools.network_panel.speed.desc')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Tooltip label={settings.showChart ? t('tools.network_panel.chart.hide') : t('tools.network_panel.chart.show')}>
+          <Tooltip label={showChart ? t('tools.network_panel.chart.hide') : t('tools.network_panel.chart.show')}>
             <IconButton
-              label={settings.showChart ? t('tools.network_panel.chart.hide') : t('tools.network_panel.chart.show')}
+              label={showChart ? t('tools.network_panel.chart.hide') : t('tools.network_panel.chart.show')}
               size="sm"
-              active={settings.showChart}
-              onClick={() => updateSettings({ showChart: !settings.showChart })}
+              active={showChart}
+              onClick={() => updateSettings({ showChart: !showChart })}
             >
               <LineChartIcon size={15} />
             </IconButton>
@@ -218,19 +332,48 @@ export function SpeedTestView() {
       </header>
 
       <section className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <SectionLabel>{t('tools.network_panel.direction.label')}</SectionLabel>
+            <Segmented
+              label={t('tools.network_panel.direction.label')}
+              value={direction}
+              options={directionOptions}
+              disabled={running}
+              onChange={(next) => updateSettings({ direction: next })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <SectionLabel>{t('tools.network_panel.duration.label')}</SectionLabel>
+            <Segmented
+              label={t('tools.network_panel.duration.label')}
+              value={String(durationSec)}
+              options={durationOptions}
+              disabled={running}
+              onChange={(next) => updateSettings({ durationSec: Number(next) })}
+            />
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <SectionLabel>{t('tools.network_panel.node.label')}</SectionLabel>
           <div className="flex min-w-0 items-center gap-1.5">
             <div className="min-w-0 flex-1">
               <SelectMenu
                 label={t('tools.network_panel.node.label')}
-                value={selected ? selected.id : 'builtin'}
+                value={isUpload ? 'builtin' : selected ? selected.id : 'builtin'}
                 options={options}
+                disabled={running || isUpload}
                 onChange={selectNode}
               />
             </div>
             <Tooltip label={t('tools.network_panel.node.copy')}>
-              <IconButton label={t('tools.network_panel.node.copy')} size="sm" onClick={() => { void copyUrl() }}>
+              <IconButton
+                label={t('tools.network_panel.node.copy')}
+                size="sm"
+                disabled={running}
+                onClick={() => { void copyUrl() }}
+              >
                 <Copy size={14} />
               </IconButton>
             </Tooltip>
@@ -247,53 +390,37 @@ export function SpeedTestView() {
           <p className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]" title={nodeUrl}>
             {nodeLabel} · {nodeUrl}
           </p>
+          {isUpload ? (
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('tools.network_panel.direction.upload_hint')}
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <SectionLabel>{t('tools.network_panel.threads')}</SectionLabel>
             <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
-              {settings.threads} / {NETWORK_PANEL_LIMITS.maxThreads}
+              {threads} / {NETWORK_PANEL_LIMITS.maxThreads}
             </span>
           </div>
           <Slider
             label={t('tools.network_panel.threads')}
-            value={settings.threads}
+            value={threads}
             min={NETWORK_PANEL_LIMITS.minThreads}
             max={NETWORK_PANEL_LIMITS.maxThreads}
+            showValue={false}
+            valueText={t('tools.network_panel.history.threads_value', { count: threads })}
             onChange={setThreads}
           />
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
-              {t('tools.network_panel.auto_start')}
-            </span>
-            <Switch
-              checked={settings.autoStart}
-              label={t('tools.network_panel.auto_start')}
-              onChange={(next) => updateSettings({ autoStart: next })}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
-              {t('tools.network_panel.background')}
-            </span>
-            <Switch
-              checked={settings.background}
-              label={t('tools.network_panel.background')}
-              onChange={(next) => updateSettings({ background: next })}
-            />
-          </div>
         </div>
       </section>
 
       <section className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <MetricCard
           label={t('tools.network_panel.metric.total')}
-          value={formatBytes(runtime.bytesUsed)}
-          cap={settings.maxDataBytes > 0 ? formatBytes(settings.maxDataBytes) : null}
+          value={formatBytes(bytesUsed)}
+          cap={maxDataBytes > 0 ? formatBytes(maxDataBytes) : null}
           action={
             <Tooltip label={t('tools.network_panel.cap.data_title')}>
               <IconButton
@@ -307,10 +434,10 @@ export function SpeedTestView() {
           }
         />
         <MetricCard
-          label={runtime.running
+          label={running
             ? t('tools.network_panel.metric.speed_live')
             : t('tools.network_panel.metric.speed_average')}
-          value={runtime.speedBps > 0 ? formatSpeed(runtime.speedBps) : '—'}
+          value={speedBps > 0 ? formatSpeed(speedBps) : '—'}
           accent
           action={
             <Tooltip label={t('tools.network_panel.predict.label')}>
@@ -328,9 +455,11 @@ export function SpeedTestView() {
           }
         />
         <MetricCard
-          label={t('tools.network_panel.metric.bandwidth')}
-          value={runtime.speedBps > 0 ? formatBandwidth(runtime.speedBps) : '—'}
-          cap={settings.maxSpeedBps > 0 ? formatBandwidth(settings.maxSpeedBps) : null}
+          label={running
+            ? t('tools.network_panel.metric.bandwidth_live')
+            : t('tools.network_panel.metric.bandwidth_average')}
+          value={speedBps > 0 ? formatBandwidth(speedBps) : '—'}
+          cap={maxSpeedBps > 0 ? formatBandwidth(maxSpeedBps) : null}
           action={
             <Tooltip label={t('tools.network_panel.cap.speed_title')}>
               <IconButton
@@ -344,6 +473,22 @@ export function SpeedTestView() {
           }
         />
       </section>
+
+      <dl
+        aria-label={t('tools.network_panel.metric.secondary_label')}
+        className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3 sm:grid-cols-5"
+      >
+        {secondaryMetrics.map((metric) => (
+          <div key={metric.label} className="min-w-0">
+            <dt className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]" title={metric.label}>
+              {metric.label}
+            </dt>
+            <dd className="truncate text-[length:var(--text-13)] font-medium tabular-nums text-[var(--text-primary)]" title={metric.value}>
+              {metric.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
 
       {predictionOpen && (
         <section
@@ -364,12 +509,15 @@ export function SpeedTestView() {
               </div>
             ))}
           </dl>
+          <p className="mt-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
+            {t('tools.network_panel.predict.hint')}
+          </p>
         </section>
       )}
 
-      {runtime.error && (
+      {error && (
         <div role="alert" className="flex items-start gap-2 rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-3 text-[length:var(--text-12)] text-[var(--danger)]">
-          <p className="min-w-0 flex-1">{t(ERROR_KEY[runtime.error])}</p>
+          <p className="min-w-0 flex-1">{t(ERROR_KEY[error])}</p>
           <Tooltip label={t('tools.network_panel.error.dismiss')} side="left">
             <IconButton label={t('tools.network_panel.error.dismiss')} size="xs" onClick={clearError}>
               <X size={12} />
@@ -380,33 +528,38 @@ export function SpeedTestView() {
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <p
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-1.5 text-[length:var(--text-13)] font-medium text-[var(--text-primary)]"
+          >
             <span
               aria-hidden="true"
               className={cn(
                 'inline-block size-1.5 shrink-0 rounded-full',
-                runtime.running ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]',
+                running ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]',
               )}
             />
             {statusText}
           </p>
           <p className="mt-0.5 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
-            {t('tools.network_panel.state.elapsed')} {formatDuration(runtime.elapsedMs)}
-            {runtime.bytesUsed > 0 && ` · ${formatBytes(runtime.bytesUsed)}`}
+            {t('tools.network_panel.state.elapsed')} {formatDuration(elapsedMs)}
+            {bytesUsed > 0 && ` · ${formatBytes(bytesUsed)}`}
+            {remainingMs !== null && ` · ${t('tools.network_panel.state.remaining')} ${formatDuration(remainingMs)}`}
           </p>
         </div>
         <Button
-          variant={runtime.running ? 'danger' : 'primary'}
+          variant={running ? 'danger' : 'primary'}
           size="lg"
           disabled={!loaded}
-          icon={runtime.running ? <Square size={14} /> : <Play size={14} />}
-          onClick={runtime.running ? () => stop('manual') : start}
+          icon={running ? <Square size={14} /> : <Play size={14} />}
+          onClick={running ? () => stop('manual') : start}
         >
-          {runtime.running ? t('tools.network_panel.stop') : t('tools.network_panel.start')}
+          {running ? t('tools.network_panel.stop') : t('tools.network_panel.start')}
         </Button>
       </section>
 
-      {settings.showChart && (
+      {showChart && (
         <section ref={chartSection} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
@@ -417,12 +570,12 @@ export function SpeedTestView() {
                 <Link2 size={12} aria-hidden="true" />
                 {t('tools.network_panel.chart.source')}
               </span>
-              {runtime.series.length > 1 && (
+              {series.length > 1 && (
                 <Tooltip label={t('tools.network_panel.chart.export')} side="left">
                   <IconButton
                     label={t('tools.network_panel.chart.export')}
                     size="xs"
-                    onClick={exportChart}
+                    onClick={() => { void exportChart() }}
                   >
                     <Download size={12} />
                   </IconButton>
@@ -430,10 +583,11 @@ export function SpeedTestView() {
               )}
             </div>
           </div>
-          {runtime.series.length > 1 ? (
+          {series.length > 1 ? (
             <ChartCanvas
               height="h-[220px]"
-              label={t('tools.network_panel.chart.label')}
+              structureKey="network-panel-speed"
+              label={chartSummary}
               build={chartBuild}
             />
           ) : (
@@ -448,49 +602,11 @@ export function SpeedTestView() {
       <CapDialog
         open={capKind !== null}
         kind={capKind ?? 'data'}
-        value={capKind === 'speed' ? settings.maxSpeedBps : settings.maxDataBytes}
+        value={capKind === 'speed' ? maxSpeedBps : maxDataBytes}
         onClose={() => setCapKind(null)}
         onApply={(value) => updateSettings(capKind === 'speed' ? { maxSpeedBps: value } : { maxDataBytes: value })}
       />
       <FullscreenScreen open={fullscreen} onClose={closeFullscreen} />
-    </div>
-  )
-}
-
-function MetricCard({
-  label,
-  value,
-  cap,
-  action,
-  accent,
-}: {
-  label: string
-  value: string
-  cap?: string | null
-  action?: ReactNode
-  accent?: boolean
-}) {
-  return (
-    <div className="min-w-0 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{label}</span>
-        {action}
-      </div>
-      <div className="mt-1 flex min-w-0 items-baseline gap-1">
-        <span
-          className={cn(
-            'truncate text-[length:var(--text-22)] font-semibold tabular-nums tracking-[-0.01em]',
-            accent ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
-          )}
-        >
-          {value}
-        </span>
-        {cap && (
-          <span className="shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-            / {cap}
-          </span>
-        )}
-      </div>
     </div>
   )
 }

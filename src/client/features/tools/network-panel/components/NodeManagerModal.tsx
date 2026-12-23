@@ -22,6 +22,8 @@ export function NodeManagerModal({ open, onClose }: { open: boolean; onClose: ()
   const addNode = useNetworkPanelStore((s) => s.addNode)
   const removeNode = useNetworkPanelStore((s) => s.removeNode)
   const selectNode = useNetworkPanelStore((s) => s.selectNode)
+  const running = useNetworkPanelStore((s) => s.runtime.running)
+  const activeNodeId = useNetworkPanelStore((s) => s.runtime.activeNodeId)
   const [label, setLabel] = useState('')
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -91,32 +93,37 @@ export function NodeManagerModal({ open, onClose }: { open: boolean; onClose: ()
           </p>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)]">
-            {nodes.map((node) => (
-              <li key={node.id} className="flex items-center gap-2 p-2">
-                <button
-                  type="button"
-                  aria-current={node.id === selectedId ? 'true' : undefined}
-                  onClick={() => selectNode(node.id)}
-                  className="min-w-0 flex-1 rounded-[var(--r-sm)] px-2 py-1 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--shadow-ring-focus)]"
-                >
-                  <span className="block truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
-                    {node.label}
-                  </span>
-                  <span className="block truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]" title={node.url}>
-                    {node.url}
-                  </span>
-                </button>
-                <Tooltip label={t('tools.network_panel.nodes.delete')} side="left">
-                  <IconButton
-                    label={t('tools.network_panel.nodes.delete')}
-                    size="sm"
-                    onClick={() => { void remove(node.id, node.label) }}
+            {nodes.map((node) => {
+              const locked = running && activeNodeId === node.id
+              return (
+                <li key={node.id} className="flex items-center gap-2 p-2">
+                  <button
+                    type="button"
+                    aria-current={node.id === selectedId ? 'true' : undefined}
+                    disabled={locked}
+                    onClick={() => selectNode(node.id)}
+                    className="min-w-0 flex-1 rounded-[var(--r-sm)] px-2 py-1 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--shadow-ring-focus)] disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Trash2 size={13} />
-                  </IconButton>
-                </Tooltip>
-              </li>
-            ))}
+                    <span className="block truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+                      {node.label}
+                    </span>
+                    <span className="block truncate text-[length:var(--text-11-5)] text-[var(--text-tertiary)]" title={node.url}>
+                      {node.url}
+                    </span>
+                  </button>
+                  <Tooltip label={t('tools.network_panel.nodes.delete')} side="left">
+                    <IconButton
+                      label={t('tools.network_panel.nodes.delete')}
+                      size="sm"
+                      disabled={locked}
+                      onClick={() => { void remove(node.id, node.label) }}
+                    >
+                      <Trash2 size={13} />
+                    </IconButton>
+                  </Tooltip>
+                </li>
+              )
+            })}
           </ul>
         )}
 
@@ -169,6 +176,11 @@ export function NodeManagerModal({ open, onClose }: { open: boolean; onClose: ()
               {t('tools.network_panel.nodes.add')}
             </Button>
           </div>
+          {/^https?:\/\//i.test(url.trim()) ? (
+            <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
+              {t('tools.network_panel.nodes.external_hint')}
+            </p>
+          ) : null}
           <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
             {t('tools.network_panel.nodes.legal')}
           </p>
