@@ -537,4 +537,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 586,
     statements: SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION,
   },
+  {
+    version: 587,
+    skipIfColumnExists: { table: 'tools_address_t_settings', column: 'include_sensitive' },
+    statements: [
+      `ALTER TABLE tools_address_t_settings ADD COLUMN include_sensitive INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]

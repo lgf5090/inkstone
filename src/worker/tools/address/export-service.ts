@@ -96,6 +96,7 @@ export class AddressExportStore {
       format: AddressExportFormat
       fieldKeys: readonly AddressFieldKey[]
       seed?: string
+      includeSensitive?: boolean
     },
   ): Promise<AddressExportJob> {
     if (!isKnownAddressRegion(input.country, input.regionCode)) {
@@ -115,8 +116,10 @@ export class AddressExportStore {
         locale: input.locale,
       }),
     )
-    const serialized = serializeAddresses(input.format, addresses, input.fieldKeys)
-    if (serialized.bytes.byteLength > 8 * 1024 * 1024) {
+    const serialized = serializeAddresses(input.format, addresses, input.fieldKeys, {
+      excludeSensitive: !input.includeSensitive,
+    })
+    if (serialized.bytes.byteLength > ADDRESS_LIMITS.maxExportBytes) {
       throw ApiError.tooLarge('The generated export is too large')
     }
 

@@ -263,7 +263,11 @@ export function GeneratorView() {
               onRegenerate={runGenerate}
               onSave={() => void ensureSaved()}
               onShare={() => void share()}
-              onExport={() => downloadAddress(current, options.fieldKeys, exportFormat)}
+              onExport={() =>
+                downloadAddress(current, options.fieldKeys, exportFormat, {
+                  includeSensitive: settings.includeSensitiveInExport,
+                })
+              }
             />
           ) : (
             <div className="flex h-full min-h-[280px] items-center justify-center rounded-[var(--r-lg)] border border-dashed border-[var(--border-subtle)]">

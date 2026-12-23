@@ -80,6 +80,7 @@ export const TOOLS_ADDRESS_SCHEMA_STATEMENTS: readonly string[] = [
     history_retention_days INTEGER NOT NULL DEFAULT 30,
     share_expiry_days INTEGER NOT NULL DEFAULT 7,
     default_export_format TEXT NOT NULL DEFAULT 'csv',
+    include_sensitive INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id)
   )`,
@@ -163,6 +164,7 @@ export const TOOLS_ADDRESS_REQUIRED_COLUMNS: Readonly<Record<string, readonly st
     'history_retention_days',
     'share_expiry_days',
     'default_export_format',
+    'include_sensitive',
     'updated_at',
   ],
 }

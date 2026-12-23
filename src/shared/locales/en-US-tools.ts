@@ -2491,6 +2491,8 @@ export const EN_US_TOOLS = {
   "tools.address.settings.share_expiry": "Default share expiry",
   "tools.address.settings.export": "Export",
   "tools.address.settings.export_format": "Default export format",
+  "tools.address.settings.include_sensitive": "Include sensitive fields in exports",
+  "tools.address.settings.include_sensitive_hint": "Exports omit ID numbers, card details, CVV, passwords, security answers, GUID and user agent by default.",
   "tools.address.settings.data": "Data",
   "tools.address.settings.clear_history": "Clear history",
   "tools.address.settings.delete_exports": "Delete all exports",

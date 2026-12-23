@@ -79,6 +79,7 @@ toolsAddressExportRoutes.post('/exports', async (c) => {
     format: body.format,
     fieldKeys: body.fieldKeys,
     seed: body.seed,
+    includeSensitive: body.includeSensitive,
   })
   return c.json({ ok: true, data: job }, 201)
 })

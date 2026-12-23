@@ -203,6 +203,7 @@ export const addressApi = {
     format: AddressExportFormat
     fieldKeys: AddressFieldKey[]
     seed?: string
+    includeSensitive?: boolean
   }) {
     return request<AddressExportJob>('/exports', {
       method: 'POST',

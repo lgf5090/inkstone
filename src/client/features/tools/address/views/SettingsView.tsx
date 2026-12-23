@@ -33,6 +33,7 @@ export function SettingsView() {
   const [retentionDays, setRetentionDays] = useState(settings.historyRetentionDays)
   const [shareExpiryDays, setShareExpiryDays] = useState(settings.shareExpiryDays)
   const [exportFormat, setExportFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
+  const [includeSensitive, setIncludeSensitive] = useState(settings.includeSensitiveInExport)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
   const [dataBusy, setDataBusy] = useState(false)
@@ -46,6 +47,7 @@ export function SettingsView() {
     setRetentionDays(settings.historyRetentionDays)
     setShareExpiryDays(settings.shareExpiryDays)
     setExportFormat(settings.defaultExportFormat)
+    setIncludeSensitive(settings.includeSensitiveInExport)
   }, [settings])
 
   const save = async () => {
@@ -61,6 +63,7 @@ export function SettingsView() {
         historyRetentionDays: retentionDays as (typeof ADDRESS_HISTORY_RETENTION_DAYS)[number],
         shareExpiryDays: shareExpiryDays as (typeof ADDRESS_SHARE_EXPIRY_DAYS)[number],
         defaultExportFormat: exportFormat,
+        includeSensitiveInExport: includeSensitive,
       })
       applySettings(updated)
       useUi.getState().toast({ title: t('tools.address.settings.saved'), tone: 'success' })
@@ -234,6 +237,16 @@ export function SettingsView() {
                   label={t('tools.address.settings.export_format')}
                 />
               </div>
+            </SettingRow>
+            <SettingRow
+              title={t('tools.address.settings.include_sensitive')}
+              description={t('tools.address.settings.include_sensitive_hint')}
+            >
+              <Switch
+                checked={includeSensitive}
+                onChange={setIncludeSensitive}
+                label={t('tools.address.settings.include_sensitive')}
+              />
             </SettingRow>
           </section>
 

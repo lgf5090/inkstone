@@ -118,6 +118,7 @@ export function BatchView() {
         format,
         fieldKeys,
         seed: seed.trim() || undefined,
+        includeSensitive: settings.includeSensitiveInExport,
       })
       setExports((prev) => [job, ...prev])
       setTotal((value) => value + 1)

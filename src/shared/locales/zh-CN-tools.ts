@@ -2491,6 +2491,8 @@ export const ZH_CN_TOOLS = {
   "tools.address.settings.share_expiry": "默认分享有效期",
   "tools.address.settings.export": "导出",
   "tools.address.settings.export_format": "默认导出格式",
+  "tools.address.settings.include_sensitive": "导出包含敏感字段",
+  "tools.address.settings.include_sensitive_hint": "默认导出会排除证件号、银行卡号、CVV、密码、安全问题、GUID 与 User-Agent。",
   "tools.address.settings.data": "数据管理",
   "tools.address.settings.clear_history": "清空历史",
   "tools.address.settings.delete_exports": "删除全部导出",

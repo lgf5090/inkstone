@@ -198,6 +198,7 @@ export const AddressExportCreateSchema = z
     format: AddressExportFormatSchema,
     fieldKeys: z.array(AddressFieldKeySchema).min(1).max(ADDRESS_FIELD_KEYS.length),
     seed: optionalText(ADDRESS_LIMITS.maxSeedLength),
+    includeSensitive: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
     if (!isKnownAddressRegion(value.country, value.regionCode)) {
@@ -229,6 +230,7 @@ export const AddressSettingsUpdateSchema = z
       z.ZodLiteral<30>,
     ]),
     defaultExportFormat: AddressExportFormatSchema,
+    includeSensitiveInExport: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
     if (!isKnownAddressRegion(value.defaultCountry, value.defaultRegion)) {

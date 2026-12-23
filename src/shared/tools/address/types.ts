@@ -260,6 +260,7 @@ export interface AddressSettings {
   historyRetentionDays: number
   shareExpiryDays: number
   defaultExportFormat: AddressExportFormat
+  includeSensitiveInExport: boolean
   updatedAt: number
 }
 

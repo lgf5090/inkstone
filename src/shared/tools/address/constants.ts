@@ -88,6 +88,7 @@ export const ADDRESS_LIMITS = {
   maxExports: 30,
   maxSharesPerRecord: 10,
   maxBatchCount: 100,
+  maxExportBytes: 8 * 1024 * 1024,
   maxRecordBytes: 64 * 1024,
   maxHistoryItemsPerRequest: 20,
   maxSeedLength: 128,
@@ -129,5 +130,6 @@ export const DEFAULT_ADDRESS_SETTINGS: AddressSettings = {
   historyRetentionDays: 30,
   shareExpiryDays: 7,
   defaultExportFormat: 'csv',
+  includeSensitiveInExport: false,
   updatedAt: 0,
 }

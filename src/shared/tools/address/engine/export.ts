@@ -1,4 +1,5 @@
 import type { AddressExportFormat, AddressFieldKey, GeneratedAddress } from '../types'
+import { ADDRESS_SHARE_EXCLUDED_FIELDS } from '../constants'
 import { ADDRESS_FIELD_DEFINITION_MAP, resolveFieldKeys } from '../fields'
 
 export interface SerializedAddressExport {
@@ -7,11 +8,29 @@ export interface SerializedAddressExport {
   extension: AddressExportFormat
 }
 
+export interface AddressExportOptions {
+  excludeSensitive?: boolean
+}
+
+export const ADDRESS_EXPORT_DISCLAIMER =
+  'Synthetic test data only. Not real identity, payment or delivery information.'
+
+const SENSITIVE_EXPORT_KEYS = new Set<AddressFieldKey>(ADDRESS_SHARE_EXCLUDED_FIELDS)
+
+function selectedExportKeys(
+  fieldKeys?: readonly AddressFieldKey[] | null,
+  excludeSensitive = true,
+): AddressFieldKey[] {
+  const keys = resolveFieldKeys(fieldKeys)
+  return excludeSensitive ? keys.filter((key) => !SENSITIVE_EXPORT_KEYS.has(key)) : keys
+}
+
 export function pickAddressFields(
   address: GeneratedAddress,
   fieldKeys?: readonly AddressFieldKey[] | null,
+  options?: AddressExportOptions,
 ): Record<string, string> {
-  const keys = resolveFieldKeys(fieldKeys)
+  const keys = selectedExportKeys(fieldKeys, options?.excludeSensitive ?? true)
   const result: Record<string, string> = {}
   for (const key of keys) result[key] = String(address[key] ?? '')
   return result
@@ -33,7 +52,8 @@ export function addressToPlainText(
 }
 
 function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return `"${safe.replace(/"/g, '""')}"`
 }
 
 function toCsv(addresses: readonly GeneratedAddress[], keys: readonly AddressFieldKey[]): string {
@@ -52,8 +72,9 @@ function toJson(addresses: readonly GeneratedAddress[], keys: readonly AddressFi
         count: addresses.length,
         generatedAt: Date.now(),
         fieldKeys: keys,
+        disclaimer: ADDRESS_EXPORT_DISCLAIMER,
       },
-      addresses: addresses.map((address) => pickAddressFields(address, keys)),
+      addresses: addresses.map((address) => pickAddressFields(address, keys, { excludeSensitive: false })),
     },
     null,
     2,
@@ -61,24 +82,24 @@ function toJson(addresses: readonly GeneratedAddress[], keys: readonly AddressFi
 }
 
 function toTxt(addresses: readonly GeneratedAddress[], keys: readonly AddressFieldKey[]): string {
-  return addresses
-    .map((address, index) => {
-      const lines = [`#${index + 1}`]
-      for (const key of keys) {
-        const value = String(address[key] ?? '')
-        if (value) lines.push(`${ADDRESS_FIELD_DEFINITION_MAP[key].exportColumn}: ${value}`)
-      }
-      return lines.join('\n')
-    })
-    .join('\n\n')
+  const blocks = addresses.map((address, index) => {
+    const lines = [`#${index + 1}`]
+    for (const key of keys) {
+      const value = String(address[key] ?? '')
+      if (value) lines.push(`${ADDRESS_FIELD_DEFINITION_MAP[key].exportColumn}: ${value}`)
+    }
+    return lines.join('\n')
+  })
+  return [`# ${ADDRESS_EXPORT_DISCLAIMER}`, ...blocks].join('\n\n')
 }
 
 export function serializeAddresses(
   format: AddressExportFormat,
   addresses: readonly GeneratedAddress[],
   fieldKeys?: readonly AddressFieldKey[] | null,
+  options?: AddressExportOptions,
 ): SerializedAddressExport {
-  const keys = resolveFieldKeys(fieldKeys)
+  const keys = selectedExportKeys(fieldKeys, options?.excludeSensitive ?? true)
   switch (format) {
     case 'csv':
       return {
