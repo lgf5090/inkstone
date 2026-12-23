@@ -59,15 +59,15 @@ export function ApiTesterApp() {
   const saveError = useApiTesterStore((s) => s.saveError)
   const activeId = useApiTesterStore((s) => s.activeId)
   const openTabs = useApiTesterStore((s) => s.openTabs)
-  const state = useApiTesterStore((s) => s.state)
+  const nodes = useApiTesterStore((s) => s.state.nodes)
+  const sidebarCollapsed = useApiTesterStore((s) => s.state.settings.sidebarCollapsed)
   const results = useApiTesterStore((s) => s.results)
   const loadingTabs = useApiTesterStore((s) => s.loadingTabs)
   const testResults = useApiTesterStore((s) => s.testResults)
-  const activeNode = state.nodes.find((node) => node.id === activeId) ?? null
-  const sidebarCollapsed = state.settings.sidebarCollapsed
+  const activeNode = useMemo(() => nodes.find((node) => node.id === activeId) ?? null, [nodes, activeId])
   const tabs = useMemo(
-    () => openTabs.map((id) => state.nodes.find((node) => node.id === id)).filter((node): node is NonNullable<typeof node> => Boolean(node)),
-    [openTabs, state.nodes],
+    () => openTabs.map((id) => nodes.find((node) => node.id === id)).filter((node): node is NonNullable<typeof node> => Boolean(node)),
+    [openTabs, nodes],
   )
 
   useEffect(() => {
