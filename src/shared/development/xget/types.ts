@@ -112,5 +112,15 @@ export interface XgetAuditPage {
 export interface XgetTokenTestResult {
   token_configured: boolean
   token_matched: boolean
+  gate_accepted: boolean
   probe: { ok: boolean; status: number; latency_ms: number } | null
+}
+
+export interface XgetProbeResult {
+  platform: string
+  target_url: string
+  ok: boolean
+  status: number
+  latency_ms: number
+  cache: string | null
 }

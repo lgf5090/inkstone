@@ -273,17 +273,39 @@ describe('Xget settings API', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const none = await readJson<{
-      data: { token_configured: boolean; token_matched: boolean; probe: unknown }
+      data: { token_configured: boolean; token_matched: boolean; gate_accepted: boolean; probe: unknown }
     }>(await call('POST', '/settings/token/test', { body: {} }))
-    expect(none.data).toEqual({ token_configured: false, token_matched: false, probe: null })
+    expect(none.data).toEqual({
+      token_configured: false,
+      token_matched: false,
+      gate_accepted: false,
+      probe: null,
+    })
 
     await call('PUT', '/settings/token', { body: { token: 'secret-token-0123456789abcdef' } })
 
+    const empty = await readJson<{
+      data: { token_configured: boolean; token_matched: boolean; gate_accepted: boolean; probe: unknown }
+    }>(await call('POST', '/settings/token/test', { body: {} }))
+    expect(empty.data).toEqual({
+      token_configured: true,
+      token_matched: false,
+      gate_accepted: false,
+      probe: null,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
     const matched = await readJson<{
-      data: { token_configured: boolean; token_matched: boolean; probe: { ok: boolean; status: number; latency_ms: number } }
+      data: {
+        token_configured: boolean
+        token_matched: boolean
+        gate_accepted: boolean
+        probe: { ok: boolean; status: number; latency_ms: number }
+      }
     }>(await call('POST', '/settings/token/test', { body: { token: 'secret-token-0123456789abcdef' } }))
     expect(matched.data.token_configured).toBe(true)
     expect(matched.data.token_matched).toBe(true)
+    expect(matched.data.gate_accepted).toBe(true)
     expect(matched.data.probe.ok).toBe(true)
     expect(matched.data.probe.status).toBe(200)
     const probeCalls = fetchMock.mock.calls.length
@@ -292,11 +314,41 @@ describe('Xget settings API', () => {
       fetchMock.mock.calls.some(([input]) => String(input).includes('registry.npmjs.org/-/ping')),
     ).toBe(true)
 
-    const wrong = await readJson<{ data: { token_matched: boolean } }>(
+    const wrong = await readJson<{
+      data: { token_matched: boolean; gate_accepted: boolean; probe: unknown }
+    }>(
       await call('POST', '/settings/token/test', { body: { token: 'another-token-0123456789abcd' } }),
     )
     expect(wrong.data.token_matched).toBe(false)
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(probeCalls)
+    expect(wrong.data.gate_accepted).toBe(false)
+    expect(wrong.data.probe).toBeNull()
+    expect(fetchMock.mock.calls.length).toBe(probeCalls)
+  })
+
+  it('probes a resolved target through the engine for owners only', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const denied = await call('POST', '/settings/probe', {
+      user: MEMBER,
+      body: { path: '/gh/microsoft/vscode' },
+    })
+    expect(denied.status).toBe(403)
+
+    const result = await call('POST', '/settings/probe', { body: { path: '/gh/microsoft/vscode' } })
+    expect(result.status).toBe(200)
+    const body = await readJson<{
+      data: { platform: string; target_url: string; ok: boolean; status: number; latency_ms: number; cache: unknown }
+    }>(result)
+    expect(body.data.platform).toBe('gh')
+    expect(body.data.target_url).toBe('https://github.com/microsoft/vscode')
+    expect(body.data.ok).toBe(true)
+    expect(body.data.status).toBe(200)
+    expect(body.data.latency_ms).toBeGreaterThanOrEqual(0)
+    expect(fetchMock).toHaveBeenCalled()
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith('https://github.com/microsoft/vscode'))).toBe(true)
   })
 
   it('lets the owner read audit entries and rejects members', async () => {

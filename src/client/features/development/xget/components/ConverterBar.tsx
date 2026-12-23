@@ -125,13 +125,25 @@ export function ConverterBar({
     setTesting(true)
     setTestResult(null)
     try {
-      const result = await xgetApi.testTarget(
-        `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}${detected.url.search}`,
-      )
+      const path = `/${xgetPathPrefix(detected.platform.key)}${proxyPathFromUpstreamUrl(detected.platform, detected.url.pathname)}${detected.url.search}`
+      const result = await xgetApi.probeTarget(path)
       if (requestId !== testRequestRef.current) return
-      const okText = t('development.xget.converter.test_ok', { url: result.target_url })
-      setTestResult({ ok: true, text: okText })
-      useUiStore.getState().toast(okText, 'success')
+      if (result.ok) {
+        const okText = t('development.xget.converter.test_probe_ok', {
+          status: result.status,
+          ms: result.latency_ms,
+          cache: result.cache ?? '-',
+        })
+        setTestResult({ ok: true, text: okText })
+        useUiStore.getState().toast(okText, 'success')
+      } else {
+        setTestResult({
+          ok: false,
+          text: t('development.xget.converter.test_probe_fail', {
+            msg: `HTTP ${result.status} · ${result.latency_ms} ms`,
+          }),
+        })
+      }
     } catch (error) {
       if (requestId !== testRequestRef.current) return
       const failure = t('development.xget.converter.test_fail', { msg: describeXgetError(error) })

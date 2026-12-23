@@ -1,5 +1,6 @@
 import type {
   XgetAuditPage,
+  XgetProbeResult,
   XgetResolveResult,
   XgetSettings,
   XgetSettingsConfig,
@@ -78,6 +79,11 @@ export const xgetApi = {
     }),
   testTarget: (path: string) =>
     requestData<XgetResolveResult>('/settings/test', {
+      method: 'POST',
+      body: { path },
+    }),
+  probeTarget: (path: string) =>
+    requestData<XgetProbeResult>('/settings/probe', {
       method: 'POST',
       body: { path },
     }),

@@ -8,7 +8,7 @@ import { fullTime } from '../../../../lib/time'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
 import { Badge, Button } from '../../../../components/primitives'
-import { Input, Field, Switch } from '../../../../components/form'
+import { Input, Field, Select, Switch } from '../../../../components/form'
 import { confirm } from '../../../../components/overlay'
 import { LoadingBlock } from '../../../../components/feedback'
 import { useUiStore } from '../../../../lib/ui-store'
@@ -32,6 +32,8 @@ interface EngineForm {
   rate_limit_per_minute: string
   max_path_length: string
   allowAnonymous: boolean
+  proxyAccessMode: 'members' | 'strict'
+  protocolOverrideMethods: boolean
   methodsText: string
   originsText: string
 }
@@ -46,6 +48,8 @@ function formFrom(settings: XgetSettings): EngineForm {
     rate_limit_per_minute: String(settings.config.rate_limit_per_minute),
     max_path_length: String(settings.config.max_path_length),
     allowAnonymous: settings.config.allow_anonymous,
+    proxyAccessMode: settings.config.proxy_access_mode,
+    protocolOverrideMethods: settings.config.protocol_override_methods,
     methodsText: settings.config.allowed_methods.join(', '),
     originsText: settings.config.allowed_origins.join(', '),
   }
@@ -269,6 +273,8 @@ export function SettingsPanel({
         rate_limit_per_minute: numbers.rate_limit_per_minute,
         max_path_length: numbers.max_path_length,
         allow_anonymous: config.allowAnonymous,
+        proxy_access_mode: config.proxyAccessMode,
+        protocol_override_methods: config.protocolOverrideMethods,
         allowed_methods: methods,
         allowed_origins: origins,
       })
@@ -294,6 +300,8 @@ export function SettingsPanel({
       rate_limit_per_minute: String(XGET_CONFIG_DEFAULTS.rate_limit_per_minute),
       max_path_length: String(XGET_CONFIG_DEFAULTS.max_path_length),
       allowAnonymous: XGET_CONFIG_DEFAULTS.allow_anonymous,
+      proxyAccessMode: XGET_CONFIG_DEFAULTS.proxy_access_mode,
+      protocolOverrideMethods: XGET_CONFIG_DEFAULTS.protocol_override_methods,
       methodsText: XGET_CONFIG_DEFAULTS.allowed_methods.join(', '),
       originsText: XGET_CONFIG_DEFAULTS.allowed_origins.join(', '),
     }
@@ -336,8 +344,12 @@ export function SettingsPanel({
       const result = await xgetApi.testToken(tokenInput.trim())
       if (!result.token_configured) {
         setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_no_token') })
-      } else if (tokenInput.trim() !== '' && !result.token_matched) {
+      } else if (tokenInput.trim() === '') {
+        setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_empty') })
+      } else if (!result.token_matched) {
         setTokenTestResult({ tone: 'warn', text: t('development.xget.settings.token_test_mismatch') })
+      } else if (!result.gate_accepted) {
+        setTokenTestResult({ tone: 'error', text: t('development.xget.settings.token_test_gate_failed') })
       } else if (result.probe?.ok) {
         setTokenTestResult({
           tone: 'ok',
@@ -379,8 +391,27 @@ export function SettingsPanel({
     try {
       const result = await xgetApi.testTarget(testPath.trim())
       if (requestId !== testRequestRef.current) return
-      const message = t('development.xget.settings.test_ok', { platform: result.platform, url: result.target_url })
-      setTestResult({ ok: true, text: message })
+      const probe = await xgetApi.probeTarget(testPath.trim())
+      if (requestId !== testRequestRef.current) return
+      if (probe.ok) {
+        setTestResult({
+          ok: true,
+          text: t('development.xget.settings.test_probe_ok', {
+            platform: result.platform,
+            status: probe.status,
+            ms: probe.latency_ms,
+            cache: probe.cache ?? '-',
+          }),
+        })
+      } else {
+        setTestResult({
+          ok: false,
+          text: t('development.xget.settings.test_probe_fail', {
+            status: probe.status,
+            ms: probe.latency_ms,
+          }),
+        })
+      }
     } catch (cause) {
       if (requestId !== testRequestRef.current) return
       setTestResult({ ok: false, text: t('development.xget.settings.test_fail', { msg: describeXgetError(cause) }) })
@@ -497,6 +528,38 @@ export function SettingsPanel({
             onChange={(next) => setForm({ ...form, allowAnonymous: next })}
             label={t('development.xget.settings.allow_anonymous')}
           />
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field
+            label={t('development.xget.settings.proxy_access_mode')}
+            hint={errorHint('proxyAccessMode') ?? t('development.xget.settings.proxy_access_mode_desc')}
+          >
+            <Select
+              value={form.proxyAccessMode}
+              disabled={disabled}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  proxyAccessMode: event.target.value === 'strict' ? 'strict' : 'members',
+                })
+              }
+            >
+              <option value="members">{t('development.xget.settings.proxy_access_mode_members')}</option>
+              <option value="strict">{t('development.xget.settings.proxy_access_mode_strict')}</option>
+            </Select>
+          </Field>
+          <div className="flex items-start justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('development.xget.settings.protocol_override_methods')}</p>
+              <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.xget.settings.protocol_override_methods_desc')}</p>
+            </div>
+            <Switch
+              checked={form.protocolOverrideMethods}
+              disabled={disabled}
+              onChange={(next) => setForm({ ...form, protocolOverrideMethods: next })}
+              label={t('development.xget.settings.protocol_override_methods')}
+            />
+          </div>
         </div>
         <div className="mt-5 flex items-center gap-2">
           <Button variant="primary" size="sm" icon={<Save size={14} />} loading={saving} disabled={disabled} onClick={() => void saveConfig(form)}>

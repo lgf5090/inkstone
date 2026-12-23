@@ -164,6 +164,21 @@ function proxyTokenFrom(c: Context<AppBindings>): string {
   return c.req.header('x-xget-token') ?? ''
 }
 
+async function tokenGateAccepts(
+  config: XgetConfig,
+  storedHash: string,
+  provided: string,
+  userId: string | undefined,
+  role: string | undefined,
+): Promise<boolean> {
+  const strictAccess = config.PROXY_ACCESS_MODE === 'strict'
+  const tokenRequired = storedHash !== '' || !config.ALLOW_ANONYMOUS || strictAccess
+  const sessionExempt = Boolean(userId) && (!strictAccess || role === 'owner')
+  if (!tokenRequired || sessionExempt) return true
+  if (!storedHash || !provided) return false
+  return sameHash(await hashToken(provided), storedHash)
+}
+
 async function anonymousActorKey(ip: string): Promise<string> {
   // Never persist or transmit the raw client IP to audits or the Durable Object limiter.
   const digest = await sha256Hex(`xget:${ip}`)
@@ -338,6 +353,47 @@ settingsRoutes.post('/test', async (c) => {
 // TLS, the upstream redirect chain and the response pipeline — not just a stored-hash comparison.
 const TOKEN_PROBE_PATH = '/npm/-/ping'
 
+settingsRoutes.post('/probe', async (c) => {
+  requireOwner(c)
+  const userId = c.get('userId') ?? ''
+  if (!checkRateLimit(`xget-probe:${userId}`, 10, 60_000).ok) {
+    throw new ApiError(429, 'xget_rate_limited', 'Too many connectivity probes; retry in a minute')
+  }
+  const body = await parseBody(c, XgetTestPathSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
+  const pathname = body.path.trim()
+  if (!pathname.startsWith('/')) {
+    throw new ApiError(
+      400,
+      'xget_path_prefix',
+      'path must start with /, for example /gh/microsoft/vscode',
+    )
+  }
+  const overrides = await readXgetOverrides(c.env.DB)
+  const target = resolveProxyTarget(pathname, overrides)
+  if (!target.ok) throw new ApiError(400, 'xget_invalid_settings', target.error)
+  const origin = new URL(c.req.url).origin
+  const started = Date.now()
+  const response = await handleXgetRequest(
+    new Request(new URL(pathname, origin).toString(), { method: 'HEAD' }),
+    overrides,
+    `${origin}${XGET_PROXY_PREFIX}`,
+  )
+  const latency = Date.now() - started
+  const cache = response.headers.get('X-Cache-Status')
+  await response.body?.cancel().catch(() => undefined)
+  return c.json({
+    ok: true,
+    data: {
+      platform: target.platform,
+      target_url: target.targetUrl,
+      ok: response.ok,
+      status: response.status,
+      latency_ms: latency,
+      cache,
+    },
+  })
+})
+
 settingsRoutes.post('/token/test', async (c) => {
   requireOwner(c)
   const body = await parseBody(c, XgetTokenTestSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
@@ -348,13 +404,42 @@ settingsRoutes.post('/token/test', async (c) => {
       data: {
         token_configured: false,
         token_matched: false,
+        gate_accepted: false,
         probe: null,
       } satisfies XgetTokenTestResult,
     })
   }
 
   const provided = body.token?.trim() ?? ''
-  const tokenMatched = provided !== '' && sameHash(await hashToken(provided), tokenHash)
+  if (!provided) {
+    return c.json({
+      ok: true,
+      data: {
+        token_configured: true,
+        token_matched: false,
+        gate_accepted: false,
+        probe: null,
+      } satisfies XgetTokenTestResult,
+    })
+  }
+  const tokenMatched = sameHash(await hashToken(provided), tokenHash)
+  const config = configFromOverrides(overrides)
+  const gateAccepted = await tokenGateAccepts(config, tokenHash, provided, undefined, undefined)
+  if (!gateAccepted) {
+    return c.json({
+      ok: true,
+      data: {
+        token_configured: true,
+        token_matched: tokenMatched,
+        gate_accepted: false,
+        probe: null,
+      } satisfies XgetTokenTestResult,
+    })
+  }
+  const userId = c.get('userId') ?? ''
+  if (!checkRateLimit(`xget-token-test:${userId}`, 10, 60_000).ok) {
+    throw new ApiError(429, 'xget_rate_limited', 'Too many token tests; retry in a minute')
+  }
   const origin = new URL(c.req.url).origin
   const started = Date.now()
   const response = await handleXgetRequest(
@@ -362,12 +447,13 @@ settingsRoutes.post('/token/test', async (c) => {
     overrides,
     `${origin}${XGET_PROXY_PREFIX}`,
   )
-  await response.body?.cancel()
+  await response.body?.cancel().catch(() => undefined)
   return c.json({
     ok: true,
     data: {
       token_configured: true,
       token_matched: tokenMatched,
+      gate_accepted: true,
       probe: {
         ok: response.ok,
         status: response.status,
@@ -541,8 +627,7 @@ async function serveXgetProxy(c: Context<AppBindings>, pathname: string): Promis
     Boolean(userId) && (!strictAccess || c.get('user')?.role === 'owner')
   if (tokenRequired && !sessionExempt && !isCorsPreflight(c)) {
     provided = proxyTokenFrom(c)
-    const providedHash = provided ? await hashToken(provided) : ''
-    if (!storedHash || !providedHash || !sameHash(providedHash, storedHash)) {
+    if (!(await tokenGateAccepts(config, storedHash, provided, userId, c.get('user')?.role))) {
       if (shouldRecordXgetAudit(c.env.DB, 'proxy.denied', auditActor)) {
         const audit = recordXgetAudit(c.env.DB, {
           at: Date.now(),

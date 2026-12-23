@@ -18,6 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   setToken: vi.fn(),
   testTarget: vi.fn(),
+  probeTarget: vi.fn(),
   testToken: vi.fn(),
   getStats: vi.fn(),
   clearStats: vi.fn(),
@@ -45,10 +46,13 @@ const SETTINGS: XgetSettings = {
   can_manage: true,
   config: {
     timeout_seconds: 30,
+    total_timeout_seconds: 60,
     max_retries: 3,
     retry_delay_ms: 1000,
     cache_duration: 300,
     allow_anonymous: true,
+    proxy_access_mode: 'members',
+    protocol_override_methods: true,
     rate_limit_per_minute: 600,
     allowed_methods: ['GET', 'HEAD'],
     allowed_origins: ['*'],
@@ -177,20 +181,33 @@ describe('the Xget converter', () => {
   })
 
   it('announces the connectivity test result', async () => {
-    apiMocks.testTarget.mockResolvedValue({ platform: 'gh', target_url: 'https://github.com/a/b' })
+    apiMocks.probeTarget.mockResolvedValue({
+      platform: 'gh',
+      target_url: 'https://github.com/a/b',
+      ok: true,
+      status: 200,
+      latency_ms: 42,
+      cache: 'miss',
+    })
     const history: XgetHistoryItem[] = []
     rendered = renderElement(<Harness initial="" proxyBase={SETTINGS.proxy_base_url} history={history} />)
     act(() => button(rendered!.container, t('development.xget.converter.paste_example')).click())
     await act(async () => {
       button(rendered!.container, t('development.xget.converter.test')).click()
     })
-    expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain(
-      'https://github.com/a/b',
-    )
+    expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain('HTTP 200')
+    expect(rendered.container.querySelector('[role="status"]')?.textContent).toContain('42')
   })
 
   it('clears a shown test result when the input changes', async () => {
-    apiMocks.testTarget.mockResolvedValue({ platform: 'gh', target_url: 'https://github.com/a/b' })
+    apiMocks.probeTarget.mockResolvedValue({
+      platform: 'gh',
+      target_url: 'https://github.com/a/b',
+      ok: true,
+      status: 200,
+      latency_ms: 42,
+      cache: 'miss',
+    })
     const history: XgetHistoryItem[] = []
     rendered = renderElement(<Harness initial="" proxyBase={SETTINGS.proxy_base_url} history={history} />)
     act(() => button(rendered!.container, t('development.xget.converter.paste_example')).click())
@@ -204,9 +221,25 @@ describe('the Xget converter', () => {
   })
 
   it('ignores a test result after the input changes', async () => {
-    let resolveTest: ((value: { platform: string; target_url: string }) => void) | null = null
-    apiMocks.testTarget.mockReturnValueOnce(
-      new Promise<{ platform: string; target_url: string }>((resolve) => {
+    let resolveTest:
+      | ((value: {
+          platform: string
+          target_url: string
+          ok: boolean
+          status: number
+          latency_ms: number
+          cache: string | null
+        }) => void)
+      | null = null
+    apiMocks.probeTarget.mockReturnValueOnce(
+      new Promise<{
+        platform: string
+        target_url: string
+        ok: boolean
+        status: number
+        latency_ms: number
+        cache: string | null
+      }>((resolve) => {
         resolveTest = resolve
       }),
     )
@@ -218,7 +251,7 @@ describe('the Xget converter', () => {
     const input = rendered.container.querySelector<HTMLInputElement>('input')!
     setInput(input, 'https://github.com/other/repo/archive/main.zip')
     await act(async () => {
-      resolveTest?.({ platform: 'gh', target_url: 'https://github.com/a/b' })
+      resolveTest?.({ platform: 'gh', target_url: 'https://github.com/a/b', ok: true, status: 200, latency_ms: 42, cache: 'miss' })
       await Promise.resolve()
     })
 
@@ -309,11 +342,12 @@ describe('the Xget settings panel', () => {
     expect(apiMocks.setToken).toHaveBeenCalledWith('xget-token-0123456789abcdef012345')
   })
 
-  it('tests the proxy connection and reports the probe result', async () => {
+  it('asks for the typed token before checking the proxy gate', async () => {
     apiMocks.testToken.mockResolvedValueOnce({
       token_configured: true,
-      token_matched: true,
-      probe: { ok: true, status: 200, latency_ms: 42 },
+      token_matched: false,
+      gate_accepted: false,
+      probe: null,
     })
     rendered = renderElement(
       <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
@@ -321,15 +355,52 @@ describe('the Xget settings panel', () => {
     act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
     await act(async () => {})
     expect(apiMocks.testToken).toHaveBeenCalledWith('')
+    expect(rendered.container.textContent).toContain(t('development.xget.settings.token_test_empty'))
+  })
+
+  it('tests the proxy connection and reports the probe result', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: true,
+      gate_accepted: true,
+      probe: { ok: true, status: 200, latency_ms: 42 },
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    setInput(token, 'typed-token-0123456789abcdef')
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
     expect(rendered.container.textContent).toContain('HTTP 200')
     expect(rendered.container.textContent).toContain('42')
+  })
+
+  it('warns when the typed token passes matching but not the proxy gate', async () => {
+    apiMocks.testToken.mockResolvedValueOnce({
+      token_configured: true,
+      token_matched: true,
+      gate_accepted: false,
+      probe: null,
+    })
+    rendered = renderElement(
+      <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
+    )
+    const token = rendered.container.querySelector<HTMLInputElement>('input[type="password"]')!
+    setInput(token, 'typed-token-0123456789abcdef')
+    act(() => button(rendered!.container, t('development.xget.settings.token_test')).click())
+    await act(async () => {})
+    expect(rendered.container.textContent).toContain(
+      t('development.xget.settings.token_test_gate_failed'),
+    )
   })
 
   it('warns when the typed token does not match the saved one', async () => {
     apiMocks.testToken.mockResolvedValueOnce({
       token_configured: true,
       token_matched: false,
-      probe: { ok: true, status: 200, latency_ms: 12 },
+      gate_accepted: false,
+      probe: null,
     })
     rendered = renderElement(
       <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
@@ -436,7 +507,7 @@ describe('the Xget settings panel', () => {
       <SettingsPanel settings={SETTINGS} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,
     )
     const inputs = rendered.container.querySelectorAll<HTMLInputElement>('input[type="number"]')
-    setInput(inputs[4]!, '30')
+    setInput(inputs[5]!, '30')
     act(() => button(rendered!.container, t('development.xget.settings.save')).click())
     await act(async () => {})
     expect(apiMocks.saveSettings).toHaveBeenCalledWith(
