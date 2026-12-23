@@ -77,7 +77,7 @@ app.get('/bootstrap', async (c) => {
       accounts,
       apps,
       preferences,
-      capabilities: { exports: Boolean(c.env.FILES) },
+      capabilities: { exports: Boolean(c.env.FILES), oauthDeviceFlow: Boolean(c.env.GITHUB_OAUTH_CLIENT_ID?.trim()) },
       counts: { repos: repoCount, gists: gistCount },
       truncated: { repos: repoCount > repos.length, gists: gistCount > gists.length },
     },

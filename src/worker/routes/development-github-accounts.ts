@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 
-import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubPreferencesSchema, GithubTrackedAppInputSchema } from '@shared/development/github/schemas'
+import { GithubAccountTokenSchema, GithubAppsCheckSchema, GithubDevicePollSchema, GithubMirrorListSchema, GithubMirrorProbeSchema, GithubPreferencesSchema, GithubTrackedAppInputSchema } from '@shared/development/github/schemas'
 import type { GithubTrackedApp } from '@shared/development/github/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { addGithubAccount, deleteGithubAccount, effectiveGithubToken, listAccountViews } from '../development/github/accounts'
 import { checkAppUpdates } from '../development/github/app-updates'
+import { pollGithubDeviceFlow, startGithubDeviceFlow } from '../development/github/device-flow'
 import { deleteApp, getGithubPreferences, listApps, recordAppCheck, saveGithubPreferences, upsertApp } from '../development/github/apps'
 import { assertMirrorUrl, listMirrors, probeMirrors, replaceMirrors } from '../development/github/mirrors'
 import { SMALL_BODY_LIMIT, accountPathId, appCheckBudget, githubNotFound, listBudget, parseBody, probeBudget, requireToken, slugId, userIdOf, writeBudget } from './development-github-support'
@@ -51,6 +52,25 @@ app.post('/accounts', async (c) => {
   const body = await parseBody(c, GithubAccountTokenSchema, SMALL_BODY_LIMIT)
   const account = await addGithubAccount(c.env, c.env.DB, userIdOf(c), body.token)
   return c.json({ ok: true, data: { account } })
+})
+
+app.post('/accounts/device/start', async (c) => {
+  const userId = userIdOf(c)
+  await writeBudget.spend(c.env, userId)
+  const flow = await startGithubDeviceFlow(c.env)
+  return c.json({ ok: true, data: { flow } })
+})
+
+app.post('/accounts/device/poll', async (c) => {
+  const userId = userIdOf(c)
+  await writeBudget.spend(c.env, userId)
+  const body = await parseBody(c, GithubDevicePollSchema, SMALL_BODY_LIMIT)
+  const result = await pollGithubDeviceFlow(c.env, body.deviceCode)
+  if (result.pending) {
+    return c.json({ ok: true, data: { pending: true, slowDown: result.slowDown === true } })
+  }
+  const account = await addGithubAccount(c.env, c.env.DB, userId, result.token ?? '')
+  return c.json({ ok: true, data: { pending: false, account } })
 })
 
 app.delete('/accounts/:id', async (c) => {

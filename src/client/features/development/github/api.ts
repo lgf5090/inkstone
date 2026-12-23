@@ -6,6 +6,8 @@ import {
   type GistItem,
   type GistListResult,
   type GistMetaPatch,
+  type GithubDeviceFlowPoll,
+  type GithubDeviceFlowStart,
   type GithubAccountView,
   type GithubAppsCheckResult,
   type GithubBootstrap,
@@ -297,6 +299,21 @@ export const githubApi = {
       body: { token },
       signal,
     }).then((response) => response.account)
+  },
+
+  deviceStart(signal?: AbortSignal): Promise<GithubDeviceFlowStart> {
+    return readData<{ flow: GithubDeviceFlowStart }>('/accounts/device/start', {
+      method: 'POST',
+      signal,
+    }).then((response) => response.flow)
+  },
+
+  devicePoll(deviceCode: string, signal?: AbortSignal): Promise<GithubDeviceFlowPoll> {
+    return readData<GithubDeviceFlowPoll>('/accounts/device/poll', {
+      method: 'POST',
+      body: { deviceCode },
+      signal,
+    })
   },
 
   deleteAccount(id: string, signal?: AbortSignal): Promise<void> {

@@ -361,6 +361,21 @@ export interface GithubExportFile {
 
 export interface GithubCapabilities {
   exports: boolean
+  oauthDeviceFlow?: boolean
+}
+
+export interface GithubDeviceFlowStart {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export interface GithubDeviceFlowPoll {
+  pending: boolean
+  slowDown?: boolean
+  account?: GithubAccountView
 }
 
 export interface GithubBootstrapCounts {

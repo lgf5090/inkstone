@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './styles/github.css'
 import { t } from '../../../lib/i18n'
 import { navigateToPath, usePathname, useSearch } from '../../../lib/app-history'
 import { LoadingBlock, Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { useGithubStore } from './store'
+import { githubApi } from './api'
 import { loadCurrentMirrorId, saveCurrentMirrorId, loadMirrorAutoSelect, saveMirrorAutoSelect, loadMirrorProbeCache, saveMirrorProbeCache } from './prefs'
 import { fastestMirror, resolveMirror } from './lib/mirror'
 import type { GithubMirrorProbeResult } from '@shared/development/github/types'
@@ -27,8 +28,11 @@ export function GithubApp() {
   const setActiveAccount = useGithubStore((state) => state.setActiveAccount)
   const addAccount = useGithubStore((state) => state.addAccount)
   const deleteAccount = useGithubStore((state) => state.deleteAccount)
+  const capabilities = useGithubStore((state) => state.capabilities)
   const saveMirrors = useGithubStore((state) => state.saveMirrors)
   const probeMirrors = useGithubStore((state) => state.probeMirrors)
+  const startDeviceFlow = useCallback(() => githubApi.deviceStart(), [])
+  const pollDeviceFlow = useCallback((deviceCode: string) => useGithubStore.getState().pollDeviceAccount(deviceCode), [])
   const pathname = usePathname()
   const search = useSearch()
   const route = parseGithubRoute(pathname, search)
@@ -143,6 +147,9 @@ export function GithubApp() {
         activeAccountId={activeAccountId}
         onSetActive={setActiveAccount}
         onAdd={addAccount}
+        onDeviceStart={startDeviceFlow}
+        onDevicePoll={pollDeviceFlow}
+        deviceFlowEnabled={capabilities.oauthDeviceFlow === true}
         onDelete={async (id) => { await deleteAccount(id) }}
       />
       <MirrorDialog

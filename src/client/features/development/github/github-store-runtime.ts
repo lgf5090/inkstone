@@ -6,7 +6,7 @@ import { t } from '../../../lib/i18n'
 export type CollectionKey = 'tags' | 'repos' | 'collections' | 'gistTags' | 'gists' | 'mirrors' | 'accounts' | 'apps'
 
 export const COLLECTION_KEYS: readonly CollectionKey[] = ['tags', 'repos', 'collections', 'gistTags', 'gists', 'mirrors', 'accounts', 'apps']
-export const DEFAULT_CAPABILITIES: GithubCapabilities = { exports: false }
+export const DEFAULT_CAPABILITIES: GithubCapabilities = { exports: false, oauthDeviceFlow: false }
 export const MAX_LOAD_PAGES = 50
 const writeQueues = new Map<string, Promise<void>>()
 const revisions = new Map<CollectionKey, number>()

@@ -179,6 +179,10 @@ export const GithubPreferencesSchema = z.object({
   autoCheckEnabled: z.boolean(),
 })
 
+export const GithubDevicePollSchema = z.object({
+  deviceCode: z.string().trim().min(1).max(500),
+})
+
 export const GithubBatchDeleteSchema = z.object({
   ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_BATCH_IDS),
 })

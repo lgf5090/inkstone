@@ -6,6 +6,7 @@ import type {
   GithubAccountView,
   GithubAppsCheckResult,
   GithubCapabilities,
+  GithubDeviceFlowPoll,
   GithubCollection,
   GithubMirrorProbeResult,
   GithubMirrorSource,
@@ -70,6 +71,7 @@ export interface GithubStore {
   saveMirrors: (mirrors: GithubMirrorSource[]) => Promise<boolean>
   probeMirrors: (mirrors: readonly GithubMirrorSource[]) => Promise<GithubMirrorProbeResult[]>
   addAccount: (token: string) => Promise<GithubAccountView>
+  pollDeviceAccount: (deviceCode: string) => Promise<GithubDeviceFlowPoll>
   deleteAccount: (id: string) => Promise<void>
   setActiveAccount: (id: string | null) => void
   upsertApp: (app: GithubTrackedApp) => Promise<void>
