@@ -14,6 +14,7 @@ export interface DataDiffResult {
   inserts: string[]
   updates: string[]
   deletes: string[]
+  unchanged?: number
 }
 
 export interface DataDiffOptions {
@@ -63,6 +64,7 @@ export function diffRows(input: DataDiffInput, options: DataDiffOptions = {}): D
   const updates: string[] = []
   const deletes: string[] = []
   const seen = new Set<string>()
+  let unchanged = 0
 
   for (const row of input.sourceRows) {
     const key = keyOf(row, sourceKeyIndexes)
@@ -78,6 +80,8 @@ export function diffRows(input: DataDiffInput, options: DataDiffOptions = {}): D
       .map(({ column, index }) => `${quoteIdent(column)} = ${sqlLiteral(row[index])}`)
     if (changes.length > 0) {
       updates.push(`UPDATE ${quoteIdent(input.table)} SET ${changes.join(', ')} WHERE ${snapshotClause(existing, input.targetColumns)};`)
+    } else if (sharedColumns.length > 0) {
+      unchanged += 1
     }
   }
 
@@ -87,5 +91,5 @@ export function diffRows(input: DataDiffInput, options: DataDiffOptions = {}): D
     }
   }
 
-  return { inserts, updates, deletes }
+  return { inserts, updates, deletes, unchanged }
 }

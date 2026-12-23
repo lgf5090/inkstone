@@ -235,10 +235,22 @@ export interface SchemaObjectShapes {
   indexes: SchemaObjectShape[]
 }
 
+export interface ObjectDiffEntry {
+  kind: 'INDEX' | 'VIEW' | 'TRIGGER'
+  name: string
+  change: 'added' | 'changed'
+}
+
+function normalizeObjectSql(sql: string | null): string {
+  if (!sql) return ''
+  return sql.trim().replace(/;+$/, '').replace(/\s+/g, ' ').toUpperCase()
+}
+
 function changedObjectStatements(
   kind: 'INDEX' | 'VIEW' | 'TRIGGER',
   source: SchemaObjectShape[],
   target: SchemaObjectShape[],
+  entries: ObjectDiffEntry[],
 ): string[] {
   const statements: string[] = []
   for (const object of source) {
@@ -247,20 +259,30 @@ function changedObjectStatements(
     const existing = target.find((entry) => entry.name === object.name)
     if (!existing) {
       statements.push(sql)
+      entries.push({ kind, name: object.name, change: 'added' })
       continue
     }
-    const existingSql = existing.sql ? `${existing.sql.trim().replace(/;+$/, '')};` : ''
-    if (existingSql !== sql) {
+    if (normalizeObjectSql(existing.sql) !== normalizeObjectSql(object.sql)) {
       statements.push(`DROP ${kind} IF EXISTS ${quoteIdent(object.name)};`, sql)
+      entries.push({ kind, name: object.name, change: 'changed' })
     }
   }
   return statements
 }
 
+export function objectDiffEntries(source: SchemaObjectShapes, target: SchemaObjectShapes): ObjectDiffEntry[] {
+  const entries: ObjectDiffEntry[] = []
+  changedObjectStatements('INDEX', source.indexes, target.indexes, entries)
+  changedObjectStatements('VIEW', source.views, target.views, entries)
+  changedObjectStatements('TRIGGER', source.triggers, target.triggers, entries)
+  return entries
+}
+
 export function objectDiffStatements(source: SchemaObjectShapes, target: SchemaObjectShapes): string[] {
+  const entries: ObjectDiffEntry[] = []
   return [
-    ...changedObjectStatements('INDEX', source.indexes, target.indexes),
-    ...changedObjectStatements('VIEW', source.views, target.views),
-    ...changedObjectStatements('TRIGGER', source.triggers, target.triggers),
+    ...changedObjectStatements('INDEX', source.indexes, target.indexes, entries),
+    ...changedObjectStatements('VIEW', source.views, target.views, entries),
+    ...changedObjectStatements('TRIGGER', source.triggers, target.triggers, entries),
   ]
 }
