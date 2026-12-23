@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Bookmark, Blocks, Eraser, History, Loader2, MoreHorizontal, Play, Save, Search, Sparkles, Square, BarChart3, Camera, Code2, FileUp, Table2, Wand2, X, ListTodo } from 'lucide-react'
 import type { QueryHistoryEntry, QueryResult, SavedQuery } from '@shared/development/database/types'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -23,7 +23,7 @@ import { type PlaceholderValues } from './placeholders'
 import { resultTableName } from './query-tab-support'
 import { QueryHistoryPanel, QueryLibraryDialogs, QuerySavedQueriesPanel, QuerySnippetsDialog } from './QueryTabPanels'
 import type { SavedParameterTemplate } from './query-tab-support'
-import { useSqlFileDrop } from './use-sql-file-drop'
+import { readSqlFile, useSqlFileDrop } from './use-sql-file-drop'
 
 import type { RefObject, Dispatch, SetStateAction, JSX } from 'react'
 import type { SqlDiagnostic } from './sql-diagnostics'
@@ -263,12 +263,26 @@ export function QueryTabView({
   onSchemaChanged,
 }: QueryTabViewProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false)
+  const sqlFileInput = useRef<HTMLInputElement>(null)
   const { dragging: sqlDragging, dropProps } = useSqlFileDrop({
     onSql: (text) => setSql(text),
     onError,
     tooLargeMessage: t('development.database.query.drop_sql_too_large'),
     unreadableMessage: t('development.database.query.drop_sql_unreadable'),
   })
+  const openAndRunSqlFile = async (file: File): Promise<void> => {
+    const result = await readSqlFile(file)
+    if (!result.ok) {
+      onError(t(result.reason === 'too_large'
+        ? 'development.database.query.drop_sql_too_large'
+        : result.reason === 'type'
+          ? 'development.database.query.drop_sql_invalid_type'
+          : 'development.database.query.drop_sql_unreadable'))
+      return
+    }
+    setSql(result.text)
+    if (!capabilityLimitReason) await execute(result.text)
+  }
   const handleCancelQuery = () => {
     const controller = queryAbort.current
     if (!controller) return
@@ -374,6 +388,7 @@ export function QueryTabView({
             onClose={() => setMoreOpen(false)}
             label={t('development.database.query.more')}
             items={[
+              { id: 'open-sql-run', label: t('development.database.query.open_sql_execute'), icon: <FileUp size={13} />, disabled: running || Boolean(capabilityLimitReason), onSelect: () => { setMoreOpen(false); sqlFileInput.current?.click() } },
               { id: 'snapshot', label: t('development.database.snapshot.code'), icon: <Camera size={13} />, disabled: !sql.trim(), onSelect: () => { setMoreOpen(false); void snapshotCode() } },
               { id: 'chart', label: t('development.database.chart.title'), icon: <BarChart3 size={13} />, disabled: results.length === 0, onSelect: () => { setMoreOpen(false); setChartOpen((value) => !value) } },
               { id: 'peek', label: t('development.database.query.peek_title'), icon: <Table2 size={13} />, onSelect: () => { setMoreOpen(false); setPeekOpen(true) } },
@@ -384,6 +399,19 @@ export function QueryTabView({
               { id: 'history', label: t('development.database.query.history'), icon: <History size={13} />, separatorBefore: true, onSelect: () => { setMoreOpen(false); setHistoryOpen(true) } },
               { id: 'saved', label: t('development.database.query.saved_queries'), icon: <Bookmark size={13} />, onSelect: () => { setMoreOpen(false); setSavedOpen(true) } },
             ]}
+          />
+          <input
+            ref={sqlFileInput}
+            type="file"
+            accept=".sql,text/plain"
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void openAndRunSqlFile(file)
+            }}
           />
           <div className="min-h-28 flex-1">
             <SqlEditor
