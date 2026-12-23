@@ -180,7 +180,7 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_scriptshub_publications_path
-     ON scriptshub_publications(path)`,
+     ON scriptshub_publications(path COLLATE NOCASE)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_scriptshub_publications_file
      ON scriptshub_publications(user_id, snippet_id, file_id)`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_publications_user_snippet
@@ -235,6 +235,18 @@ export const SCRIPTSHUB_SCHEMA_STATEMENTS: readonly string[] = [
      ON scriptshub_copy_events(user_id, at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_scriptshub_copy_events_user_snippet
      ON scriptshub_copy_events(user_id, snippet_id, at DESC)`,
+]
+
+export const SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION: readonly string[] = [
+  // Paths are compared case-insensitively, so two rows differing only in case would race for the
+  // same public URL. Move the later duplicate aside with a stable suffix before the unique index
+  // can be rebuilt with NOCASE; the original row keeps its address.
+  `UPDATE scriptshub_publications
+      SET path = substr(path, 1, 190) || '-' || substr(id, 1, 6)
+    WHERE rowid NOT IN (SELECT MIN(rowid) FROM scriptshub_publications GROUP BY path COLLATE NOCASE)`,
+  `DROP INDEX IF EXISTS idx_scriptshub_publications_path`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_scriptshub_publications_path
+     ON scriptshub_publications(path COLLATE NOCASE)`,
 ]
 
 export const SCRIPTSHUB_REQUIRED_TABLES: readonly string[] = [

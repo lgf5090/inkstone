@@ -7,7 +7,7 @@
  * the reader is choosing it for every duplicate at once.
  */
 import { useMemo, useRef, useState } from 'react'
-import { FileUp, FolderClosed } from 'lucide-react'
+import { ClipboardPaste, FileUp, FolderClosed } from 'lucide-react'
 import type { ScriptFolder, ScriptImportConflict, ScriptImportSource } from '@shared/scriptshub/types'
 import { detectScriptImportSource, parseScriptImport } from '@shared/scriptshub/import'
 import { cn } from '../../lib/cn'
@@ -21,6 +21,8 @@ import { Z_INDEX } from '../../lib/z-index'
 import { scriptshubApi } from './api'
 import { folderPathOf } from './store'
 import { asNotebookFolders } from './sidebar'
+
+const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024
 
 export function ImportDialog({
   open,
@@ -59,15 +61,50 @@ export function ImportDialog({
 
   const pick = async (file: File | undefined) => {
     if (!file) return
-    setReading(true)
     setError(null)
     setText('')
     setFileName('')
+    // The server refuses bodies over 8 MB; checking here keeps an oversized file from being read
+    // into memory whole before that refusal arrives.
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setError(t('scriptshub.import.too_large'))
+      return
+    }
+    setReading(true)
     try {
       setText(await file.text())
       setFileName(file.name)
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : String(readError))
+    } finally {
+      setReading(false)
+    }
+  }
+
+  const pasteFromClipboard = async () => {
+    setError(null)
+    setText('')
+    setFileName('')
+    if (!navigator.clipboard?.readText) {
+      setError(t('scriptshub.import.clipboard_unavailable'))
+      return
+    }
+    setReading(true)
+    try {
+      const copied = await navigator.clipboard.readText()
+      if (!copied.trim()) {
+        setError(t('scriptshub.import.clipboard_empty'))
+        return
+      }
+      if (new Blob([copied]).size > MAX_IMPORT_FILE_BYTES) {
+        setError(t('scriptshub.import.too_large'))
+        return
+      }
+      setText(copied)
+      setFileName(t('scriptshub.import.clipboard_label'))
+    } catch (readError) {
+      const detail = readError instanceof Error ? readError.message : String(readError)
+      setError(`${t('scriptshub.import.clipboard_failed')}: ${detail}`)
     } finally {
       setReading(false)
     }
@@ -135,8 +172,15 @@ export function ImportDialog({
             ref={input}
             type="file"
             accept="application/json,.json"
+            tabIndex={-1}
+            aria-hidden="true"
             className="sr-only"
-            onChange={(event) => void pick(event.target.files?.[0])}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0]
+              // Clearing the value lets the same file be chosen again after a failed read.
+              event.target.value = ''
+              void pick(chosen)
+            }}
           />
           <button
             type="button"
@@ -152,6 +196,21 @@ export function ImportDialog({
             </span>
             <span className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.import.formats')}</span>
           </button>
+          <div className="space-y-1.5">
+            <Button
+              variant="secondary"
+              block
+              icon={<ClipboardPaste size={14} aria-hidden="true" />}
+              loading={reading}
+              disabled={reading || importing}
+              onClick={() => void pasteFromClipboard()}
+            >
+              {t('scriptshub.import.clipboard')}
+            </Button>
+            <p className="text-center text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
+              {t('scriptshub.import.clipboard_hint')}
+            </p>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">

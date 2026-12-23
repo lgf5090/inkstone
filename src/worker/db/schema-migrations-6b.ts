@@ -3,6 +3,7 @@ import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT } from '@share
 import { DEVELOPMENT_GITHUB_GIST_SEARCH_COLUMN_MIGRATION, DEVELOPMENT_GITHUB_GIST_SEARCH_FTS_MIGRATION } from '../development/github/schema'
 import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS } from '../development/xget/schema'
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
+import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -478,7 +479,7 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    // Active-session counts filter by (user_id, status); the existing user index still has to walk
+// Active-session counts filter by (user_id, status); the existing user index still has to walk
     // every session a long-lived account ever opened.
     version: 580,
     statements: [
@@ -528,5 +529,12 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
   {
     version: 585,
     statements: [`DROP INDEX IF EXISTS idx_imgbed_files_type`],
+  },
+  {
+    // The store checks publication paths with `lower(path)` while the original unique index was
+    // case-sensitive, letting two rows that differ only in case coexist. Rebuild the index with
+    // COLLATE NOCASE so the database enforces the same rule the store already promises.
+    version: 586,
+    statements: SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION,
   },
 ]

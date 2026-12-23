@@ -74,6 +74,14 @@ describe('conditional distribution headers', () => {
     expect(contentDisposition('中文脚本.sh')).toContain("filename*=UTF-8''")
   })
 
+  it('strips every control character and honours the attachment disposition', () => {
+    const header = contentDisposition('bad\r\nname\u0000\u001f\u007f.txt', 'attachment')
+    expect(header.startsWith('attachment; ')).toBe(true)
+    expect(header).not.toMatch(/[\r\n\u0000\u001f\u007f]/)
+    expect(contentDisposition('a(b)*c.sh')).not.toContain("filename*=UTF-8''a(b)*c")
+    expect(contentDisposition('   ')).toContain('filename="script.txt"')
+  })
+
   it('resolves a pinned version with the query taking precedence over the suffix', () => {
     expect(requestedRevision('3', 7)).toBe(3)
     expect(requestedRevision(null, 7)).toBe(7)

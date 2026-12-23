@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Download, Menu as MenuIcon, PanelLeft, Upload } from 'lucide-react'
 import { t } from '../../lib/i18n'
-import { navigateToAddress, usePathname } from '../../lib/app-history'
+import { navigateToAddress, replaceAddress, usePathname } from '../../lib/app-history'
 import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
@@ -20,22 +20,13 @@ import { SnippetsSidebar } from './sidebar'
 import { SnippetList } from './snippet-list'
 import { SnippetEditor, EditorError, EditorLoading, EditorPlaceholder, clearStoredDraft, confirmScriptsHubDraftDiscard } from './snippet-editor'
 import { StatsPage } from './stats-page'
+import { PublicationsPage } from './publications-page'
 import { ImportDialog } from './import-dialog'
 import { scriptshubApi } from './api'
 import { useScriptsHub, folderPathOf } from './store'
 import { buildScriptsHubPageContext } from './assistant-context'
+import { downloadJson } from './snippet-list-support'
 import type { ScriptSnippetInput } from '@shared/scriptshub/types'
-
-function downloadText(text: string, fileName: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
-}
 
 export function ScriptsHubApp() {
   const pathname = usePathname()
@@ -69,6 +60,7 @@ export function ScriptsHubApp() {
   const exportAnchor = useRef<HTMLButtonElement>(null)
   const draftDirtyRef = useRef(false)
   const isStats = pathname === '/scripts/stats'
+  const isPublications = pathname === '/scripts/publications'
   const routeId = pathname.startsWith('/scripts/') ? pathname.slice('/scripts/'.length) : null
   const setDraftDirty = useCallback((dirty: boolean) => {
     draftDirtyRef.current = dirty
@@ -85,10 +77,16 @@ export function ScriptsHubApp() {
 
   const guardSelect = useCallback(async (id: string | null) => {
     if (id === selectedId) return
-    if (!await discardCurrentDraft()) return
+    if (!await discardCurrentDraft()) {
+      // The address has already moved (back/forward or a pasted link) while the reader chose to stay
+      // on the open snippet; put the address back so a refresh does not lose the selection.
+      const kept = useScriptsHub.getState().selectedId
+      replaceAddress(kept ? `/scripts/${encodeURIComponent(kept)}` : '/scripts')
+      return
+    }
     await select(id)
     navigateToAddress(id ? `/scripts/${encodeURIComponent(id)}` : '/scripts')
-  }, [discardCurrentDraft, navigateToAddress, select, selectedId])
+  }, [discardCurrentDraft, select, selectedId])
   const guardSelectRef = useRef(guardSelect)
   guardSelectRef.current = guardSelect
 
@@ -139,18 +137,18 @@ export function ScriptsHubApp() {
   }, [bootstrap])
 
   useEffect(() => {
-    if (isStats) return
+    if (isStats || isPublications) return
     if (!routeId) {
       if (useScriptsHub.getState().selectedId) void guardSelectRef.current(null)
       return
     }
     try {
       const id = decodeURIComponent(routeId)
-      if (id !== 'stats') void guardSelectRef.current(id)
+      if (id !== 'stats' && id !== 'publications') void guardSelectRef.current(id)
     } catch {
       navigateToAddress('/scripts')
     }
-  }, [isStats, navigateToAddress, routeId])
+  }, [isPublications, isStats, navigateToAddress, routeId])
 
   useEffect(() => {
     try {
@@ -164,6 +162,10 @@ export function ScriptsHubApp() {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
       if (hasOpenLayer()) return
+      // Leave the shortcut to the browser while the reader is typing in a field, where Ctrl/Cmd+K
+      // is the address bar and stealing it would swallow a keystroke mid-edit.
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
       event.preventDefault()
       searchRef.current?.focus()
       searchRef.current?.select()
@@ -205,18 +207,30 @@ export function ScriptsHubApp() {
     },
   ]
 
+  const exportMenu = <Menu anchor={exportAnchor} open={exportOpen} onClose={() => setExportOpen(false)} items={exportItems} align="end" width={200} />
+
   async function runExport(format: 'generic' | 'masscode' | 'vscode'): Promise<void> {
     try {
       const text = await scriptshubApi.exportEntries(format)
-      downloadText(text, `scriptshub-${format}.json`, 'application/json;charset=utf-8')
+      downloadJson(text, `scriptshub-${format}.json`)
       toast({ title: t('scriptshub.export.done'), tone: 'success' })
     } catch (error) {
       toast({ title: t('scriptshub.export.failed'), description: error instanceof Error ? error.message : String(error), tone: 'danger' })
     }
   }
 
+  const leaveAfterDelete = useCallback(async (id: string) => {
+    clearStoredDraft(id)
+    draftDirtyRef.current = false
+    await select(null)
+    navigateToAddress('/scripts')
+  }, [navigateToAddress, select])
+
   if (isStats) {
     return <StatsPage onBack={() => navigateToAddress(selectedId ? `/scripts/${encodeURIComponent(selectedId)}` : '/scripts')} />
+  }
+  if (isPublications) {
+    return <PublicationsPage onBack={() => navigateToAddress(selectedId ? `/scripts/${encodeURIComponent(selectedId)}` : '/scripts')} />
   }
 
   const editor = detail
@@ -228,7 +242,7 @@ export function ScriptsHubApp() {
         mobile={compact}
         openPanel={panelRequest?.id === detail.id ? panelRequest.panel : null}
         onPanelHandled={() => setPanelRequest(null)}
-        onBack={() => void guardSelect(null)}
+        onBack={(afterDelete) => { if (afterDelete) void leaveAfterDelete(detail.id); else void guardSelect(null) }}
         onDirtyChange={setDraftDirty}
       />
     )
@@ -278,7 +292,7 @@ export function ScriptsHubApp() {
           <IconButton label={t('scriptshub.assistant.toggle')} active={assistantDockOpen} onClick={() => useUi.getState().setAssistantDock(!assistantDockOpen)}>
             <Bot size={16} aria-hidden="true" />
           </IconButton>
-          <Menu anchor={exportAnchor} open={exportOpen} onClose={() => setExportOpen(false)} items={exportItems} align="end" width={200} />
+          {exportMenu}
         </header>
         <div className="min-h-0 flex-1">
           <SnippetList
@@ -290,7 +304,7 @@ export function ScriptsHubApp() {
           />
         </div>
         {selectedId && (
-          <Drawer open side="right" width={Math.min(window.innerWidth, 760)} onClose={() => void guardSelect(null)} ariaLabel={t('scriptshub.sidebar.title')} bodyClassName="overflow-hidden">
+          <Drawer open side="right" width="min(760px, 100vw)" onClose={() => void guardSelect(null)} ariaLabel={t('scriptshub.sidebar.title')} bodyClassName="overflow-hidden">
             {editor}
           </Drawer>
         )}
@@ -323,7 +337,7 @@ export function ScriptsHubApp() {
         <Button ref={exportAnchor} size="sm" variant="ghost" icon={<Download size={13} aria-hidden="true" />} onClick={() => setExportOpen(true)}>
           {t('scriptshub.export.title')}
         </Button>
-        <Menu anchor={exportAnchor} open={exportOpen} onClose={() => setExportOpen(false)} items={exportItems} align="end" width={200} />
+        {exportMenu}
         <IconButton label={t('scriptshub.assistant.toggle')} active={assistantDockOpen} onClick={() => useUi.getState().setAssistantDock(!assistantDockOpen)}>
           <Bot size={17} aria-hidden="true" />
         </IconButton>

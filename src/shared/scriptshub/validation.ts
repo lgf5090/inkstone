@@ -33,6 +33,14 @@ export const folderPatchSchema = z.object({
   position: z.number().int().nonnegative().optional(),
 }).strict().partial()
 
+export const folderReorderSchema = z.object({
+  parentId: nullableIdSchema,
+  ids: z.array(scriptshubIdSchema).max(MAX_BATCH_IDS),
+}).strict().refine((value) => new Set(value.ids).size === value.ids.length, {
+  message: 'Folder ids must be unique',
+  path: ['ids'],
+})
+
 export const tagCreateSchema = z.object({
   id: scriptshubIdSchema.optional(),
   name: z.string(),
@@ -52,8 +60,14 @@ const snippetFields = {
 }
 
 export const snippetCreateSchema = z.object(snippetFields).strict()
+// `title` and `description` live in the revision snapshot; PATCH only carries metadata that a
+// snapshot does not capture, so a rename has to go through PUT /snippets/:id.
 export const snippetPatchSchema = z.object({
-  ...snippetFields,
+  folderId: nullableIdSchema,
+  language: languageSchema.optional(),
+  sourceUrl: z.string().optional(),
+  notes: z.string().optional(),
+  tags: z.array(scriptshubIdSchema).optional(),
   isFavorite: z.boolean().optional(),
   isPinned: z.boolean().optional(),
   isDeprecated: z.boolean().optional(),
@@ -94,10 +108,11 @@ export const snippetListQuerySchema = z.object({
 }).strict()
 
 export const snippetBatchSchema = z.object({
-  action: z.enum(['tag', 'move', 'delete']),
+  action: z.enum(['tag', 'move', 'delete', 'favorite', 'pin', 'deprecate']),
   ids: z.array(scriptshubIdSchema).min(1).max(MAX_BATCH_IDS),
   tagIds: z.array(scriptshubIdSchema).optional(),
   folderId: nullableIdSchema,
+  value: z.boolean().optional(),
 }).strict()
 
 export const snippetCopySchema = z.object({
@@ -137,6 +152,7 @@ export const statsQuerySchema = z.object({
 
 export const exportQuerySchema = z.object({
   format: z.enum(['generic', 'masscode', 'vscode']).optional(),
+  ids: z.string().max(2700).optional(),
 }).strict()
 
 export const assetUploadSchema = z.object({

@@ -244,7 +244,7 @@ export function FolderNode({
             event.stopPropagation()
             onToggle(node.folder.id)
           }}
-          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)] md:size-4', isOpen && 'rotate-90', !hasChildren && 'invisible')}
+          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', !hasChildren && 'invisible')}
         >
           <ChevronRight size={11} aria-hidden="true" />
         </button>
@@ -348,7 +348,7 @@ export function buildTagTree(tags: readonly ScriptTag[]): TagTreeNode[] {
 }
 
 export function TagNode({
-  node, depth = 0, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onDelete,
+  node, depth = 0, expanded, onToggle, activeId, onChoose, onNew, onRename, onStyle, onMove, onDelete,
 }: {
   node: TagTreeNode
   depth?: number
@@ -359,6 +359,7 @@ export function TagNode({
   onNew: (parentId: string) => void
   onRename: (tag: ScriptTag) => void
   onStyle: (tag: ScriptTag, patch: { color?: string | null }) => void
+  onMove: (tag: ScriptTag) => void
   onDelete: (tag: ScriptTag) => void
 }) {
   const menu = useContextMenu()
@@ -370,6 +371,7 @@ export function TagNode({
   const items: MenuItem[] = [
     { id: 'rename', label: t('scriptshub.common.rename'), icon: <Pencil size={13} aria-hidden="true" />, combo: 'F2', onSelect: () => onRename(node.tag) },
     { id: 'new', label: t('scriptshub.sidebar.new_subtag'), icon: <Plus size={13} aria-hidden="true" />, onSelect: () => onNew(node.tag.id) },
+    { id: 'move', label: t('scriptshub.menu.move_tag'), icon: <FolderInput size={13} aria-hidden="true" />, onSelect: () => onMove(node.tag) },
     { id: 'filter', label: t('scriptshub.tag.filter'), icon: <Tag size={13} aria-hidden="true" />, separatorBefore: true, onSelect: () => onChoose(node.tag.id) },
     { id: 'copy', label: t('scriptshub.tag.copy_name'), icon: <Copy size={13} aria-hidden="true" />, onSelect: () => {
       void copyText(`#${node.tag.name}`).then((ok) => {
@@ -408,7 +410,7 @@ export function TagNode({
             event.stopPropagation()
             onToggle(node.tag.id)
           }}
-          className={cn('flex size-5 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', node.children.length === 0 && 'invisible')}
+          className={cn('flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)]', isOpen && 'rotate-90', node.children.length === 0 && 'invisible')}
         >
           <ChevronRight size={10} aria-hidden="true" />
         </button>
@@ -462,6 +464,7 @@ export function TagNode({
           onNew={onNew}
           onRename={onRename}
           onStyle={onStyle}
+          onMove={onMove}
           onDelete={onDelete}
         />
       ))}

@@ -73,7 +73,7 @@ describe('ScriptsHub export serializers', () => {
   })
 
   it('passes the chosen single-item format to the shared serializer', () => {
-    const source = readFileSync(new URL('../src/client/features/scriptshub/snippet-list.tsx', import.meta.url), 'utf8')
+    const source = readFileSync(new URL('../src/client/features/scriptshub/snippet-list-rows.tsx', import.meta.url), 'utf8')
     const exportOne = source.slice(source.indexOf('const exportOne'), source.indexOf('const copyAllFiles'))
     expect(exportOne).toContain('serializeScriptExport(')
     expect(exportOne).toMatch(/\]\s*,\s*format\s*\)/)

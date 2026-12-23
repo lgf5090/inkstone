@@ -7,7 +7,7 @@
  * `Menu` the notebook uses, so arrows, Enter, Esc and Shift+F10 behave identically.
  */
 import { useEffect, useMemo, useState, type RefObject } from 'react'
-import { LayoutGrid, List, Plus, Rows3, Rows4, Search, X } from 'lucide-react'
+import { Download, LayoutGrid, List, Plus, Rows3, Rows4, Search, Trash2, X } from 'lucide-react'
 
 import { cn } from '../../lib/cn'
 
@@ -27,7 +27,8 @@ import { asNotebookFolders } from './sidebar'
 
 import type { ScriptSnippetInput, ScriptSnippetSummary } from '@shared/scriptshub/types'
 
-import type { Density, Layout, PanelKind } from './snippet-list-support'
+import { scriptshubApi } from './api'
+import { downloadJson, type Density, type Layout, type PanelKind } from './snippet-list-support'
 import { SnippetRows } from './snippet-list-rows'
 const SEARCH_DELAY_MS = 260
 
@@ -68,6 +69,7 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
   const overview = useScriptsHub((state) => state.overview)
   const select = useScriptsHub((state) => state.select)
   const loadList = useScriptsHub((state) => state.loadList)
+  const emptyTrash = useScriptsHub((state) => state.emptyTrash)
   const batch = useScriptsHub((state) => state.batch)
   const createTag = useScriptsHub((state) => state.createTag)
   const toast = useUi((state) => state.toast)
@@ -131,6 +133,36 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
     void select(snippet.id)
   }
 
+  const runBatch = async (
+    action: 'favorite' | 'pin' | 'deprecate',
+    value: boolean,
+  ) => {
+    if (!selectedRows.length) return
+    setBusy(true)
+    try {
+      await batch({ action, ids: selectedRows.map((snippet) => snippet.id), value })
+      setChosen(new Set())
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportChosen = async () => {
+    if (!selectedRows.length) return
+    setBusy(true)
+    try {
+      const text = await scriptshubApi.exportEntries('generic', selectedRows.map((snippet) => snippet.id))
+      downloadJson(text, 'scriptshub-selection.json')
+      toast({ title: t('scriptshub.export.done'), tone: 'success' })
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const removeChosen = async () => {
     if (!selectedRows.length) return
     const agreed = await confirm({
@@ -144,6 +176,27 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
     try {
       await batch({ action: 'delete', ids: selectedRows.map((snippet) => snippet.id) })
       setChosen(new Set())
+    } catch (error) {
+      reportError(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const emptyTrashAll = async () => {
+    const count = overview?.counts.trash ?? total
+    const agreed = await confirm({
+      title: t('scriptshub.trash.empty_title', { count }),
+      description: t('scriptshub.trash.empty_body'),
+      confirmLabel: t('scriptshub.trash.empty'),
+      tone: 'danger',
+    })
+    if (!agreed) return
+    setBusy(true)
+    try {
+      const purged = await emptyTrash()
+      setChosen(new Set())
+      toast({ title: t('scriptshub.trash.emptied', { count: purged }), tone: 'success' })
     } catch (error) {
       reportError(error)
     } finally {
@@ -234,6 +287,19 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
             />
           </div>
         </div>
+        {query.quick === 'trash' && total > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            block
+            className="justify-center text-[var(--danger)]"
+            icon={<Trash2 size={11} aria-hidden="true" />}
+            disabled={busy}
+            onClick={() => void emptyTrashAll()}
+          >
+            {t('scriptshub.trash.empty')}
+          </Button>
+        )}
         {selectedRows.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--r-md)] bg-[var(--bg-raised)] p-1.5">
             <span className="px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -244,6 +310,33 @@ export function SnippetList({ searchRef, onOpenPanel, onSelectRow, onCreate, onD
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setMoveOpen(true)} disabled={busy}>
               {t('scriptshub.list.batch_move')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('favorite', !selectedRows.every((snippet) => snippet.isFavorite))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isFavorite) ? 'scriptshub.menu.unfavorite' : 'scriptshub.menu.favorite')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('pin', !selectedRows.every((snippet) => snippet.isPinned))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isPinned) ? 'scriptshub.menu.unpin' : 'scriptshub.menu.pin')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runBatch('deprecate', !selectedRows.every((snippet) => snippet.isDeprecated))}
+            >
+              {t(selectedRows.every((snippet) => snippet.isDeprecated) ? 'scriptshub.menu.undeprecate' : 'scriptshub.menu.deprecate')}
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Download size={11} aria-hidden="true" />} onClick={() => void exportChosen()} disabled={busy}>
+              {t('scriptshub.list.batch_export')}
             </Button>
             <Button size="sm" variant="ghost" className="text-[var(--danger)]" onClick={() => void removeChosen()} disabled={busy}>
               {t('scriptshub.common.delete')}

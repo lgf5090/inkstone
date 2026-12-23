@@ -44,4 +44,16 @@ describe('ScriptsHub asset validation', () => {
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1)
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_assets').get()).toEqual({ n: 100 })
   })
+
+  it('lists assets with camelCase fields for the client', async () => {
+    const insert = sqlite.prepare(`INSERT INTO scriptshub_assets (user_id, id, snippet_id, file_name, content_type, byte_size, r2_key, created_at)
+      VALUES (?, ?, 'snippet-a', ?, 'text/plain', 2, ?, ?)`)
+    insert.run('user-a', 'old', 'old.txt', 'key-old', 1)
+    insert.run('user-a', 'new', 'new.txt', 'key-new', 2)
+    insert.run('user-b', 'other', 'other.txt', 'key-other', 3)
+    expect(await store.listAssets('snippet-a')).toEqual([
+      { id: 'new', snippetId: 'snippet-a', fileName: 'new.txt', contentType: 'text/plain', byteSize: 2, createdAt: 2 },
+      { id: 'old', snippetId: 'snippet-a', fileName: 'old.txt', contentType: 'text/plain', byteSize: 2, createdAt: 1 },
+    ])
+  })
 })

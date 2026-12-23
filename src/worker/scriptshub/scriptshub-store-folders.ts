@@ -4,8 +4,11 @@ import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { cleanColor, cleanFolderName, cleanTagName, clip, folderRow, tagRow } from './scriptshub-store-support'
 import type { TagRow } from './scriptshub-store-support'
-import { ScriptsHubStoreBase } from './scriptshub-store-base'
-export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
+export class ScriptsHubFoldersRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+  ) {}
 
   get user(): string {
     return this.userId
@@ -16,12 +19,17 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   async listFolders(): Promise<ScriptFolder[]> {
     const { results } = await this.db.prepare(
       `SELECT f.id, f.parent_id, f.name, f.icon, f.color, f.position, f.created_at, f.updated_at,
-              (SELECT COUNT(*) FROM scriptshub_snippets s
-                WHERE s.user_id = f.user_id AND s.folder_id = f.id AND s.deleted_at IS NULL) AS snippet_count
+              COALESCE(c.snippet_count, 0) AS snippet_count
          FROM scriptshub_folders f
+         LEFT JOIN (
+           SELECT folder_id, COUNT(*) AS snippet_count
+             FROM scriptshub_snippets
+            WHERE user_id = ? AND deleted_at IS NULL AND folder_id IS NOT NULL
+            GROUP BY folder_id
+         ) c ON c.folder_id = f.id
         WHERE f.user_id = ?
         ORDER BY f.position, f.name COLLATE NOCASE`,
-    ).bind(this.user).all<Parameters<typeof folderRow>[0]>()
+    ).bind(this.user, this.user).all<Parameters<typeof folderRow>[0]>()
     return results.map(folderRow)
   }
 
@@ -56,14 +64,9 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     const sets: string[] = []
     const binds: Array<string | number | null> = []
     const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
-    if (input.name !== undefined) {
-      const name = cleanFolderName(input.name)
-      if (await this.siblingFolderNamed(parentId, name, id)) {
-        throw ApiError.conflict('A folder with this name already exists here')
-      }
-      sets.push('name = ?')
-      binds.push(name)
-    }
+    const name = input.name !== undefined ? cleanFolderName(input.name) : existing.name
+    // Moving a folder changes which sibling set its name has to be unique in, so the check runs for
+    // every rename and every move, not only when `name` is in the patch.
     if (input.parentId !== undefined) {
       if (parentId === id) throw ApiError.badRequest('A folder cannot sit inside itself')
       if (parentId) {
@@ -71,6 +74,17 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
         const descendants = await this.folderDescendants(id)
         if (descendants.includes(parentId)) throw ApiError.badRequest('A folder cannot move into its own subtree')
       }
+    }
+    if (input.name !== undefined || input.parentId !== undefined) {
+      if (await this.siblingFolderNamed(parentId, name, id)) {
+        throw ApiError.conflict('A folder with this name already exists here')
+      }
+    }
+    if (input.name !== undefined) {
+      sets.push('name = ?')
+      binds.push(name)
+    }
+    if (input.parentId !== undefined) {
       sets.push('parent_id = ?')
       binds.push(parentId)
     }
@@ -122,6 +136,32 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   /**
+   * Reorder one sibling set in a single batch: the ids named by the caller take slots 0..n-1 in the
+   * given order and any siblings left out keep their relative order after them. Doing this in one
+   * SQL batch avoids the per-folder PATCH storm whose sequential updates each renumbered the set.
+   */
+  async reorderFolders(parentId: string | null, ids: readonly string[]): Promise<void> {
+    if (parentId) await this.assertFolder(parentId)
+    if (new Set(ids).size !== ids.length) throw ApiError.badRequest('Folder ids must be unique')
+    const { results: siblings } = await this.db.prepare(
+      `SELECT id FROM scriptshub_folders
+        WHERE user_id = ? AND parent_id IS ?
+        ORDER BY position, name COLLATE NOCASE`,
+    ).bind(this.user, parentId).all<{ id: string }>()
+    const siblingIds = new Set(siblings.map((row) => row.id))
+    if (ids.some((id) => !siblingIds.has(id))) {
+      throw ApiError.badRequest('A folder is not a child of this parent')
+    }
+    const chosen = new Set(ids)
+    const ordered = [...ids, ...siblings.map((row) => row.id).filter((id) => !chosen.has(id))]
+    if (!ordered.length) return
+    const now = Date.now()
+    await this.db.batch(ordered.map((id, position) => this.db.prepare(
+      'UPDATE scriptshub_folders SET position = ?, updated_at = ? WHERE user_id = ? AND id = ?',
+    ).bind(position, now, this.user, id)))
+  }
+
+  /**
    * Delete a folder without orphaning what it held: its nested folders and snippets move up to the
    * folder's own parent, and the move and the delete are one batch. A snippet left pointing at a
    * deleted folder would be invisible in every folder view, which is worse than a moved one.
@@ -161,9 +201,9 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     await this.db.batch(statements)
   }
 
-  async folderState(id: string): Promise<{ parent_id: string | null; position: number } | null> {
-    return this.db.prepare('SELECT parent_id, position FROM scriptshub_folders WHERE user_id = ? AND id = ?')
-      .bind(this.user, id).first<{ parent_id: string | null; position: number }>()
+  async folderState(id: string): Promise<{ parent_id: string | null; position: number; name: string } | null> {
+    return this.db.prepare('SELECT parent_id, position, name FROM scriptshub_folders WHERE user_id = ? AND id = ?')
+      .bind(this.user, id).first<{ parent_id: string | null; position: number; name: string }>()
   }
 
   async assertFolder(id: string): Promise<void> {
@@ -180,18 +220,15 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async folderDescendants(id: string): Promise<string[]> {
-    const folders = await this.listFolders()
-    const out: string[] = []
-    const pending = [id]
-    while (pending.length) {
-      const current = pending.pop()!
-      if (out.includes(current)) continue
-      out.push(current)
-      for (const folder of folders) {
-        if (folder.parentId === current) pending.push(folder.id)
-      }
-    }
-    return out
+    const { results } = await this.db.prepare(
+      `WITH RECURSIVE tree(id) AS (
+         SELECT id FROM scriptshub_folders WHERE user_id = ? AND id = ?
+         UNION
+         SELECT f.id FROM scriptshub_folders f JOIN tree t ON f.parent_id = t.id WHERE f.user_id = ?
+       )
+       SELECT id FROM tree`,
+    ).bind(this.user, id, this.user).all<{ id: string }>()
+    return results.map((row) => row.id)
   }
 
   // ------------------------------------------------------------------- tags
@@ -199,13 +236,18 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   async listTags(): Promise<ScriptTag[]> {
     const { results } = await this.db.prepare(
       `SELECT t.id, t.name, t.parent_id, t.color, t.created_at, t.updated_at,
-              (SELECT COUNT(*) FROM scriptshub_snippet_tags st
-                JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
-                WHERE st.user_id = t.user_id AND st.tag_id = t.id AND s.deleted_at IS NULL) AS snippet_count
+              COALESCE(c.snippet_count, 0) AS snippet_count
          FROM scriptshub_tags t
+         LEFT JOIN (
+           SELECT st.tag_id, COUNT(*) AS snippet_count
+             FROM scriptshub_snippet_tags st
+             JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
+            WHERE st.user_id = ? AND s.deleted_at IS NULL
+            GROUP BY st.tag_id
+         ) c ON c.tag_id = t.id
         WHERE t.user_id = ?
         ORDER BY t.name COLLATE NOCASE`,
-    ).bind(this.user).all<TagRow>()
+    ).bind(this.user, this.user).all<TagRow>()
     return results.map(tagRow)
   }
 
@@ -230,24 +272,27 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async updateTag(id: string, input: Partial<ScriptTagInput>): Promise<ScriptTag> {
-    const existing = await this.db.prepare('SELECT parent_id FROM scriptshub_tags WHERE user_id = ? AND id = ?')
-      .bind(this.user, id).first<{ parent_id: string | null }>()
+    const existing = await this.db.prepare('SELECT parent_id, name FROM scriptshub_tags WHERE user_id = ? AND id = ?')
+      .bind(this.user, id).first<{ parent_id: string | null; name: string }>()
     if (!existing) throw ApiError.notFound('Tag not found')
     const sets: string[] = []
     const binds: Array<string | number | null> = []
-    if (input.name !== undefined) {
-      const name = cleanTagName(input.name)
-      const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
-      if (await this.siblingTagNamed(parentId, name, id)) throw ApiError.conflict('A tag with this name already exists here')
-      sets.push('name = ?')
-      binds.push(name)
-    }
+    const parentId = input.parentId !== undefined ? input.parentId : existing.parent_id
+    const name = input.name !== undefined ? cleanTagName(input.name) : existing.name
     if (input.parentId !== undefined) {
-      const parentId = input.parentId
       if (parentId === id) throw ApiError.badRequest('A tag cannot sit inside itself')
       if (parentId) await this.assertTag(parentId)
       const descendants = await this.tagDescendants(id)
       if (parentId && descendants.includes(parentId)) throw ApiError.badRequest('A tag cannot move into its own subtree')
+    }
+    if (input.name !== undefined || input.parentId !== undefined) {
+      if (await this.siblingTagNamed(parentId, name, id)) throw ApiError.conflict('A tag with this name already exists here')
+    }
+    if (input.name !== undefined) {
+      sets.push('name = ?')
+      binds.push(name)
+    }
+    if (input.parentId !== undefined) {
       sets.push('parent_id = ?')
       binds.push(parentId)
     }
@@ -270,12 +315,30 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
     const existing = await this.db.prepare('SELECT parent_id FROM scriptshub_tags WHERE user_id = ? AND id = ?')
       .bind(this.user, id).first<{ parent_id: string | null }>()
     if (!existing) throw ApiError.notFound('Tag not found')
-    await this.db.batch([
-      this.db.prepare('UPDATE scriptshub_tags SET parent_id = ? WHERE user_id = ? AND parent_id = ?')
-        .bind(existing.parent_id, this.user, id),
+    const [{ results: children }, { results: siblings }] = await Promise.all([
+      this.db.prepare('SELECT id, name FROM scriptshub_tags WHERE user_id = ? AND parent_id = ? ORDER BY name COLLATE NOCASE')
+        .bind(this.user, id).all<{ id: string; name: string }>(),
+      this.db.prepare('SELECT name FROM scriptshub_tags WHERE user_id = ? AND parent_id IS ? AND id <> ?')
+        .bind(this.user, existing.parent_id, id).all<{ name: string }>(),
+    ])
+    const usedNames = new Set(siblings.map((entry) => entry.name.toLowerCase()))
+    const now = Date.now()
+    const statements: D1PreparedStatement[] = []
+    for (const child of children) {
+      // Children move up to the deleted tag's parent; a name already used there gets the same
+      // numbered suffix folder deletion uses so the sibling set stays unambiguous.
+      let name = child.name
+      for (let index = 2; usedNames.has(name.toLowerCase()); index++) name = `${child.name} (${index})`
+      usedNames.add(name.toLowerCase())
+      statements.push(this.db.prepare(
+        'UPDATE scriptshub_tags SET parent_id = ?, name = ?, updated_at = ? WHERE user_id = ? AND id = ?',
+      ).bind(existing.parent_id, name, now, this.user, child.id))
+    }
+    statements.push(
       this.db.prepare('DELETE FROM scriptshub_snippet_tags WHERE user_id = ? AND tag_id = ?').bind(this.user, id),
       this.db.prepare('DELETE FROM scriptshub_tags WHERE user_id = ? AND id = ?').bind(this.user, id),
-    ])
+    )
+    await this.db.batch(statements)
   }
 
   async assertTag(id: string): Promise<void> {
@@ -293,18 +356,15 @@ export abstract class ScriptsHubStoreFolders extends ScriptsHubStoreBase {
   }
 
   async tagDescendants(id: string): Promise<string[]> {
-    const tags = await this.listTags()
-    const out: string[] = []
-    const pending = [id]
-    while (pending.length) {
-      const current = pending.pop()!
-      if (out.includes(current)) continue
-      out.push(current)
-      for (const tag of tags) {
-        if (tag.parentId === current) pending.push(tag.id)
-      }
-    }
-    return out
+    const { results } = await this.db.prepare(
+      `WITH RECURSIVE tree(id) AS (
+         SELECT id FROM scriptshub_tags WHERE user_id = ? AND id = ?
+         UNION
+         SELECT t.id FROM scriptshub_tags t JOIN tree p ON t.parent_id = p.id WHERE t.user_id = ?
+       )
+       SELECT id FROM tree`,
+    ).bind(this.user, id, this.user).all<{ id: string }>()
+    return results.map((row) => row.id)
   }
 
   // --------------------------------------------------------------- overview

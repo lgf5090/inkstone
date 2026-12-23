@@ -6,7 +6,7 @@
  * folder by accident. Nothing here owns data; it reads the store and asks it to filter.
  */
 import { useMemo, useState } from 'react'
-import { BarChart3, FolderPlus, Plus } from 'lucide-react'
+import { BarChart3, FolderPlus, Plus, Radio } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 
@@ -14,6 +14,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { IconButton, Button, Spinner } from '../../components/primitives'
 
 import { Drawer, confirm } from '../../components/overlay'
+import { FolderPicker } from '../folders/FolderPicker'
 import { useScriptsHub, folderPathOf } from './store'
 
 import { copyText } from '../../lib/clipboard'
@@ -51,10 +52,38 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set())
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set())
   const [dialog, setDialog] = useState<NameDialogState | null>(null)
+  const [movingTag, setMovingTag] = useState<ScriptTag | null>(null)
   const [saving, setSaving] = useState(false)
 
   const folderTree = useMemo(() => buildFolderTree(folders), [folders])
   const tagTree = useMemo(() => buildTagTree(tags), [tags])
+  const notebookTags = useMemo(() => tags.map((tag, index) => ({
+    id: tag.id,
+    parentId: tag.parentId,
+    name: tag.name,
+    icon: null,
+    color: tag.color,
+    position: index,
+    createdAt: tag.createdAt,
+    updatedAt: tag.updatedAt,
+    noteCount: tag.snippetCount,
+  })), [tags])
+  const tagExcludedIds = useMemo(() => {
+    const excluded = new Set<string>()
+    if (!movingTag) return excluded
+    excluded.add(movingTag.id)
+    let expanded = true
+    while (expanded) {
+      expanded = false
+      for (const tag of tags) {
+        if (tag.parentId && excluded.has(tag.parentId) && !excluded.has(tag.id)) {
+          excluded.add(tag.id)
+          expanded = true
+        }
+      }
+    }
+    return excluded
+  }, [movingTag, tags])
   // The move menu and the exclusion rule are the notebook's own; feeding them the script folders in
   // that shape keeps one implementation of "which parents are legal" across both modules.
   const notebookFolders = useMemo(() => asNotebookFolders(folders), [folders])
@@ -235,6 +264,25 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
           <BarChart3 size={14} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{t('scriptshub.sidebar.stats')}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (onBeforeStats) {
+              void onBeforeStats().then((allowed) => {
+                if (!allowed) return
+                navigateToPath('/scripts/publications')
+                onNavigate?.()
+              })
+              return
+            }
+            navigateToPath('/scripts/publications')
+            onNavigate?.()
+          }}
+          className="flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2.5 text-left text-[length:var(--text-12-5)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:h-[30px]"
+        >
+          <Radio size={14} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{t('scriptshub.sidebar.publications')}</span>
+        </button>
       </nav>
 
       {overviewError && (
@@ -342,6 +390,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
                 onNew={(parentId) => setDialog({ kind: 'tag', mode: 'create', parentId, name: '', color: null })}
                 onRename={(tag) => setDialog({ kind: 'tag', mode: 'rename', id: tag.id, name: tag.name, color: tag.color })}
                 onStyle={(tag, patch) => void useScriptsHub.getState().updateTag(tag.id, patch).catch(reportError)}
+                onMove={setMovingTag}
                 onDelete={deleteTag}
               />
             ))}
@@ -377,6 +426,25 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
         onChange={setDialog}
         onClose={() => setDialog(null)}
         onSubmit={() => void submitDialog()}
+      />
+      <FolderPicker
+        open={movingTag !== null}
+        title={t('scriptshub.menu.move_tag')}
+        folders={notebookTags}
+        currentId={movingTag?.parentId ?? null}
+        excludedIds={tagExcludedIds}
+        allowRoot
+        rootLabel={t('scriptshub.tag.top_level')}
+        zIndex={210}
+        onSelect={(parentId) => {
+          if (!movingTag) return
+          const target = movingTag
+          setMovingTag(null)
+          void useScriptsHub.getState().updateTag(target.id, { parentId })
+            .then(() => toast({ title: t('scriptshub.toast.tag_moved'), tone: 'success' }))
+            .catch(reportError)
+        }}
+        onClose={() => setMovingTag(null)}
       />
     </>
   )

@@ -152,11 +152,18 @@ export const SCRIPTSHUB_TOOLS: ToolDefinition[] = [
         language,
       })
       const tagIds: string[] = []
+      const knownTags = new Map((await store.listTags())
+        .filter((tag) => !tag.parentId)
+        .map((tag) => [tag.name.toLowerCase(), tag]))
       for (const name of Array.isArray(args.tags) ? args.tags : []) {
         if (typeof name !== 'string') continue
-        const existing = (await store.listTags()).find((tag) => !tag.parentId && tag.name.toLowerCase() === name.trim().toLowerCase())
-        const tag = existing ?? await store.createTag({ name })
-        tagIds.push(tag.id)
+        const key = name.trim().toLowerCase()
+        let tag = knownTags.get(key)
+        if (!tag) {
+          tag = await store.createTag({ name })
+          knownTags.set(key, tag)
+        }
+        if (!tagIds.includes(tag.id)) tagIds.push(tag.id)
       }
       const file = created.files[0]
       if (!file) throw new ToolError('The snippet was created without a file')

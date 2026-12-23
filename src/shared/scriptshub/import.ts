@@ -242,31 +242,16 @@ export function detectScriptImportSource(value: unknown): ScriptImportSource {
   return 'generic'
 }
 
-function assertExportFits(entries: readonly ScriptImportEntry[]): void {
-  if (entries.length > MAX_IMPORT_ENTRIES) {
-    throw new Error(`An export may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
-  }
-  for (const entry of entries) {
-    if (entry.files.length > MAX_FILES_PER_ENTRY) {
-      throw new Error(`A snippet may hold at most ${MAX_FILES_PER_ENTRY} files`)
-    }
-    for (const file of entry.files) {
-      if (file.content.length > MAX_IMPORT_CONTENT_CHARS) {
-        throw new Error(`A file may hold at most ${MAX_IMPORT_CONTENT_CHARS} characters`)
-      }
-    }
-  }
-}
-
+// Exports are not held to the import ceilings: a library may hold more snippets or longer files
+// than one import request is allowed to carry, and refusing to export it would strand the reader's
+// own data. The parser still enforces its limits when such an export is imported back in pieces.
 /** The entries as this app's own export shape, so an export can be imported by the same parser. */
 export function serializeGenericExport(entries: readonly ScriptImportEntry[]): string {
-  assertExportFits(entries)
   return JSON.stringify({ format: 'inkstone-scriptshub', version: 1, snippets: entries }, null, 2)
 }
 
 /** masscode's native snippet array, including fragment names so file identity survives a round trip. */
 export function serializeMasscodeExport(entries: readonly ScriptImportEntry[]): string {
-  assertExportFits(entries)
   return JSON.stringify(entries.map((entry) => ({
     name: entry.title,
     description: entry.description,
@@ -277,7 +262,6 @@ export function serializeMasscodeExport(entries: readonly ScriptImportEntry[]): 
 
 /** VS Code snippets hold one body, so each source file becomes a distinctly named snippet. */
 export function serializeVsCodeExport(entries: readonly ScriptImportEntry[]): string {
-  assertExportFits(entries)
   const out: Record<string, { scope: string; body: string[]; description?: string }> = {}
   const put = (base: string, value: { scope: string; body: string[]; description?: string }) => {
     let title = base

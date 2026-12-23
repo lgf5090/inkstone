@@ -93,6 +93,20 @@ describe('snippet import parsing', () => {
     })))).toThrow(/at most 500 snippets/i)
   })
 
+  it('exports libraries larger than the import ceilings without refusing', () => {
+    const many = Array.from({ length: MAX_IMPORT_ENTRIES + 1 }, (_, index) => ({
+      title: `Snippet ${index}`, description: '', tags: [], files: [{ name: 'main.sh', language: 'shell' as const, content: 'echo ok' }],
+    }))
+    expect(() => serializeScriptExport(many, 'generic')).not.toThrow()
+    expect(() => serializeScriptExport(many, 'masscode')).not.toThrow()
+    expect(() => serializeScriptExport(many, 'vscode')).not.toThrow()
+    const long = [{
+      title: 'Long', description: '', tags: [],
+      files: [{ name: 'main.sh', language: 'shell' as const, content: 'x'.repeat(MAX_IMPORT_CONTENT_CHARS + 1) }],
+    }]
+    expect(() => serializeScriptExport(long, 'generic')).not.toThrow()
+  })
+
   it('keeps generic metadata needed by an atomic restore', () => {
     const [entry] = parseScriptImport('generic', [{
       title: 'Backup',

@@ -26,6 +26,17 @@ import { consumeScriptsHubRateLimit, SCRIPTSHUB_IP_REQUESTS_PER_WINDOW } from '.
 const PUBLIC_PATH_PREFIX = '/sc/'
 const DETAIL_PREFIX = '/sc-view/'
 
+// The detail and unavailable pages carry only inline CSS and plain links, so the policy can lock
+// scripts, connections, framing and forms out entirely.
+const HTML_PAGE_HEADERS: Record<string, string> = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+}
+
 interface PublicationRow {
   id: string
   user_id: string
@@ -135,7 +146,7 @@ async function publicationByPath(db: D1Database, path: string): Promise<Publicat
        FROM scriptshub_publications p
        JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
         AND s.deleted_at IS NULL
-      WHERE p.path = ?`,
+      WHERE p.path = ? COLLATE NOCASE`,
   ).bind(path).first<PublicationRow>()
 }
 
@@ -318,10 +329,7 @@ function renderUnavailable(locale: 'en-US' | 'zh-CN', copy: ScriptshubPublicCopy
   </main>
 </body>
 </html>`
-  return new Response(html, {
-    status,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
-  })
+  return new Response(html, { status, headers: HTML_PAGE_HEADERS })
 }
 
 async function handleDetail(c: Context<AppBindings>): Promise<Response> {
@@ -406,10 +414,7 @@ async function handleDetail(c: Context<AppBindings>): Promise<Response> {
   </main>
 </body>
 </html>`
-  return new Response(html, {
-    status: 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
-  })
+  return new Response(html, { status: 200, headers: HTML_PAGE_HEADERS })
 }
 
 scriptshubPublicRoutes.on(['GET', 'HEAD'], `${PUBLIC_PATH_PREFIX}*`, handleScript)

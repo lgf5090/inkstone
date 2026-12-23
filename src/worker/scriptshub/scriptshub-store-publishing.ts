@@ -2,15 +2,34 @@
 import { publicationPathProblem } from '@shared/scriptshub/path'
 import { publishedShare } from '@shared/scriptshub/stats'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptSnippetDetail, ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
+import type { ScriptPublication, ScriptPublicationCreated, ScriptPublicationInput, ScriptPublicationPatch, ScriptPublicationSummary, ScriptRevisionMeta, ScriptRevisionSnapshot, ScriptSnippetDetail, ScriptStatsRange, ScriptStatsResponse } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { newId, newSlug } from '../lib/id'
 import { sha256Hex } from '../lib/encoding'
-import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsLocalDay, scriptStatsSince, scriptStatsSinceSeconds } from '@shared/scriptshub/stats'
+import { normalizeScriptStatsTimeZone, parseScriptStatsRange, scriptStatsSince, scriptStatsSinceSeconds, scriptStatsZoneOffsetSeconds } from '@shared/scriptshub/stats'
 import { countRows, parseFilesJson, publicationVisibility, revisionDiff, revisionSource, validExpiresAt } from './scriptshub-revision-helpers'
 import { DAY_MS, publicationRow } from './scriptshub-store-support'
-import { ScriptsHubStoreSnippets } from './scriptshub-store-snippets'
-export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets {
+import type { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
+
+const PATH_CONFLICT_MESSAGE = 'That distribution path is already in use'
+
+const PUBLICATION_COLUMNS = `id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
+       created_at, updated_at, last_served_at`
+
+function isPathUniqueConflict(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed: scriptshub_publications\.path/i.test(error.message)
+}
+
+export class ScriptsHubPublishingRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly snippets: ScriptsHubSnippetsRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // -------------------------------------------------------------- revisions
 
@@ -85,25 +104,29 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
 
   /** Put a snapshot back, as a new version: the way forward stays in the history. */
   async restoreRevision(snippetId: string, version: number): Promise<ScriptSnippetDetail> {
-    const snapshot = await this.readRevision(snippetId, version)
-    const detail = await this.getSnippet(snippetId)
-    await this.saveSnippet(snippetId, {
+    const [snapshot, state, metadata] = await Promise.all([
+      this.readRevision(snippetId, version),
+      this.snippets.snippetState(snippetId),
+      this.snippets.saveState(snippetId),
+    ])
+    if (!state || !metadata) throw ApiError.notFound('Snippet not found')
+    await this.snippets.saveSnippet(snippetId, {
       title: snapshot.title,
       description: snapshot.description,
-      folderId: detail.folderId,
-      language: snapshot.files[0]?.language ?? detail.language,
-      sourceUrl: detail.sourceUrl,
-      notes: detail.notes,
-      tags: detail.tags.map((tag) => tag.id),
+      folderId: metadata.folder_id,
+      language: snapshot.files[0]?.language ?? metadata.language,
+      sourceUrl: metadata.source_url,
+      notes: metadata.notes,
+      tags: metadata.tags,
       files: snapshot.files.map((file) => ({
         id: file.id,
         name: file.name,
         language: file.language,
         content: file.content,
       })),
-      expectedRev: detail.rev,
+      expectedRev: state.rev,
     }, 'restore')
-    return this.getSnippet(snippetId)
+    return this.snippets.getSnippet(snippetId)
   }
 
   // ------------------------------------------------------------- publications
@@ -125,7 +148,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
             WHERE user_id = ? AND kind = 'download'
             GROUP BY publication_id
          ) e ON e.publication_id = p.id
-        WHERE p.user_id = ?
+        WHERE p.user_id = ? AND s.deleted_at IS NULL
         ORDER BY p.created_at DESC`,
     ).bind(this.user, this.user).all<Parameters<typeof publicationRow>[0] & {
       snippet_title: string
@@ -143,11 +166,88 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     }))
   }
 
+  async publicationById(id: string): Promise<ScriptPublicationSummary | null> {
+    const row = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications WHERE user_id = ? AND id = ?`,
+    ).bind(this.user, id).first<Parameters<typeof publicationRow>[0]>()
+    return row ? publicationRow(row) : null
+  }
+
+  /** The full management view for one publication, used by create/update/rotate responses. */
+  private async publicationDetailById(id: string): Promise<ScriptPublication | null> {
+    const row = await this.db.prepare(
+      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions, p.token_hash, p.expires_at,
+              p.short_slug, p.created_at, p.updated_at, p.last_served_at,
+              s.title AS snippet_title,
+              f.name AS file_name,
+              COALESCE(e.downloads, 0) AS downloads,
+              COALESCE(e.visitors, 0) AS visitors
+         FROM scriptshub_publications p
+         JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+         LEFT JOIN scriptshub_files f ON f.user_id = p.user_id AND f.id = p.file_id
+         LEFT JOIN (
+           SELECT publication_id, COUNT(*) AS downloads, COUNT(DISTINCT visitor_fp) AS visitors
+             FROM scriptshub_events
+            WHERE user_id = ? AND kind = 'download'
+            GROUP BY publication_id
+         ) e ON e.publication_id = p.id
+        WHERE p.user_id = ? AND p.id = ?`,
+    ).bind(this.user, this.user, id).first<Parameters<typeof publicationRow>[0] & {
+      snippet_title: string
+      file_name: string | null
+      downloads: number
+      visitors: number
+    }>()
+    if (!row) return null
+    return {
+      ...publicationRow(row),
+      snippetId: row.snippet_id,
+      snippetTitle: row.snippet_title,
+      fileName: row.file_name ?? '',
+      downloadCount: Number(row.downloads ?? 0),
+      uniqueVisitors: Number(row.visitors ?? 0),
+    }
+  }
+
+  /** The light read for one snippet's distributions: no joins and no event aggregates. */
+  async publicationsForSnippet(snippetId: string): Promise<ScriptPublicationSummary[]> {
+    const { results } = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications
+        WHERE user_id = ? AND snippet_id = ? ORDER BY created_at DESC`,
+    ).bind(this.user, snippetId).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
+  async publicationsForSnippets(snippetIds: readonly string[]): Promise<ScriptPublicationSummary[]> {
+    if (!snippetIds.length) return []
+    const { results } = await this.db.prepare(
+      `SELECT ${PUBLICATION_COLUMNS} FROM scriptshub_publications
+        WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))
+        ORDER BY created_at DESC`,
+    ).bind(this.user, JSON.stringify(snippetIds)).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
+  async publicationsForTrash(): Promise<ScriptPublicationSummary[]> {
+    const { results } = await this.db.prepare(
+      `SELECT p.id, p.snippet_id, p.file_id, p.path, p.is_enabled, p.visibility, p.allow_versions,
+              p.token_hash, p.expires_at, p.short_slug, p.created_at, p.updated_at, p.last_served_at
+         FROM scriptshub_publications p
+         JOIN scriptshub_snippets s ON s.user_id = p.user_id AND s.id = p.snippet_id
+        WHERE p.user_id = ? AND s.deleted_at IS NOT NULL
+        ORDER BY p.created_at DESC`,
+    ).bind(this.user).all<Parameters<typeof publicationRow>[0]>()
+    return results.map(publicationRow)
+  }
+
   async createPublication(snippetId: string, input: ScriptPublicationInput): Promise<ScriptPublicationCreated> {
-    const snippet = await this.getSnippet(snippetId)
-    if (snippet.deletedAt !== null) throw ApiError.conflict('Restore the snippet before publishing it')
-    if (!snippet.files.some((file) => file.id === input.fileId)) throw ApiError.badRequest('The file to publish does not exist')
-    const file = snippet.files.find((entry) => entry.id === input.fileId)!
+    const state = await this.snippets.snippetState(snippetId)
+    if (!state) throw ApiError.notFound('Snippet not found')
+    if (state.deleted_at !== null) throw ApiError.conflict('Restore the snippet before publishing it')
+    const file = await this.db.prepare(
+      'SELECT id, content FROM scriptshub_files WHERE user_id = ? AND snippet_id = ? AND id = ?',
+    ).bind(this.user, snippetId, input.fileId).first<{ id: string; content: string }>()
+    if (!file) throw ApiError.badRequest('The file to publish does not exist')
     if (sensitiveScriptKinds(file.content).length) {
       throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
     }
@@ -159,28 +259,34 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (already) throw ApiError.conflict('This file already has a distribution; edit it instead')
     const visibility = publicationVisibility(input.visibility)
     const taken = await this.db.prepare(
-      'SELECT 1 AS present FROM scriptshub_publications WHERE lower(path) = lower(?) LIMIT 1',
+      'SELECT 1 AS present FROM scriptshub_publications WHERE path = ? COLLATE NOCASE LIMIT 1',
     ).bind(input.path).first<{ present: number }>()
-    if (taken) throw ApiError.conflict('That distribution path is already in use')
+    if (taken) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
     const expires = validExpiresAt(input.expiresAt)
     const now = Date.now()
     const id = newId()
     const token = visibility === 'token' ? newSlug() : null
     const tokenHash = token ? await sha256Hex(token) : null
-    const inserted = await this.db.prepare(
-      `INSERT INTO scriptshub_publications
-        (user_id, id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?
-        WHERE EXISTS (
-          SELECT 1 FROM scriptshub_snippets
-           WHERE user_id = ? AND id = ? AND deleted_at IS NULL AND content_safe = 1
-             AND (? = 0 OR history_safe = 1)
-        )
-       RETURNING id`,
-    ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, input.allowVersions ? 1 : 0, tokenHash, expires, now, now, this.user, snippetId, input.allowVersions ? 1 : 0)
-      .first<{ id: string }>()
+    let inserted: { id: string } | null
+    try {
+      inserted = await this.db.prepare(
+        `INSERT INTO scriptshub_publications
+          (user_id, id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM scriptshub_snippets
+             WHERE user_id = ? AND id = ? AND deleted_at IS NULL AND content_safe = 1
+               AND (? = 0 OR history_safe = 1)
+          )
+         RETURNING id`,
+      ).bind(this.user, id, snippetId, input.fileId, input.path, visibility, input.allowVersions ? 1 : 0, tokenHash, expires, now, now, this.user, snippetId, input.allowVersions ? 1 : 0)
+        .first<{ id: string }>()
+    } catch (error) {
+      if (isPathUniqueConflict(error)) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
+      throw error
+    }
     if (!inserted) throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(token ? { token } : {}) }
   }
@@ -192,7 +298,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (!existing) throw ApiError.notFound('Publication not found')
     let safetyColumn: 'content_safe' | 'history_safe' | null = null
     if (patch.allowVersions === true || patch.isEnabled === true) {
-      const state = await this.snippetState(existing.snippet_id)
+      const state = await this.snippets.snippetState(existing.snippet_id)
       const versionsAllowed = patch.allowVersions === true || existing.allow_versions === 1
       safetyColumn = versionsAllowed ? 'history_safe' : 'content_safe'
       if (!state || state[safetyColumn] !== 1) {
@@ -206,9 +312,9 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       const problem = publicationPathProblem(patch.path)
       if (problem) throw ApiError.badRequest(problem)
       const taken = await this.db.prepare(
-        'SELECT 1 AS present FROM scriptshub_publications WHERE lower(path) = lower(?) AND id <> ? LIMIT 1',
+        'SELECT 1 AS present FROM scriptshub_publications WHERE path = ? COLLATE NOCASE AND id <> ? LIMIT 1',
       ).bind(patch.path, id).first<{ present: number }>()
-      if (taken) throw ApiError.conflict('That distribution path is already in use')
+      if (taken) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
       sets.push('path = ?')
       binds.push(patch.path)
     }
@@ -239,17 +345,22 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     if (!sets.length) throw ApiError.badRequest('Nothing to change')
     sets.push('updated_at = ?')
     binds.push(Date.now())
-    await this.db.prepare(
-      `UPDATE scriptshub_publications SET ${sets.join(', ')} WHERE user_id = ? AND id = ?
-       ${safetyColumn ? `AND EXISTS (SELECT 1 FROM scriptshub_snippets WHERE user_id = ? AND id = ? AND ${safetyColumn} = 1)` : ''}`,
-    ).bind(...binds, this.user, id, ...(safetyColumn ? [this.user, existing.snippet_id] : [])).run()
+    try {
+      await this.db.prepare(
+        `UPDATE scriptshub_publications SET ${sets.join(', ')} WHERE user_id = ? AND id = ?
+         ${safetyColumn ? `AND EXISTS (SELECT 1 FROM scriptshub_snippets WHERE user_id = ? AND id = ? AND ${safetyColumn} = 1)` : ''}`,
+      ).bind(...binds, this.user, id, ...(safetyColumn ? [this.user, existing.snippet_id] : [])).run()
+    } catch (error) {
+      if (isPathUniqueConflict(error)) throw ApiError.conflict(PATH_CONFLICT_MESSAGE)
+      throw error
+    }
     if (safetyColumn) {
-      const stillSafe = await this.snippetState(existing.snippet_id)
+      const stillSafe = await this.snippets.snippetState(existing.snippet_id)
       if (!stillSafe || stillSafe[safetyColumn] !== 1) {
         throw ApiError.badRequest('The file appears to contain credentials. Remove them before publishing')
       }
     }
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { ...publication, ...(mintedToken ? { token: mintedToken } : {}) }
   }
@@ -266,7 +377,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
       `UPDATE scriptshub_publications SET visibility = 'token', token_hash = ?, updated_at = ?
         WHERE user_id = ? AND id = ?`,
     ).bind(tokenHash, Date.now(), this.user, id).run()
-    const publication = (await this.listPublications()).find((entry) => entry.id === id)
+    const publication = await this.publicationDetailById(id)
     if (!publication) throw ApiError.notFound('Publication not found')
     return { publication, token }
   }
@@ -282,8 +393,8 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
     ])
   }
 
-  /** Attach a short link's slug once, so a publication has one stable short address. */
-  async setShortSlug(publicationId: string, slug: string): Promise<void> {
+  /** Attach a short link's slug once, or clear it when the short link has been disabled upstream. */
+  async setShortSlug(publicationId: string, slug: string | null): Promise<void> {
     await this.db.prepare(
       'UPDATE scriptshub_publications SET short_slug = ? WHERE user_id = ? AND id = ?',
     ).bind(slug, this.user, publicationId).run()
@@ -292,7 +403,7 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   // --------------------------------------------------------------- analytics
 
   async recordCopy(snippetId: string, fileId: string | null, surface: string): Promise<void> {
-    const snippet = await this.snippetState(snippetId)
+    const snippet = await this.snippets.snippetState(snippetId)
     if (!snippet) throw ApiError.notFound('Snippet not found')
     if (snippet.deleted_at !== null) throw ApiError.conflict('Restore the snippet before copying from it')
     if (fileId) {
@@ -381,6 +492,8 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
   }
 
   async statsDistribution(since: number, now: number, timeZone: string): Promise<ScriptStatsResponse['distribution']> {
+    const nowSeconds = Math.floor(now / 1000)
+    const shift = scriptStatsZoneOffsetSeconds(now, timeZone)
     const [totals, daily, top, referrers, browsers, devices, failures] = await Promise.all([
       this.db.prepare(
         `SELECT
@@ -388,12 +501,19 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
            COUNT(DISTINCT CASE WHEN kind = 'download' THEN visitor_fp END) AS visitors
          FROM scriptshub_events
         WHERE user_id = ? AND at >= ? AND at <= ?`,
-      ).bind(this.user, since, Math.floor(now / 1000)).first<{ downloads: number; visitors: number }>(),
+      ).bind(this.user, since, nowSeconds).first<{ downloads: number; visitors: number }>(),
+      // Aggregate by local calendar day inside SQLite so a year of events returns at most 366 rows
+      // instead of pulling every event into the Worker to bucket in memory.
       this.db.prepare(
-        `SELECT at, kind, status, visitor_fp FROM scriptshub_events
+        `SELECT CAST((at + ?) / 86400 AS INTEGER) AS day_num,
+                SUM(CASE WHEN kind = 'download' THEN 1 ELSE 0 END) AS downloads,
+                COUNT(DISTINCT CASE WHEN kind = 'download' THEN visitor_fp END) AS visitors,
+                SUM(CASE WHEN kind <> 'download' AND status IN (403, 404) THEN 1 ELSE 0 END) AS failures
+           FROM scriptshub_events
           WHERE user_id = ? AND at >= ? AND at <= ?
-          ORDER BY at`,
-      ).bind(this.user, since, Math.floor(now / 1000)).all<{ at: number; kind: string; status: number; visitor_fp: string | null }>(),
+          GROUP BY day_num
+          ORDER BY day_num`,
+      ).bind(shift, this.user, since, nowSeconds).all<{ day_num: number; downloads: number; visitors: number; failures: number }>(),
       this.db.prepare(
         `SELECT p.snippet_id AS id, s.title AS title, p.path AS path,
                 p.file_id AS file_id, f.name AS file_name,
@@ -428,29 +548,19 @@ export abstract class ScriptsHubStorePublishing extends ScriptsHubStoreSnippets 
           GROUP BY path ORDER BY value DESC LIMIT 10`,
       ).bind(this.user, since, Math.floor(now / 1000)).all<{ label: string; value: number }>(),
     ])
-    const dailyByDay = new Map<string, { day: string; downloads: number; visitors: Set<string>; failures: number }>()
-    for (const row of daily.results) {
-      const day = scriptStatsLocalDay(Number(row.at), timeZone)
-      const bucket = dailyByDay.get(day) ?? { day, downloads: 0, visitors: new Set<string>(), failures: 0 }
-      if (row.kind === 'download') {
-        bucket.downloads += 1
-        if (row.visitor_fp) bucket.visitors.add(row.visitor_fp)
-      } else if (row.status === 403 || row.status === 404) {
-        bucket.failures += 1
+    const dailyBuckets = daily.results.map((row) => {
+      const dayNumber = Number(row.day_num)
+      return {
+        day: new Date(dayNumber * 86400 * 1000).toISOString().slice(0, 10),
+        downloads: Number(row.downloads ?? 0),
+        visitors: Number(row.visitors ?? 0),
+        failures: Number(row.failures ?? 0),
       }
-      dailyByDay.set(day, bucket)
-    }
+    })
     return {
       downloads: Number(totals?.downloads ?? 0),
       uniqueVisitors: Number(totals?.visitors ?? 0),
-      daily: [...dailyByDay.values()]
-        .sort((left, right) => left.day.localeCompare(right.day))
-        .map((bucket) => ({
-          day: bucket.day,
-          downloads: bucket.downloads,
-          visitors: bucket.visitors.size,
-          failures: bucket.failures,
-        })),
+      daily: dailyBuckets.sort((left, right) => left.day.localeCompare(right.day)),
       topScripts: top.results.map((row) => ({
         id: row.id,
         title: row.title,

@@ -7,10 +7,12 @@
  * use a small stream tokenizer here, which is enough for shell, Python, YAML and Dockerfiles to read
  * as code rather than as prose.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Compartment, EditorState } from '@codemirror/state'
 import type { ScriptLanguageId } from '@shared/scriptshub/languages'
 import { cn } from '../../lib/cn'
+import { t } from '../../lib/i18n'
+import { Button } from '../../components/primitives'
 import { codeHighlighting } from '../../components/cm-syntax'
 
 interface EditorBundle {
@@ -93,8 +95,21 @@ function streamLanguage(id: ScriptLanguageId, CodeMirrorLanguage: typeof import(
   return []
 }
 
-async function languageExtension(id: ScriptLanguageId, name: string) {
-  const [state, view, commands, language, javascript, sql, markdown] = await Promise.all([
+type CoreModules = {
+  state: typeof import('@codemirror/state')
+  view: typeof import('@codemirror/view')
+  commands: typeof import('@codemirror/commands')
+  language: typeof import('@codemirror/language')
+  javascript: typeof import('@codemirror/lang-javascript')
+  sql: typeof import('@codemirror/lang-sql')
+  markdown: typeof import('@codemirror/lang-markdown')
+}
+
+let coreModules: Promise<CoreModules> | null = null
+const extensionCache = new Map<string, import('@codemirror/state').Extension>()
+
+function loadCoreModules(): Promise<CoreModules> {
+  coreModules ??= Promise.all([
     import('@codemirror/state'),
     import('@codemirror/view'),
     import('@codemirror/commands'),
@@ -102,20 +117,32 @@ async function languageExtension(id: ScriptLanguageId, name: string) {
     import('@codemirror/lang-javascript'),
     import('@codemirror/lang-sql'),
     import('@codemirror/lang-markdown'),
-  ])
-  let extension: unknown = streamLanguage(id, language)
-  if (id === 'javascript' && name.toLowerCase().endsWith('.ts')) extension = javascript.javascript({ typescript: true })
-  else if (id === 'javascript') extension = javascript.javascript()
-  else if (id === 'typescript') extension = javascript.javascript({ typescript: true })
-  else if (id === 'sql') extension = sql.sql()
-  else if (id === 'markdown') extension = markdown.markdown()
-  return {
-    state: state,
-    view: view,
-    commands: commands,
-    language: language,
-    extension: extension as import('@codemirror/state').Extension,
+  ]).then(([state, view, commands, language, javascript, sql, markdown]) => ({
+    state, view, commands, language, javascript, sql, markdown,
+  })).catch((error: unknown) => {
+    // A failed chunk must not poison the cache: the next retry gets a fresh import.
+    coreModules = null
+    throw error
+  })
+  return coreModules
+}
+
+async function languageExtension(id: ScriptLanguageId, name: string) {
+  const modules = await loadCoreModules()
+  const typescript = id === 'javascript' && name.toLowerCase().endsWith('.ts')
+  const key = `${id}:${typescript ? 'ts' : ''}`
+  let extension = extensionCache.get(key)
+  if (!extension) {
+    extension = (id === 'javascript' && typescript
+      ? modules.javascript.javascript({ typescript: true })
+      : id === 'javascript' ? modules.javascript.javascript()
+        : id === 'typescript' ? modules.javascript.javascript({ typescript: true })
+          : id === 'sql' ? modules.sql.sql()
+            : id === 'markdown' ? modules.markdown.markdown()
+              : streamLanguage(id, modules.language)) as import('@codemirror/state').Extension
+    extensionCache.set(key, extension)
   }
+  return { ...modules, extension }
 }
 
 export function ScriptCodeEditor({
@@ -145,6 +172,8 @@ export function ScriptCodeEditor({
 }) {
   const host = useRef<HTMLDivElement>(null)
   const bundle = useRef<EditorBundle | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const latest = useRef({ value, onChange, wrap, readOnly, ariaLabel, scrollKey })
   latest.current = { value, onChange, wrap, readOnly, ariaLabel, scrollKey }
   const currentKey = useRef<string | undefined>(scrollKey)
@@ -164,13 +193,13 @@ export function ScriptCodeEditor({
         '&': {
           backgroundColor: 'var(--bg-inset)',
           color: 'var(--text-primary)',
-          fontSize: '12.5px',
+          fontSize: 'var(--text-12-5)',
           height: '100%',
         },
         '.cm-editor': { height: '100%' },
         '.cm-content': {
           fontFamily: 'var(--font-mono)',
-          padding: '10px 0',
+          padding: 'var(--sp-2-5) 0',
           caretColor: 'var(--accent)',
         },
         '.cm-gutters': {
@@ -182,7 +211,7 @@ export function ScriptCodeEditor({
         '.cm-activeLine': { backgroundColor: 'var(--bg-hover)' },
         '.cm-activeLineGutter': { backgroundColor: 'var(--bg-hover)' },
         '.cm-selectionBackground, ::selection': { backgroundColor: 'var(--accent-soft)' },
-        '.cm-scroller': { overflow: 'auto', lineHeight: '1.6' },
+        '.cm-scroller': { overflow: 'auto', lineHeight: 'var(--code-line)' },
       })
       const state = EditorState.create({
         doc: latest.current.value,
@@ -231,6 +260,7 @@ export function ScriptCodeEditor({
       })
     })().catch((error: unknown) => {
       console.error('[inkstone] The script editor failed to load:', error)
+      if (!cancelled) setLoadError(true)
     })
     return () => {
       cancelled = true
@@ -238,7 +268,8 @@ export function ScriptCodeEditor({
       bundle.current = null
     }
     // The view lives for the component's lifetime; everything that changes is a compartment below.
-  }, [])
+    // `attempt` re-runs the load after the reader asks to retry a failed chunk.
+  }, [attempt])
 
   useEffect(() => {
     const active = bundle.current
@@ -249,6 +280,7 @@ export function ScriptCodeEditor({
       bundle.current.view.dispatch({ effects: bundle.current.language.reconfigure(loaded.extension) })
     }).catch((error: unknown) => {
       console.error('[inkstone] The script editor language failed to load:', error)
+      if (!cancelled) setLoadError(true)
     })
     return () => {
       cancelled = true
@@ -301,15 +333,43 @@ export function ScriptCodeEditor({
     if (current !== value) view.dispatch({ changes: { from: 0, to: current.length, insert: value } })
   }, [value])
 
+  if (loadError) {
+    return (
+      <div
+        className={cn(
+          'flex flex-col overflow-hidden rounded-[var(--r-md)] border border-[var(--border-default)]',
+          fill && 'min-h-0 flex-1',
+          className,
+        )}
+        style={fill ? { minHeight } : { height: minHeight }}
+      >
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--text-primary)]">
+          <span className="min-w-0 flex-1">{t('scriptshub.editor.code_load_failed')}</span>
+          <Button size="sm" variant="secondary" onClick={() => { setLoadError(false); setAttempt((value) => value + 1) }}>
+            {t('scriptshub.common.retry')}
+          </Button>
+        </div>
+        <textarea
+          aria-label={ariaLabel}
+          value={value}
+          readOnly={readOnly}
+          spellCheck={false}
+          onChange={(event) => onChange?.(event.target.value)}
+          className="min-h-0 flex-1 resize-none overflow-auto bg-[var(--bg-inset)] p-2.5 font-mono text-[length:var(--text-12-5)] leading-[1.6] text-[var(--text-primary)] outline-none"
+        />
+      </div>
+    )
+  }
+
   return (
     <div
       ref={host}
       className={cn(
         'overflow-hidden rounded-[var(--r-md)] border border-[var(--border-default)]',
-        fill && 'min-h-0 flex-1',
+        fill && 'flex min-h-0 flex-1 flex-col',
         className,
       )}
-      style={fill ? { height: '100%' } : { height: minHeight }}
+      style={fill ? { minHeight } : { height: minHeight }}
     />
   )
 }

@@ -2,25 +2,49 @@
 import { languageFor, type ScriptLanguageId } from '@shared/scriptshub/languages'
 import { importTitleDecision, MAX_FILES_PER_ENTRY, MAX_IMPORT_ENTRIES } from '@shared/scriptshub/import'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptFolder, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptExportEntry } from '@shared/scriptshub/types'
+import type { ScriptAsset, ScriptFolder, ScriptImportEntry, ScriptImportConflict, ScriptImportResult, ScriptExportEntry } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { ASSET_MAX_COUNT, ASSET_QUOTA_BYTES } from './assets'
 import { newId } from '../lib/id'
 import { cleanImportFiles, lineChanges, nextImportTitle, previewOf, revisionMatches } from './scriptshub-revision-helpers'
 import { DESCRIPTION_MAX, NOTES_MAX, TITLE_MAX, assertSnapshotFits, cleanFolderName, cleanSourceUrl, cleanTagName, clip } from './scriptshub-store-support'
 import type { ScriptAssetRow } from './scriptshub-store-support'
-import { ScriptsHubStorePublishing } from './scriptshub-store-publishing'
-export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
+import type { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
+import type { ScriptsHubSnippetsRepository } from './scriptshub-store-snippets'
+// D1 bounds per-invocation statements; a large import is split into batches of at most this many
+// statements so one oversized batch cannot fail the whole request. With multi-row file and tag
+// inserts one snippet costs a handful of statements rather than one per file.
+const IMPORT_BATCH_STATEMENT_BUDGET = 400
+const NEW_TAG_ROWS_PER_INSERT = 24
+
+export class ScriptsHubAssetsRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly folders: ScriptsHubFoldersRepository,
+    private readonly snippets: ScriptsHubSnippetsRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // ----------------------------------------------------------------- assets
 
-  async listAssets(snippetId: string): Promise<Array<Omit<ScriptAssetRow, 'r2_key'>>> {
+  async listAssets(snippetId: string): Promise<ScriptAsset[]> {
     const { results } = await this.db.prepare(
       `SELECT id, snippet_id, file_name, content_type, byte_size, created_at
          FROM scriptshub_assets WHERE user_id = ? AND snippet_id = ?
         ORDER BY created_at DESC`,
     ).bind(this.user, snippetId).all<Omit<ScriptAssetRow, 'r2_key'>>()
-    return results
+    return results.map((row) => ({
+      id: row.id,
+      snippetId: row.snippet_id,
+      fileName: row.file_name,
+      contentType: row.content_type,
+      byteSize: row.byte_size,
+      createdAt: row.created_at,
+    }))
   }
 
   async assetRow(id: string): Promise<ScriptAssetRow | null> {
@@ -65,6 +89,15 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
     return results.map((row) => row.r2_key)
   }
 
+  async trashAssetKeys(): Promise<string[]> {
+    const { results } = await this.db.prepare(
+      `SELECT a.r2_key FROM scriptshub_assets a
+         JOIN scriptshub_snippets s ON s.user_id = a.user_id AND s.id = a.snippet_id
+        WHERE a.user_id = ? AND s.deleted_at IS NOT NULL`,
+    ).bind(this.user).all<{ r2_key: string }>()
+    return results.map((row) => row.r2_key)
+  }
+
   // ------------------------------------------------------------------ import
 
   async importEntries(
@@ -74,10 +107,10 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
   ): Promise<ScriptImportResult> {
     const result: ScriptImportResult = { created: 0, overwritten: 0, skipped: 0, renamed: 0, tags: 0 }
     if (entries.length > MAX_IMPORT_ENTRIES) throw ApiError.badRequest(`An import may hold at most ${MAX_IMPORT_ENTRIES} snippets`)
-    if (folderId) await this.assertFolder(folderId)
-    const existingTags = await this.listTags()
+    if (folderId) await this.folders.assertFolder(folderId)
+    const existingTags = await this.folders.listTags()
     const knownTags = new Map(existingTags.filter((tag) => !tag.parentId).map((tag) => [tag.name.toLowerCase(), tag]))
-    const existingFolders = entries.some((entry) => entry.folder) ? await this.listFolders() : []
+    const existingFolders = entries.some((entry) => entry.folder) ? await this.folders.listFolders() : []
     const foldersByParentAndName = new Map<string, ScriptFolder>()
     const childCounts = new Map<string, number>()
     const folderKey = (parentId: string | null, name: string) => `${parentId ?? ''}\0${name.toLowerCase()}`
@@ -117,7 +150,7 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
     }
     const { results: snippets } = await this.db.prepare(
       `SELECT s.id, s.title, s.description, s.language, s.rev, s.row_version
-         FROM scriptshub_snippets s WHERE s.user_id = ? ORDER BY s.created_at, s.id`,
+         FROM scriptshub_snippets s WHERE s.user_id = ? AND s.deleted_at IS NULL ORDER BY s.created_at, s.id`,
     ).bind(this.user).all<{
       id: string; title: string; description: string; language: string; rev: number; row_version: number
     }>()
@@ -243,7 +276,18 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
         publicationsBySnippet.set(publication.snippet_id, list)
       }
     }
-    const statements: D1PreparedStatement[] = [...folderStatements]
+    const statements: D1PreparedStatement[] = []
+    const newTags: Array<{ id: string; name: string; now: number }> = []
+    const insertFiles = (snippetId: string, snapshot: string, now: number) => this.db.prepare(
+      `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
+       SELECT ?, json_extract(value, '$.id'), ?, json_extract(value, '$.name'), json_extract(value, '$.language'),
+              json_extract(value, '$.content'), json_extract(value, '$.position'), ?, ?
+         FROM json_each(?)`,
+    ).bind(this.user, snippetId, now, now, snapshot)
+    const insertTagLinks = (snippetId: string, tagIds: readonly string[]) => this.db.prepare(
+      `INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id)
+       SELECT ?, ?, value FROM json_each(?)`,
+    ).bind(this.user, snippetId, JSON.stringify(tagIds))
     for (const plan of plans) {
       const tagIds: string[] = []
       for (const raw of plan.tags) {
@@ -253,10 +297,7 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
         if (!tag) {
           const id = newId()
           const now = Date.now()
-          statements.push(this.db.prepare(
-            `INSERT INTO scriptshub_tags (user_id, id, name, parent_id, color, created_at, updated_at)
-             VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
-          ).bind(this.user, id, name, now, now))
+          newTags.push({ id, name, now })
           tag = { id, name, parentId: null, color: null, createdAt: now, updatedAt: now, snippetCount: 0 }
           knownTags.set(key, tag)
           result.tags += 1
@@ -320,16 +361,8 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
             'UPDATE scriptshub_publications SET is_enabled = 0 WHERE user_id = ? AND snippet_id = ? AND is_enabled = 1',
           ).bind(this.user, existing.id))
         }
-        for (const file of files) {
-          statements.push(this.db.prepare(
-            `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).bind(this.user, file.id, existing.id, file.name, file.language, file.content, file.position, now, now))
-        }
-        for (const tagId of tagIds) {
-          statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
-            .bind(this.user, existing.id, tagId))
-        }
+        statements.push(insertFiles(existing.id, snapshot, now))
+        if (tagIds.length) statements.push(insertTagLinks(existing.id, tagIds))
         if (!contentSame) {
           statements.push(this.db.prepare(
             `INSERT INTO scriptshub_revisions
@@ -363,21 +396,23 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
            VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'import', ?)`,
         ).bind(this.user, id, plan.title, plan.description, snapshot, files.length, charCount, now),
       )
-      for (const file of files) {
-        statements.push(this.db.prepare(
-          `INSERT INTO scriptshub_files (user_id, id, snippet_id, name, language, content, position, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(this.user, file.id, id, file.name, file.language, file.content, file.position, now, now))
-      }
-      for (const tagId of tagIds) {
-        statements.push(this.db.prepare('INSERT INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id) VALUES (?, ?, ?)')
-          .bind(this.user, id, tagId))
-      }
+      statements.push(insertFiles(id, snapshot, now))
+      if (tagIds.length) statements.push(insertTagLinks(id, tagIds))
       result.created += 1
     }
-    if (statements.length) {
+    const tagStatements: D1PreparedStatement[] = []
+    for (let start = 0; start < newTags.length; start += NEW_TAG_ROWS_PER_INSERT) {
+      const chunk = newTags.slice(start, start + NEW_TAG_ROWS_PER_INSERT)
+      const placeholders = chunk.map(() => '(?, ?, ?, NULL, NULL, ?, ?)').join(', ')
+      tagStatements.push(this.db.prepare(
+        `INSERT INTO scriptshub_tags (user_id, id, name, parent_id, color, created_at, updated_at) VALUES ${placeholders}`,
+      ).bind(...chunk.flatMap((tag) => [this.user, tag.id, tag.name, tag.now, tag.now])))
+    }
+    const allStatements = [...folderStatements, ...tagStatements, ...statements]
+    for (let start = 0; start < allStatements.length; start += IMPORT_BATCH_STATEMENT_BUDGET) {
+      const batch = allStatements.slice(start, start + IMPORT_BATCH_STATEMENT_BUDGET)
       try {
-        await this.db.batch(statements)
+        await this.db.batch(batch)
       } catch (error) {
         if (error instanceof Error && error.message.includes('stale_revision')) {
           throw ApiError.conflict('This snippet changed in another session. Reload it before overwriting')
@@ -386,36 +421,43 @@ export abstract class ScriptsHubStoreAssets extends ScriptsHubStorePublishing {
       }
     }
     for (const id of overwriteIds) {
-      await this.pruneRevisions(id)
-      if (safetyBySnippet.get(id)?.history_safe !== 1) await this.refreshHistorySafety(id)
+      await this.snippets.pruneRevisions(id)
+      if (safetyBySnippet.get(id)?.history_safe !== 1) await this.snippets.refreshHistorySafety(id)
     }
     return result
   }
 
   // ---------------------------------------------------------------- export
 
-  async exportEntries(): Promise<ScriptExportEntry[]> {
+  async exportEntries(ids?: readonly string[]): Promise<ScriptExportEntry[]> {
+    const selected = ids?.length ? JSON.stringify([...new Set(ids)]) : null
+    const snippetFilter = selected ? 'AND id IN (SELECT value FROM json_each(?))' : ''
+    const bind = (first: string) => (selected ? [first, selected] : [first])
     const [{ results }, { results: files }, { results: tagLinks }] = await Promise.all([
       this.db.prepare(
         `SELECT id, title, description, folder_id, language, source_url, notes,
                 is_favorite, is_pinned, is_deprecated
            FROM scriptshub_snippets
-          WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at, id`,
-      ).bind(this.user).all<{
+          WHERE user_id = ? AND deleted_at IS NULL ${snippetFilter} ORDER BY created_at, id`,
+      ).bind(...bind(this.user)).all<{
         id: string; title: string; description: string; folder_id: string | null; language: string
         source_url: string; notes: string; is_favorite: number; is_pinned: number; is_deprecated: number
       }>(),
       this.db.prepare(
-        `SELECT snippet_id, name, language, content FROM scriptshub_files
-          WHERE user_id = ? ORDER BY snippet_id, position, created_at`,
-      ).bind(this.user).all<{ snippet_id: string; name: string; language: string; content: string }>(),
+        `SELECT f.snippet_id, f.name, f.language, f.content FROM scriptshub_files f
+           JOIN scriptshub_snippets s ON s.user_id = f.user_id AND s.id = f.snippet_id
+          WHERE f.user_id = ? AND s.deleted_at IS NULL ${selected ? 'AND s.id IN (SELECT value FROM json_each(?))' : ''}
+          ORDER BY f.snippet_id, f.position, f.created_at`,
+      ).bind(...bind(this.user)).all<{ snippet_id: string; name: string; language: string; content: string }>(),
       this.db.prepare(
         `SELECT st.snippet_id, t.name FROM scriptshub_snippet_tags st
-          JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
-          WHERE st.user_id = ? ORDER BY t.name COLLATE NOCASE`,
-      ).bind(this.user).all<{ snippet_id: string; name: string }>(),
+           JOIN scriptshub_snippets s ON s.user_id = st.user_id AND s.id = st.snippet_id
+           JOIN scriptshub_tags t ON t.user_id = st.user_id AND t.id = st.tag_id
+          WHERE st.user_id = ? AND s.deleted_at IS NULL ${selected ? 'AND s.id IN (SELECT value FROM json_each(?))' : ''}
+          ORDER BY t.name COLLATE NOCASE`,
+      ).bind(...bind(this.user)).all<{ snippet_id: string; name: string }>(),
     ])
-    const folders = await this.listFolders()
+    const folders = await this.folders.listFolders()
     const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
     const folderPaths = new Map<string, string>()
     const folderPath = (id: string): string => {

@@ -10,6 +10,7 @@
 import { Hono, type Context } from 'hono'
 import type { ZodType } from 'zod'
 import { publicationUrlPath } from '@shared/scriptshub/path'
+import { contentDisposition } from '@shared/scriptshub/publication'
 import { serializeMasscodeExport, serializeScriptExport, serializeVsCodeExport } from '@shared/scriptshub/import'
 import {
   assetUploadSchema,
@@ -17,6 +18,7 @@ import {
   exportQuerySchema,
   folderCreateSchema,
   folderPatchSchema,
+  folderReorderSchema,
   publicationCreateSchema,
   publicationPatchSchema,
   revisionPatchSchema,
@@ -89,13 +91,14 @@ scriptshubRoutes.get('/folders', async (c) => c.json({ folders: await store(c).l
 
 scriptshubRoutes.post('/folders', async (c) => {
   const input = await body(c, folderCreateSchema, JSON_BODY_LIMITS.small)
-  const folder = await store(c).createFolder({
-    name: input.name,
-    parentId: input.parentId ?? null,
-    icon: input.icon,
-    color: input.color,
-  })
+  const folder = await store(c).createFolder(input)
   return c.json(folder, 201)
+})
+
+scriptshubRoutes.post('/folders/reorder', async (c) => {
+  const input = await body(c, folderReorderSchema, JSON_BODY_LIMITS.small)
+  await store(c).reorderFolders(input.parentId ?? null, input.ids)
+  return c.json({ ok: true })
 })
 
 scriptshubRoutes.patch('/folders/:id', async (c) => {
@@ -157,7 +160,7 @@ scriptshubRoutes.put('/snippets/:id', async (c) => {
   const input = await body(c, snippetSaveSchema, BODY_MAX)
   const s = store(c)
   const id = routeId(c)
-  const before = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const before = await s.publicationsForSnippet(id)
   const saved = await s.saveSnippet(id, input)
   const removed = before.filter((entry) => !saved.publications.some((current) => current.id === entry.id))
   await disableShortlinks(c, removed.map((entry) => entry.shortSlug))
@@ -167,7 +170,7 @@ scriptshubRoutes.put('/snippets/:id', async (c) => {
 scriptshubRoutes.delete('/snippets/:id', async (c) => {
   const s = store(c)
   const id = routeId(c)
-  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const publications = await s.publicationsForSnippet(id)
   await s.deleteSnippet(id)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   return c.json({ ok: true })
@@ -177,32 +180,45 @@ scriptshubRoutes.post('/snippets/:id/restore', async (c) => {
   return c.json(await store(c).restoreSnippet(routeId(c)))
 })
 
+function discardStoredAssets(c: Context<AppBindings>, keys: readonly string[]): void {
+  if (!c.env.FILES || !keys.length) return
+  const removal = c.env.FILES.delete([...keys]).catch((error: unknown) => {
+    console.warn('[inkstone] scriptshub asset cleanup failed:', error instanceof Error ? error.message : error)
+  })
+  try {
+    c.executionCtx.waitUntil(removal)
+  } catch {
+    void removal
+  }
+}
+
+scriptshubRoutes.delete('/trash', async (c) => {
+  const s = store(c)
+  const [keys, publications] = await Promise.all([
+    c.env.FILES ? s.trashAssetKeys() : Promise.resolve([]),
+    s.publicationsForTrash(),
+  ])
+  const purged = await s.purgeTrash()
+  await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
+  discardStoredAssets(c, keys)
+  return c.json({ purged })
+})
+
 scriptshubRoutes.delete('/snippets/:id/purge', async (c) => {
   const s = store(c)
   const id = routeId(c)
   const keys = c.env.FILES ? await s.assetKeysForSnippet(id) : []
-  const publications = (await s.listPublications()).filter((entry) => entry.snippetId === id)
+  const publications = await s.publicationsForSnippet(id)
   await s.purgeSnippet(id)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
-  if (c.env.FILES && keys.length) {
-    const removal = c.env.FILES.delete(keys).catch((error: unknown) => {
-      console.warn('[inkstone] scriptshub asset cleanup failed:', error instanceof Error ? error.message : error)
-    })
-    try {
-      c.executionCtx.waitUntil(removal)
-    } catch {
-      void removal
-    }
-  }
+  discardStoredAssets(c, keys)
   return c.json({ ok: true })
 })
 
 scriptshubRoutes.post('/snippets/batch', async (c) => {
   const input = await body(c, snippetBatchSchema, JSON_BODY_LIMITS.small)
   const s = store(c)
-  const publications = input.action === 'delete'
-    ? (await s.listPublications()).filter((entry) => input.ids.includes(entry.snippetId))
-    : []
+  const publications = input.action === 'delete' ? await s.publicationsForSnippets(input.ids) : []
   const result = await s.batch(input)
   await disableShortlinks(c, publications.map((entry) => entry.shortSlug))
   return c.json(result)
@@ -243,6 +259,7 @@ scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
       const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, created.path)
       await s.setShortSlug(created.id, slug)
       created.shortSlug = slug
+      created.shortlinkActive = true
       shortUrl = `/l/${slug}`
     } catch (error) {
       // The publication is the durable promise; a short code is a convenience beside it. The route
@@ -256,11 +273,15 @@ scriptshubRoutes.post('/snippets/:id/publications', async (c) => {
 scriptshubRoutes.patch('/publications/:id', async (c) => {
   const input = await body(c, publicationPatchSchema, JSON_BODY_LIMITS.small)
   const s = store(c)
-  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  const before = await s.publicationById(routeId(c))
   const updated = await s.updatePublication(routeId(c), input)
   try {
     if (before?.shortSlug && updated.visibility === 'token') {
       await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug)
+      // The upstream short link is gone; drop the slug so the summary stops advertising it.
+      await s.setShortSlug(updated.id, null)
+      updated.shortSlug = null
+      updated.shortlinkActive = false
     } else if (before?.shortSlug) {
       if (before.path !== updated.path) {
         await updateScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug, new URL(c.req.url).origin, updated.path)
@@ -273,8 +294,11 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
       const slug = await createScriptsHubShortlink(c.env, c.get('userId'), new URL(c.req.url).origin, updated.path)
       await s.setShortSlug(updated.id, slug)
       updated.shortSlug = slug
+      updated.shortlinkActive = true
     }
   } catch (error) {
+    // The publication update has already committed; a shortlink sync failure is logged for repair
+    // rather than reported as a failed save.
     console.warn('[inkstone] scriptshub shortlink sync failed:', error instanceof Error ? error.message : error)
   }
   return c.json(updated)
@@ -283,11 +307,14 @@ scriptshubRoutes.patch('/publications/:id', async (c) => {
 scriptshubRoutes.post('/publications/:id/token', async (c) => {
   const id = routeId(c)
   parse(emptyBodySchema, await readOptionalJson(c, JSON_BODY_LIMITS.small, {}))
-  const result = await store(c).rotatePublicationToken(id)
+  const s = store(c)
+  const result = await s.rotatePublicationToken(id)
   if (result.publication.shortSlug) {
-    await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).catch((error: unknown) => {
+    await disableScriptsHubShortlink(c.env, c.get('userId'), result.publication.shortSlug).then(() => s.setShortSlug(id, null)).catch((error: unknown) => {
       console.warn('[inkstone] scriptshub shortlink disable failed:', error instanceof Error ? error.message : error)
     })
+    result.publication.shortSlug = null
+    result.publication.shortlinkActive = false
   }
   const absolute = new URL(publicationUrlPath(result.publication.path), c.req.url).toString()
   return c.json({ ...result, tokenUrl: `${absolute}?token=${encodeURIComponent(result.token)}` })
@@ -295,7 +322,7 @@ scriptshubRoutes.post('/publications/:id/token', async (c) => {
 
 scriptshubRoutes.delete('/publications/:id', async (c) => {
   const s = store(c)
-  const before = (await s.listPublications()).find((entry) => entry.id === routeId(c)) ?? null
+  const before = await s.publicationById(routeId(c))
   await s.deletePublication(routeId(c))
   if (before?.shortSlug) {
     await disableScriptsHubShortlink(c.env, c.get('userId'), before.shortSlug).catch((error: unknown) => {
@@ -318,7 +345,8 @@ scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
   const snippetId = routeId(c)
   if (!c.env.FILES) throw new ApiError(503, 'storage_unavailable', 'Asset storage is not configured')
   const s = store(c)
-  await s.getSnippet(snippetId)
+  const state = await s.snippetState(snippetId)
+  if (!state) throw ApiError.notFound('Snippet not found')
   const form = await readFormDataWithinLimit({ raw: c.req.raw }, ASSET_MAX_BYTES + 512 * 1024)
   const { file: upload } = parse(assetUploadSchema, Object.fromEntries(form.entries()))
   const name = upload.name.replace(/[\\/]/g, '_').trim().slice(0, 128)
@@ -335,7 +363,7 @@ scriptshubRoutes.post('/snippets/:id/assets', async (c) => {
   await c.env.FILES.put(key, bytes, {
     httpMetadata: {
       contentType: type,
-      contentDisposition: `${type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${name.replace(/["\\]/g, '_')}"`,
+      contentDisposition: contentDisposition(name, type.startsWith('image/') ? 'inline' : 'attachment'),
     },
   })
   try {
@@ -362,7 +390,7 @@ scriptshubRoutes.get('/assets/:id', async (c) => {
     headers: {
       'Content-Type': row.content_type,
       'Content-Length': String(row.byte_size),
-      'Content-Disposition': `${row.content_type.startsWith('image/') ? 'inline' : 'attachment'}; filename="${row.file_name.replace(/["\\]/g, '_')}"`,
+      'Content-Disposition': contentDisposition(row.file_name, row.content_type.startsWith('image/') ? 'inline' : 'attachment'),
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -393,7 +421,15 @@ scriptshubRoutes.post('/import', async (c) => {
 scriptshubRoutes.get('/export', async (c) => {
   const query = parse(exportQuerySchema, c.req.query())
   const format = query.format ?? 'generic'
-  const entries = await store(c).exportEntries()
+  let ids: string[] | undefined
+  if (query.ids) {
+    const parts = query.ids.split(',').map((id) => id.trim()).filter(Boolean)
+    if (!parts.length || parts.length > 100 || parts.some((id) => !scriptshubIdSchema.safeParse(id).success)) {
+      throw ApiError.badRequest('Invalid snippet id list')
+    }
+    ids = parts
+  }
+  const entries = await store(c).exportEntries(ids)
   if (format === 'masscode') return c.json(JSON.parse(serializeMasscodeExport(entries)))
   if (format === 'vscode') return c.json(JSON.parse(serializeVsCodeExport(entries)))
   return new Response(serializeScriptExport(entries), {

@@ -24,6 +24,7 @@ import type {
   ScriptRevisionSnapshot,
   ScriptSnippetDetail,
   ScriptSnippetInput,
+  ScriptSnippetPatch,
   ScriptSnippetSaveInput,
   ScriptStatsRange,
   ScriptStatsResponse,
@@ -63,11 +64,7 @@ export const scriptshubApi = {
 
   getSnippet: (id: string) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`),
 
-  updateSnippet: (id: string, input: Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, {
+  updateSnippet: (id: string, input: ScriptSnippetPatch) => request<ScriptSnippetDetail>(`/api/scriptshub/snippets/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: input,
   }),
@@ -86,6 +83,9 @@ export const scriptshubApi = {
 
   purgeSnippet: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/snippets/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }),
+
+  emptyTrash: () =>
+    request<{ purged: number }>('/api/scriptshub/trash', { method: 'DELETE' }),
 
   batch: (input: ScriptBatchInput) =>
     request<ScriptBatchResult>('/api/scriptshub/snippets/batch', { method: 'POST', body: input }),
@@ -121,6 +121,8 @@ export const scriptshubApi = {
 
   deleteFolder: (id: string) =>
     request<{ ok: true }>(`/api/scriptshub/folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reorderFolders: (parentId: string | null, ids: readonly string[]) =>
+    request<{ ok: true }>('/api/scriptshub/folders/reorder', { method: 'POST', body: { parentId, ids } }),
 
   createTag: (input: ScriptTagInput) =>
     request<ScriptTag>('/api/scriptshub/tags', { method: 'POST', body: input }),
@@ -161,8 +163,9 @@ export const scriptshubApi = {
   importEntries: (input: ScriptImportInput) =>
     request<ScriptImportResult>('/api/scriptshub/import', { method: 'POST', body: input }),
 
-  exportEntries: async (format: 'generic' | 'masscode' | 'vscode'): Promise<string> => {
-    const response = await fetch(`/api/scriptshub/export?format=${format}`, {
+  exportEntries: async (format: 'generic' | 'masscode' | 'vscode', ids?: readonly string[]): Promise<string> => {
+    const selected = ids?.length ? `&ids=${ids.map(encodeURIComponent).join(',')}` : ''
+    const response = await fetch(`/api/scriptshub/export?format=${format}${selected}`, {
       headers: { 'X-Inkstone-Client': '1' },
       credentials: 'same-origin',
     })

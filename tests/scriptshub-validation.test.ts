@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     createFolder: vi.fn(),
     updateFolder: vi.fn(),
     deleteFolder: vi.fn(),
+    reorderFolders: vi.fn(),
     listTags: vi.fn(),
     createTag: vi.fn(),
     updateTag: vi.fn(),
@@ -30,6 +31,10 @@ const mocks = vi.hoisted(() => ({
     setRevisionProtected: vi.fn(),
     restoreRevision: vi.fn(),
     listPublications: vi.fn(),
+    snippetState: vi.fn(),
+    publicationById: vi.fn(),
+    publicationsForSnippet: vi.fn(),
+    publicationsForSnippets: vi.fn(),
     createPublication: vi.fn(),
     updatePublication: vi.fn(),
     rotatePublicationToken: vi.fn(),
@@ -58,6 +63,7 @@ vi.mock('../src/worker/scriptshub/store', () => ({
     createFolder = mocks.methods.createFolder
     updateFolder = mocks.methods.updateFolder
     deleteFolder = mocks.methods.deleteFolder
+    reorderFolders = mocks.methods.reorderFolders
     listTags = mocks.methods.listTags
     createTag = mocks.methods.createTag
     updateTag = mocks.methods.updateTag
@@ -75,6 +81,10 @@ vi.mock('../src/worker/scriptshub/store', () => ({
     setRevisionProtected = mocks.methods.setRevisionProtected
     restoreRevision = mocks.methods.restoreRevision
     listPublications = mocks.methods.listPublications
+    publicationById = mocks.methods.publicationById
+    publicationsForSnippet = mocks.methods.publicationsForSnippet
+    publicationsForSnippets = mocks.methods.publicationsForSnippets
+    snippetState = mocks.methods.snippetState
     createPublication = mocks.methods.createPublication
     updatePublication = mocks.methods.updatePublication
     rotatePublicationToken = mocks.methods.rotatePublicationToken
@@ -128,6 +138,11 @@ beforeEach(() => {
     method.mockRejectedValue(new TypeError('malformed input reached the store'))
   }
   mocks.methods.listPublications.mockResolvedValue([])
+  mocks.methods.publicationById.mockResolvedValue(null)
+  mocks.methods.publicationsForSnippet.mockResolvedValue([])
+  mocks.methods.publicationsForSnippets.mockResolvedValue([])
+  mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
+  mocks.methods.reorderFolders.mockResolvedValue(undefined)
 })
 
 describe('ScriptsHub authenticated request validation', () => {
@@ -142,6 +157,8 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'folder icon type', path: '/folders', init: json('POST', { name: 'Ops', icon: {} }), storeMethod: 'createFolder' },
     { name: 'folder colour type', path: '/folders', init: json('POST', { name: 'Ops', color: 1 }), storeMethod: 'createFolder' },
     { name: 'folder patch position', path: `/folders/${ID}`, init: json('PATCH', { position: 1.5 }), storeMethod: 'updateFolder' },
+    { name: 'folder reorder duplicate ids', path: '/folders/reorder', init: json('POST', { parentId: null, ids: [ID, ID] }), storeMethod: 'reorderFolders' },
+    { name: 'folder reorder id entry', path: '/folders/reorder', init: json('POST', { parentId: null, ids: ['bad'] }), storeMethod: 'reorderFolders' },
     { name: 'unknown folder field', path: '/folders', init: json('POST', { name: 'Ops', unexpected: true }), storeMethod: 'createFolder' },
     { name: 'tag name type', path: '/tags', init: json('POST', { name: null }), storeMethod: 'createTag' },
     { name: 'tag parent type', path: '/tags', init: json('POST', { name: 'ops', parentId: {} }), storeMethod: 'createTag' },
@@ -152,6 +169,8 @@ describe('ScriptsHub authenticated request validation', () => {
     { name: 'snippet language', path: '/snippets', init: json('POST', { title: 'Backup', language: 'nonesuch' }), storeMethod: 'createSnippet' },
     { name: 'snippet patch flag', path: `/snippets/${ID}`, init: json('PATCH', { isFavorite: 'yes' }), storeMethod: 'updateSnippet' },
     { name: 'snippet patch tags', path: `/snippets/${ID}`, init: json('PATCH', { tags: [null] }), storeMethod: 'updateSnippet' },
+    { name: 'snippet patch title', path: `/snippets/${ID}`, init: json('PATCH', { title: 'Renamed' }), storeMethod: 'updateSnippet' },
+    { name: 'snippet patch description', path: `/snippets/${ID}`, init: json('PATCH', { description: 'Changed' }), storeMethod: 'updateSnippet' },
     { name: 'save files shape', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: {} })), storeMethod: 'saveSnippet' },
     { name: 'save file entry', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [null] })), storeMethod: 'saveSnippet' },
     { name: 'save file content', path: `/snippets/${ID}`, init: json('PUT', saveBody({ files: [{ name: 'backup.sh', language: 'shell', content: 1 }] })), storeMethod: 'saveSnippet' },
@@ -229,7 +248,7 @@ describe('ScriptsHub authenticated request validation', () => {
   })
 
   it('rejects a multipart asset without a file', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     const form = new FormData()
     form.set('name', 'backup.sh')
     const response = await app.request(`/api/scriptshub/snippets/${ID}/assets`, {
@@ -241,7 +260,7 @@ describe('ScriptsHub authenticated request validation', () => {
   })
 
   it('rejects unknown multipart asset fields', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     const form = new FormData()
     form.set('file', new File(['echo ok'], 'backup.sh', { type: 'text/plain' }))
     form.set('unexpected', 'value')
@@ -261,7 +280,14 @@ describe('ScriptsHub valid request compatibility', () => {
     const response = await post('/folders', { name: 'Ops', parentId: null, color: '#112233' })
     expect(response.status).toBe(201)
     expect(await response.json()).toEqual(folder)
-    expect(mocks.methods.createFolder).toHaveBeenCalledWith({ name: 'Ops', parentId: null, icon: undefined, color: '#112233' })
+    expect(mocks.methods.createFolder).toHaveBeenCalledWith({ name: 'Ops', parentId: null, color: '#112233' })
+  })
+
+  it('reorders folder siblings in one request', async () => {
+    const response = await post('/folders/reorder', { parentId: null, ids: [ID] })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(mocks.methods.reorderFolders).toHaveBeenCalledWith(null, [ID])
   })
 
   it('keeps snippet list defaults and numeric pagination', async () => {
@@ -367,7 +393,7 @@ describe('ScriptsHub valid request compatibility', () => {
   })
 
   it('keeps valid asset upload response shape', async () => {
-    mocks.methods.getSnippet.mockResolvedValue({ id: ID })
+    mocks.methods.snippetState.mockResolvedValue({ rev: 1, row_version: 0, deleted_at: null, content_safe: 1, history_safe: 1 })
     mocks.methods.createAsset.mockResolvedValue(undefined)
     const files = { put: vi.fn().mockResolvedValue(undefined) } as unknown as R2Bucket
     const form = new FormData()

@@ -84,6 +84,8 @@ export interface ScriptPublicationSummary {
   hasToken: boolean
   expiresAt: number | null
   shortSlug: string | null
+  /** True only when the short link is truly reachable: public, enabled, unexpired and minted. */
+  shortlinkActive: boolean
   fileId: string
   createdAt: number
   updatedAt: number
@@ -152,6 +154,11 @@ export interface ScriptListResponse {
   offset: number
 }
 
+export interface ScriptFolderReorderInput {
+  parentId: string | null
+  ids: string[]
+}
+
 export interface ScriptFolderInput {
   id?: string
   name: string
@@ -179,6 +186,22 @@ export interface ScriptSnippetInput {
   tags?: string[]
 }
 
+/**
+ * Metadata-only patch. `title` and `description` are part of the revision snapshot, so changing
+ * them has to go through a full save; letting PATCH edit them would produce revisions that do not
+ * match what a restore brings back.
+ */
+export interface ScriptSnippetPatch {
+  folderId?: string | null
+  language?: ScriptLanguageId
+  sourceUrl?: string
+  notes?: string
+  tags?: string[]
+  isFavorite?: boolean
+  isPinned?: boolean
+  isDeprecated?: boolean
+}
+
 export interface ScriptFileInput {
   id?: string
   name: string
@@ -199,13 +222,15 @@ export interface ScriptSnippetSaveInput {
   expectedRowVersion?: number
 }
 
-export type ScriptBatchAction = 'tag' | 'move' | 'delete'
+export type ScriptBatchAction = 'tag' | 'move' | 'delete' | 'favorite' | 'pin' | 'deprecate'
 
 export interface ScriptBatchInput {
   action: ScriptBatchAction
   ids: string[]
   tagIds?: string[]
   folderId?: string | null
+  /** Target flag for favorite/pin/deprecate batches; defaults to true. */
+  value?: boolean
 }
 
 export interface ScriptBatchResult {

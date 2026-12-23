@@ -60,6 +60,27 @@ export function scriptStatsLocalDay(atSeconds: number, timeZone: string): string
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
+/**
+ * The zone's offset from UTC in seconds at an instant, rounded to whole seconds. SQL daily buckets
+ * shift event seconds by this offset so grouping happens in the database; zones with daylight
+ * saving use the offset in force at the request instant, which moves only the DST transition hour.
+ */
+export function scriptStatsZoneOffsetSeconds(instantMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(instantMs))
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  const localAsUtc = Date.UTC(value('year'), value('month') - 1, value('day'), value('hour'), value('minute'), value('second'))
+  return Math.round((localAsUtc - instantMs) / 1000)
+}
+
 export function scriptStatsDayKeys(range: ScriptStatsRange, now: number, timeZone: string): string[] {
   const { year, month, day } = zonedParts(now, timeZone)
   const cursor = Date.UTC(year, month - 1, day)

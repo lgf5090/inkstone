@@ -24,6 +24,7 @@ import type {
 } from '@shared/scriptshub/types'
 import { scriptshubApi } from './api'
 import { t } from '../../lib/i18n'
+import { navigateToAddress } from '../../lib/app-history'
 
 export interface ScriptsHubState {
   overview: ScriptsHubOverview | null
@@ -48,6 +49,7 @@ export interface ScriptsHubState {
   remove: (id: string) => Promise<void>
   restore: (id: string) => Promise<ScriptSnippetDetail>
   purge: (id: string) => Promise<void>
+  emptyTrash: () => Promise<number>
   batch: (input: Parameters<typeof scriptshubApi.batch>[0]) => Promise<void>
   patchSnippet: (id: string, input: Parameters<typeof scriptshubApi.updateSnippet>[1]) => Promise<void>
   createFolder: (input: ScriptFolderInput) => Promise<ScriptFolder>
@@ -59,7 +61,10 @@ export interface ScriptsHubState {
   deleteTag: (id: string) => Promise<void>
   publish: (snippetId: string, input: ScriptPublicationInput) => Promise<ScriptPublicationCreated>
   updatePublication: (id: string, input: ScriptPublicationPatch) => Promise<ScriptPublicationCreated>
+  rotatePublicationToken: (id: string) => Promise<string>
   deletePublication: (id: string) => Promise<void>
+  /** Plaintext access tokens returned by this session; the server only ever shows them once. */
+  publicationTokens: Record<string, string>
 }
 
 const DEFAULT_QUERY: ScriptListQuery = {
@@ -170,6 +175,7 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
   detail: null,
   detailLoading: false,
   detailError: null,
+  publicationTokens: {},
 
   async bootstrap() {
     await Promise.all([get().refreshOverview(), get().loadList()])
@@ -297,6 +303,17 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
     await get().refreshOverview()
   },
 
+  async emptyTrash() {
+    const { purged } = await scriptshubApi.emptyTrash()
+    const viewingTrash = get().detail?.deletedAt != null
+    set({
+      ...(get().query.quick === 'trash' ? { snippets: [], total: 0 } : {}),
+      ...(viewingTrash ? { selectedId: null, detail: null, detailError: null } : {}),
+    })
+    await Promise.all([get().loadList(), get().refreshOverview()])
+    return purged
+  },
+
   async batch(input) {
     const snapshot = { snippets: get().snippets, total: get().total, overview: get().overview, selectedId: get().selectedId, detail: get().detail }
     if (input.action === 'move' && input.ids.length) {
@@ -332,6 +349,7 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
       const selected = get().selectedId
       if (selected && input.ids.includes(selected) && input.action === 'delete') {
         set({ selectedId: null, detail: null })
+        navigateToAddress('/scripts')
       }
       await Promise.all([get().loadList(), get().refreshOverview()])
     } catch (error) {
@@ -388,10 +406,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
         : null,
     }))
     try {
-      // Sequential inserts: each call shifts the rows after its slot, so sending them at once would
-      // race for the same positions. A handful of siblings costs a handful of writes.
-      for (const [index, id] of orderedIds.entries()) await scriptshubApi.updateFolder(id, { position: index })
-      await Promise.all([get().refreshOverview(), get().loadList()])
+      const parentId = snapshot?.folders.find((folder) => folder.id === orderedIds[0])?.parentId ?? null
+      await scriptshubApi.reorderFolders(parentId, orderedIds)
+      await get().refreshOverview()
     } catch (error) {
       set({ overview: snapshot })
       throw error
@@ -423,6 +440,9 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
 
   async publish(snippetId, input) {
     const publication = await scriptshubApi.createPublication(snippetId, input)
+    if (publication.token) {
+      set((state) => ({ publicationTokens: { ...state.publicationTokens, [publication.id]: publication.token! } }))
+    }
     await Promise.all([get().refreshOverview(), get().loadList()])
     if (get().selectedId === snippetId) await get().select(snippetId)
     return publication
@@ -430,13 +450,28 @@ export const useScriptsHub = create<ScriptsHubState>()((set, get) => ({
 
   async updatePublication(id, input) {
     const publication = await scriptshubApi.updatePublication(id, input)
+    if (publication.token) {
+      set((state) => ({ publicationTokens: { ...state.publicationTokens, [publication.id]: publication.token! } }))
+    }
     if (get().selectedId) await get().select(get().selectedId)
     await Promise.all([get().loadList(), get().refreshOverview()])
     return publication
   },
 
+  async rotatePublicationToken(id) {
+    const result = await scriptshubApi.rotateToken(id)
+    set((state) => ({ publicationTokens: { ...state.publicationTokens, [id]: result.token } }))
+    if (get().selectedId) await get().select(get().selectedId)
+    await Promise.all([get().refreshOverview(), get().loadList()])
+    return result.token
+  },
+
   async deletePublication(id) {
     await scriptshubApi.deletePublication(id)
+    set((state) => {
+      const { [id]: _removed, ...publicationTokens } = state.publicationTokens
+      return { publicationTokens }
+    })
     if (get().selectedId) await get().select(get().selectedId)
     await Promise.all([get().refreshOverview(), get().loadList()])
   },

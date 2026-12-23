@@ -177,6 +177,29 @@ describe('ScriptsHub import and export query budgets', () => {
     expect(entries[0]!.files[0]!.content).toBe('last')
   })
 
+  it('imports 200 snippets with 5 files each inside the statement budget', async () => {
+    const batch = vi.spyOn(db, 'batch')
+    const entries = Array.from({ length: 200 }, (_, index) => ({
+      title: `Bulk ${index}`,
+      description: '',
+      tags: index === 0 ? ['bulk'] : [],
+      files: Array.from({ length: 5 }, (_, fileIndex) => ({
+        name: `part-${fileIndex}.sh`,
+        language: 'shell' as const,
+        content: `echo ${index}-${fileIndex}\n`,
+      })),
+    }))
+    const result = await store.importEntries(entries, 'skip', null)
+    expect(result).toMatchObject({ created: 200, skipped: 0, tags: 1 })
+    expect(batch.mock.calls.length).toBeGreaterThan(1)
+    expect(batch.mock.calls.every((call) => call[0].length <= 400)).toBe(true)
+    const totalStatements = batch.mock.calls.reduce((sum, call) => sum + call[0].length, 0)
+    expect(totalStatements).toBeLessThanOrEqual(200 * 4 + 3)
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_snippets').get()).toEqual({ n: 200 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_files').get()).toEqual({ n: 1000 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM scriptshub_snippet_tags').get()).toEqual({ n: 1 })
+  })
+
   it('rolls back the whole import when a later statement fails, leaving no empty or partial snippets', async () => {
     sqlite.exec(`CREATE TRIGGER fail_import BEFORE INSERT ON scriptshub_revisions
       WHEN NEW.title = 'Bad' BEGIN SELECT RAISE(ABORT, 'import failed'); END`)

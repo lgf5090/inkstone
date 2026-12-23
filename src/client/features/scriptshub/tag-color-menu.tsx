@@ -57,7 +57,7 @@ export function TagColorMenu({ color, onSelectColor, onManageTags }: {
       ref={panelRef}
       role="group"
       aria-label={t('scriptshub.tag.color')}
-      className="w-[214px] rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-2 shadow-[var(--shadow-pop)] outline-none"
+      className="rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-2 shadow-[var(--shadow-pop)] outline-none"
       style={{ width: PANEL_WIDTH }}
     >
       <div className="flex min-w-0 items-baseline justify-between gap-2 px-0.5 pt-0.5 pb-2">

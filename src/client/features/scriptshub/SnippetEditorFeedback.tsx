@@ -12,9 +12,18 @@ import { SelectMenu } from '../../components/select-menu'
 
 import { LanguageIcon } from './language-icon'
 
+export type FileDialogState = {
+  mode: 'add' | 'rename'
+  key?: string
+  name: string
+  language: ScriptLanguageId
+  /** Set once the reader picks a language by hand, which then outranks the file-name extension. */
+  languageTouched?: boolean
+}
+
 export function FileDialog({ state, onChange, onClose, onSubmit }: {
-  state: { mode: 'add' | 'rename'; key?: string; name: string; language: ScriptLanguageId } | null
-  onChange: (state: { mode: 'add' | 'rename'; key?: string; name: string; language: ScriptLanguageId } | null) => void
+  state: FileDialogState | null
+  onChange: (state: FileDialogState | null) => void
   onClose: () => void
   onSubmit: () => void
 }) {
@@ -53,7 +62,7 @@ export function FileDialog({ state, onChange, onClose, onSubmit }: {
                 label: t(language.labelKey),
                 icon: <LanguageIcon id={language.icon} size={13} />,
               }))}
-              onChange={(language) => onChange({ ...state, language })}
+              onChange={(language) => onChange({ ...state, language, languageTouched: true })}
               width={220}
             />
           </label>
@@ -78,10 +87,9 @@ export function EditorLoading() {
 
 export function EditorError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="text-[length:var(--text-12-5)] text-[var(--danger)]">{message}</p>
       <Button size="sm" variant="secondary" onClick={onRetry}>{t('scriptshub.common.retry')}</Button>
     </div>
   )
 }
-

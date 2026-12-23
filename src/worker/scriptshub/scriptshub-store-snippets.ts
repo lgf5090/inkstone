@@ -2,14 +2,23 @@
 import { searchTokens } from './scriptshub-store-support'
 import { defaultFileNames, languageFor } from '@shared/scriptshub/languages'
 import { sensitiveScriptKinds } from '@shared/scriptshub/sensitive'
-import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
+import type { ScriptBatchInput, ScriptListQuery, ScriptListResponse, ScriptPublicationSummary, ScriptRevisionSource, ScriptSnippetDetail, ScriptSnippetInput, ScriptSnippetPatch, ScriptSnippetSaveInput, ScriptSnippetSummary, ScriptTag } from '@shared/scriptshub/types'
 import { ApiError } from '../lib/errors'
 import { newId, isValidId } from '../lib/id'
 import { lineChanges, parseFilesJson, previewOf, revisionMatches, sameIds } from './scriptshub-revision-helpers'
 import { DESCRIPTION_MAX, FILE_CHARS_MAX, FILE_MAX, LIST_LIMIT_MAX, MAX_BATCH, MAX_REVISIONS, NAME_MAX, NOTES_MAX, TOTAL_CHARS_MAX, assertSnapshotFits, cleanSourceUrl, cleanTitle, clip, listPagination, publicationRow, snippetRow, tagRow } from './scriptshub-store-support'
 import type { FileRow, SnippetRow, TagRow } from './scriptshub-store-support'
-import { ScriptsHubStoreFolders } from './scriptshub-store-folders'
-export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
+import type { ScriptsHubFoldersRepository } from './scriptshub-store-folders'
+export class ScriptsHubSnippetsRepository {
+  constructor(
+    protected readonly db: D1Database,
+    protected readonly userId: string,
+    private readonly folders: ScriptsHubFoldersRepository,
+  ) {}
+
+  get user(): string {
+    return this.userId
+  }
 
   // --------------------------------------------------------------- snippets
 
@@ -19,7 +28,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     const where = ['s.user_id = ?', query.quick === 'trash' ? 's.deleted_at IS NOT NULL' : 's.deleted_at IS NULL']
     const binds: Array<string | number> = [this.user]
     if (query.folderId) {
-      const descendants = await this.folderDescendants(query.folderId)
+      const descendants = await this.folders.folderDescendants(query.folderId)
       if (!descendants.length) return { items: [], total: 0, limit, offset }
       where.push('s.folder_id IN (SELECT value FROM json_each(?))')
       binds.push(JSON.stringify(descendants))
@@ -119,7 +128,7 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     if (!row) throw ApiError.notFound('Snippet not found')
     const summary = snippetRow(row)
     await this.attachListRelations([summary])
-    const [{ results: files }, revisionCount, publication] = await Promise.all([
+    const [{ results: files }, revisionCount] = await Promise.all([
       this.db.prepare(
         `SELECT id, name, language, content, position, updated_at
            FROM scriptshub_files WHERE user_id = ? AND snippet_id = ?
@@ -127,12 +136,6 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
       ).bind(this.user, id).all<FileRow>(),
       this.db.prepare('SELECT COUNT(*) AS n FROM scriptshub_revisions WHERE user_id = ? AND snippet_id = ?')
         .bind(this.user, id).first<{ n: number }>(),
-      this.db.prepare(
-        `SELECT id, snippet_id, file_id, path, is_enabled, visibility, allow_versions, token_hash, expires_at, short_slug,
-                created_at, updated_at, last_served_at
-           FROM scriptshub_publications WHERE user_id = ? AND snippet_id = ?
-          ORDER BY created_at DESC`,
-      ).bind(this.user, id).all<Parameters<typeof publicationRow>[0]>(),
     ])
     return {
       ...summary,
@@ -149,14 +152,14 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
         updatedAt: file.updated_at,
       })),
       revisionCount: Number(revisionCount?.n ?? 0),
-      publications: publication.results.map(publicationRow),
+      publications: summary.publications,
     }
   }
 
   async createSnippet(input: ScriptSnippetInput): Promise<ScriptSnippetDetail> {
     const title = cleanTitle(input.title)
     const language = input.language ?? 'shell'
-    if (input.folderId) await this.assertFolder(input.folderId)
+    if (input.folderId) await this.folders.assertFolder(input.folderId)
     const tagIds = await this.validTagIds(input.tags ?? [])
     const now = Date.now()
     const id = newId()
@@ -194,26 +197,14 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     return this.getSnippet(id)
   }
 
-  async updateSnippet(id: string, patch: Partial<ScriptSnippetInput> & {
-    isFavorite?: boolean
-    isPinned?: boolean
-    isDeprecated?: boolean
-  }): Promise<ScriptSnippetDetail> {
+  async updateSnippet(id: string, patch: ScriptSnippetPatch): Promise<ScriptSnippetDetail> {
     const existing = await this.snippetState(id)
     if (!existing) throw ApiError.notFound('Snippet not found')
     if (existing.deleted_at !== null) throw ApiError.conflict('Restore the snippet before editing it')
     const sets: string[] = []
     const binds: Array<string | number | null> = []
-    if (patch.title !== undefined) {
-      sets.push('title = ?')
-      binds.push(cleanTitle(patch.title))
-    }
-    if (patch.description !== undefined) {
-      sets.push('description = ?')
-      binds.push(clip(patch.description, DESCRIPTION_MAX))
-    }
     if (patch.folderId !== undefined) {
-      if (patch.folderId) await this.assertFolder(patch.folderId)
+      if (patch.folderId) await this.folders.assertFolder(patch.folderId)
       sets.push('folder_id = ?')
       binds.push(patch.folderId)
     }
@@ -288,10 +279,15 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
     }
-    if (input.folderId) await this.assertFolder(input.folderId)
+    if (input.folderId) await this.folders.assertFolder(input.folderId)
     const title = cleanTitle(input.title)
     if (!Array.isArray(input.files) || input.files.length === 0) throw ApiError.badRequest('A snippet needs at least one file')
     if (input.files.length > FILE_MAX) throw ApiError.badRequest(`A snippet may hold at most ${FILE_MAX} files`)
+    const { results: ownedFiles } = await this.db.prepare(
+      'SELECT id FROM scriptshub_files WHERE user_id = ? AND snippet_id = ?',
+    ).bind(this.user, id).all<{ id: string }>()
+    const ownedFileIds = new Set(ownedFiles.map((row) => row.id))
+    const seenFileIds = new Set<string>()
     const files = input.files.map((file, index) => {
       const name = clip(file.name, NAME_MAX).trim()
       if (!name) throw ApiError.badRequest('Every file needs a name')
@@ -299,12 +295,15 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
       const content = typeof file.content === 'string' ? file.content : ''
       if (content.length > FILE_CHARS_MAX) throw ApiError.badRequest(`A file may hold at most ${FILE_CHARS_MAX} characters`)
       const language = languageFor(file.language).id
-      const fileId = file.id && isValidId(file.id) ? file.id : newId()
-      return { id: fileId, name, language, content, position: index }
+      // Only ids this snippet already owns may be reused; an id from another snippet (or a deleted
+      // one) would collide with the files table primary key, so it is replaced with a fresh id.
+      const requestedId = file.id && isValidId(file.id) && ownedFileIds.has(file.id) ? file.id : newId()
+      if (seenFileIds.has(requestedId)) throw ApiError.badRequest('Two files in one snippet cannot share an id')
+      seenFileIds.add(requestedId)
+      return { id: requestedId, name, language, content, position: index }
     })
     const names = new Set(files.map((file) => file.name.toLowerCase()))
     if (names.size !== files.length) throw ApiError.badRequest('Two files in one snippet cannot share a name')
-    if (new Set(files.map((file) => file.id)).size !== files.length) throw ApiError.badRequest('Two files in one snippet cannot share an id')
     if (files.reduce((total, file) => total + file.content.length, 0) > TOTAL_CHARS_MAX) {
       throw ApiError.badRequest('This snippet is too large to save in one piece')
     }
@@ -449,6 +448,9 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     try {
       await this.db.batch(statements)
     } catch (error) {
+      if (error instanceof Error && error.message.includes('scriptshub_files') && error.message.includes('UNIQUE constraint failed')) {
+        throw ApiError.conflict('A file id is already in use')
+      }
       if (error instanceof Error && (error.message.includes('scriptshub_revisions') || error.message.includes('stale_revision'))) {
         throw ApiError.conflict('This snippet changed in another session. Reload it before saving')
       }
@@ -530,6 +532,28 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     ])
   }
 
+  async purgeTrash(): Promise<number> {
+    const rows = await this.db.prepare(
+      'SELECT id FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL',
+    ).bind(this.user).all<{ id: string }>()
+    if (!rows.results.length) return 0
+    const inTrash = (table: string) => this.db.prepare(
+      `DELETE FROM ${table} WHERE user_id = ? AND snippet_id IN (
+         SELECT id FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL)`,
+    ).bind(this.user, this.user)
+    await this.db.batch([
+      inTrash('scriptshub_snippet_tags'),
+      inTrash('scriptshub_files'),
+      inTrash('scriptshub_revisions'),
+      inTrash('scriptshub_publications'),
+      inTrash('scriptshub_events'),
+      inTrash('scriptshub_copy_events'),
+      inTrash('scriptshub_assets'),
+      this.db.prepare('DELETE FROM scriptshub_snippets WHERE user_id = ? AND deleted_at IS NOT NULL').bind(this.user),
+    ])
+    return rows.results.length
+  }
+
   async batch(input: ScriptBatchInput): Promise<{ affected: number; skipped: number }> {
     const selected = input.ids ?? []
     if (selected.length > MAX_BATCH) throw ApiError.badRequest(`A batch may hold at most ${MAX_BATCH} snippets`)
@@ -542,6 +566,9 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
     ).bind(this.user, idsJson).all<{ id: string }>()
     const found = new Set(rows.results.map((row) => row.id))
     if (!found.size) throw ApiError.notFound('No selected snippet was found')
+    // Writes bind the rows that were actually found so a deleted or unknown id in the selection
+    // never touches tags, folders or publications the caller did not legitimately select.
+    const foundIdsJson = JSON.stringify([...found])
     if (input.action === 'tag') {
       const tagIds = await this.validTagIds(input.tagIds ?? [])
       await this.db.batch([
@@ -549,28 +576,35 @@ export abstract class ScriptsHubStoreSnippets extends ScriptsHubStoreFolders {
           `INSERT OR IGNORE INTO scriptshub_snippet_tags (user_id, snippet_id, tag_id)
            SELECT s.user_id, s.id, tag_ids.value FROM scriptshub_snippets s, json_each(?2) AS tag_ids
             WHERE s.user_id = ?1 AND s.id IN (SELECT value FROM json_each(?3))`,
-        ).bind(this.user, JSON.stringify(tagIds), idsJson),
+        ).bind(this.user, JSON.stringify(tagIds), foundIdsJson),
         this.db.prepare(
           `UPDATE scriptshub_snippets SET updated_at = ?, row_version = row_version + 1
             WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
-        ).bind(Date.now(), this.user, idsJson),
+        ).bind(Date.now(), this.user, foundIdsJson),
       ])
     } else if (input.action === 'move') {
-      if (input.folderId) await this.assertFolder(input.folderId)
+      if (input.folderId) await this.folders.assertFolder(input.folderId)
       await this.db.prepare(
         `UPDATE scriptshub_snippets SET folder_id = ?, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
-      ).bind(input.folderId ?? null, Date.now(), this.user, idsJson).run()
+      ).bind(input.folderId ?? null, Date.now(), this.user, foundIdsJson).run()
+    } else if (input.action === 'favorite' || input.action === 'pin' || input.action === 'deprecate') {
+      const column = input.action === 'favorite' ? 'is_favorite' : input.action === 'pin' ? 'is_pinned' : 'is_deprecated'
+      const value = input.value === false ? 0 : 1
+      await this.db.prepare(
+        `UPDATE scriptshub_snippets SET ${column} = ?, updated_at = ?, row_version = row_version + 1
+          WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      ).bind(value, Date.now(), this.user, foundIdsJson).run()
     } else {
       const now = Date.now()
       await this.db.batch([
         this.db.prepare(`UPDATE scriptshub_snippets
           SET deleted_at = ?, is_pinned = 0, updated_at = ?, row_version = row_version + 1
           WHERE user_id = ? AND deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))`)
-          .bind(now, now, this.user, idsJson),
+          .bind(now, now, this.user, foundIdsJson),
         this.db.prepare(`UPDATE scriptshub_publications SET is_enabled = 0
           WHERE user_id = ? AND snippet_id IN (SELECT value FROM json_each(?))`)
-          .bind(this.user, idsJson),
+          .bind(this.user, foundIdsJson),
       ])
     }
     return { affected: found.size, skipped: ids.length - found.size }
