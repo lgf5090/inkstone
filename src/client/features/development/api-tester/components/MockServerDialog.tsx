@@ -238,7 +238,7 @@ export function MockServerDialog({ open, onClose }: { open: boolean; onClose: ()
                     {t('development.apitester.mock_method')}
                   </label>
                   <Select id={`${ids.path}-method`} density="sm" value={draft.method} onChange={(event) => setDraft({ ...draft, method: event.target.value as MockMethod })}>
-                    <option value="ANY">ANY</option>
+                    <option value="ANY">{t('development.apitester.mock_any')}</option>
                     {HTTP_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
                   </Select>
                 </div>
@@ -260,7 +260,7 @@ export function MockServerDialog({ open, onClose }: { open: boolean; onClose: ()
               <label htmlFor={ids.path} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 {t('development.apitester.mock_path')}
               </label>
-              <Input id={ids.path} density="sm" className="font-mono" value={draft.path} placeholder="/users/:id" onChange={(event) => setDraft({ ...draft, path: event.target.value })} />
+              <Input id={ids.path} density="sm" className="font-mono" value={draft.path} placeholder={t('development.apitester.mock_path_placeholder')} onChange={(event) => setDraft({ ...draft, path: event.target.value })} />
             </div>
             <div className="space-y-1">
               <label htmlFor={ids.headers} className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">

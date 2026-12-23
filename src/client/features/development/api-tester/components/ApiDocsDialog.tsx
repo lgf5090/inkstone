@@ -40,8 +40,8 @@ export function ApiDocsDialog({ open, onClose }: { open: boolean; onClose: () =>
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-2">
           {([
             ['preview', t('development.apitester.docs_preview'), FileText],
-            ['markdown', 'Markdown', Code2],
-            ['openapi', 'OpenAPI', Code2],
+            ['markdown', t('development.apitester.docs_markdown'), Code2],
+            ['openapi', t('development.apitester.docs_openapi'), Code2],
           ] as const).map(([id, label, Icon]) => (
             <Button key={id} size="sm" variant={format === id ? 'secondary' : 'ghost'} className="gap-1" onClick={() => setFormat(id)} aria-pressed={format === id}>
               <Icon size={12} /> {label}
@@ -49,13 +49,13 @@ export function ApiDocsDialog({ open, onClose }: { open: boolean; onClose: () =>
           ))}
           <div className="flex-1" />
           <Button size="sm" variant="secondary" className="gap-1" onClick={exportMarkdown}>
-            <Download size={12} /> Markdown
+            <Download size={12} /> {t('development.apitester.docs_markdown')}
           </Button>
           <Button size="sm" variant="secondary" className="gap-1" onClick={exportHtml}>
-            <Download size={12} /> HTML
+            <Download size={12} /> {t('development.apitester.docs_html')}
           </Button>
           <Button size="sm" variant="secondary" className="gap-1" onClick={exportOpenApi}>
-            <Download size={12} /> OpenAPI
+            <Download size={12} /> {t('development.apitester.docs_openapi')}
           </Button>
         </div>
 

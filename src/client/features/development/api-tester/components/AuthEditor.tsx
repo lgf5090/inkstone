@@ -223,9 +223,9 @@ export function AuthEditor({
                   className="text-[length:var(--text-12)]"
                   onChange={(event) => onChange({ ...auth, jwt: { ...jwt, algorithm: event.target.value as typeof jwt.algorithm } })}
                 >
-                  <option value="HS256">HS256</option>
-                  <option value="HS384">HS384</option>
-                  <option value="HS512">HS512</option>
+                  <option value="HS256">{t('development.apitester.jwt_hs256')}</option>
+                  <option value="HS384">{t('development.apitester.jwt_hs384')}</option>
+                  <option value="HS512">{t('development.apitester.jwt_hs512')}</option>
                 </Select>
               </div>
               <div className="space-y-1">
@@ -401,8 +401,8 @@ export function AuthEditor({
                   className="text-[length:var(--text-12)]"
                   onChange={(event) => onChange({ ...auth, digest: { ...digest, algorithm: event.target.value as typeof digest.algorithm } })}
                 >
-                  <option value="MD5">MD5</option>
-                  <option value="SHA-256">SHA-256</option>
+                  <option value="MD5">{t('development.apitester.digest_md5')}</option>
+                  <option value="SHA-256">{t('development.apitester.digest_sha256')}</option>
                 </Select>
               </div>
             </div>
