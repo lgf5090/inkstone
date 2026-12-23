@@ -21,6 +21,22 @@ describe('API Tester variable interpolation', () => {
     expect(collectVarNames('{{a}} {{$guid}} {{ b }} {{a}}')).toEqual(['a', 'b'])
   })
 
+  it('expands the extended dynamic variable library', () => {
+    const value = resolveVariable(
+      '{{$randomUUID}}|{{$isoTimestamp}}|{{$randomEmail}}|{{$randomPhoneNumber}}|{{$randomIP}}|{{$randomHexColor}}|{{$randomAlphaNumeric}}',
+      [],
+    )
+    const [uuid, iso, email, phone, ip, color, alpha] = value.split('|')
+    expect(uuid).toMatch(/^[0-9a-f-]{36}$/)
+    expect(Number.isNaN(Date.parse(iso!))).toBe(false)
+    expect(email).toMatch(/^[a-z]+\.[a-z]+\d{2}@example\.com$/)
+    expect(phone).toMatch(/^1\d{10}$/)
+    expect(ip).toMatch(/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)
+    expect(color).toMatch(/^#[0-9a-f]{6}$/)
+    expect(alpha).toMatch(/^[a-z0-9]{1,8}$/)
+    expect(collectVarNames('{{$randomEmail}} {{$randomWords}} {{name}}')).toEqual(['name'])
+  })
+
   it('lets the active environment override globals and drops disabled entries', () => {
     const state = normalizeState(
       {

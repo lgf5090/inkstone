@@ -29,11 +29,54 @@ function guid(): string {
   })
 }
 
+function pick<T>(values: readonly T[]): T {
+  return values[Math.floor(Math.random() * values.length)]!
+}
+
+function digits(length: number): string {
+  let out = ''
+  for (let index = 0; index < length; index += 1) out += String(Math.floor(Math.random() * 10))
+  return out
+}
+
+const FIRST_NAMES = ['Alice', 'Bob', 'Carol', 'David', 'Emma', 'Frank', 'Grace', 'Hannah', 'Ivan', 'Julia', 'Kevin', 'Laura']
+const LAST_NAMES = ['Anderson', 'Brown', 'Clark', 'Davis', 'Evans', 'Garcia', 'Harris', 'Johnson', 'Lee', 'Miller', 'Smith', 'Wilson']
+const CITIES = ['Beijing', 'Shanghai', 'London', 'Paris', 'Berlin', 'New York', 'Tokyo', 'Singapore', 'Sydney', 'Toronto']
+const COUNTRIES = ['China', 'United States', 'United Kingdom', 'France', 'Germany', 'Japan', 'Singapore', 'Australia', 'Canada', 'Brazil']
+const WORDS = ['alpha', 'beta', 'gamma', 'delta', 'river', 'cloud', 'stone', 'light', 'signal', 'matrix', 'harbor', 'forest']
+const COMPANIES = ['Inkstone Labs', 'Cloud Works', 'Northwind', 'Blue Harbor', 'Summit Systems', 'Bright Path']
+const JOBS = ['Engineer', 'Designer', 'Product Manager', 'Analyst', 'Researcher', 'Architect']
+
 const DYNAMIC_FNS: Record<string, () => string> = {
   $guid: guid,
+  $randomUUID: guid,
   $timestamp: () => String(Math.floor(Date.now() / 1000)),
+  $isoTimestamp: () => new Date().toISOString(),
   $randomInt: () => String(Math.floor(Math.random() * 1000)),
   $randomFloat: () => String(Math.random()),
+  $randomBoolean: () => (Math.random() < 0.5 ? 'true' : 'false'),
+  $randomFirstName: () => pick(FIRST_NAMES),
+  $randomLastName: () => pick(LAST_NAMES),
+  $randomFullName: () => `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`,
+  $randomEmail: () => `${pick(FIRST_NAMES).toLowerCase()}.${pick(LAST_NAMES).toLowerCase()}${digits(2)}@example.com`,
+  $randomUserName: () => `${pick(FIRST_NAMES).toLowerCase()}_${digits(3)}`,
+  $randomPassword: () => `${pick(WORDS)}-${digits(4)}!`,
+  $randomPhoneNumber: () => `1${digits(10)}`,
+  $randomCity: () => pick(CITIES),
+  $randomCountry: () => pick(COUNTRIES),
+  $randomStreetAddress: () => `${1 + Math.floor(Math.random() * 999)} ${pick(WORDS)} Street`,
+  $randomZipCode: () => digits(5),
+  $randomCompanyName: () => pick(COMPANIES),
+  $randomJobTitle: () => pick(JOBS),
+  $randomWord: () => pick(WORDS),
+  $randomWords: () => `${pick(WORDS)} ${pick(WORDS)} ${pick(WORDS)}`,
+  $randomLoremSentence: () => `${pick(WORDS)} ${pick(WORDS)} ${pick(WORDS)} ${pick(WORDS)}.`,
+  $randomDateRecent: () => new Date(Date.now() - Math.floor(Math.random() * 30) * 86_400_000).toISOString(),
+  $randomIP: () => `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
+  $randomPort: () => String(1024 + Math.floor(Math.random() * 64_000)),
+  $randomHexColor: () => `#${Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0')}`,
+  $randomPrice: () => (Math.random() * 1000).toFixed(2),
+  $randomAlphaNumeric: () => Math.random().toString(36).slice(2, 10),
 }
 
 const MAX_VARIABLE_DEPTH = 8
