@@ -9,6 +9,7 @@ import { Modal } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
 import { normalizeMirrorUrl } from '../lib/mirror'
+import { loadMirrorProbeCache } from '../prefs'
 
 export function MirrorDialog({
   open,
@@ -18,6 +19,8 @@ export function MirrorDialog({
   onSave,
   onCurrentChange,
   onProbe,
+  autoSelect,
+  onAutoSelectChange,
 }: {
   open: boolean
   onClose: () => void
@@ -26,19 +29,25 @@ export function MirrorDialog({
   onSave: (mirrors: GithubMirrorSource[]) => void | boolean | Promise<void | boolean>
   onCurrentChange: (id: string) => void
   onProbe: (mirrors: readonly GithubMirrorSource[]) => Promise<GithubMirrorProbeResult[]>
+  autoSelect?: boolean
+  onAutoSelectChange?: (enabled: boolean) => void
 }) {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [probing, setProbing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [probes, setProbes] = useState<Map<string, GithubMirrorProbeResult>>(new Map())
+  const [probes, setProbes] = useState<Map<string, GithubMirrorProbeResult>>(() => new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
   const errorId = useId()
   const toast = useUi((state) => state.toast)
 
   useEffect(() => {
-    setProbes(new Map())
+    setProbes(new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
   }, [mirrors])
+
+  useEffect(() => {
+    if (open) setProbes(new Map((loadMirrorProbeCache()?.results ?? []).map((result) => [result.id, result])))
+  }, [open])
 
   const runProbe = async () => {
     if (probing || mirrors.length === 0) return
@@ -127,6 +136,16 @@ export function MirrorDialog({
             <Plus size={13} /> {t('development.github.mirrors.add')}
           </Button>
         </div>
+
+        {onAutoSelectChange && (
+          <div className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-3">
+            <div className="min-w-0">
+              <p className="text-[length:var(--text-12)] font-medium">{t('development.github.mirrors.auto_select')}</p>
+              <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.github.mirrors.auto_select_desc')}</p>
+            </div>
+            <Switch checked={autoSelect !== false} onChange={onAutoSelectChange} label={t('development.github.mirrors.auto_select')} />
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">

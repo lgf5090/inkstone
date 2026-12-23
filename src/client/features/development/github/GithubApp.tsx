@@ -5,8 +5,9 @@ import { navigateToPath, usePathname, useSearch } from '../../../lib/app-history
 import { LoadingBlock, Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { useGithubStore } from './store'
-import { loadCurrentMirrorId, saveCurrentMirrorId } from './prefs'
-import { resolveMirror } from './lib/mirror'
+import { loadCurrentMirrorId, saveCurrentMirrorId, loadMirrorAutoSelect, saveMirrorAutoSelect, loadMirrorProbeCache, saveMirrorProbeCache } from './prefs'
+import { fastestMirror, resolveMirror } from './lib/mirror'
+import type { GithubMirrorProbeResult } from '@shared/development/github/types'
 import { DEFAULT_GITHUB_MIRRORS } from '@shared/development/github/types'
 import type { GithubTab } from './components/ModuleTabs'
 import { parseGithubRoute, tabAddress } from './routes'
@@ -36,6 +37,8 @@ export function GithubApp() {
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [mirrorsOpen, setMirrorsOpen] = useState(false)
   const [currentMirrorId, setCurrentMirrorId] = useState(loadCurrentMirrorId)
+  const [autoSelectMirror, setAutoSelectMirror] = useState(loadMirrorAutoSelect)
+  const [probeResults, setProbeResults] = useState<GithubMirrorProbeResult[]>(() => loadMirrorProbeCache()?.results ?? [])
   const [mountedTabs, setMountedTabs] = useState<GithubTab[]>(() => [tab])
 
   useEffect(() => {
@@ -46,12 +49,50 @@ export function GithubApp() {
     setMountedTabs((current) => (current.includes(tab) ? current : [...current, tab]))
   }, [tab])
 
+  useEffect(() => {
+    if (status !== 'ready' || !autoSelectMirror || loadMirrorProbeCache()) return
+    let cancelled = false
+    const candidates = mirrors.length > 0 ? mirrors : DEFAULT_GITHUB_MIRRORS
+    void probeMirrors(candidates)
+      .then((results) => {
+        if (cancelled) return
+        saveMirrorProbeCache(results)
+        setProbeResults(results)
+      })
+      .catch((cause: unknown) => {
+        console.warn('[inkstone] GitHub mirror auto probe failed:', cause)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [autoSelectMirror, mirrors, probeMirrors, status])
+
   const normalizedMirrors = mirrors.length > 0 ? mirrors : DEFAULT_GITHUB_MIRRORS
-  const currentMirror = resolveMirror(normalizedMirrors, currentMirrorId) ?? normalizedMirrors[0]
+  const autoMirror = autoSelectMirror ? fastestMirror(normalizedMirrors, probeResults) : null
+  const currentMirror = autoMirror ?? resolveMirror(normalizedMirrors, currentMirrorId) ?? normalizedMirrors[0]
 
   const changeMirror = (id: string) => {
+    setAutoSelectMirror(false)
+    saveMirrorAutoSelect(false)
     setCurrentMirrorId(id)
     saveCurrentMirrorId(id)
+  }
+
+  const probeMirrorsWithCache = async (entries: typeof normalizedMirrors): Promise<GithubMirrorProbeResult[]> => {
+    const cached = loadMirrorProbeCache()
+    if (cached) {
+      setProbeResults(cached.results)
+      return cached.results
+    }
+    const results = await probeMirrors(entries)
+    saveMirrorProbeCache(results)
+    setProbeResults(results)
+    return results
+  }
+
+  const changeAutoSelectMirror = (enabled: boolean) => {
+    setAutoSelectMirror(enabled)
+    saveMirrorAutoSelect(enabled)
   }
 
   if (status === 'loading' || status === 'idle') return <LoadingBlock label={t('development.github.common.loading')} />
@@ -111,7 +152,9 @@ export function GithubApp() {
         currentMirrorId={currentMirror?.id ?? ''}
         onSave={(next) => saveMirrors(next)}
         onCurrentChange={changeMirror}
-        onProbe={probeMirrors}
+        onProbe={probeMirrorsWithCache}
+        autoSelect={autoSelectMirror}
+        onAutoSelectChange={changeAutoSelectMirror}
       />
     </div>
   )

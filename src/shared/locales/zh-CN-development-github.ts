@@ -216,6 +216,8 @@ export const ZH_CN_DEVELOPMENT_GITHUB = {
   "development.github.mirrors.add": "添加",
   "development.github.mirrors.add_new": "新增镜像源",
   "development.github.mirrors.current": "镜像：{name}",
+  "development.github.mirrors.auto_select": "自动选择最快镜像",
+  "development.github.mirrors.auto_select_desc": "缓存 10 分钟探测结果并自动使用延迟最低的可用镜像；手动选择镜像后将锁定。",
   "development.github.mirrors.current_label": "当前",
   "development.github.mirrors.desc": "默认使用 GitHub 官方直连。第三方镜像仅用于加速仓库与 Release 下载，启用前请确认你信任该服务。镜像地址格式：镜像地址 + 原始 GitHub 地址",
   "development.github.mirrors.direct": "GitHub 官方直连",

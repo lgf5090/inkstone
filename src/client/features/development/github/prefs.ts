@@ -8,6 +8,7 @@ import {
   type GistPrefs,
   type GithubDiscoverCategory,
   type GithubOrder,
+  type GithubMirrorProbeResult,
   type GithubPlatformFilter,
   type GithubPrefs,
   type GithubSortKey,
@@ -28,6 +29,9 @@ const RECENT_REPOS_KEY = 'recent-repos'
 const RECENT_REPOS_LIMIT = 8
 const STORE_KEY = 'store'
 const STORE_VIEW_KEY = 'store-view'
+const MIRROR_AUTO_KEY = 'mirror-auto'
+const MIRROR_PROBE_KEY = 'mirror-probe-cache'
+const MIRROR_PROBE_TTL_MS = 10 * 60_000
 
 function preferenceKey(suffix: string): string {
   return `${PREFIX}.${useSession.getState().user?.id ?? 'anonymous'}.${suffix}`
@@ -159,6 +163,54 @@ export function saveCurrentMirrorId(id: string): void {
   } catch (error) {
     console.warn('[inkstone] GitHub mirror preference could not be saved', error)
   }
+}
+
+export function loadMirrorAutoSelect(): boolean {
+  const store = storage()
+  if (!store) return true
+  try {
+    return store.getItem(preferenceKey(MIRROR_AUTO_KEY)) !== 'false'
+  } catch (error) {
+    console.warn('[inkstone] GitHub mirror auto-select preference could not be read', error)
+    return true
+  }
+}
+
+export function saveMirrorAutoSelect(enabled: boolean): void {
+  const store = storage()
+  if (!store) return
+  try {
+    store.setItem(preferenceKey(MIRROR_AUTO_KEY), enabled ? 'true' : 'false')
+  } catch (error) {
+    console.warn('[inkstone] GitHub mirror auto-select preference could not be saved', error)
+  }
+}
+
+export function loadMirrorProbeCache(): { savedAt: number; results: GithubMirrorProbeResult[] } | null {
+  if (!storage()) return null
+  const parsed = readJson(preferenceKey(MIRROR_PROBE_KEY))
+  if (!parsed) return null
+  const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : 0
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > MIRROR_PROBE_TTL_MS || Date.now() - savedAt < 0) return null
+  if (!Array.isArray(parsed.results)) return null
+  const results: GithubMirrorProbeResult[] = []
+  for (const entry of parsed.results) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    if (typeof record.id !== 'string' || typeof record.ok !== 'boolean') continue
+    results.push({
+      id: record.id,
+      ok: record.ok,
+      latencyMs: typeof record.latencyMs === 'number' ? record.latencyMs : null,
+      status: typeof record.status === 'number' ? record.status : null,
+      error: typeof record.error === 'string' ? record.error as GithubMirrorProbeResult['error'] : null,
+    })
+  }
+  return { savedAt, results }
+}
+
+export function saveMirrorProbeCache(results: GithubMirrorProbeResult[]): void {
+  writeJson(preferenceKey(MIRROR_PROBE_KEY), { savedAt: Date.now(), results })
 }
 
 export function loadGistPrefs(): GistPrefs {

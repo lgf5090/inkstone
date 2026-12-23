@@ -216,6 +216,8 @@ export const EN_US_DEVELOPMENT_GITHUB = {
   "development.github.mirrors.add": "Add",
   "development.github.mirrors.add_new": "Add mirror source",
   "development.github.mirrors.current": "Mirror: {name}",
+  "development.github.mirrors.auto_select": "Auto-select fastest mirror",
+  "development.github.mirrors.auto_select_desc": "Caches probe results for 10 minutes and picks the lowest-latency available mirror. Choosing one manually locks it.",
   "development.github.mirrors.current_label": "Current",
   "development.github.mirrors.desc": "GitHub official downloads are the default. Third-party mirrors only accelerate repository and release downloads; enable one only if you trust the service. Format: mirror URL + original GitHub URL",
   "development.github.mirrors.direct": "GitHub official download",
