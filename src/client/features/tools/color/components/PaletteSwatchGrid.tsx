@@ -12,7 +12,7 @@ export interface PaletteSwatchGridProps {
 }
 
 export function PaletteSwatchGrid({ groups }: PaletteSwatchGridProps) {
-  const setCurrentColor = useColorStudioStore((s) => s.setCurrentColor)
+  const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
   const addFavorite = useColorStudioStore((s) => s.addFavorite)
   const savePalette = useColorStudioStore((s) => s.savePalette)
@@ -62,7 +62,7 @@ export function PaletteSwatchGrid({ groups }: PaletteSwatchGridProps) {
                 <button
                   type="button"
                   aria-label={t('tools.color.swatch.use', { hex: color.hex })}
-                  onClick={() => setCurrentColor(color.hex, 'palette')}
+                  onClick={() => setCurrentHex(color.hex, 'palette')}
                   className="absolute inset-0 w-full h-full cursor-pointer rounded-[var(--r-md)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                 />
                 <SwatchActions

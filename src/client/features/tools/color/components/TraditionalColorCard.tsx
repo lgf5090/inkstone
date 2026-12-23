@@ -22,7 +22,7 @@ export function solarTermPlate(ink: string): string {
 }
 
 export function TraditionalColorCard({ color }: TraditionalColorCardProps) {
-  const setCurrentColor = useColorStudioStore((s) => s.setCurrentColor)
+  const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
   const addFavorite = useColorStudioStore((s) => s.addFavorite)
 
@@ -35,7 +35,7 @@ export function TraditionalColorCard({ color }: TraditionalColorCardProps) {
       <button
         type="button"
         aria-label={t('tools.color.swatch.use', { hex: color.hex })}
-        onClick={() => setCurrentColor(color.hex, 'traditional')}
+        onClick={() => setCurrentHex(color.hex, 'traditional')}
         className="absolute inset-0 w-full h-full cursor-pointer rounded-[var(--r-lg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
       />
       {/* Color Top Banner */}

@@ -124,7 +124,7 @@ describe('ColorStudio UI & State Suite', () => {
       rendered = renderElement(createElement(ColorStudioView))
 
       act(() => {
-        useColorStudioStore.getState().setCurrentColor('#ef4444', 'palette')
+        useColorStudioStore.getState().setCurrentHex('#ef4444', 'palette')
       })
 
       const updatedInput = rendered.container.querySelector<HTMLInputElement>(`input[aria-label="${t('tools.color.studio.hex_input_label')}"]`)
@@ -151,7 +151,7 @@ describe('ColorStudio UI & State Suite', () => {
       try {
         rendered = renderElement(createElement(ColorStudioView))
         act(() => {
-          useColorStudioStore.getState().setCurrentColor('#123456', 'palette')
+          useColorStudioStore.getState().setCurrentHex('#123456', 'palette')
         })
         const button = rendered.container.querySelector<HTMLButtonElement>(
           `button[aria-label="${t('tools.color.studio.apply_accent')}"]`,

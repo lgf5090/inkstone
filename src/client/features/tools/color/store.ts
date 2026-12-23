@@ -57,7 +57,7 @@ export interface ColorStudioState {
 
   // Actions
   setCurrentHex: (hex: string, source?: ColorHistorySource) => void
-  setCurrentColor: (hex: string, source?: ColorHistorySource) => void
+  setCurrentHex: (hex: string, source?: ColorHistorySource) => void
   copyColor: (value: string, label?: string) => Promise<boolean>
   /** Writes arbitrary text (CSS snippets, token files) and toasts the outcome; `preview` shortens the toast. */
   copyText: (text: string, label: string, preview?: string) => Promise<boolean>
@@ -303,10 +303,6 @@ export const useColorStudioStore = create<ColorStudioState>((set, get) => ({
     })
 
     if (get().settings.autoSaveHistory) historyQueue.schedule(norm, source)
-  },
-
-  setCurrentColor: (hex: string, source?: ColorHistorySource) => {
-    get().setCurrentHex(hex, source)
   },
 
   copyText: async (text: string, label: string, preview?: string) => {

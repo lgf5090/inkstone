@@ -13,7 +13,7 @@ export interface HarmoniesPanelProps {
 }
 
 export function HarmoniesPanel({ currentHex }: HarmoniesPanelProps) {
-  const setCurrentColor = useColorStudioStore((s) => s.setCurrentColor)
+  const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
   const copyColor = useColorStudioStore((s) => s.copyColor)
   const addFavorite = useColorStudioStore((s) => s.addFavorite)
   const savePalette = useColorStudioStore((s) => s.savePalette)
@@ -77,7 +77,7 @@ export function HarmoniesPanel({ currentHex }: HarmoniesPanelProps) {
                   <button
                     type="button"
                     aria-label={t('tools.color.swatch.use', { hex })}
-                    onClick={() => setCurrentColor(hex, 'palette')}
+                    onClick={() => setCurrentHex(hex, 'palette')}
                     className="absolute inset-0 w-full h-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]"
                   />
                   <SwatchActions

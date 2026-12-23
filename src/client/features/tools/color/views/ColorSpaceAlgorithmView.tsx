@@ -7,7 +7,7 @@ import { useColorStudioStore } from '../store'
 
 export function ColorSpaceAlgorithmView() {
   const currentHex = useColorStudioStore((s) => s.currentHex)
-  const setCurrentColor = useColorStudioStore((s) => s.setCurrentColor)
+  const setCurrentHex = useColorStudioStore((s) => s.setCurrentHex)
 
   const palettes = generateAlgorithmicPalettes(currentHex)
 
@@ -17,7 +17,7 @@ export function ColorSpaceAlgorithmView() {
       Math.floor(Math.random() * 16777215)
         .toString(16)
         .padStart(6, '0')
-    setCurrentColor(randomHex, 'random')
+    setCurrentHex(randomHex, 'random')
   }
 
   return (
@@ -59,7 +59,7 @@ export function ColorSpaceAlgorithmView() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => setCurrentColor(currentHex, 'picker')}
+            onClick={() => setCurrentHex(currentHex, 'picker')}
             aria-label={t('tools.color.algorithm.refresh')}
           >
             <RefreshCw size={14} />
