@@ -1,5 +1,4 @@
 import type { Env } from '../../env'
-import { newId } from '../../lib/id'
 import { normalizeAssistantSettings } from '@shared/assistant'
 import { AssistantStore } from '../../assistant/store'
 import type { CerthubCa } from '@shared/development/certhub/types'
@@ -7,7 +6,7 @@ import { EN_US_CERTHUB_NOTIFY } from '../../../shared/locales/en-US-certhub-noti
 import { ZH_CN_CERTHUB_NOTIFY } from '../../../shared/locales/zh-CN-certhub-notify'
 import { appendEvent, readSettings } from './store'
 
-export type CerthubNotifyEvent = 'issued' | 'renewed' | 'renew_failed' | 'failed' | 'expiring' | 'revoked'
+export type CerthubNotifyEvent = 'issued' | 'renewed' | 'renew_failed' | 'failed' | 'expiring' | 'expired' | 'revoked'
 
 interface NotifyInput {
   userId: string
@@ -18,7 +17,7 @@ interface NotifyInput {
   notAfter?: number | null
 }
 
-const DEDUPE_FOREVER: ReadonlySet<CerthubNotifyEvent> = new Set(['issued', 'renewed', 'expiring', 'revoked'])
+const DEDUPE_FOREVER: ReadonlySet<CerthubNotifyEvent> = new Set(['issued', 'renewed', 'expiring', 'expired', 'revoked'])
 const FAILURE_COOLDOWN_MS = 60 * 60_000
 const RATE_WINDOW_MS = 10 * 60_000
 const RATE_LIMIT = 6
@@ -27,10 +26,12 @@ function enabled(event: CerthubNotifyEvent, flags: {
   notifyOnIssued: boolean
   notifyOnFailed: boolean
   notifyOnExpiring: boolean
+  notifyOnExpired: boolean
 }): boolean {
   if (event === 'issued' || event === 'renewed') return flags.notifyOnIssued
   if (event === 'renew_failed' || event === 'failed') return flags.notifyOnFailed
   if (event === 'expiring') return flags.notifyOnExpiring
+  if (event === 'expired') return flags.notifyOnExpired
   return true
 }
 
@@ -58,6 +59,7 @@ function copyFor(language: string, event: CerthubNotifyEvent, input: NotifyInput
     renew_failed: { title: copy.renewFailedTitle, body: copy.renewFailedBody },
     failed: { title: copy.failedTitle, body: copy.failedBody },
     expiring: { title: copy.expiringTitle, body: copy.expiringBody },
+    expired: { title: copy.expiredTitle, body: copy.expiredBody },
     revoked: { title: copy.revokedTitle, body: copy.revokedBody },
   }
   const template = templates[event]
@@ -70,24 +72,41 @@ export async function notifyCerthub(env: Env, db: D1Database, input: NotifyInput
   const marker = `notify.${input.event}`
   const now = Date.now()
   const { results: recent } = await db.prepare(`SELECT COUNT(*) AS n FROM development_certhub_events
-    WHERE user_id = ?1 AND kind LIKE 'notify.%' AND kind <> 'notify.sent' AND created_at >= ?2`)
+    WHERE user_id = ?1 AND kind = 'notify.sent' AND created_at >= ?2`)
     .bind(input.userId, now - RATE_WINDOW_MS).all<{ n: number }>()
   if ((recent[0]?.n ?? 0) >= RATE_LIMIT) return false
   const since = DEDUPE_FOREVER.has(input.event) ? 0 : now - FAILURE_COOLDOWN_MS
-  const inserted = await db.prepare(`INSERT INTO development_certhub_events (
-    user_id, id, order_id, domain_id, actor, kind, level, message_code, detail_json, created_at
-  )
-  SELECT ?1, ?2, ?3, '', 'system', ?4, 'info', ?4, '{}', ?5
-   WHERE NOT EXISTS (
-     SELECT 1 FROM development_certhub_events
-      WHERE user_id = ?1 AND order_id = ?3 AND kind = ?4 AND created_at >= ?6
-   )`)
-    .bind(input.userId, newId(), input.orderId, marker, now, since).run()
-  if ((inserted.meta.changes ?? 0) === 0) return false
+  const seen = await db.prepare(`SELECT 1 AS seen FROM development_certhub_events
+    WHERE user_id = ?1 AND order_id = ?2 AND kind = ?3 AND created_at >= ?4 LIMIT 1`)
+    .bind(input.userId, input.orderId, marker, since).first<{ seen: number }>()
+  if (seen) return false
   const store = new AssistantStore(db, input.userId, env)
-  const assistant = normalizeAssistantSettings(await store.getSettings())
-  const copy = copyFor(assistant.language, input.event, input)
-  await store.createNotification({ title: copy.title, body: copy.body })
+  try {
+    const assistant = normalizeAssistantSettings(await store.getSettings())
+    const copy = copyFor(assistant.language, input.event, input)
+    await store.createNotification({ title: copy.title, body: copy.body })
+  } catch (error) {
+    console.warn('[certhub] notification delivery failed:', error instanceof Error ? error.name : 'unknown')
+    // No marker is written before delivery, so the next tick can retry the notification.
+    await appendEvent(db, {
+      userId: input.userId,
+      orderId: input.orderId,
+      actor: 'system',
+      kind: 'notify.failed',
+      level: 'error',
+      messageCode: 'notify.failed',
+      detail: { event: input.event },
+    })
+    return false
+  }
+  await appendEvent(db, {
+    userId: input.userId,
+    orderId: input.orderId,
+    actor: 'system',
+    kind: marker,
+    messageCode: marker,
+    detail: { event: input.event },
+  })
   await appendEvent(db, {
     userId: input.userId,
     orderId: input.orderId,

@@ -18,6 +18,7 @@ import {
   reapExpiredJobs,
   updateOrder,
   type JobRow,
+  type OrderRow,
 } from './store'
 import { notifyCerthub } from './notify'
 
@@ -82,9 +83,9 @@ export async function kickOrder(env: Env, db: D1Database, userId: string, orderI
 
 async function expireCertificates(env: Env, db: D1Database): Promise<void> {
   const now = Date.now()
-  const { results } = await db.prepare(`SELECT user_id, id, cert_not_after FROM development_certhub_orders
+  const { results } = await db.prepare(`SELECT user_id, id, ca, cert_not_after FROM development_certhub_orders
     WHERE status = 'issued' AND cert_not_after IS NOT NULL AND cert_not_after <= ?1 AND deleted_at IS NULL
-    LIMIT ?2`).bind(now, 100).all<{ user_id: string; id: string; cert_not_after: number }>()
+    LIMIT ?2`).bind(now, 100).all<{ user_id: string; id: string; ca: OrderRow['ca']; cert_not_after: number }>()
   for (const row of results) {
     await updateOrder(db, row.user_id, row.id, { status: 'expired', updated_at: now })
     await cleanupOrderDnsRecords(env, db, row.user_id, row.id)
@@ -96,6 +97,15 @@ async function expireCertificates(env: Env, db: D1Database): Promise<void> {
       level: 'warn',
       messageCode: 'cert.expired',
       detail: { notAfter: row.cert_not_after },
+    })
+    const domains = await listDomains(db, row.user_id, row.id)
+    await notifyCerthub(env, db, {
+      userId: row.user_id,
+      orderId: row.id,
+      event: 'expired',
+      ca: row.ca,
+      domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
+      notAfter: row.cert_not_after,
     })
   }
 }
