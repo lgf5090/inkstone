@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { RotateCcw, Settings } from 'lucide-react'
 import { BUILTIN_ID_PHOTO_SPECS } from '@shared/tools/id-photo/specs'
 import { ID_PHOTO_BG_PRESETS, PRINT_SHEET_PRESETS } from '@shared/tools/id-photo/presets'
@@ -8,7 +8,6 @@ import { SelectMenu } from '../../../../components/select-menu'
 import { Field } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
-import { getIdPhotoSettings, updateIdPhotoSettings } from '../api'
 import { useIdPhotoStore } from '../store'
 import { specLabel } from '../spec-label'
 
@@ -22,47 +21,58 @@ export function IdPhotoSettingsView() {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
+  const loadTicket = useRef(0)
+  const mounted = useRef(false)
 
   const customSpecs = useIdPhotoStore((s) => s.customSpecs)
-  const applyUserSettings = useIdPhotoStore((s) => s.applyUserSettings)
+  const loadUserSettings = useIdPhotoStore((s) => s.loadUserSettings)
+  const saveUserSettings = useIdPhotoStore((s) => s.saveUserSettings)
 
-  const load = () => {
+  const load = useCallback(async () => {
+    const ticket = ++loadTicket.current
     setLoading(true)
     setLoadFailed(false)
-    getIdPhotoSettings()
-      .then((settings) => {
-        setDefaultSpecId(settings.defaultSpecId)
-        setDefaultBgColor(settings.defaultBgColor)
-        setDefaultExportFormat(settings.defaultExportFormat as IdPhotoExportFormat)
-        setPrintPaperSize(settings.printPaperSize)
-      })
-      .catch(() => {
-        setLoadFailed(true)
-      })
-      .finally(() => {
-        setLoading(false)
-      })
-  }
+    try {
+      const settings = await loadUserSettings()
+      if (!mounted.current || ticket !== loadTicket.current) return
+      setDefaultSpecId(settings.defaultSpecId)
+      setDefaultBgColor(settings.defaultBgColor)
+      setDefaultExportFormat(settings.defaultExportFormat as IdPhotoExportFormat)
+      setPrintPaperSize(settings.printPaperSize)
+    } catch {
+      if (!mounted.current || ticket !== loadTicket.current) return
+      setLoadFailed(true)
+    } finally {
+      if (mounted.current && ticket === loadTicket.current) setLoading(false)
+    }
+  }, [loadUserSettings])
 
-  useEffect(load, [])
+  useEffect(() => {
+    mounted.current = true
+    void load()
+    return () => {
+      mounted.current = false
+      loadTicket.current += 1
+    }
+  }, [load])
 
   const handleSave = async () => {
     setSaving(true)
     try {
-      const updated = await updateIdPhotoSettings({
+      await saveUserSettings({
         defaultSpecId,
         defaultBgColor,
         defaultExportFormat,
         printPaperSize,
       })
-      applyUserSettings(updated)
       useUi.getState().toast({
         title: t('tools.id_photo.settings.save_success'),
         tone: 'success',
       })
-    } catch {
+    } catch (error) {
       useUi.getState().toast({
         title: t('tools.id_photo.export.save_error'),
+        ...(error instanceof Error && error.message ? { description: error.message } : {}),
         tone: 'danger',
       })
     } finally {
@@ -79,7 +89,7 @@ export function IdPhotoSettingsView() {
     <div className="flex h-full min-h-0 w-full flex-col overflow-y-auto p-4 sm:p-6 max-w-2xl mx-auto gap-6">
       <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-          <Settings size={22} />
+          <Settings size={22} aria-hidden />
         </div>
         <div>
           <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
@@ -100,8 +110,8 @@ export function IdPhotoSettingsView() {
           <p className="text-[length:var(--text-13)] font-medium text-[var(--danger)]">
             {t('tools.id_photo.settings.load_failed')}
           </p>
-          <Button variant="secondary" onClick={load}>
-            <RotateCcw size={14} className="mr-1.5" />
+          <Button variant="secondary" onClick={() => void load()}>
+            <RotateCcw size={14} aria-hidden className="mr-1.5" />
             <span>{t('tools.id_photo.settings.retry')}</span>
           </Button>
         </div>
@@ -171,7 +181,7 @@ export function IdPhotoSettingsView() {
           </Field>
 
           <div className="pt-2">
-            <Button variant="primary" disabled={saving} onClick={handleSave} className="w-full">
+            <Button variant="primary" disabled={saving} onClick={() => void handleSave()} className="w-full">
               {t('tools.id_photo.settings.save_btn')}
             </Button>
           </div>

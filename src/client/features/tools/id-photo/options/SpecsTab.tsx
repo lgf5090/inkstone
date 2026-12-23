@@ -48,19 +48,20 @@ export function SpecsTab() {
           onClick={() => setCustomSpecModalOpen(true)}
           className="shrink-0"
         >
-          <Plus size={14} className="mr-1" />
+          <Plus size={14} aria-hidden className="mr-1" />
           <span>{t('tools.id_photo.spec.add_custom')}</span>
         </Button>
       </div>
 
       {/* Category Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t('tools.id_photo.spec.category_group')}>
         {SPEC_CATEGORIES.map((c) => {
           const active = category === c.id
           return (
             <button
               key={c.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setCategory(c.id)}
               className={cn(
                 'rounded-full px-2.5 py-1 text-[length:var(--text-12)] font-medium shrink-0',
@@ -111,7 +112,7 @@ export function SpecsTab() {
                 </div>
                 {isSelected && (
                   <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-contrast)]">
-                    <Check size={11} strokeWidth={3} />
+                    <Check size={11} strokeWidth={3} aria-hidden />
                   </span>
                 )}
               </div>
@@ -133,9 +134,9 @@ export function SpecsTab() {
                   <div className="flex items-center justify-between pt-0.5">
                     <span>{t('tools.id_photo.spec.recommended_bg')}:</span>
                     <div className="flex items-center gap-1">
-                      {spec.recommendedBgColors.map((color, idx) => (
+                      {spec.recommendedBgColors.map((color) => (
                         <span
-                          key={idx}
+                          key={color}
                           style={{ backgroundColor: color }}
                           className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
                         />

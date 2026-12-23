@@ -1226,6 +1226,12 @@ export const EN_US_TOOLS = {
   // Spec tab
   'tools.id_photo.spec.search_placeholder': 'Search country, exam, or specification...',
   'tools.id_photo.spec.category_all': 'All Specs',
+  'tools.id_photo.spec.category_group': 'Specification categories',
+  'tools.id_photo.specs.use_spec': 'Use “{name}” and return to studio',
+  'tools.id_photo.specs.delete_title': 'Delete custom specification',
+  'tools.id_photo.specs.delete_desc': 'Delete the custom specification “{name}”? Saved archive photos are not affected.',
+  'tools.id_photo.specs.delete_fallback': 'The selected or default specification fell back to the default spec',
+  'tools.id_photo.specs.delete_default_failed': 'The spec was deleted, but updating the default preference failed; choose a default in settings',
   'tools.id_photo.spec.category_cn': 'China Standards',
   'tools.id_photo.spec.category_exam': 'Official Exams',
   'tools.id_photo.spec.category_intl': 'Passports',

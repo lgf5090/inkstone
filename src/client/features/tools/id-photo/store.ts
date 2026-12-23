@@ -10,7 +10,13 @@ import type {
   IdPhotoUserSettings,
   PrintSheetOptions,
 } from '@shared/tools/id-photo/types'
-import { getIdPhotoSettings, listCustomSpecs } from './api'
+import {
+  deleteCustomSpec as deleteCustomSpecRequest,
+  getIdPhotoSettings,
+  listCustomSpecs,
+  updateCustomSpec,
+  updateIdPhotoSettings,
+} from './api'
 import {
   clearDraft as clearStoredDraft,
   draftSource,
@@ -190,6 +196,7 @@ export interface IdPhotoState {
   // Spec Selection
   selectedSpecId: string
   customSpecs: IdPhotoSpec[]
+  userSettings: IdPhotoUserSettings | null
   compareSpecIds: string[] | null
   toggleCompareSpec: (specId: string) => 'none' | 'min' | 'max'
   resetCompareSpecs: () => void
@@ -197,6 +204,14 @@ export interface IdPhotoState {
   getActiveSpec: () => IdPhotoSpec
   loadCustomSpecs: () => Promise<void>
   loadPreferences: () => Promise<void>
+  loadUserSettings: () => Promise<IdPhotoUserSettings>
+  saveUserSettings: (patch: Partial<Omit<IdPhotoUserSettings, 'userId' | 'updatedAt'>>) => Promise<IdPhotoUserSettings>
+  toggleCustomSpecFavorite: (specId: string) => Promise<void>
+  deleteCustomSpec: (specId: string) => Promise<{
+    resetSelected: boolean
+    resetDefault: boolean
+    defaultUpdateFailed: boolean
+  }>
   applyUserSettings: (settings: IdPhotoUserSettings) => void
 
   // Adjust Options
@@ -355,6 +370,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
 
   selectedSpecId: 'cn_one_inch',
   customSpecs: [],
+  userSettings: null,
   setSelectedSpecId: (selectedSpecId) => {
     const spec =
       get().customSpecs.find((s) => s.id === selectedSpecId) ??
@@ -454,12 +470,57 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
   },
 
   loadPreferences: async () => {
-    get().applyUserSettings(await getIdPhotoSettings())
+    const settings = await get().loadUserSettings()
+    get().applyUserSettings(settings)
+  },
+
+  loadUserSettings: async () => {
+    const settings = await getIdPhotoSettings()
+    set({ userSettings: settings })
+    return settings
+  },
+
+  saveUserSettings: async (patch) => {
+    const updated = await updateIdPhotoSettings(patch)
+    set({ userSettings: updated })
+    get().applyUserSettings(updated)
+    return updated
+  },
+
+  toggleCustomSpecFavorite: async (specId) => {
+    const target = get().customSpecs.find((spec) => spec.id === specId)
+    if (!target) return
+    await updateCustomSpec(specId, { isFavorite: !target.isFavorite })
+    await get().loadCustomSpecs()
+  },
+
+  deleteCustomSpec: async (specId) => {
+    await deleteCustomSpecRequest(specId)
+    await get().loadCustomSpecs()
+    let resetSelected = false
+    let resetDefault = false
+    let defaultUpdateFailed = false
+    if (get().selectedSpecId === specId) {
+      get().setSelectedSpecId(BUILTIN_ID_PHOTO_SPECS[0].id)
+      resetSelected = true
+    }
+    if (get().userSettings?.defaultSpecId === specId) {
+      try {
+        const updated = await updateIdPhotoSettings({ defaultSpecId: BUILTIN_ID_PHOTO_SPECS[0].id })
+        set({ userSettings: updated })
+        if (!get().imageSrc) get().applyUserSettings(updated)
+        resetDefault = true
+      } catch {
+        // The custom spec is already deleted; report the stale default so the view can warn instead of claiming success.
+        defaultUpdateFailed = true
+      }
+    }
+    return { resetSelected, resetDefault, defaultUpdateFailed }
   },
 
   applyUserSettings: (settings) =>
     set((s) => {
-      if (s.imageSrc) return {}
+      if (s.imageSrc) return { userSettings: settings }
       const knownSpec = [
         ...s.customSpecs,
         ...BUILTIN_ID_PHOTO_SPECS,
@@ -478,6 +539,7 @@ export const useIdPhotoStore = create<IdPhotoState>((set, get) => ({
         : s.printOptions.paperSize
 
       return {
+        userSettings: settings,
         selectedSpecId,
         targetMaxKb: selectedSpec?.fileSizeMaxKb,
         adjustOptions: { ...s.adjustOptions, specId: selectedSpecId, bgColor },

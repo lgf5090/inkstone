@@ -1226,6 +1226,12 @@ export const ZH_CN_TOOLS = {
   // Spec tab
   'tools.id_photo.spec.search_placeholder': '搜索国家、考试、证件名称...',
   'tools.id_photo.spec.category_all': '全部规格',
+  'tools.id_photo.spec.category_group': '规格分类',
+  'tools.id_photo.specs.use_spec': '使用「{name}」并返回工作台',
+  'tools.id_photo.specs.delete_title': '删除自定义规格',
+  'tools.id_photo.specs.delete_desc': '确定删除自定义规格「{name}」吗？已保存的历史照片不会受影响。',
+  'tools.id_photo.specs.delete_fallback': '当前选中或默认规格已回退到默认规格',
+  'tools.id_photo.specs.delete_default_failed': '规格已删除，但默认规格设置更新失败，请到偏好设置中重新选择',
   'tools.id_photo.spec.category_cn': '中国常用',
   'tools.id_photo.spec.category_exam': '官方考试',
   'tools.id_photo.spec.category_intl': '国际护照',

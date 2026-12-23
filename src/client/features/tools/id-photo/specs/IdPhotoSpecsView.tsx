@@ -7,9 +7,10 @@ import { t } from '../../../../lib/i18n'
 import { usePinyinVersion } from '../../../../lib/pinyin'
 import { Input } from '../../../../components/form'
 import { Button, IconButton } from '../../../../components/primitives'
+import { confirm } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
+import { useToolsStore } from '../../store'
 import { useIdPhotoStore } from '../store'
-import { deleteCustomSpec, updateCustomSpec } from '../api'
 import { specLabel } from '../spec-label'
 import { describeSizeLimit } from './size-limit'
 import { filterSpecs, SPEC_CATEGORIES, type SpecCategoryFilter } from './filter-specs'
@@ -22,8 +23,10 @@ export function IdPhotoSpecsView() {
   const selectedSpecId = useIdPhotoStore((s) => s.selectedSpecId)
   const setSelectedSpecId = useIdPhotoStore((s) => s.setSelectedSpecId)
   const customSpecs = useIdPhotoStore((s) => s.customSpecs)
-  const loadCustomSpecs = useIdPhotoStore((s) => s.loadCustomSpecs)
+  const toggleCustomSpecFavorite = useIdPhotoStore((s) => s.toggleCustomSpecFavorite)
+  const deleteCustomSpec = useIdPhotoStore((s) => s.deleteCustomSpec)
   const setCustomSpecModalOpen = useIdPhotoStore((s) => s.setCustomSpecModalOpen)
+  const setActiveIdPhotoView = useToolsStore((s) => s.setActiveIdPhotoView)
 
   const allSpecs = useMemo(() => {
     return [...customSpecs, ...BUILTIN_ID_PHOTO_SPECS]
@@ -37,22 +40,50 @@ export function IdPhotoSpecsView() {
   const toggleFavorite = async (e: React.MouseEvent, spec: IdPhotoSpec) => {
     e.stopPropagation()
     try {
-      await updateCustomSpec(spec.id, { isFavorite: !spec.isFavorite })
-      await loadCustomSpecs()
-    } catch {
-      useUi.getState().toast({ title: t('tools.id_photo.specs.favorite_failed'), tone: 'danger' })
+      await toggleCustomSpecFavorite(spec.id)
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('tools.id_photo.specs.favorite_failed'),
+        ...(error instanceof Error && error.message ? { description: error.message } : {}),
+        tone: 'danger',
+      })
     }
   }
 
-  const handleDeleteSpec = async (e: React.MouseEvent, specId: string) => {
+  const handleDeleteSpec = async (e: React.MouseEvent, spec: IdPhotoSpec) => {
     e.stopPropagation()
+    const confirmed = await confirm({
+      title: t('tools.id_photo.specs.delete_title'),
+      description: t('tools.id_photo.specs.delete_desc', { name: specLabel(spec) }),
+      confirmLabel: t('tools.id_photo.common.delete'),
+      cancelLabel: t('tools.id_photo.common.cancel'),
+      tone: 'danger',
+    })
+    if (!confirmed) return
     try {
-      await deleteCustomSpec(specId)
-      await loadCustomSpecs()
-      useUi.getState().toast({ title: t('tools.id_photo.specs.delete_success'), tone: 'default' })
-    } catch {
-      useUi.getState().toast({ title: t('tools.id_photo.specs.delete_failed'), tone: 'danger' })
+      const outcome = await deleteCustomSpec(spec.id)
+      if (outcome.defaultUpdateFailed) {
+        useUi.getState().toast({ title: t('tools.id_photo.specs.delete_default_failed'), tone: 'warning' })
+        return
+      }
+      const fellBack = outcome.resetSelected || outcome.resetDefault
+      useUi.getState().toast({
+        title: t('tools.id_photo.specs.delete_success'),
+        ...(fellBack ? { description: t('tools.id_photo.specs.delete_fallback') } : {}),
+        tone: 'default',
+      })
+    } catch (error) {
+      useUi.getState().toast({
+        title: t('tools.id_photo.specs.delete_failed'),
+        ...(error instanceof Error && error.message ? { description: error.message } : {}),
+        tone: 'danger',
+      })
     }
+  }
+
+  const useSpec = (specId: string) => {
+    setSelectedSpecId(specId)
+    setActiveIdPhotoView('studio')
   }
 
   return (
@@ -61,7 +92,7 @@ export function IdPhotoSpecsView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-            <Award size={22} />
+            <Award size={22} aria-hidden />
           </div>
           <div>
             <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
@@ -79,7 +110,7 @@ export function IdPhotoSpecsView() {
             variant="primary"
             onClick={() => setCustomSpecModalOpen(true)}
           >
-            <Plus size={14} className="mr-1" />
+            <Plus size={14} aria-hidden className="mr-1" />
             <span>{t('tools.id_photo.spec.add_custom')}</span>
           </Button>
         </div>
@@ -96,13 +127,14 @@ export function IdPhotoSpecsView() {
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label={t('tools.id_photo.spec.category_group')}>
           {SPEC_CATEGORIES.map((c) => {
             const active = category === c.id
             return (
               <button
                 key={c.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setCategory(c.id)}
                 className={cn(
                   'rounded-full px-3 py-1 text-[length:var(--text-12)] font-medium shrink-0',
@@ -135,9 +167,9 @@ export function IdPhotoSpecsView() {
             >
               <button
                 type="button"
-                aria-label={specLabel(spec)}
+                aria-label={t('tools.id_photo.specs.use_spec', { name: specLabel(spec) })}
                 aria-pressed={isSelected}
-                onClick={() => setSelectedSpecId(spec.id)}
+                onClick={() => useSpec(spec.id)}
                 className="absolute inset-0 z-[var(--z-sticky)] rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               />
               <div className="flex items-start justify-between gap-2">
@@ -162,16 +194,16 @@ export function IdPhotoSpecsView() {
                         void toggleFavorite(e, spec)
                       }}
                     >
-                      <Star size={13} />
+                      <Star size={13} aria-hidden />
                     </IconButton>
                     <IconButton
                       size="sm"
                       variant="danger"
                       className="relative z-[var(--z-menu)]"
                       label={t('tools.id_photo.common.delete')}
-                      onClick={(e) => handleDeleteSpec(e, spec.id)}
+                      onClick={(e) => handleDeleteSpec(e, spec)}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={13} aria-hidden />
                     </IconButton>
                   </div>
                 )}
@@ -216,9 +248,9 @@ export function IdPhotoSpecsView() {
                   <div className="flex items-center justify-between pt-0.5">
                     <span>{t('tools.id_photo.spec.recommended_bg')}:</span>
                     <div className="flex items-center gap-1.5">
-                      {spec.recommendedBgColors.map((color, idx) => (
+                      {spec.recommendedBgColors.map((color) => (
                         <span
-                          key={idx}
+                          key={color}
                           style={{ backgroundColor: color }}
                           className="h-3.5 w-3.5 rounded-full border border-[var(--border-strong)]"
                         />
