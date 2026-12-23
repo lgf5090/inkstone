@@ -228,6 +228,7 @@ export function ApplyPage({ compact }: { compact: boolean }) {
   }
   return (
     <Panel title={t('development.certhub.apply.title')} subtitle={t('development.certhub.apply.step_review')}>
+      <form onSubmit={(event) => { event.preventDefault(); void submit() }}>
       <div className={cn('grid grid-cols-1 gap-3', !compact && 'xl:grid-cols-2')}>
         <div className="min-w-0 space-y-3">
           <SectionLabel>{t('development.certhub.apply.step_domains')}</SectionLabel>
@@ -277,9 +278,10 @@ export function ApplyPage({ compact }: { compact: boolean }) {
           </div>
           {quota ? <p className={cn('text-[length:var(--text-11-5)]', quotaReached ? 'text-[var(--danger)]' : 'text-[var(--text-tertiary)]')}>{t('development.certhub.apply.quota_line', { certsUsed: quota.activeCerts, certsLimit: quota.maxActiveCerts, dailyUsed: quota.dailyUsed, dailyLimit: quota.dailyLimit })}</p> : null}
           {captcha.enabled ? <div ref={captchaRef} className="min-h-[65px]" /> : null}
-          <Button variant="primary" onClick={submit} loading={busy} disabled={busy}>{t('development.certhub.apply.submit')}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={busy}>{t('development.certhub.apply.submit')}</Button>
         </div>
       </div>
+      </form>
     </Panel>
   )
 }

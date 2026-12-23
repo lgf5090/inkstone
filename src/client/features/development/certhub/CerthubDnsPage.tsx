@@ -7,7 +7,7 @@ import { useUi } from '../../../store/ui'
 import { Badge, Button } from '../../../components/primitives'
 import { Field, Input, Textarea } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
-import { Empty } from '../../../components/feedback'
+import { Empty, Skeleton } from '../../../components/feedback'
 import { Modal, confirm, prompt } from '../../../components/overlay'
 import { dnsConnectionErrorKeys, dnsLabelErrorKey } from './rules'
 import { relativeTime } from '../../../lib/time'
@@ -17,6 +17,7 @@ import { Info } from './CerthubShared'
 import { FormField, Panel } from './CerthubShared'
 export function DnsPage({ compact }: { compact: boolean }) {
   const [items, setItems] = useState<CerthubDnsProviderView[]>([])
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [kind, setKind] = useState<'cloudflare' | 'dcv-delegate'>('cloudflare')
   const [form, setForm] = useState({ label: '', zoneId: '', zoneName: '', email: '', token: '' })
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -25,7 +26,15 @@ export function DnsPage({ compact }: { compact: boolean }) {
   const [detail, setDetail] = useState<CerthubDnsProviderView | null>(null)
   const [edit, setEdit] = useState<{ provider: CerthubDnsProviderView; label: string; zoneId: string; zoneName: string; email: string; token: string; saving: boolean } | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
-  const load = () => api<{ items: CerthubDnsProviderView[] }>('/dns-providers').then((data) => setItems(data.items)).catch(toastError)
+  const load = () => {
+    setLoadState('loading')
+    return api<{ items: CerthubDnsProviderView[] }>('/dns-providers')
+      .then((data) => { setItems(data.items); setLoadState('ready') })
+      .catch((reason) => {
+        console.warn('[certhub] DNS providers failed to load:', reason instanceof Error ? reason.name : 'unknown')
+        setLoadState('error')
+      })
+  }
   useEffect(() => { void load() }, [])
   const connectionErrors = (): Record<string, string> => {
     const next = dnsConnectionErrorKeys(kind, form.zoneId, form.token) as Record<string, string>
@@ -135,7 +144,11 @@ export function DnsPage({ compact }: { compact: boolean }) {
   return (
     <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
       <Panel title={t('development.certhub.dns.title')}>
-        {items.length === 0 ? <Empty art="starred" title={t('development.certhub.dns.empty')} description={t('development.certhub.dns.empty_hint')} compact /> : (
+        {loadState === 'loading' && items.length === 0 ? <Skeleton className="h-32" /> : loadState === 'error' && items.length === 0 ? (
+          <Empty art="search" title={t('development.certhub.error.generic')} action={<Button onClick={() => { void load() }}>{t('common.retry')}</Button>} compact />
+        ) : items.length === 0 ? (
+          <Empty art="starred" title={t('development.certhub.dns.empty')} description={t('development.certhub.dns.empty_hint')} compact />
+        ) : (
           <div className="space-y-2">
             {items.map((provider) => (
               <div key={provider.id} className="rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-3">

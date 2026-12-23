@@ -51,30 +51,34 @@ export function CerthubApp() {
   ] as Array<{ id: ModuleView; label: string }>
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[var(--bg-base)]">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <BadgeCheck size={18} className="text-[var(--text-secondary)]" aria-hidden="true" />
-          <div className="min-w-0">
-            <h1 className="truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
-              {t('development.certhub.module_name')}
-            </h1>
-            <div className="truncate text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
-              {t('development.certhub.overview.subtitle')}
+      <header className="shrink-0 border-b border-[var(--border-subtle)] px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <BadgeCheck size={18} className="text-[var(--text-secondary)]" aria-hidden="true" />
+            <div className="min-w-0">
+              <h1 className="truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
+                {t('development.certhub.module_name')}
+              </h1>
+              <div className="truncate text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">
+                {t('development.certhub.overview.subtitle')}
+              </div>
             </div>
           </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <HelpButton topic={view === 'detail' ? 'certificates' : view === 'notFound' ? 'overview' : view} />
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => navigateToPath('/development/certhub/new')}>
+              {t('development.certhub.cert.new')}
+            </Button>
+          </div>
         </div>
-        <Tabs
-          value={view === 'detail' ? 'certificates' : view === 'notFound' ? 'overview' : view}
-          onChange={(next: ModuleView) => navigateToPath(next === 'overview' ? '/development/certhub' : `/development/certhub/${next}`)}
-          items={tabs}
-          label={t('development.certhub.module_name')}
-          className="max-w-full"
-        />
-        <div className="flex items-center gap-1.5">
-          <HelpButton topic={view === 'detail' ? 'certificates' : view === 'notFound' ? 'overview' : view} />
-          <Button size="sm" icon={<Plus size={14} />} onClick={() => navigateToPath('/development/certhub/new')}>
-            {t('development.certhub.cert.new')}
-          </Button>
+        <div className="mt-2 min-w-0 overflow-x-auto">
+          <Tabs
+            value={view === 'detail' ? 'certificates' : view === 'notFound' ? 'overview' : view}
+            onChange={(next: ModuleView) => navigateToPath(next === 'overview' ? '/development/certhub' : `/development/certhub/${next}`)}
+            items={tabs}
+            label={t('development.certhub.module_name')}
+            className="max-w-full"
+          />
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-5">
