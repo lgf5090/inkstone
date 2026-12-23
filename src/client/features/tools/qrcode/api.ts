@@ -113,10 +113,3 @@ export async function updateQrSettings(payload: Partial<QrCodeSettings>): Promis
     body: JSON.stringify(payload),
   })
 }
-
-export async function uploadQrLogo(fileData: string, format = 'png'): Promise<{ id: string; url: string }> {
-  return request<{ id: string; url: string }>('/upload-logo', {
-    method: 'POST',
-    body: JSON.stringify({ fileData, format }),
-  })
-}

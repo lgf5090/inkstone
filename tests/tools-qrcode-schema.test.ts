@@ -35,7 +35,7 @@ describe('QR styling validation', () => {
   it('refuses a logo that would make the reader fetch somewhere else', () => {
     expect(parseQrStylingOptions({ logoOptions: { src: 'https://tracker.example/1x1.gif' } })).toBeNull()
     expect(parseQrStylingOptions({ logoOptions: { src: 'data:image/png;base64,AAAA' } })).not.toBeNull()
-    expect(parseQrStylingOptions({ logoOptions: { src: '/api/tools/qrcode/logo/abc' } })).not.toBeNull()
+    expect(parseQrStylingOptions({ logoOptions: { src: '/api/tools/qrcode/records/abc/file' } })).not.toBeNull()
   })
 
   it('refuses keys the renderer has no vocabulary for', () => {

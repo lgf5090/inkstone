@@ -6,7 +6,6 @@ import {
   QueryQrRecordsSchema,
   UpdateQrSettingsSchema,
   UpdateQrTemplateSchema,
-  UploadLogoSchema,
 } from '@shared/tools/qrcode/schemas'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -15,11 +14,9 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { hasExpectedImageSignature } from '../lib/image'
 import {
   deleteQrCodeFromR2,
-  getLogoR2Key,
   getQrContentType,
   normalizeQrFormat,
   readQrCodeFromR2,
-  uploadLogoToR2,
   uploadQrCodeToR2,
 } from '../tools/qrcode/r2'
 import { QrCodeStore } from '../tools/qrcode/store'
@@ -311,88 +308,4 @@ toolsQrcodeRoutes.put('/settings', async (c) => {
   const body = await parseBody(c, UpdateQrSettingsSchema)
   const settings = await store.saveSettings(body)
   return c.json({ ok: true, data: settings })
-})
-
-toolsQrcodeRoutes.post('/upload-logo', async (c) => {
-  const userId = getUserId(c)
-  writeBudget(userId)
-  const contentTypeHeader = c.req.header('Content-Type') || ''
-  const logoId = crypto.randomUUID()
-
-  let ext = 'png'
-  let bytes: Uint8Array
-  let mime = 'image/png'
-
-  if (/^multipart\/form-data/i.test(contentTypeHeader)) {
-    const form = await c.req.formData()
-    const file = form.get('file')
-    if (!(file instanceof File)) {
-      throw ApiError.badRequest('No file uploaded')
-    }
-    const nameParts = file.name.split('.')
-    if (nameParts.length > 1) {
-      ext = nameParts.pop()!.toLowerCase()
-    }
-    mime = file.type || getQrContentType(ext)
-    bytes = new Uint8Array(await file.arrayBuffer())
-  } else {
-    const body = await parseBody(c, UploadLogoSchema)
-    if (body.fileData.length > MAX_QR_BASE64_CHARS) {
-      throw ApiError.badRequest('Image too large')
-    }
-    if (body.filename) {
-      const parts = body.filename.split('.')
-      if (parts.length > 1) {
-        ext = parts.pop()!.toLowerCase()
-      }
-    }
-    const decoded = decodeBase64OrDataUrl(body.fileData)
-    bytes = decoded.bytes
-    mime = body.contentType || decoded.contentType || getQrContentType(ext)
-  }
-
-  if (bytes.length > MAX_QR_UPLOAD_BYTES) {
-    throw ApiError.badRequest('Image too large')
-  }
-  requireStorableImage(bytes, mime)
-
-  const uploaded = await uploadLogoToR2(
-    c.env.FILES,
-    userId,
-    logoId,
-    ext,
-    bytes,
-    mime,
-  )
-
-  return c.json(
-    {
-      ok: true,
-      data: {
-        key: uploaded.key,
-        size: uploaded.size,
-        logoId,
-        url: `/api/tools/qrcode/logo/${logoId}`,
-      },
-    },
-    201,
-  )
-})
-
-toolsQrcodeRoutes.get('/logo/:id', async (c) => {
-  readBudget(getUserId(c))
-  const userId = getUserId(c)
-  const logoId = requireSafeId(c.req.param('id'))
-  const ext = c.req.query('ext') || 'png'
-  const key = getLogoR2Key(userId, logoId, ext)
-
-  const obj = await readQrCodeFromR2(c.env.FILES, key)
-  if (!obj) {
-    throw ApiError.notFound('Logo not found')
-  }
-
-  const contentType = getQrContentType(ext)
-  return new Response(obj.body, {
-    headers: fileHeaders(contentType, obj.size),
-  })
 })

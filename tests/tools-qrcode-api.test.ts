@@ -362,57 +362,6 @@ describe('Templates API', () => {
   })
 })
 
-describe('Logo Upload API', () => {
-  it('uploads logo via JSON base64 and retrieves it', async () => {
-    const dummyBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
-      user: USER_A,
-      body: {
-        filename: 'my-logo.png',
-        fileData: `data:image/png;base64,${dummyBase64}`,
-      },
-    })
-    expect(uploadRes.status).toBe(201)
-    const uploaded = await json<{ data: { key: string; size: number; logoId: string; url: string } }>(uploadRes)
-    expect(uploaded.data.key).toMatch(/^tools\/qrcode\/logo\/user-alice\/[a-z0-9-]+\.png$/)
-    expect(uploaded.data.size).toBeGreaterThan(0)
-
-    const getLogoRes = await call('GET', `/api/tools/qrcode/logo/${uploaded.data.logoId}?ext=png`, { user: USER_A })
-    expect(getLogoRes.status).toBe(200)
-    expect(getLogoRes.headers.get('Content-Type')).toBe('image/png')
-  })
-
-  it('uploads logo via multipart/form-data', async () => {
-    const formData = new FormData()
-    const pngBytes = Uint8Array.from(atob(PNG_1PX1_BASE64), (ch) => ch.charCodeAt(0))
-    const blob = new Blob([pngBytes], { type: 'image/png' })
-    formData.append('file', blob, 'avatar.png')
-
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
-      user: USER_A,
-      body: formData,
-    })
-    expect(uploadRes.status).toBe(201)
-    const uploaded = await json<{ data: { key: string; size: number; logoId: string } }>(uploadRes)
-    expect(uploaded.data.size).toBe(pngBytes.length)
-  })
-
-  it('fails gracefully with 503 if R2 storage is unavailable', async () => {
-    env = testBindings(makeD1(sqlite), { FILES: undefined })
-
-    const dummyBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
-      user: USER_A,
-      body: {
-        filename: 'my-logo.png',
-        fileData: `data:image/png;base64,${dummyBase64}`,
-      },
-    })
-    expect(uploadRes.status).toBe(503)
-    const err = await json<{ error: { code: string } }>(uploadRes)
-    expect(err.error.code).toBe('storage_unavailable')
-  })
-})
 describe('QR storage guards', () => {
   it('refuses bytes that do not match the image they claim to be', async () => {
     const res = await call('POST', '/api/tools/qrcode/records', {

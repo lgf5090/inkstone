@@ -20,7 +20,6 @@ vi.mock('../src/client/features/tools/qrcode/api', () => ({
   fetchQrTemplates: vi.fn(),
   saveQrTemplate: vi.fn(),
   deleteQrTemplate: vi.fn(),
-  uploadQrLogo: vi.fn(),
 }))
 
 const SETTINGS = {

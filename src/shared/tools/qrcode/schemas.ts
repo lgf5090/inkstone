@@ -278,9 +278,3 @@ export const UpdateQrSettingsSchema = z.object({
   defaultFormat: QrExportFormatSchema.optional(),
   autoSaveHistory: z.boolean().optional(),
 })
-
-export const UploadLogoSchema = z.object({
-  filename: z.string().trim().max(120).optional(),
-  fileData: z.string().min(1).max(20_000_000),
-  contentType: z.string().trim().max(60).optional(),
-})
