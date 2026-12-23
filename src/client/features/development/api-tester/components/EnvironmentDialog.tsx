@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Eye, EyeOff, Globe, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Download, Eye, EyeOff, Globe, Plus, Trash2, Upload } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import type { EnvVariable, Environment } from '@shared/development/api-tester/types'
 import { Modal, confirm } from '../../../../components/overlay'
@@ -7,6 +7,9 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { Checkbox, Input } from '../../../../components/form'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
+import { useUi } from '../../../../store/ui'
+import { datedJsonName, downloadJson } from '../lib/download'
+import { environmentToExport, parseEnvironmentImport } from '../lib/environment-io'
 import { useApiTesterStore } from '../store'
 
 const GLOBAL = '__global__'
@@ -137,6 +140,7 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
   const setActiveEnvironment = useApiTesterStore((s) => s.setActiveEnvironment)
   const setGlobalVariables = useApiTesterStore((s) => s.setGlobalVariables)
   const [selectedId, setSelectedId] = useState<string>(GLOBAL)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -147,6 +151,22 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
 
   const selected = useMemo(() => environments.find((environment) => environment.id === selectedId), [environments, selectedId])
   const isGlobal = selectedId === GLOBAL
+
+  const importEnvironment = async (file: File) => {
+    const parsed = parseEnvironmentImport(await file.text())
+    if (!parsed) {
+      useUi.getState().toast({ title: t('development.apitester.env_import_failed'), tone: 'danger' })
+      return
+    }
+    const id = addEnvironment(parsed.name)
+    updateEnvironment(id, { variables: parsed.variables })
+    setSelectedId(id)
+  }
+
+  const exportEnvironment = (environment: Environment) => {
+    const safeName = environment.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'environment'
+    downloadJson(datedJsonName(`api-tester-env-${safeName}`), environmentToExport(environment))
+  }
 
   const removeEnvironment = async (environment: Environment) => {
     const ok = await confirm({
@@ -165,9 +185,30 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
         <div className="flex w-full shrink-0 flex-col border-b border-[var(--border-subtle)] pb-2 sm:w-56 sm:border-r sm:border-b-0 sm:pr-2 sm:pb-0">
           <div className="flex items-center justify-between px-1 pb-1">
             <span className="text-[length:var(--text-11)] font-medium text-[var(--text-tertiary)]">{t('development.apitester.environments')}</span>
-            <IconButton label={t('development.apitester.new_env')} size="sm" onClick={() => setSelectedId(addEnvironment(`${t('development.apitester.new_env')} ${environments.length + 1}`))}>
-              <Plus size={14} />
-            </IconButton>
+            <div className="flex items-center gap-1">
+              <IconButton label={t('development.apitester.env_import')} size="sm" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={14} />
+              </IconButton>
+              <IconButton label={t('development.apitester.new_env')} size="sm" onClick={() => setSelectedId(addEnvironment(`${t('development.apitester.new_env')} ${environments.length + 1}`))}>
+                <Plus size={14} />
+              </IconButton>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void importEnvironment(file).catch((error: unknown) => {
+                  console.warn('[inkstone] API Tester environment import failed', error)
+                  useUi.getState().toast({ title: t('development.apitester.env_import_failed'), tone: 'danger' })
+                })
+              }}
+            />
           </div>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             <button
@@ -216,6 +257,9 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
                 <Button size="sm" variant={activeEnvId === selected.id ? 'secondary' : 'ghost'} onClick={() => setActiveEnvironment(activeEnvId === selected.id ? null : selected.id)}>
                   {activeEnvId === selected.id ? t('development.apitester.active') : t('development.apitester.set_active')}
                 </Button>
+                <IconButton label={t('development.apitester.env_export')} size="sm" onClick={() => exportEnvironment(selected)}>
+                  <Download size={14} />
+                </IconButton>
                 <IconButton label={t('development.apitester.delete')} size="sm" onClick={() => void removeEnvironment(selected)} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]">
                   <Trash2 size={14} />
                 </IconButton>
