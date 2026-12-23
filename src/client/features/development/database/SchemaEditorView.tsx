@@ -29,14 +29,12 @@ export interface SchemaEditorViewProps {
   resetDraft: () => void;
   save: () => void;
   saving: boolean;
-  Boolean: BooleanConstructor;
   schemaRebuildReason: string | undefined;
   schemaRebuildReasonId: string;
   dropTable: () => void;
   capabilityNotice: string;
   setTab: Dispatch<SetStateAction<EditorTab>>;
   setTableDraft: Dispatch<SetStateAction<DiagramTable | null>>;
-  String: StringConstructor;
   moveColumn: (index: number, direction: -1 | 1) => void;
   removeColumn: (id: string) => void;
   updateColumn: (id: string, patch: Partial<DiagramColumn>) => void;
@@ -67,14 +65,12 @@ export function SchemaEditorView({
   resetDraft,
   save,
   saving,
-  Boolean,
   schemaRebuildReason,
   schemaRebuildReasonId,
   dropTable,
   capabilityNotice,
   setTab,
   setTableDraft,
-  String,
   moveColumn,
   removeColumn,
   updateColumn,

@@ -19,7 +19,6 @@ import type { Dispatch, SetStateAction, RefObject, JSX } from 'react'
 export interface StudioMainRegionProps {
   tabs: StudioTabState[];
   activeTabId: string;
-  Boolean: BooleanConstructor;
   dirtyTabs: Record<string, boolean>;
   queryDrafts: Record<string, QueryDraftState>;
   queryTabNumbers: Map<string, number>;
@@ -59,7 +58,6 @@ export interface StudioMainRegionProps {
 export function StudioMainRegion({
   tabs,
   activeTabId,
-  Boolean,
   dirtyTabs,
   queryDrafts,
   queryTabNumbers,

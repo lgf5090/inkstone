@@ -34,7 +34,6 @@ export interface StudioAppViewProps {
   assistantDockOpen: boolean;
   databaseContext: DatabaseAssistantContext | null;
   mobileSidebarOpen: boolean;
-  Math: Math;
   sidebarWidth: number;
   sidebar: JSX.Element;
   sidebarCollapsed: boolean;
@@ -56,7 +55,6 @@ export interface StudioAppViewProps {
   openDataTab: (table: string) => void;
   paletteOpen: boolean;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
-  Boolean: BooleanConstructor;
   confirmDiscardLocal: () => Promise<boolean>;
   setSelection: Dispatch<SetStateAction<StudioSelection | null>>;
   openSchemaTab: (table: string) => void;
@@ -93,7 +91,6 @@ export function StudioAppView({
   assistantDockOpen,
   databaseContext,
   mobileSidebarOpen,
-  Math,
   sidebarWidth,
   sidebar,
   sidebarCollapsed,
@@ -115,7 +112,6 @@ export function StudioAppView({
   openDataTab,
   paletteOpen,
   setPaletteOpen,
-  Boolean,
   confirmDiscardLocal,
   setSelection,
   openSchemaTab,

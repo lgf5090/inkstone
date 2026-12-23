@@ -3,7 +3,7 @@ import { Camera, ChevronLeft, ChevronRight, Code2, Columns3, Filter, Loader2, Pl
 import type { ParsedTable, TableSortRule } from '@shared/development/database/types'
 import { MAX_QUERY_BYTES, MAX_QUERY_ROWS } from '@shared/development/database/types'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
-import { t, type MessageKey } from '../../../lib/i18n'
+import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input } from '../../../components/form'
 import { Drawer, Menu, Modal } from '../../../components/overlay'
@@ -22,7 +22,7 @@ import { buildWhere } from './filter-ops'
 import { ColumnProfileDialog, type ColumnProfileTarget } from './ColumnProfileDialog'
 import type { FilterCondition } from './types'
 import { FilterDialog, ReferenceRowsDialog, TooltipIcon } from './DataTableDialogs'
-import { OPERATORS, type ReferenceRequest } from './DataTableDialogs'
+import { operatorLabelKey, type ReferenceRequest } from './DataTableDialogs'
 
 import type { Dispatch, SetStateAction, RefObject, JSX } from 'react'
 import type { StreamTableRowsResult } from './table-export'
@@ -61,9 +61,7 @@ export interface DataTableViewProps {
   hiddenColumns: Set<number>;
   refreshSeconds: number;
   lastRefreshAt: Date | null;
-  String: StringConstructor;
   setRefreshSeconds: Dispatch<SetStateAction<number>>;
-  Number: NumberConstructor;
   total: number | null;
   countError: string | null;
   countLoading: boolean;
@@ -93,7 +91,6 @@ export interface DataTableViewProps {
   openProfile: (columnIndex: number) => void;
   openColumnReferences: (columnIndex: number) => void;
   setHiddenColumns: Dispatch<SetStateAction<Set<number>>>;
-  Set: SetConstructor;
   setSelectedRows: Dispatch<SetStateAction<Set<number>>>;
   detailRow: number | null;
   setDetailRow: Dispatch<SetStateAction<number | null>>;
@@ -175,9 +172,7 @@ export function DataTableView({
   hiddenColumns,
   refreshSeconds,
   lastRefreshAt,
-  String,
   setRefreshSeconds,
-  Number,
   total,
   countError,
   countLoading,
@@ -207,7 +202,6 @@ export function DataTableView({
   openProfile,
   openColumnReferences,
   setHiddenColumns,
-  Set,
   setSelectedRows,
   detailRow,
   setDetailRow,
@@ -394,7 +388,7 @@ export function DataTableView({
           {filters.map((filter) => (
             <span key={filter.id} className="flex items-center gap-1 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[length:var(--text-11)]">
               <span className="font-medium">{filter.column}</span>
-              <span className="opacity-70">{t(OPERATORS.find((entry) => entry.value === filter.op)?.labelKey as MessageKey)}</span>
+              <span className="opacity-70">{t(operatorLabelKey(filter.op))}</span>
               <span className="text-[var(--text-tertiary)]">{filter.op === 'isNull' || filter.op === 'notNull' ? '' : filter.value}</span>
               <button type="button" onClick={() => {
                 const next = filters.filter((entry) => entry.id !== filter.id)

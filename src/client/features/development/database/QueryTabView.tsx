@@ -31,7 +31,6 @@ export interface QueryTabViewProps {
   execute: (text?: string) => Promise<void>;
   running: boolean;
   sql: string;
-  Boolean: BooleanConstructor;
   capabilityLimitReason: string | null;
   capabilityReasonId: string;
   statementCount: number;
@@ -64,7 +63,6 @@ export interface QueryTabViewProps {
   cursor: { line: number; column: number; };
   diagnostics: SqlDiagnostic[];
   placeholders: string[];
-  String: StringConstructor;
   placeholderValues: PlaceholderValues;
   setPlaceholderValues: Dispatch<SetStateAction<PlaceholderValues>>;
   progress: QueryExecutionProgress | null;
@@ -87,7 +85,6 @@ export interface QueryTabViewProps {
   resultSearch: string;
   setResultSearch: Dispatch<SetStateAction<string>>;
   setSelectedRows: (rows: Set<number>) => void;
-  Set: SetConstructor;
   setDetailRow: (row: number | null) => void;
   detailRow: number | null;
   selectDetailRow: (index: number) => void;
@@ -150,7 +147,6 @@ export function QueryTabView({
   execute,
   running,
   sql,
-  Boolean,
   capabilityLimitReason,
   capabilityReasonId,
   statementCount,
@@ -183,7 +179,6 @@ export function QueryTabView({
   cursor,
   diagnostics,
   placeholders,
-  String,
   placeholderValues,
   setPlaceholderValues,
   progress,
@@ -206,7 +201,6 @@ export function QueryTabView({
   resultSearch,
   setResultSearch,
   setSelectedRows,
-  Set,
   setDetailRow,
   detailRow,
   selectDetailRow,

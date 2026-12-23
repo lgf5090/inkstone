@@ -67,12 +67,14 @@ interface BlobValue {
   [INKSTONE_BLOB_KEY]: string
 }
 
-function blobSize(value: BlobValue): number {
-  try {
-    return Math.floor((value[INKSTONE_BLOB_KEY].length * 3) / 4)
-  } catch {
-    return 0
-  }
+function blobSize(encoded: unknown): number | null {
+  if (typeof encoded !== 'string') return null
+  if (encoded.length === 0) return 0
+  if (encoded.length % 4 === 1) return null
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return null
+  if (encoded.includes('=') && encoded.length % 4 !== 0) return null
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0
+  return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding)
 }
 
 export function renderCellValue(value: unknown): { text: string; className?: string; title?: string } {
@@ -85,7 +87,9 @@ export function renderCellValue(value: unknown): { text: string; className?: str
     return { text: `[BLOB ${value.byteLength} bytes]`, className: 'text-[var(--text-tertiary)]' }
   }
   if (value && typeof value === 'object' && INKSTONE_BLOB_KEY in value) {
-    return { text: `[BLOB ${blobSize(value as BlobValue)} bytes]`, className: 'text-[var(--text-tertiary)]' }
+    const size = blobSize((value as BlobValue)[INKSTONE_BLOB_KEY])
+    const text = size === null ? '[BLOB]' : `[BLOB ${size} bytes]`
+    return { text, className: 'text-[var(--text-tertiary)]' }
   }
   if (typeof value === 'object') {
     const text = JSON.stringify(value)

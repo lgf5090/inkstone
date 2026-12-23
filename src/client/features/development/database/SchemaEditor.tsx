@@ -619,5 +619,41 @@ export function SchemaEditor({
   const checks = tableDraft.constraints.filter((constraint) => constraint.kind === 'check')
   const unknown = tableDraft.constraints.filter((constraint) => constraint.kind === 'unknown')
 
-  return <SchemaEditorView tableDraft={tableDraft} setRenameValue={setRenameValue} setRenameOpen={setRenameOpen} dirty={dirty} sqlDirty={sqlDirty} tab={tab} addColumn={addColumn} setIndexDialog={setIndexDialog} setRelationDialog={setRelationDialog} setConstraintDialog={setConstraintDialog} openSqlObjectDialog={openSqlObjectDialog} setCreateOpen={setCreateOpen} resetDraft={resetDraft} save={save} saving={saving} Boolean={Boolean} schemaRebuildReason={schemaRebuildReason} schemaRebuildReasonId={schemaRebuildReasonId} dropTable={dropTable} capabilityNotice={capabilityNotice} setTab={setTab} setTableDraft={setTableDraft} String={String} moveColumn={moveColumn} removeColumn={removeColumn} updateColumn={updateColumn} removeIndex={removeIndex} foreignKeys={foreignKeys} removeConstraint={removeConstraint} uniques={uniques} checks={checks} unknown={unknown} sqlDraft={sqlDraft} deleteSqlObject={deleteSqlObject} dialogs={dialogs} />;
+  return (
+    <SchemaEditorView
+      tableDraft={tableDraft}
+      setRenameValue={setRenameValue}
+      setRenameOpen={setRenameOpen}
+      dirty={dirty}
+      sqlDirty={sqlDirty}
+      tab={tab}
+      addColumn={addColumn}
+      setIndexDialog={setIndexDialog}
+      setRelationDialog={setRelationDialog}
+      setConstraintDialog={setConstraintDialog}
+      openSqlObjectDialog={openSqlObjectDialog}
+      setCreateOpen={setCreateOpen}
+      resetDraft={resetDraft}
+      save={save}
+      saving={saving}
+      schemaRebuildReason={schemaRebuildReason}
+      schemaRebuildReasonId={schemaRebuildReasonId}
+      dropTable={dropTable}
+      capabilityNotice={capabilityNotice}
+      setTab={setTab}
+      setTableDraft={setTableDraft}
+      moveColumn={moveColumn}
+      removeColumn={removeColumn}
+      updateColumn={updateColumn}
+      removeIndex={removeIndex}
+      foreignKeys={foreignKeys}
+      removeConstraint={removeConstraint}
+      uniques={uniques}
+      checks={checks}
+      unknown={unknown}
+      sqlDraft={sqlDraft}
+      deleteSqlObject={deleteSqlObject}
+      dialogs={dialogs}
+    />
+  )
 }
