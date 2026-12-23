@@ -67,7 +67,12 @@ export function ApplyPage({ compact }: { compact: boolean }) {
       return matched && matched !== row.dnsProviderId ? { ...row, dnsProviderId: matched } : row
     }))
   }, [providers])
-  const quotaReached = Boolean(quota && ((quota.maxActiveCerts > 0 && quota.activeCerts >= quota.maxActiveCerts) || (quota.dailyLimit > 0 && quota.dailyUsed >= quota.dailyLimit)))
+  const quotaReached = Boolean(quota && [
+    quota.maxActiveCerts > 0 && quota.activeCerts >= quota.maxActiveCerts,
+    quota.pendingOrders >= quota.pendingLimit,
+    quota.dailyUsed >= quota.dailyLimit,
+    quota.monthlyUsed >= quota.monthlyLimit,
+  ].some(Boolean))
   useEffect(() => {
     api<{ captcha: { enabled: boolean; siteKey: string } }>('/health')
       .then((data) => setCaptcha(data.captcha))

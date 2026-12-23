@@ -5,10 +5,13 @@ import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { subjectFromInput, validateDomainRows, type ValidatedDomain } from '@shared/development/certhub/validation'
 import type { CerthubActor, CerthubOrderView } from '@shared/development/certhub/types'
 import { ensureAccount } from './accounts'
-import { assertCanCreateOrder, recordOrderCreated } from './quota'
+import { assertCanCreateOrder } from './quota'
 import { certhubValidationApiError } from './validation-error'
 import {
   appendEvent,
+  countActiveOrders,
+  countLiveCertificates,
+  deleteOrderRows,
   enqueueJob,
   findOrderByIdempotency,
   findProvider,
@@ -16,14 +19,19 @@ import {
   listDomains,
   orderWithDomains,
   readSettings,
+  releaseUsage,
+  tryReserveUsage,
+  usageDay,
+  usageMonth,
 } from './store'
+import type { CerthubKeyAlgorithm, CerthubCa, CerthubSubject } from '@shared/development/certhub/types'
 
 export interface CreateOrderInput {
   domains: Array<{ name: string; wildcard?: boolean; primary?: boolean; challengeMode?: 'dns-01' | 'http-01'; dnsProviderId?: string }>
-  ca?: import('@shared/development/certhub/types').CerthubCa
-  keyAlgorithm?: import('@shared/development/certhub/types').CerthubKeyAlgorithm
+  ca?: CerthubCa
+  keyAlgorithm?: CerthubKeyAlgorithm
   autoRenew?: boolean
-  subject?: import('@shared/development/certhub/types').CerthubSubject
+  subject?: CerthubSubject
 }
 
 export interface CreatedOrder {
@@ -46,7 +54,7 @@ export async function createOrderForUser(
   const settings = await readSettings(db, userId)
   const ca = body.ca ?? settings.defaultCa
   const keyAlgorithm = body.keyAlgorithm ?? settings.defaultKeyAlgorithm
-  await assertCanCreateOrder(db, userId, ca, domains.length)
+  const context = await assertCanCreateOrder(db, userId, ca, domains.length)
   if (idempotencyKey) {
     const existing = await findOrderByIdempotency(db, userId, idempotencyKey)
     if (existing) {
@@ -59,6 +67,19 @@ export async function createOrderForUser(
     }
   }
   const { account } = await ensureAccount(env, db, userId, ca, environment, keyAlgorithm, login)
+  const dayPeriod = usageDay()
+  const monthPeriod = usageMonth()
+  const dayReserved = await tryReserveUsage(db, userId, 'orders_created', dayPeriod, context.config.maxOrdersPerDay)
+  const monthReserved = dayReserved
+    && await tryReserveUsage(db, userId, 'orders_created', monthPeriod, context.config.maxOrdersPerMonth)
+  if (!dayReserved || !monthReserved) {
+    if (dayReserved) await releaseUsage(db, userId, 'orders_created', dayPeriod)
+    throw new ApiError(429, 'quota_exceeded', 'The certificate order quota has been reached')
+  }
+  const releaseReservation = async () => {
+    await releaseUsage(db, userId, 'orders_created', monthPeriod)
+    await releaseUsage(db, userId, 'orders_created', dayPeriod)
+  }
   const now = Date.now()
   const orderId = newId()
   const order = {
@@ -126,9 +147,28 @@ export async function createOrderForUser(
     created_at: now,
     updated_at: now,
   }))
-  await insertOrder(db, { order, domains: domainRows })
+  try {
+    await insertOrder(db, { order, domains: domainRows })
+  } catch (error) {
+    await releaseReservation()
+    if (idempotencyKey) {
+      const existing = await findOrderByIdempotency(db, userId, idempotencyKey)
+      if (existing) {
+        return { order: orderWithDomains(existing, await listDomains(db, userId, existing.id)), jobId: '', reused: true }
+      }
+    }
+    throw error
+  }
+  const activeOrders = await countActiveOrders(db, userId)
+  const liveCerts = await countLiveCertificates(db, userId)
+  const pendingExceeded = activeOrders > context.config.maxPendingOrders
+  const activeExceeded = context.settings.maxActiveCerts > 0 && liveCerts > context.settings.maxActiveCerts
+  if (pendingExceeded || activeExceeded) {
+    await deleteOrderRows(db, userId, orderId)
+    await releaseReservation()
+    throw new ApiError(429, 'quota_exceeded', 'The certificate quota has been reached')
+  }
   const job = await enqueueJob(db, { userId, orderId, kind: 'advance' })
-  await recordOrderCreated(db, userId)
   await appendEvent(db, {
     userId,
     orderId,

@@ -15,9 +15,42 @@ export async function countActiveOrders(db: D1Database, userId: string): Promise
 
 export async function countLiveCertificates(db: D1Database, userId: string): Promise<number> {
   const row = await db.prepare(`SELECT COUNT(*) AS c FROM development_certhub_orders
-    WHERE user_id = ?1 AND deleted_at IS NULL AND status IN ('issued','expired')`).bind(userId)
-    .first<{ c: number }>()
+    WHERE user_id = ?1 AND deleted_at IS NULL AND status = 'issued'
+      AND (cert_not_after IS NULL OR cert_not_after > ?2)`)
+    .bind(userId, Date.now()).first<{ c: number }>()
   return Number(row?.c ?? 0)
+}
+
+/**
+ * Reserves one unit of a quota counter in a single conditional upsert. Returns false when the
+ * counter is already at its limit, so two concurrent requests cannot both pass a read-then-write
+ * check.
+ */
+export async function tryReserveUsage(
+  db: D1Database,
+  userId: string,
+  metric: 'orders_created' | 'attempts' | 'downloads' | 'api_calls',
+  period: string,
+  limit: number,
+): Promise<boolean> {
+  const row = await db.prepare(`INSERT INTO development_certhub_usage (user_id, metric, period, value, updated_at)
+    VALUES (?1, ?2, ?3, 1, ?4)
+    ON CONFLICT(user_id, metric, period) DO UPDATE SET value = value + 1, updated_at = excluded.updated_at
+    WHERE development_certhub_usage.value < ?5
+    RETURNING value`)
+    .bind(userId, metric, period, Date.now(), limit).first<{ value: number }>()
+  return Boolean(row)
+}
+
+export async function releaseUsage(
+  db: D1Database,
+  userId: string,
+  metric: 'orders_created' | 'attempts' | 'downloads' | 'api_calls',
+  period: string,
+): Promise<void> {
+  await db.prepare(`UPDATE development_certhub_usage SET value = MAX(value - 1, 0), updated_at = ?1
+    WHERE user_id = ?2 AND metric = ?3 AND period = ?4`)
+    .bind(Date.now(), userId, metric, period).run()
 }
 
 export async function incrementUsage(

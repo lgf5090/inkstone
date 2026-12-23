@@ -202,6 +202,7 @@ export interface CerthubQuotaView {
   maxActiveCerts: number
   activeCerts: number
   pendingOrders: number
+  pendingLimit: number
   dailyUsed: number
   dailyLimit: number
   monthlyUsed: number

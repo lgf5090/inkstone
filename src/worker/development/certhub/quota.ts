@@ -4,7 +4,6 @@ import type { CerthubCa, CerthubConfigView, CerthubQuotaView, CerthubSettingsVie
 import {
   countActiveOrders,
   countLiveCertificates,
-  incrementUsage,
   readConfig,
   readSettings,
   readUsage,
@@ -34,6 +33,7 @@ export async function quotaContext(db: D1Database, userId: string): Promise<Quot
       maxActiveCerts: settings.maxActiveCerts,
       activeCerts,
       pendingOrders,
+      pendingLimit: config.maxPendingOrders,
       dailyUsed,
       dailyLimit: config.maxOrdersPerDay,
       monthlyUsed,
@@ -64,15 +64,10 @@ export async function assertCanCreateOrder(
   if (context.quota.monthlyUsed >= context.config.maxOrdersPerMonth) {
     throw new ApiError(429, 'quota_exceeded', 'The monthly certificate order limit has been reached')
   }
-  if (context.quota.activeCerts >= context.settings.maxActiveCerts) {
+  if (context.settings.maxActiveCerts > 0 && context.quota.activeCerts >= context.settings.maxActiveCerts) {
     throw new ApiError(429, 'quota_exceeded', 'The active certificate limit has been reached')
   }
   return context
-}
-
-export async function recordOrderCreated(db: D1Database, userId: string): Promise<void> {
-  await incrementUsage(db, userId, 'orders_created', usageDay())
-  await incrementUsage(db, userId, 'orders_created', usageMonth())
 }
 
 export async function verifyTurnstile(env: Env, token: string | undefined, remoteIp: string | undefined): Promise<void> {
