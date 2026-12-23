@@ -100,6 +100,17 @@ const IconBatchBase = {
   ids: z.array(Id).min(1).max(ICON_MAX_BATCH_IDS),
 }
 
+const TransformColor = z.string().trim().max(64).regex(/^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/deg]+\)|oklch\([\d\s.,%/deg]+\)|currentColor)$/).default('currentColor')
+
+export const IconTransformFields = {
+  mode: z.enum(['stroke', 'fill', 'multi']).default('stroke'),
+  color: TransformColor,
+  stroke: z.number().min(0.25).max(16).default(2),
+  size: z.number().int().min(8).max(1024).optional(),
+}
+
+export const IconTransformSchema = z.object(IconTransformFields)
+
 export const IconBatchSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delete'), ...IconBatchBase }),
   z.object({ action: z.literal('move'), ...IconBatchBase, collectionId: Id.nullable() }),
@@ -109,6 +120,7 @@ export const IconBatchSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pin'), ...IconBatchBase }),
   z.object({ action: z.literal('unpin'), ...IconBatchBase }),
   z.object({ action: z.literal('optimize'), ...IconBatchBase, mode: z.enum(['safe', 'aggressive']).default('safe') }),
+  z.object({ action: z.literal('transform'), ...IconBatchBase, ...IconTransformFields }),
 ])
 
 const IdCsv = z

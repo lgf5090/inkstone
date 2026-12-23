@@ -71,6 +71,10 @@ export function optimizeAsset(id: string, mode: 'safe' | 'aggressive' = 'safe'):
   return request<Envelope<IconOptimizeResult>>(`${BASE}/assets/${id}/optimize`, { method: 'POST', body: { mode } }).then((response) => response.data)
 }
 
+export function deriveAsset(id: string, options: { mode: 'stroke' | 'fill' | 'multi'; color?: string; stroke?: number; size?: number }): Promise<IconUploadResult> {
+  return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/derive`, { method: 'POST', body: options }).then((response) => response.data)
+}
+
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
   return request<Envelope<{ results: { id: string; ok: boolean; error?: string }[] }>>(`${BASE}/assets/batch`, {
     method: 'POST',

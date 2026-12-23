@@ -24,6 +24,7 @@ import {
   IconUrlImportSchema,
   IconIconifySearchSchema,
   IconIconifyPickSchema,
+  IconTransformSchema,
 } from '@shared/development/icons/schemas'
 import {
   ICON_EXPORT_MAX_BYTES,
@@ -83,7 +84,8 @@ import {
   putIconObject,
   userShard,
 } from '../development/icons/r2'
-import { extractSvgMarkup, optimizeSvgText, readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
+import { extractSvgMarkup, optimizeSvgText, readSvgGeometry, sanitizeSvgText, transformSvgText } from '../development/icons/svg-sanitize'
+import type { SvgTransformOptions } from '../development/icons/svg-sanitize'
 import { webpThumbnail } from '../development/icons/raster'
 import { buildExportArtifacts, finalizeBrowserJob, renderAssetPng } from '../development/icons/convert'
 import { enqueueIconJob, iconQueueAvailable } from '../development/icons/queue'
@@ -296,6 +298,33 @@ developmentIconsRoutes.post('/assets/:id/optimize', async (c) => {
   return c.json({ ok: true, data: await optimizeStoredAsset(c, userId(c), c.req.param('id'), mode) })
 })
 
+async function deriveStoredAsset(c: { env: Env }, userIdValue: string, id: string, options: SvgTransformOptions) {
+  const [row] = await getAssetsByIds(c.env.DB, userIdValue, [id])
+  if (!row) throw ApiError.notFound('The icon was not found')
+  if (row.format !== 'svg') throw ApiError.badRequest('Only SVG icons can be restyled')
+  const settings = await ensureSettings(c.env.DB, userIdValue)
+  const object = await getIconObject(c.env, row.r2Key)
+  if (!object) throw ApiError.notFound('The icon object was not found')
+  const transformed = transformSvgText(await object.text(), settings.maxSvgBytes, options)
+  const stored = await storeIconBytes(c, userIdValue, {
+    raw: new TextEncoder().encode(transformed),
+    mime: 'image/svg+xml',
+    filename: `${row.name}-styled.svg`,
+    collectionIdRaw: row.collectionId,
+    license: row.license,
+    sourceUrl: row.sourceUrl,
+    providedName: `${row.name}-styled`,
+  })
+  return stored.result
+}
+
+developmentIconsRoutes.post('/assets/:id/derive', async (c) => {
+  writeBudget(userId(c))
+  const body = IconTransformSchema.parse(await readJson<unknown>(c, 16 * 1024))
+  const result = await deriveStoredAsset(c, userId(c), c.req.param('id'), body)
+  return c.json({ ok: true, data: result }, result.deduped ? 200 : 201)
+})
+
 developmentIconsRoutes.delete('/assets/:id', async (c) => {
   writeBudget(userId(c))
   const deleted = await deleteAsset(c.env.DB, userId(c), c.req.param('id'))
@@ -319,6 +348,8 @@ developmentIconsRoutes.post('/assets/batch', async (c) => {
         await setAssetTags(c.env.DB, userId(c), id, body.tagIds)
       } else if (body.action === 'optimize') {
         await optimizeStoredAsset(c, userId(c), id, body.mode)
+      } else if (body.action === 'transform') {
+        await deriveStoredAsset(c, userId(c), id, { mode: body.mode, color: body.color, stroke: body.stroke, size: body.size })
       } else {
         await setState(c.env.DB, userId(c), id, {
           favorited: body.action === 'favorite' ? true : body.action === 'unfavorite' ? false : undefined,

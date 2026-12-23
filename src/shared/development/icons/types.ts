@@ -31,7 +31,7 @@ export type IconImportItemStatus = 'pending' | 'done' | 'failed' | 'skipped'
 
 export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses' | 'css_mask' | 'data_urls'
 
-export type IconBatchAction = 'delete' | 'move' | 'tag' | 'favorite' | 'unfavorite' | 'pin' | 'unpin' | 'optimize'
+export type IconBatchAction = 'delete' | 'move' | 'tag' | 'favorite' | 'unfavorite' | 'pin' | 'unpin' | 'optimize' | 'transform'
 
 export type IconCodegenTab =
   | 'svg'

@@ -17,7 +17,7 @@ import { DetailDrawer } from './components/DetailDrawer'
 import { IconCard, IconRow, IconTableRow } from './components/IconCard'
 import { CollectionManager, IconImportDialog, JobStrip, SettingsDialog, TagManager, UploadDialog } from './icons-app-collections'
 import { CollectionStatsDialog, ConvertDialog, FailuresDialog, IconExportDialog } from './icons-app-dialogs'
-import { BatchMoveDialog, BatchTagDialog } from './components/BatchDialogs'
+import { BatchMoveDialog, BatchStyleDialog, BatchTagDialog } from './components/BatchDialogs'
 import { StatsDialog } from './components/StatsDialog'
 import { useIconsImports, useIconsJobActions } from './icons-app-hooks'
 import { triggerDownload, CARD_CAPTION, DENSITY_MIN, EMPTY_BOOTSTRAP, GAP, GridSkeleton, LIST_ROW, TABLE_ROW, formatBytes, message } from './icons-app-support'
@@ -61,7 +61,7 @@ export function IconsApp() {
   const browserResumeRef = useRef(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
-  const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | null>(null)
+  const [batchDialog, setBatchDialog] = useState<'move' | 'tag' | 'transform' | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
@@ -639,6 +639,7 @@ export function IconsApp() {
           onBatchMove={() => setBatchDialog('move')}
           onBatchTag={() => setBatchDialog('tag')}
           onBatchOptimize={() => void batch('optimize')}
+          onBatchTransform={() => setBatchDialog('transform')}
           onStats={() => setStatsOpen(true)}
           onHelp={() => setHelpOpen(true)}
         />
@@ -929,6 +930,7 @@ export function IconsApp() {
       <StatsDialog open={statsOpen} onClose={() => setStatsOpen(false)} onOpenAsset={(id) => { setStatsOpen(false); void openDetail({ id }) }} />
       <BatchMoveDialog open={batchDialog === 'move'} collections={bootstrap?.collections ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(collectionId) => { setBatchDialog(null); void batch('move', { collectionId }) }} />
       <BatchTagDialog open={batchDialog === 'tag'} tags={bootstrap?.tags ?? []} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(tagIds) => { setBatchDialog(null); void batch('tag', { tagIds }) }} />
+      <BatchStyleDialog open={batchDialog === 'transform'} busy={false} error="" onClose={() => setBatchDialog(null)} onSubmit={(options) => { setBatchDialog(null); void batch('transform', options) }} />
       <IconExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}

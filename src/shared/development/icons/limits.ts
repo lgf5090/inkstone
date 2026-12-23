@@ -37,6 +37,7 @@ export const ICON_BATCH_ACTIONS = [
   'pin',
   'unpin',
   'optimize',
+  'transform',
 ] as const
 
 export const ICON_PNG_PRESETS = [24, 48, 96, 192, 512] as const

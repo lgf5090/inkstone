@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { IconCollection, IconTag } from '@shared/development/icons/types'
 import { t } from '../../../../lib/i18n'
 import { Button } from '../../../../components/primitives'
-import { Checkbox } from '../../../../components/form'
+import { Checkbox, Input } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal } from '../../../../components/overlay'
 
@@ -75,6 +75,50 @@ export function BatchTagDialog({ open, tags, busy, error, onClose, onSubmit }: {
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
           <Button disabled={busy || !selected.size} onClick={() => onSubmit([...selected])}>{t('development.icons.batch.confirm')}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function BatchStyleDialog({ open, busy, error, onClose, onSubmit }: {
+  open: boolean
+  busy: boolean
+  error: string
+  onClose: () => void
+  onSubmit: (options: { mode: 'stroke' | 'fill' | 'multi'; color: string; stroke: number }) => void
+}) {
+  const [mode, setMode] = useState<'stroke' | 'fill' | 'multi'>('stroke')
+  const [color, setColor] = useState('#111827')
+  const [stroke, setStroke] = useState('2')
+  useEffect(() => {
+    if (open) {
+      setMode('stroke')
+      setColor('#111827')
+      setStroke('2')
+    }
+  }, [open])
+  const strokeValue = Number(stroke)
+  const strokeValid = Number.isFinite(strokeValue) && strokeValue >= 0.25 && strokeValue <= 16
+  return (
+    <Modal open={open} onClose={onClose} title={t('development.icons.batch.style_title')} description={t('development.icons.batch.style_hint')} width={420}>
+      <div className="space-y-3">
+        <SelectMenu
+          label={t('development.icons.batch.style_mode')}
+          value={mode}
+          onChange={(value) => setMode(value as typeof mode)}
+          options={[
+            { value: 'stroke', label: t('development.icons.style.line') },
+            { value: 'fill', label: t('development.icons.style.fill') },
+            { value: 'multi', label: t('development.icons.style.duotone') },
+          ]}
+        />
+        <Input value={color} onChange={(event) => setColor(event.target.value)} aria-label={t('development.icons.batch.style_color')} placeholder={t('development.icons.batch.style_color')} />
+        <Input value={stroke} onChange={(event) => setStroke(event.target.value)} aria-label={t('development.icons.batch.style_stroke')} placeholder={t('development.icons.batch.style_stroke')} invalid={!strokeValid} />
+        {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>
+          <Button disabled={busy || !strokeValid || !color.trim()} onClick={() => onSubmit({ mode, color: color.trim(), stroke: strokeValue })}>{t('development.icons.batch.confirm')}</Button>
         </div>
       </div>
     </Modal>

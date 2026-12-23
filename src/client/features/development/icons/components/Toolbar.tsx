@@ -12,6 +12,7 @@ import {
   List,
   Menu,
   Minimize2,
+  Palette,
   Pin,
   RefreshCw,
   Rows3,
@@ -77,6 +78,7 @@ export interface ToolbarProps {
   onBatchMove: () => void
   onBatchTag: () => void
   onBatchOptimize: () => void
+  onBatchTransform: () => void
   onStats: () => void
   onHelp: () => void
 }
@@ -113,6 +115,7 @@ export function Toolbar({
   onBatchMove,
   onBatchTag,
   onBatchOptimize,
+  onBatchTransform,
   onStats,
   onHelp,
 }: ToolbarProps) {
@@ -349,6 +352,7 @@ export function Toolbar({
               <Button size="sm" variant="secondary" onClick={onBatchMove}><FolderInput size={12} />{t('development.icons.toolbar.move')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchTag}><Tag size={12} />{t('development.icons.toolbar.tag')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchOptimize}><Minimize2 size={12} />{t('development.icons.detail.optimize')}</Button>
+              <Button size="sm" variant="secondary" onClick={onBatchTransform}><Palette size={12} />{t('development.icons.batch.style_title')}</Button>
               <Button size="sm" variant="secondary" onClick={onBatchDelete}><Trash2 size={12} />{t('development.icons.common.delete')}</Button>
               <Button size="sm" variant="ghost" onClick={onClearSelection}>{t('development.icons.common.cancel')}</Button>
             </>

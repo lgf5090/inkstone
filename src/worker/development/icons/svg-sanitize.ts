@@ -346,6 +346,96 @@ export function readSvgGeometry(svg: string): SvgGeometry {
   }
   return { width, height, viewBox }
 }
+export type SvgTransformMode = 'stroke' | 'fill' | 'multi'
+
+export interface SvgTransformOptions {
+  mode: SvgTransformMode
+  color: string
+  stroke: number
+  size?: number
+}
+
+const SAFE_TRANSFORM_COLOR = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/deg]+\)|oklch\([\d\s.,%/deg]+\)|currentColor)$/
+
+function transformColor(value: string): string {
+  return value === 'currentColor' ? '#111827' : value
+}
+
+function setAttribute(element: ParsedElement, name: string, value: string): void {
+  const existing = element.attrs.find((attr) => attr.name.toLowerCase() === name.toLowerCase())
+  if (existing) existing.value = value
+  else element.attrs.push({ name, value })
+}
+
+function removeAttribute(element: ParsedElement, name: string): void {
+  element.attrs = element.attrs.filter((attr) => attr.name.toLowerCase() !== name.toLowerCase())
+}
+
+function getAttribute(element: ParsedElement, name: string): string | undefined {
+  return element.attrs.find((attr) => attr.name.toLowerCase() === name.toLowerCase())?.value
+}
+
+function transformElementColors(element: ParsedElement, options: SvgTransformOptions, color: string): void {
+  if (element.name !== 'svg') {
+    const fill = getAttribute(element, 'fill')
+    if (fill !== undefined) {
+      const lower = fill.trim().toLowerCase()
+      const none = lower === 'none' || lower === 'transparent'
+      if (none) {
+        if (options.mode === 'fill') removeAttribute(element, 'fill')
+      } else if (options.mode === 'stroke' || options.mode === 'fill') setAttribute(element, 'fill', color)
+      else if (lower === 'currentcolor') setAttribute(element, 'fill', color)
+    }
+    const stroke = getAttribute(element, 'stroke')
+    if (stroke !== undefined) {
+      const lower = stroke.trim().toLowerCase()
+      const none = lower === 'none' || lower === 'transparent'
+      if (none) {
+        if (options.mode === 'stroke') removeAttribute(element, 'stroke')
+      } else if (options.mode === 'stroke') setAttribute(element, 'stroke', color)
+      else if (options.mode === 'fill') setAttribute(element, 'stroke', 'none')
+      else if (lower === 'currentcolor') setAttribute(element, 'stroke', color)
+    }
+    if (options.mode === 'stroke') setAttribute(element, 'stroke-width', String(options.stroke))
+  }
+  for (const child of element.children) {
+    if (typeof child !== 'string') transformElementColors(child, options, color)
+  }
+}
+
+export function transformSvgText(input: string, maxBytes: number, options: SvgTransformOptions): string {
+  const text = input.trim()
+  if (!text) reject('The SVG is empty')
+  if (new TextEncoder().encode(text).byteLength > maxBytes) reject('The SVG is too large', 413, 'icons_file_too_large')
+  const color = SAFE_TRANSFORM_COLOR.test(options.color.trim()) ? options.color.trim() : 'currentColor'
+  const parsed = parseSvg(text)
+  const root = parsed.root
+  const resolved = transformColor(color)
+  if (options.mode === 'stroke') {
+    setAttribute(root, 'fill', 'none')
+    setAttribute(root, 'stroke', resolved)
+    setAttribute(root, 'stroke-width', String(options.stroke))
+    setAttribute(root, 'stroke-linecap', 'round')
+    setAttribute(root, 'stroke-linejoin', 'round')
+  } else if (options.mode === 'fill') {
+    setAttribute(root, 'fill', resolved)
+    setAttribute(root, 'stroke', 'none')
+  }
+  transformElementColors(root, options, resolved)
+  if (options.size) {
+    const size = Math.max(8, Math.min(1024, Math.round(options.size)))
+    const viewBox = getAttribute(root, 'viewBox')?.trim().split(/[\s,]+/).map(Number)
+    const boxWidth = viewBox && viewBox.length === 4 && Number.isFinite(viewBox[2]) ? viewBox[2]! : 0
+    const boxHeight = viewBox && viewBox.length === 4 && Number.isFinite(viewBox[3]) ? viewBox[3]! : 0
+    const width = Number(getAttribute(root, 'width')) || boxWidth || 24
+    const height = Number(getAttribute(root, 'height')) || boxHeight || 24
+    const ratio = width > 0 && height > 0 ? height / width : 1
+    setAttribute(root, 'width', String(size))
+    setAttribute(root, 'height', String(Math.max(8, Math.round(size * ratio))))
+  }
+  return serializeElement(root)
+}
+
 export function extractSvgMarkup(svg: string): { body: string; viewBox: string } {
   const parsed = parseSvg(svg)
   const attrs = new Map(parsed.root.attrs.map((attr) => [attr.name.toLowerCase(), attr.value]))
