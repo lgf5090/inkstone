@@ -43,12 +43,9 @@ export function HistoryDialog({ open, onClose }: { open: boolean; onClose: () =>
       name: `${entry.name} (${t('development.apitester.restored')})`,
       parentId: null,
       tags: [...entry.tags],
-      request: {
-        ...entry.request,
-        headers: entry.request.headers.map((header) => ({ ...header })),
-        params: entry.request.params.map((param) => ({ ...param })),
-        formFields: entry.request.formFields.map((field) => ({ ...field })),
-      },
+      // Deep-copy the stored request so later edits in the restored node can never mutate the
+      // history snapshot (nested auth/oauth2/body/form fields would otherwise be shared).
+      request: structuredClone(entry.request),
       updatedAt: Date.now(),
     })
     // The stored row had its credentials removed on the way in, so say so rather than hand back a
