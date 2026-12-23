@@ -145,6 +145,38 @@ describe('the xget settings store', () => {
     expect(warn).toHaveBeenCalledTimes(2)
   })
 
+  it('refreshes the token hash after one second while keeping the five-second settings cache', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-23T12:00:00.000Z'))
+    const db = makeStore()
+    const hash = 'c'.repeat(64)
+    await writeXgetTokenHash(db, hash, 1)
+    await writeXgetOverrides(db, { TIMEOUT_SECONDS: 5 }, 2)
+    expect(await readXgetSettingsRow(db)).toEqual({
+      overrides: { TIMEOUT_SECONDS: 5 },
+      tokenHash: hash,
+    })
+
+    // Simulate another isolate changing the row without this isolate's invalidation hook.
+    await db
+      .prepare(
+        'UPDATE development_xget_settings SET config_json = ?1, proxy_token_hash = ?2 WHERE id = 1',
+      )
+      .bind(JSON.stringify({ TIMEOUT_SECONDS: 9 }), '')
+      .run()
+
+    vi.advanceTimersByTime(1_001)
+    expect(await readXgetSettingsRow(db)).toEqual({
+      overrides: { TIMEOUT_SECONDS: 5 },
+      tokenHash: '',
+    })
+    vi.advanceTimersByTime(4_000)
+    expect(await readXgetSettingsRow(db)).toEqual({
+      overrides: { TIMEOUT_SECONDS: 9 },
+      tokenHash: '',
+    })
+  })
+
   it('rejects token hashes that are not empty or 64 lowercase hex characters', async () => {
     const db = makeStore()
     const invalid = ['abc', 'A'.repeat(64), 'a'.repeat(63), 'a'.repeat(65), 'g'.repeat(64), `${'a'.repeat(63)} `]

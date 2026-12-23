@@ -15,6 +15,8 @@ export interface XgetSecurityOverrides {
   MAX_PATH_LENGTH?: number
 }
 
+export type XgetProxyAccessMode = 'members' | 'strict'
+
 export interface XgetConfigOverrides {
   TIMEOUT_SECONDS?: number
   MAX_RETRIES?: number
@@ -22,6 +24,7 @@ export interface XgetConfigOverrides {
   CACHE_DURATION?: number
   ALLOW_ANONYMOUS?: boolean
   RATE_LIMIT_PER_MINUTE?: number
+  PROXY_ACCESS_MODE?: XgetProxyAccessMode
   SECURITY?: XgetSecurityOverrides
 }
 
@@ -32,6 +35,7 @@ export interface XgetSettingsConfig {
   cache_duration: number
   allow_anonymous: boolean
   rate_limit_per_minute: number
+  proxy_access_mode: XgetProxyAccessMode
   allowed_methods: string[]
   allowed_origins: string[]
   max_path_length: number

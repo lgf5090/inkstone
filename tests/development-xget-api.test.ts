@@ -99,11 +99,12 @@ describe('Xget settings API', () => {
   it('returns defaults and lets the owner save a bounded config', async () => {
     const initial = await call('GET', '/settings')
     expect(initial.status).toBe(200)
-    const initialBody = await readJson<{ data: { platform_count: number; config: { timeout_seconds: number; allow_anonymous: boolean; rate_limit_per_minute: number }; can_manage: boolean } }>(initial)
+    const initialBody = await readJson<{ data: { platform_count: number; config: { timeout_seconds: number; allow_anonymous: boolean; rate_limit_per_minute: number; proxy_access_mode: string }; can_manage: boolean } }>(initial)
     expect(initialBody.data.platform_count).toBe(84)
     expect(initialBody.data.config.timeout_seconds).toBe(30)
     expect(initialBody.data.config.allow_anonymous).toBe(false)
     expect(initialBody.data.config.rate_limit_per_minute).toBe(600)
+    expect(initialBody.data.config.proxy_access_mode).toBe('members')
     expect(initialBody.data.can_manage).toBe(true)
 
     const saved = await call('PUT', '/settings', {
@@ -438,7 +439,51 @@ describe('Xget proxy API', () => {
       .prepare("SELECT actor, detail FROM development_xget_audit WHERE action = 'proxy.rate_limited'")
       .get() as { actor: string; detail: string } | undefined
     expect(audit?.detail).toBe('gh')
-    expect(audit?.actor).toBe('anonymous')
+    expect(audit?.actor).toMatch(/^ip:[a-f0-9]{16}$/)
+    expect(audit?.actor).not.toContain('127.0.0.1')
+  })
+
+  it('short-circuits an already exhausted local budget without calling the Durable Object', async () => {
+    await call('PUT', '/settings', {
+      body: { allow_anonymous: true, rate_limit_per_minute: 1 },
+    })
+    const metered: string[] = []
+    env.XGET_LIMITER = testDurableObjectNamespace(async (request) => {
+      const body = await request.json() as { key: string }
+      metered.push(body.key)
+      return new Response(null, { status: 204 })
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })))
+
+    const first = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    expect(first.status).toBe(200)
+    const second = await call('GET', '/api/development/xget/gh/owner/repo/archive/main.zip', { user: null })
+    expect(second.status).toBe(429)
+    expect(metered).toHaveLength(1)
+    expect(metered[0]).toMatch(/^ip:[a-f0-9]{16}$/)
+  })
+
+  it('requires a token for signed-in members in strict access mode while the owner session stays exempt', async () => {
+    const token = 'xget-token-0123456789abcdef012345'
+    await call('PUT', '/settings/token', { body: { token } })
+    const saved = await call('PUT', '/settings', { body: { proxy_access_mode: 'strict' } })
+    expect(saved.status).toBe(200)
+    const savedBody = await readJson<{ data: { config: { proxy_access_mode: string } } }>(saved)
+    expect(savedBody.data.config.proxy_access_mode).toBe('strict')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })))
+    const path = '/api/development/xget/gh/owner/repo/archive/main.zip'
+
+    const memberWithoutToken = await call('GET', path, { user: MEMBER })
+    expect(memberWithoutToken.status).toBe(401)
+    const memberWithToken = await call('GET', path, {
+      user: MEMBER,
+      headers: { 'x-xget-token': token },
+    })
+    expect(memberWithToken.status).toBe(200)
+    const ownerWithoutToken = await call('GET', path, { user: OWNER })
+    expect(ownerWithoutToken.status).toBe(200)
+
+    expect((await call('PUT', '/settings', { body: { proxy_access_mode: 'anything' } })).status).toBe(400)
   })
 
   it('shares the rate limit across isolate-local buckets', async () => {

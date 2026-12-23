@@ -5,7 +5,7 @@ import {
   XGET_CONFIG_DEFAULTS,
   XGET_CONFIG_LIMITS,
 } from '@shared/development/xget/constants'
-import type { XgetConfigOverrides } from '@shared/development/xget/types'
+import type { XgetConfigOverrides, XgetProxyAccessMode } from '@shared/development/xget/types'
 
 export type { XgetConfigOverrides }
 
@@ -22,6 +22,7 @@ export interface XgetConfig {
   CACHE_DURATION: number
   ALLOW_ANONYMOUS: boolean
   RATE_LIMIT_PER_MINUTE: number
+  PROXY_ACCESS_MODE: XgetProxyAccessMode
   SECURITY: SecurityConfig
   PLATFORMS: Record<string, string>
 }
@@ -96,6 +97,7 @@ export function createConfig(overrides: XgetConfigOverrides = {}): XgetConfig {
       XGET_CONFIG_LIMITS.rateLimitPerMinute.min,
       XGET_CONFIG_LIMITS.rateLimitPerMinute.max,
     ),
+    PROXY_ACCESS_MODE: overrides.PROXY_ACCESS_MODE === 'strict' ? 'strict' : defaults.proxy_access_mode,
     SECURITY: {
       ALLOWED_METHODS: normalizeMethods(overrides.SECURITY?.ALLOWED_METHODS),
       ALLOWED_ORIGINS: normalizeOrigins(overrides.SECURITY?.ALLOWED_ORIGINS),

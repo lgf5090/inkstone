@@ -9,45 +9,70 @@ interface SettingsRow {
 
 /**
  * The proxy reads settings on every request, but they change only when the owner saves them. Five
- * seconds keeps a burst of downloads on one isolate from paying a D1 read each time, and every
- * writer below invalidates the entry so the owner's save is visible immediately.
+ * seconds keeps a burst of downloads on one isolate from paying a D1 read each time. The token hash
+ * uses a shorter, separate TTL so a revoked token stops working quickly across isolates, and every
+ * writer below invalidates both entries so the owner's save is visible immediately on this isolate.
  */
 const SETTINGS_TTL_MS = 5_000
-const settingsCache = new WeakMap<D1Database, { at: number; value: SettingsRow }>()
+const TOKEN_TTL_MS = 1_000
+const overridesCache = new WeakMap<D1Database, { at: number; value: XgetConfigOverrides }>()
+const tokenCache = new WeakMap<D1Database, { at: number; value: string }>()
 
 /** Drop the cached row after any write, including a direct one outside this module. */
 export function invalidateXgetSettingsCache(db: D1Database): void {
-  settingsCache.delete(db)
+  overridesCache.delete(db)
+  tokenCache.delete(db)
 }
 
-export async function readXgetSettingsRow(db: D1Database): Promise<SettingsRow> {
-  const cached = settingsCache.get(db)
-  if (cached && Date.now() - cached.at < SETTINGS_TTL_MS) return cached.value
-
-  const row = await db
-    .prepare('SELECT config_json, proxy_token_hash FROM development_xget_settings WHERE id = 1')
-    .first<{ config_json: string; proxy_token_hash: string }>()
-  if (!row) {
-    const value: SettingsRow = { overrides: {}, tokenHash: '' }
-    settingsCache.set(db, { at: Date.now(), value })
-    return value
-  }
-
-  let overrides: XgetConfigOverrides = {}
+function parseOverrides(configJson: string): XgetConfigOverrides {
   try {
-    const parsed: unknown = JSON.parse(row.config_json)
+    const parsed: unknown = JSON.parse(configJson)
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      overrides = parsed as XgetConfigOverrides
-    } else {
-      console.warn('[inkstone] xget settings config_json is not an object')
+      return parsed as XgetConfigOverrides
     }
+    console.warn('[inkstone] xget settings config_json is not an object')
   } catch (error) {
     console.warn('[inkstone] xget settings config_json is not valid JSON', error)
   }
+  return {}
+}
 
-  const value: SettingsRow = { overrides, tokenHash: row.proxy_token_hash }
-  settingsCache.set(db, { at: Date.now(), value })
-  return value
+export async function readXgetSettingsRow(db: D1Database): Promise<SettingsRow> {
+  const now = Date.now()
+  const cachedOverrides = overridesCache.get(db)
+  const cachedToken = tokenCache.get(db)
+  const overridesFresh = cachedOverrides !== undefined && now - cachedOverrides.at < SETTINGS_TTL_MS
+  const tokenFresh = cachedToken !== undefined && now - cachedToken.at < TOKEN_TTL_MS
+  if (overridesFresh && tokenFresh) {
+    return { overrides: cachedOverrides.value, tokenHash: cachedToken.value }
+  }
+
+  let overrides = cachedOverrides?.value ?? {}
+  let tokenHash = cachedToken?.value ?? ''
+  if (!overridesFresh && !tokenFresh) {
+    const row = await db
+      .prepare('SELECT config_json, proxy_token_hash FROM development_xget_settings WHERE id = 1')
+      .first<{ config_json: string; proxy_token_hash: string }>()
+    if (row) {
+      overrides = parseOverrides(row.config_json)
+      tokenHash = row.proxy_token_hash
+    }
+    overridesCache.set(db, { at: now, value: overrides })
+    tokenCache.set(db, { at: now, value: tokenHash })
+  } else if (!overridesFresh) {
+    const row = await db
+      .prepare('SELECT config_json FROM development_xget_settings WHERE id = 1')
+      .first<{ config_json: string }>()
+    overrides = row ? parseOverrides(row.config_json) : {}
+    overridesCache.set(db, { at: now, value: overrides })
+  } else {
+    const row = await db
+      .prepare('SELECT proxy_token_hash FROM development_xget_settings WHERE id = 1')
+      .first<{ proxy_token_hash: string }>()
+    tokenHash = row?.proxy_token_hash ?? ''
+    tokenCache.set(db, { at: now, value: tokenHash })
+  }
+  return { overrides, tokenHash }
 }
 
 export async function readXgetOverrides(db: D1Database): Promise<XgetConfigOverrides> {

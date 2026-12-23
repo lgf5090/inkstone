@@ -26,6 +26,7 @@ import { ApiError } from '../lib/errors'
 import { JSON_BODY_LIMITS, readJson, requestClientIp } from '../lib/request'
 import { checkRateLimit } from '../lib/rate-limit'
 import { meterXgetAcrossIsolates } from '../durable/xget-limiter'
+import { sha256Hex } from '../lib/encoding'
 import { hashToken } from '../lib/session-store'
 import { requireAuth } from '../middleware/auth'
 import { handleXgetRequest, resolveProxyTarget } from '../development/xget/lib/app/handle-request'
@@ -73,6 +74,7 @@ function overridesFromConfig(config: XgetConfig): XgetConfigOverrides {
     CACHE_DURATION: config.CACHE_DURATION,
     ALLOW_ANONYMOUS: config.ALLOW_ANONYMOUS,
     RATE_LIMIT_PER_MINUTE: config.RATE_LIMIT_PER_MINUTE,
+    PROXY_ACCESS_MODE: config.PROXY_ACCESS_MODE,
     SECURITY: {
       ALLOWED_METHODS: config.SECURITY.ALLOWED_METHODS,
       ALLOWED_ORIGINS: config.SECURITY.ALLOWED_ORIGINS,
@@ -89,6 +91,7 @@ function configView(config: XgetConfig): XgetSettingsConfig {
     cache_duration: config.CACHE_DURATION,
     allow_anonymous: config.ALLOW_ANONYMOUS,
     rate_limit_per_minute: config.RATE_LIMIT_PER_MINUTE,
+    proxy_access_mode: config.PROXY_ACCESS_MODE,
     allowed_methods: config.SECURITY.ALLOWED_METHODS,
     allowed_origins: config.SECURITY.ALLOWED_ORIGINS,
     max_path_length: config.SECURITY.MAX_PATH_LENGTH,
@@ -103,6 +106,7 @@ function patchToOverrides(
     cache_duration?: number
     allow_anonymous?: boolean
     rate_limit_per_minute?: number
+    proxy_access_mode?: 'members' | 'strict'
     allowed_methods?: string[]
     allowed_origins?: string[]
     max_path_length?: number
@@ -120,6 +124,9 @@ function patchToOverrides(
   if (body.allow_anonymous !== undefined) next.ALLOW_ANONYMOUS = body.allow_anonymous
   if (body.rate_limit_per_minute !== undefined) {
     next.RATE_LIMIT_PER_MINUTE = body.rate_limit_per_minute
+  }
+  if (body.proxy_access_mode !== undefined) {
+    next.PROXY_ACCESS_MODE = body.proxy_access_mode
   }
   if (body.max_path_length !== undefined) next.SECURITY!.MAX_PATH_LENGTH = body.max_path_length
   if (body.allowed_methods !== undefined) {
@@ -142,6 +149,12 @@ function sameHash(left: string, right: string): boolean {
 
 function proxyTokenFrom(c: Context<AppBindings>): string {
   return c.req.header('x-xget-token') ?? ''
+}
+
+async function anonymousActorKey(ip: string): Promise<string> {
+  // Never persist or transmit the raw client IP to audits or the Durable Object limiter.
+  const digest = await sha256Hex(`xget:${ip}`)
+  return `ip:${digest.slice(0, 16)}`
 }
 
 function isCorsPreflight(c: Context<AppBindings>): boolean {
@@ -458,10 +471,9 @@ developmentXgetRoutes.use('*', async (c, next) => {
   const url = new URL(c.req.url)
   const pathname = url.pathname.slice(XGET_PROXY_PREFIX.length) || '/'
   const waitUntil = executionWaitUntil(c)
-  const actorKey = c.get('userId')
-    ? `user:${c.get('userId')}`
-    : `ip:${requestClientIp(c)}`
-  const auditActor = c.get('userId') ? `user:${c.get('userId')}` : 'anonymous'
+  const userId = c.get('userId')
+  const actorKey = userId ? `user:${userId}` : await anonymousActorKey(requestClientIp(c))
+  const auditActor = actorKey
 
   if (!isCorsPreflight(c) && config.RATE_LIMIT_PER_MINUTE > 0) {
     const localLimit = checkRateLimit(
@@ -469,19 +481,22 @@ developmentXgetRoutes.use('*', async (c, next) => {
       config.RATE_LIMIT_PER_MINUTE,
       60_000,
     )
-    const sharedLimit = await meterXgetAcrossIsolates(
-      c.env,
-      actorKey,
-      config.RATE_LIMIT_PER_MINUTE,
-      60_000,
-    )
-    const limit = sharedLimit
-      ? {
+    let limit = localLimit
+    if (localLimit.ok) {
+      const sharedLimit = await meterXgetAcrossIsolates(
+        c.env,
+        actorKey,
+        config.RATE_LIMIT_PER_MINUTE,
+        60_000,
+      )
+      if (sharedLimit) {
+        limit = {
           ok: sharedLimit.allowed,
           retryAfterSec: sharedLimit.retryAfter,
           firstBlock: sharedLimit.firstBlock === true,
         }
-      : localLimit
+      }
+    }
     if (!limit.ok) {
       if (limit.firstBlock) {
         const audit = recordXgetAudit(c.env.DB, {
@@ -508,11 +523,11 @@ developmentXgetRoutes.use('*', async (c, next) => {
   }
 
   let provided = ''
-  if (
-    (storedHash !== '' || !config.ALLOW_ANONYMOUS) &&
-    !c.get('userId') &&
-    !isCorsPreflight(c)
-  ) {
+  const strictAccess = config.PROXY_ACCESS_MODE === 'strict'
+  const tokenRequired = storedHash !== '' || !config.ALLOW_ANONYMOUS || strictAccess
+  const sessionExempt =
+    Boolean(userId) && (!strictAccess || c.get('user')?.role === 'owner')
+  if (tokenRequired && !sessionExempt && !isCorsPreflight(c)) {
     provided = proxyTokenFrom(c)
     const providedHash = provided ? await hashToken(provided) : ''
     if (!storedHash || !providedHash || !sameHash(providedHash, storedHash)) {
