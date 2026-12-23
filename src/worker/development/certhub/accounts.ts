@@ -12,6 +12,13 @@ import { generateKey } from './crypto/keys'
 
 const EAB_REQUIRED: ReadonlySet<CerthubCa> = new Set(['google-trust', 'zerossl', 'sslcom'])
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const LAST_USED_TOUCH_INTERVAL_MS = 5 * 60_000
+
+function assertSupportedEnvironment(ca: CerthubCa, environment: 'production' | 'staging'): void {
+  if (ca === 'sslcom' && environment === 'staging') {
+    throw ApiError.badRequest('SSL.com does not support the staging environment')
+  }
+}
 
 export function acmeContactEmail(login: string): string {
   const value = login.trim()
@@ -49,6 +56,7 @@ export async function ensureAccount(
   keyAlgorithm: CerthubKeyAlgorithm,
   contactEmail: string,
 ): Promise<{ account: AccountRow; bundle: AcmeBundle }> {
+  assertSupportedEnvironment(ca, environment)
   if (EAB_REQUIRED.has(ca) && !eabFor(env, ca)) {
     throw new ApiError(503, 'config_unavailable', `The deployment is missing the ${ca} external account binding`)
   }
@@ -56,12 +64,16 @@ export async function ensureAccount(
   const existing = await findAccountForCa(db, userId, ca, environment)
   if (existing) {
     const bundle = await accountBundle(env, existing, keyAlgorithm)
+    const at = Date.now()
     if (!existing.account_url) {
       const accountUrl = await registerAccount(bundle, contact)
-      await updateAccount(db, userId, existing.id, { account_url: accountUrl, updated_at: Date.now(), last_used_at: Date.now() })
+      await updateAccount(db, userId, existing.id, { account_url: accountUrl, updated_at: at, last_used_at: at })
       existing.account_url = accountUrl
+      existing.last_used_at = at
+    } else if (!existing.last_used_at || at - existing.last_used_at >= LAST_USED_TOUCH_INTERVAL_MS) {
+      await updateAccount(db, userId, existing.id, { last_used_at: at })
+      existing.last_used_at = at
     }
-    await updateAccount(db, userId, existing.id, { last_used_at: Date.now() })
     return { account: existing, bundle }
   }
   const privateKey = await generateKey('eccp256')
@@ -117,6 +129,7 @@ export async function importAccountKey(
   } catch {
     throw ApiError.badRequest('The private key is not a valid PEM key')
   }
+  assertSupportedEnvironment(ca, environment)
   if (EAB_REQUIRED.has(ca) && !eabFor(env, ca)) {
     throw new ApiError(503, 'config_unavailable', `The deployment is missing the ${ca} external account binding`)
   }
@@ -167,10 +180,11 @@ export async function rotateAccountKey(
   const account = await findAccount(db, userId, accountId)
   if (!account) throw ApiError.notFound('The ACME account was not found')
   const active = await db.prepare(`SELECT COUNT(*) AS c FROM development_certhub_orders
-    WHERE user_id = ?1 AND account_id = ?2 AND status IN ('issued','expired')`)
+    WHERE user_id = ?1 AND account_id = ?2 AND deleted_at IS NULL
+      AND status IN ('queued','creating_order','awaiting_dns','awaiting_http','validating','ready','finalizing','issued','expired')`)
     .bind(userId, accountId).first<{ c: number }>()
   if (Number(active?.c ?? 0) > 0) {
-    throw new ApiError(409, 'conflict', 'Rotate the account only after its active certificates are revoked or expired')
+    throw new ApiError(409, 'conflict', 'Rotate the account only after its orders and certificates are finished')
   }
   const privateKey = await generateKey('eccp256')
   const bundle = buildAcmeClient(env, account.ca, 'eccp256', privateKey, account.environment, account.account_url)

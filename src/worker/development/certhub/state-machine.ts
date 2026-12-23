@@ -3,7 +3,7 @@ import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { sha256Hex } from '../../lib/encoding'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { certificateName, type ValidatedDomain } from '@shared/development/certhub/validation'
+import { certificateName, normalizeDomain, type ValidatedDomain } from '@shared/development/certhub/validation'
 import type { CerthubAction, CerthubActor, CerthubSubject } from '@shared/development/certhub/types'
 import {
   createAcmeOrder,
@@ -26,6 +26,7 @@ import { deleteDnsRecord } from './dns/cloudflare'
 import {
   cancelJobsForOrder,
   enqueueJob,
+  findAccount,
   findDomain,
   findOrder,
   findProvider,
@@ -34,6 +35,7 @@ import {
   readSettings,
   updateDomain,
   updateOrder,
+  type AccountRow,
   type DomainRow,
   type OrderRow,
 } from './store'
@@ -267,6 +269,32 @@ async function finalize(
   return { ...order, status: 'finalizing', version: order.version + 1, updated_at: now() }
 }
 
+/**
+ * Uses the ACME account the order was created with. Older orders may carry an empty or stale
+ * account id; those are rebound to the newest matching account and persisted with a CAS write.
+ */
+async function resolveOrderAccount(
+  env: Env,
+  db: D1Database,
+  userId: string,
+  order: OrderRow,
+): Promise<{ order: OrderRow; account: AccountRow }> {
+  const bound = order.account_id ? await findAccount(db, userId, order.account_id) : null
+  if (bound && bound.ca === order.ca && bound.environment === order.environment) {
+    return { order, account: bound }
+  }
+  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '')
+  if (order.account_id === account.id) return { order, account }
+  const at = now()
+  const changed = await updateOrder(db, userId, order.id, {
+    account_id: account.id,
+    updated_at: at,
+    version: order.version + 1,
+  }, order.version)
+  if (!changed) throw ApiError.conflict('The order changed while its account was being bound')
+  return { order: { ...order, account_id: account.id, version: order.version + 1, updated_at: at }, account }
+}
+
 export async function advanceOrder(
   env: Env,
   db: D1Database,
@@ -297,25 +325,21 @@ export async function advanceOrder(
     order = (await findOrder(db, userId, orderId))!
     domains = await listDomains(db, userId, order.id)
   }
-  const validated: ValidatedDomain[] = domains.map((domain) => ({
-    name: domain.name,
-    wildcard: domain.wildcard === 1,
-    primary: domain.is_primary === 1,
-    challengeMode: domain.challenge_mode,
-    dnsProviderId: domain.dns_provider_id,
-    isIp: false,
-  }))
+  const validated: ValidatedDomain[] = domains.map((domain) => {
+    const isIp = normalizeDomain(domain.name).isIp
+    return {
+      name: domain.name,
+      wildcard: domain.wildcard === 1,
+      primary: domain.is_primary === 1,
+      challengeMode: isIp ? 'http-01' : domain.challenge_mode,
+      dnsProviderId: domain.dns_provider_id,
+      isIp,
+    }
+  })
   const subject: CerthubSubject = JSON.parse(order.subject_json) as CerthubSubject
-  const { account } = await ensureAccount(
-    env,
-    db,
-    userId,
-    order.ca,
-    order.environment,
-    order.key_algorithm,
-    '',
-  )
-  const bundle = await accountBundle(env, account, order.key_algorithm)
+  const resolved = await resolveOrderAccount(env, db, userId, order)
+  order = resolved.order
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm)
   try {
     if (order.status === 'queued' || order.status === 'creating_order') {
       const generated = await ensureKeyAndCsr(env, order, validated, subject)
@@ -588,15 +612,16 @@ export async function revokeOrder(
   reason: number,
   actor: CerthubActor,
 ): Promise<OrderRow> {
-  const order = await findOrder(db, userId, orderId)
+  let order = await findOrder(db, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
   if (order.status !== 'issued' && order.status !== 'expired') {
     throw new ApiError(409, 'order_state_conflict', 'Only an issued or expired certificate can be revoked')
   }
+  const resolved = await resolveOrderAccount(env, db, userId, order)
+  order = resolved.order
   const pem = await readCerthubText(env, order.cert_object_key)
   if (!pem) throw ApiError.notFound('The certificate content is missing')
-  const { account } = await ensureAccount(env, db, userId, order.ca, order.environment, order.key_algorithm, '')
-  const bundle = await accountBundle(env, account, order.key_algorithm)
+  const bundle = await accountBundle(env, resolved.account, order.key_algorithm)
   await revokeAcmeCertificate(bundle, pem, reason)
   if (order.key_object_key) await deleteCerthubObjects(env, [order.key_object_key])
   const changed = await updateOrder(db, userId, order.id, {
