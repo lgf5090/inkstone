@@ -9,6 +9,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Menu, Tooltip } from '../../../components/overlay'
 import { GuardPanel } from './GuardPanel'
+import { ConnectionHealthCheckAll } from './ConnectionHealthCheckAll'
 import { getDatabaseCapabilities } from './drivers'
 import { databaseCapabilitySummary } from './capability-text'
 import { CONNECTION_ENVIRONMENT_MAX_CHARS, CONNECTION_GROUP_MAX_CHARS, CONNECTION_HEALTH_EVENT, metadataFor, readConnectionMetadata, writeConnectionMetadata, type ConnectionMetadataMap } from './connection-metadata'
@@ -365,6 +366,7 @@ export function StudioSidebar(props: StudioSidebarProps) {
                 disabled={!selection}
               />
             )}
+            <ConnectionHealthCheckAll connections={connections} />
             <Tooltip label={t('development.database.app.new_local')}>
               <IconButton label={t('development.database.app.new_local')} size="sm" onClick={onNewLocal}>
                 <FilePlus2 size={14} />

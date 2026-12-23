@@ -203,6 +203,7 @@ export const EN_US_DEVELOPMENT_DATABASE = {
   "development.database.connection.color_danger": "Danger",
   "development.database.app.new_connection": "New connection",
   "development.database.app.new_local": "New local database",
+  "development.database.app.health_test_all": "Test all connections",
   "development.database.app.search_connections": "Search connections",
   "development.database.app.search_tables": "Search tables",
   "development.database.app.filter_all": "All",
