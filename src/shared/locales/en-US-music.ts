@@ -372,6 +372,8 @@ export const EN_US_MUSIC = {
   'music.floating.expand_track': 'Expand the player: {title}',
   'music.floating.close_panel': 'Close the panel',
   'music.floating.open': 'Open the music app',
+  'music.quicksearch.local': 'Local library',
+  'music.quicksearch.online': 'Online search',
   'music.queue.title': 'Play queue',
   'music.queue.count': 'tracks',
   'music.queue.search': 'Search the queue',

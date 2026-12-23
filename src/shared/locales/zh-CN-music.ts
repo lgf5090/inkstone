@@ -372,6 +372,8 @@ export const ZH_CN_MUSIC = {
   'music.floating.expand_track': '展开播放器：{title}',
   'music.floating.close_panel': '关闭面板',
   'music.floating.open': '打开音乐应用',
+  'music.quicksearch.local': '本地曲库',
+  'music.quicksearch.online': '在线搜索',
   'music.queue.title': '播放队列',
   'music.queue.count': '首',
   'music.queue.search': '搜索播放队列',
