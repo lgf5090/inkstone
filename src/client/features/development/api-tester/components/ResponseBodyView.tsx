@@ -46,6 +46,11 @@ export function ResponseBodyView({
   useEffect(() => {
     setFilter('')
   }, [result])
+  // The filter only applies to the pretty JSON view; leaving it must drop the query and its stale
+  // syntax/no-match message instead of letting them show again the next time Pretty is picked.
+  useEffect(() => {
+    if (mode !== 'pretty' || !shape.isJson) setFilter('')
+  }, [mode, shape.isJson])
 
   const query = useMemo(
     () => (mode === 'pretty' && shape.isJson ? readQuery(shape.json, filter.trim()) : null),

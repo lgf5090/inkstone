@@ -187,6 +187,17 @@ describe('ResponsePanel', () => {
 
     setInput(input, '$.data..')
     expect(container.textContent).toContain(t('development.apitester.json_filter_invalid'))
+
+    click(buttonByText(container, t('development.apitester.raw')))
+    expect(container.textContent).not.toContain(t('development.apitester.json_filter_invalid'))
+    expect(container.querySelector(`input[aria-label="${t('development.apitester.json_filter')}"]`)).toBeNull()
+
+    click(buttonByText(container, t('development.apitester.pretty')))
+    const resetInput = container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('development.apitester.json_filter')}"]`,
+    )
+    expect(resetInput?.value).toBe('')
+    expect(container.textContent).not.toContain(t('development.apitester.json_filter_invalid'))
   })
 
   it('falls back to RAW for JSON when autoPrettify is off', () => {
