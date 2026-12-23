@@ -150,6 +150,15 @@ export const orderMetaSchema = z
   .strict()
   .refine((value) => value.tags !== undefined || value.note !== undefined, { message: 'meta_required' })
 
+export const importOrderSchema = z
+  .object({
+    certPem: z.string().trim().min(1).max(180_000),
+    keyPem: z.string().trim().max(70_000).optional(),
+    tags: orderTagsSchema.optional(),
+    note: orderNoteSchema.optional(),
+  })
+  .strict()
+
 export const orderSourceSchema = z.enum(CERTHUB_ORDER_SOURCES)
 
 export const createOrderSchema = z

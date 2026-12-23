@@ -16,6 +16,7 @@ import {
   configPatchSchema,
   createOrderSchema,
   dnsProviderSchema,
+  importOrderSchema,
   orderMetaSchema,
   providerBindSchema,
   settingsSchema,
@@ -27,6 +28,7 @@ import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { accountRegistrationApiError, ensureAccount, importAccountKey, rotateAccountKey } from '../development/certhub/accounts'
 import { quotaContext, verifyTurnstile } from '../development/certhub/quota'
 import { createOrderForUser } from '../development/certhub/orders'
+import { importCertificateForUser } from '../development/certhub/import'
 import { bindOrderDomainProvider, canRunAction, handleOrderAction } from '../development/certhub/state-machine'
 import { cleanupOrderDnsRecords } from '../development/certhub/state-machine-providers'
 import { runOrderAction } from '../development/certhub/action-result'
@@ -246,6 +248,14 @@ developmentCerthubRoutes.post('/orders', async (c) => {
   )
   if (!result.reused) c.executionCtx.waitUntil(kickOrder(c.env, c.env.DB, userId, result.order.id))
   return c.json({ ok: true, data: { order: result.order, jobId: result.jobId, reused: result.reused } }, result.reused ? 200 : 202)
+})
+
+developmentCerthubRoutes.post('/orders/import', async (c) => {
+  const userId = userIdOf(c)
+  const body = await parseBody(c, importOrderSchema, JSON_BODY_LIMITS.profile)
+  await consumeD1MinuteBudget(c.env.DB, 'certhub:import-order', userId, CERTHUB_LIMITS.createOrderPerMinute, 'The certificate import budget is exhausted')
+  const result = await importCertificateForUser(c.env, c.env.DB, userId, body)
+  return c.json({ ok: true, data: { order: result.order } }, 201)
 })
 
 developmentCerthubRoutes.get('/orders/:id', async (c) => {
