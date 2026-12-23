@@ -235,7 +235,7 @@ developmentCerthubRoutes.post('/orders/:id/actions', async (c) => {
     await appendEvent(c.env.DB, {
       userId, orderId, actor: actionActor(c), kind: 'order.deleted', level: 'warn', messageCode: 'order.deleted',
     })
-    return c.json({ ok: true, data: { deleted: true } })
+    return c.json({ ok: true, data: { deleted: true, orderId: order.id } })
   }
   const result = await handleOrderAction(c.env, c.env.DB, userId, orderId, body.action as CerthubAction, actionActor(c), {
     domainId: body.domainId,
@@ -746,7 +746,7 @@ developmentCerthubRoutes.post('/admin/orders/:id/actions', async (c) => {
     await appendEvent(c.env.DB, {
       userId: owner, orderId: order.id, actor: 'owner', kind: 'order.deleted', level: 'warn', messageCode: 'order.deleted',
     })
-    return c.json({ ok: true, data: { deleted: true } })
+    return c.json({ ok: true, data: { deleted: true, orderId: order.id } })
   }
   if (body.action === 'renew' || body.action === 'cancel') {
     throw ApiError.forbidden('Owner may retry, revoke, purge or delete only')

@@ -16,7 +16,7 @@ import { TagPill } from '../../../components/TagChip'
 import { eventLabel, eventStyle, eventToneText } from './events'
 import { relativeTime } from '../../../lib/time'
 import type { CerthubAction, CerthubDnsProviderView, CerthubDomainView, CerthubEventView, CerthubOrderStatus, CerthubOrderSummary, CerthubOrderView } from '../../../../shared/development/certhub/types'
-import { BASE, ORDER_ACTIVE_STATUSES, ORDER_DNS_BINDABLE_STATUSES, ORDER_FINISHED_STATUSES, PROVIDER_BINDABLE_STATUSES, api, notifyActionResult, providerName, statusKey, toastActionError, toastError } from './certhub-app-support'
+import { BASE, ORDER_ACTIVE_STATUSES, ORDER_DNS_BINDABLE_STATUSES, ORDER_FINISHED_STATUSES, PROVIDER_BINDABLE_STATUSES, api, notifyActionResult, providerName, statusKey, toastActionError, toastError, type CerthubActionResult } from './certhub-app-support'
 import { Panel, StatusBadge, formatDate } from './CerthubShared'
 /**
  * Downloads the issued chain without asking for a password: the list has no private key to protect,
@@ -83,7 +83,7 @@ export function CertificatesPage({ compact }: { compact: boolean }) {
   const runOrderAction = async (orderId: string, action: CerthubAction, extra: Record<string, unknown> = {}) => {
     setActionBusy(orderId)
     try {
-      const result = await api<{ order: CerthubOrderView; retryAfterMs?: number }>(`/orders/${orderId}/actions`, { method: 'POST', body: { action, ...extra } })
+      const result = await api<CerthubActionResult>(`/orders/${orderId}/actions`, { method: 'POST', body: { action, ...extra } })
       notifyActionResult(result)
       load()
     } catch (reason) {
@@ -336,8 +336,12 @@ export function DetailPage({ id, compact }: { id: string; compact: boolean }) {
     if (!order) return
     setBusy(true)
     try {
-      const result = await api<{ order: CerthubOrderView; retryAfterMs?: number }>(`/orders/${id}/actions`, { method: 'POST', body: { action, ...extra } })
+      const result = await api<CerthubActionResult>(`/orders/${id}/actions`, { method: 'POST', body: { action, ...extra } })
       notifyActionResult(result)
+      if ('deleted' in result) {
+        navigateToPath('/development/certhub/certificates')
+        return
+      }
       load()
     } catch (reason) {
       toastActionError(reason)

@@ -96,7 +96,15 @@ export function toastDnsFailure(error: unknown): void {
  * `advance` persists a permanent DNS refusal as `status: failed` and still answers 200 (the action
  * itself ran); a success toast on that row would say the opposite of what the order now holds.
  */
-export function notifyActionResult(result: { order: CerthubOrderView; retryAfterMs?: number }): void {
+export type CerthubActionResult =
+  | { order: CerthubOrderView; retryAfterMs?: number }
+  | { deleted: true; orderId: string }
+
+export function notifyActionResult(result: CerthubActionResult): void {
+  if ('deleted' in result) {
+    useUi.getState().toast({ title: t('development.certhub.cert.action_done'), tone: 'success' })
+    return
+  }
   if (result.order.status === 'failed') {
     useUi.getState().toast({
       title: result.order.failureMessage || t('development.certhub.failure.title'),
