@@ -36,10 +36,12 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     keywords      TEXT NOT NULL DEFAULT '',
     color_mode    TEXT NOT NULL DEFAULT 'unknown',
     license       TEXT NOT NULL DEFAULT '',
+    author        TEXT NOT NULL DEFAULT '',
     source_url    TEXT NOT NULL DEFAULT '',
     sanitized     INTEGER NOT NULL DEFAULT 0,
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL,
+    deleted_at    INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_assets_hash
@@ -54,6 +56,66 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
      ON development_icons_assets(user_id, name_key, id)`,
   `CREATE INDEX IF NOT EXISTS idx_development_icons_assets_format
      ON development_icons_assets(user_id, format, created_at DESC, id DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS development_icons_asset_revisions (
+    user_id    TEXT NOT NULL,
+    asset_id   TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    sha256     TEXT NOT NULL,
+    bytes      INTEGER NOT NULL,
+    r2_key     TEXT NOT NULL,
+    thumb_key  TEXT,
+    width      INTEGER,
+    height     INTEGER,
+    view_box   TEXT,
+    note       TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_development_icons_revisions_asset
+     ON development_icons_asset_revisions(user_id, asset_id, created_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS development_icons_shares (
+    user_id       TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    token_hash    TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    password_hash TEXT,
+    password_salt TEXT,
+    allow_download INTEGER NOT NULL DEFAULT 1,
+    expires_at    INTEGER,
+    views         INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_shares_token
+     ON development_icons_shares(token_hash)`,
+
+  `CREATE TABLE IF NOT EXISTS development_icons_tokens (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash   TEXT NOT NULL,
+    last_used_at INTEGER,
+    created_at   INTEGER NOT NULL,
+    revoked_at   INTEGER,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_tokens_hash
+     ON development_icons_tokens(token_hash)`,
+
+  `CREATE TABLE IF NOT EXISTS development_icons_export_presets (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    format       TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    framework    TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
 
   `CREATE TABLE IF NOT EXISTS development_icons_tags (
     user_id    TEXT NOT NULL,
@@ -188,6 +250,7 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at       INTEGER NOT NULL,
     started_at       INTEGER,
     finished_at      INTEGER,
+    lease_expires_at INTEGER,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_development_icons_jobs_recent
@@ -307,6 +370,83 @@ export const DEVELOPMENT_ICONS_JOB_EXECUTION_STATEMENTS: readonly string[] = [
   `ALTER TABLE development_icons_jobs ADD COLUMN execution TEXT NOT NULL DEFAULT 'browser'`,
 ]
 
+export const DEVELOPMENT_ICONS_JOB_LEASE_STATEMENTS: readonly string[] = [
+  `ALTER TABLE development_icons_jobs ADD COLUMN lease_expires_at INTEGER`,
+]
+
+export const DEVELOPMENT_ICONS_REVISIONS_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_icons_asset_revisions (
+    user_id    TEXT NOT NULL,
+    asset_id   TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    sha256     TEXT NOT NULL,
+    bytes      INTEGER NOT NULL,
+    r2_key     TEXT NOT NULL,
+    thumb_key  TEXT,
+    width      INTEGER,
+    height     INTEGER,
+    view_box   TEXT,
+    note       TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_development_icons_revisions_asset
+     ON development_icons_asset_revisions(user_id, asset_id, created_at DESC)`,
+  `ALTER TABLE development_icons_assets ADD COLUMN deleted_at INTEGER`,
+]
+
+export const DEVELOPMENT_ICONS_SHARES_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_icons_shares (
+    user_id       TEXT NOT NULL,
+    id            TEXT NOT NULL,
+    token_hash    TEXT NOT NULL,
+    collection_id TEXT NOT NULL,
+    password_hash TEXT,
+    password_salt TEXT,
+    allow_download INTEGER NOT NULL DEFAULT 1,
+    expires_at    INTEGER,
+    views         INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_shares_token
+     ON development_icons_shares(token_hash)`,
+]
+
+export const DEVELOPMENT_ICONS_TOKENS_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_icons_tokens (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash   TEXT NOT NULL,
+    last_used_at INTEGER,
+    created_at   INTEGER NOT NULL,
+    revoked_at   INTEGER,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_tokens_hash
+     ON development_icons_tokens(token_hash)`,
+]
+
+export const DEVELOPMENT_ICONS_AUTHOR_STATEMENTS: readonly string[] = [
+  `ALTER TABLE development_icons_assets ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
+]
+
+export const DEVELOPMENT_ICONS_PRESETS_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_icons_export_presets (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    format       TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    framework    TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+]
+
 export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_collections',
   'development_icons_assets',
@@ -320,6 +460,10 @@ export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_jobs',
   'development_icons_job_items',
   'development_icons_job_outputs',
+  'development_icons_asset_revisions',
+  'development_icons_shares',
+  'development_icons_tokens',
+  'development_icons_export_presets',
   'development_icons_settings',
   'development_icons_limits',
 ]
@@ -350,11 +494,18 @@ export const DEVELOPMENT_ICONS_REQUIRED_INDEXES: readonly string[] = [
   'idx_development_icons_jobs_status',
   'idx_development_icons_job_items_status',
   'idx_development_icons_job_outputs_job',
+  'idx_development_icons_revisions_asset',
+  'idx_development_icons_shares_token',
+  'idx_development_icons_tokens_hash',
 ]
 
 export const DEVELOPMENT_ICONS_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   development_icons_collections: ['user_id', 'id', 'name', 'slug', 'description', 'source', 'license', 'homepage', 'sort_order', 'created_at', 'updated_at'],
-  development_icons_assets: ['user_id', 'id', 'collection_id', 'name', 'name_key', 'format', 'mime', 'bytes', 'width', 'height', 'view_box', 'sha256', 'r2_key', 'thumb_key', 'keywords', 'color_mode', 'license', 'source_url', 'sanitized', 'created_at', 'updated_at'],
+  development_icons_assets: ['user_id', 'id', 'collection_id', 'name', 'name_key', 'format', 'mime', 'bytes', 'width', 'height', 'view_box', 'sha256', 'r2_key', 'thumb_key', 'keywords', 'color_mode', 'license', 'author', 'source_url', 'sanitized', 'created_at', 'updated_at', 'deleted_at'],
+  development_icons_asset_revisions: ['user_id', 'asset_id', 'id', 'sha256', 'bytes', 'r2_key', 'thumb_key', 'width', 'height', 'view_box', 'note', 'created_at'],
+  development_icons_shares: ['user_id', 'id', 'token_hash', 'collection_id', 'password_hash', 'password_salt', 'allow_download', 'expires_at', 'views', 'created_at'],
+  development_icons_tokens: ['user_id', 'id', 'name', 'token_prefix', 'token_hash', 'last_used_at', 'created_at', 'revoked_at'],
+  development_icons_export_presets: ['user_id', 'id', 'name', 'format', 'options_json', 'framework', 'created_at', 'updated_at'],
   development_icons_tags: ['user_id', 'id', 'name', 'name_key', 'color', 'parent_id', 'sort_order', 'created_at', 'updated_at'],
   development_icons_tag_links: ['user_id', 'asset_id', 'tag_id', 'created_at'],
   development_icons_user_state: ['user_id', 'asset_id', 'favorited', 'pinned', 'pinned_at', 'use_count', 'last_used_at', 'updated_at'],
@@ -362,7 +513,7 @@ export const DEVELOPMENT_ICONS_REQUIRED_COLUMNS: Readonly<Record<string, readonl
   development_icons_imports: ['user_id', 'id', 'kind', 'status', 'prefix', 'total_items', 'processed_items', 'failed_items', 'skipped_items', 'bytes_total', 'error', 'created_at', 'updated_at', 'finished_at'],
   development_icons_import_items: ['user_id', 'import_id', 'item_key', 'filename', 'status', 'asset_id', 'error', 'created_at', 'updated_at'],
   development_icons_exports: ['user_id', 'id', 'format', 'filename', 'r2_key', 'bytes', 'asset_count', 'status', 'error', 'created_at', 'expires_at'],
-  development_icons_jobs: ['user_id', 'id', 'kind', 'status', 'execution', 'options_json', 'total_items', 'processed_items', 'failed_items', 'output_prefix', 'manifest_key', 'cancel_requested', 'error', 'created_at', 'updated_at', 'started_at', 'finished_at'],
+  development_icons_jobs: ['user_id', 'id', 'kind', 'status', 'execution', 'options_json', 'total_items', 'processed_items', 'failed_items', 'output_prefix', 'manifest_key', 'cancel_requested', 'error', 'created_at', 'updated_at', 'started_at', 'finished_at', 'lease_expires_at'],
   development_icons_job_items: ['user_id', 'job_id', 'asset_id', 'status', 'outputs_json', 'attempts', 'error', 'updated_at'],
   development_icons_job_outputs: ['user_id', 'job_id', 'asset_id', 'name', 'r2_key', 'bytes', 'sha256', 'created_at'],
   development_icons_settings: ['user_id', 'quota_bytes', 'max_svg_bytes', 'max_raster_bytes', 'max_dimension', 'batch_limit', 'zip_limit_bytes', 'zip_limit_entries', 'updated_at'],

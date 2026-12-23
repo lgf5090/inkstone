@@ -1,5 +1,6 @@
 /** Icon app shared constants, byte formatting, and grid skeleton. */
 import type { IconBootstrap } from '@shared/development/icons/types'
+import { DEVELOPMENT_ICONS_SCHEMA_VERSIONS } from '@shared/development/icons/limits'
 import { t } from '../../../lib/i18n'
 import { Skeleton } from '../../../components/feedback'
 import { type BrowseState, type IconDensity } from './lib/browse'
@@ -11,7 +12,7 @@ export const DENSITY_MIN: Record<IconDensity, number> = { small: 80, medium: 96,
 
 export const LIST_ROW = 52
 
-export const TABLE_ROW = 40
+export const TABLE_ROW = 44
 
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : t('development.icons.grid.error')
@@ -31,7 +32,7 @@ export const EMPTY_BOOTSTRAP: IconBootstrap = {
   limits: { hardQuotaBytes: 0, hardMaxSvgBytes: 0, hardMaxRasterBytes: 0, hardMaxDimension: 0, hardBatchLimit: 0, hardZipLimitBytes: 0, hardZipLimitEntries: 0 },
   usage: { usedBytes: 0, quotaBytes: 0, assetsBytes: 0, outputsBytes: 0, exportsBytes: 0, overQuota: false },
   isOwner: false,
-  schemaVersions: [320, 321, 327, 328],
+  schemaVersions: [...DEVELOPMENT_ICONS_SCHEMA_VERSIONS],
 }
 
 export function GridSkeleton({ view, cols, cardHeight }: { view: BrowseState['view']; cols: number; cardHeight: number }) {
@@ -46,4 +47,14 @@ export function GridSkeleton({ view, cols, cardHeight }: { view: BrowseState['vi
       {Array.from({ length: Math.max(12, cols * 3) }).map((_, index) => <Skeleton key={index} className="rounded-[var(--r-md)]" style={{ height: cardHeight }} />)}
     </div>
   )
+}
+
+export function triggerDownload(url: string, filename?: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = url
+  if (filename) anchor.download = filename
+  anchor.rel = 'noopener'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
 }

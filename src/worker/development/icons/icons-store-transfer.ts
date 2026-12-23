@@ -67,11 +67,15 @@ export interface NewAssetRow {
   bytes: number
   width: number | null
   height: number | null
+  viewBox?: string | null
   sha256: string
   r2Key: string
   thumbKey: string | null
   colorMode: string
   sanitized: number
+  license?: string
+  author?: string
+  sourceUrl?: string
   createdAt: number
 }
 
@@ -79,12 +83,12 @@ export interface NewAssetRow {
 export async function insertAsset(db: D1Database, userId: string, asset: NewAssetRow): Promise<void> {
   await db.prepare(
     `INSERT INTO development_icons_assets
-       (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, source_url, sanitized, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12, ?13, '', ?14, '', '', ?15, ?16, ?16)`,
+       (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, author, source_url, sanitized, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, '', ?15, ?16, ?17, ?18, ?19, ?20, ?20)`,
   ).bind(
     userId, asset.id, asset.collectionId, asset.name, asset.name.toLowerCase(), asset.format, asset.mime,
-    asset.bytes, asset.width, asset.height, asset.sha256, asset.r2Key, asset.thumbKey, asset.colorMode,
-    asset.sanitized, asset.createdAt,
+    asset.bytes, asset.width, asset.height, asset.viewBox ?? null, asset.sha256, asset.r2Key, asset.thumbKey, asset.colorMode,
+    asset.license ?? '', asset.author ?? '', asset.sourceUrl ?? '', asset.sanitized, asset.createdAt,
   ).run()
 }
 
@@ -104,6 +108,7 @@ export async function findExportDownload(db: D1Database, userId: string, id: str
 }
 
 export interface ThumbBackfillRow {
+  userId: string
   id: string
   format: string
   mime: string
@@ -112,11 +117,11 @@ export interface ThumbBackfillRow {
 }
 
 /** Assets still missing a thumbnail, newest first, for the owner's background backfill. */
-export async function listAssetsMissingThumb(db: D1Database, userId: string, limit: number): Promise<ThumbBackfillRow[]> {
+export async function listAssetsMissingThumb(db: D1Database, limit: number): Promise<ThumbBackfillRow[]> {
   const rows = await db.prepare(
-    `SELECT id, format, mime, sha256, r2_key FROM development_icons_assets
-      WHERE user_id=?1 AND (thumb_key IS NULL OR thumb_key='') ORDER BY created_at DESC LIMIT ?2`,
-  ).bind(userId, limit).all<ThumbBackfillRow>()
+    `SELECT user_id, id, format, mime, sha256, r2_key FROM development_icons_assets
+      WHERE thumb_key IS NULL OR thumb_key='' ORDER BY created_at DESC LIMIT ?1`,
+  ).bind(limit).all<ThumbBackfillRow>()
   return rows.results ?? []
 }
 

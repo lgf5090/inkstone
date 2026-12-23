@@ -25,24 +25,21 @@ export function iconObjectUrl(format: IconFormat, shard: string, sha256: string)
   return `/api/development/icons/objects/${format}/u${shard}/${sha256.slice(0, 2)}/${sha256.slice(2, 4)}/${sha256}.${FORMAT_EXTENSIONS[format]}`
 }
 
-export function iconThumbUrl(shard: string, sha256: string, width = 96): string {
-  return `/api/development/icons/objects/webp/u${shard}/${sha256.slice(0, 2)}/${sha256.slice(2, 4)}/${sha256}-w${width}.webp`
-}
-
 /** Turn an internal object key into the public, immutable URL that serves it. */
 export function iconPublicUrl(key: string): string {
-  const prefix = 'development/icons/'
-  return key.startsWith(prefix)
-    ? `/api/development/icons/objects/${key.slice(prefix.length)}`
-    : `/api/development/icons/artifacts/${key.split('/').map(encodeURIComponent).join('/')}`
+  const spritePrefix = 'development/icons/sprite/'
+  if (key.startsWith(spritePrefix)) {
+    return `/api/development/icons/sprite/${key.slice(spritePrefix.length).split('/').map(encodeURIComponent).join('/')}`
+  }
+  const objectPrefix = 'development/icons/'
+  if (key.startsWith(objectPrefix)) {
+    return `/api/development/icons/objects/${key.slice(objectPrefix.length).split('/').map(encodeURIComponent).join('/')}`
+  }
+  return `/api/development/icons/objects/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
 export function spriteObjectUrl(shard: string, setHash: string, file: string): string {
   return `/api/development/icons/sprite/u${shard}/${setHash}/${encodeURIComponent(file)}`
-}
-
-export function stageObjectKey(format: IconFormat, shard: string, sha256: string): string {
-  return iconObjectKey(format, shard, sha256)
 }
 
 export async function putIconObject(env: Env, key: string, bytes: Uint8Array, contentType: string, cacheControl = 'public, max-age=31536000, immutable'): Promise<void> {
@@ -65,11 +62,12 @@ export async function deleteIconObject(env: Env, key: string): Promise<void> {
 export function objectHeaders(contentType: string, etag: string): Headers {
   const headers = new Headers()
   headers.set('Content-Type', contentType)
-  headers.set('Cache-Control', 'public, max-age=31536000, immutable')
+  headers.set('Cache-Control', 'private, max-age=31536000, immutable')
   headers.set('ETag', `"${etag}"`)
   headers.set('X-Content-Type-Options', 'nosniff')
-  if (contentType === 'image/svg+xml') {
-    headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-  }
+  headers.set('Referrer-Policy', 'no-referrer')
+  headers.set('Cross-Origin-Resource-Policy', 'same-origin')
+  headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+  if (!contentType.startsWith('image/')) headers.set('Content-Disposition', 'attachment')
   return headers
 }

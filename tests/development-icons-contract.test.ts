@@ -44,7 +44,7 @@ describe('development icons contract', () => {
   it('keeps the agreed schema versions and presets', () => {
     expect(DEVELOPMENT_ICONS_CORE_SCHEMA_VERSION).toBe(320)
     expect(DEVELOPMENT_ICONS_SETTINGS_SCHEMA_VERSION).toBe(321)
-    expect(DEVELOPMENT_ICONS_SCHEMA_VERSIONS).toEqual([320, 321, 327, 328])
+    expect(DEVELOPMENT_ICONS_SCHEMA_VERSIONS).toEqual([320, 321, 327, 328, 610, 611, 612, 613, 614, 615])
     expect(ICON_PNG_PRESETS).toEqual([24, 48, 96, 192, 512])
     expect(ICON_ICO_PRESETS).toEqual([16, 32, 48, 256])
     expect(ICON_PAGE_SIZE_DEFAULT).toBe(60)
@@ -118,7 +118,9 @@ describe('development icons contract', () => {
     expect(buildCodegen('react', context)).toContain('export function IconArrowRight')
     expect(buildCodegen('vue', context)).toContain('<template>')
     expect(buildCodegen('svelte', context)).toContain('export let size')
-    expect(buildCodegen('component', context)).toBe('IconArrowRight')
+    expect(buildCodegen('component', context)).toContain('IconArrowRight')
+    expect(buildCodegen('component', context)).toContain('arrow-right')
+    expect(buildCodegen('component', context)).toContain('<IconArrowRight')
   })
 
   it('describes job defaults and progress', () => {

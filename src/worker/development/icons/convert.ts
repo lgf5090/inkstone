@@ -12,12 +12,13 @@ import {
   recordJobOutput,
   setJobItemOutcome,
   syncJobProgress,
+  touchJobLease,
   usageFor,
 } from './store'
 import { encodeIco, icoSizesToken } from './ico'
 import { rasterRasterToPng, rasterizeSvg } from './raster'
-import { buildPngSprite, buildSvgSymbolSprite } from './sprite'
-import { getIconObject, putIconObject, spriteObjectUrl, userShard } from './r2'
+import { buildPngSprite, buildSvgSymbolSprite, prepareSpriteAssets } from './sprite'
+import { deleteIconObject, getIconObject, putIconObject, spriteObjectUrl, userShard } from './r2'
 import { sanitizeSvgText } from './svg-sanitize'
 
 export interface ConvertedFile {
@@ -71,7 +72,10 @@ async function pngAt(env: Env, asset: JobAssetRow, size: number): Promise<{ png:
     return { png: rendered.png, width: rendered.width }
   }
   const bytes = await objectBytes(env, asset.r2Key)
-  const result = await rasterRasterToPng(env, bytes, asset.mime, size, asset.width ?? size)
+  const result = await rasterRasterToPng(env, bytes, asset.mime, size, {
+    width: asset.width ?? size,
+    height: asset.height ?? asset.width ?? size,
+  })
   if (!result) throw new Error('Raster resizing is not configured')
   return { png: result.png, width: result.width }
 }
@@ -100,7 +104,10 @@ async function convertIco(env: Env, shard: string, asset: JobAssetRow, options: 
   const entries = []
   for (const size of options.sizes.toSorted((left, right) => left - right)) {
     const rendered = await pngAt(env, asset, size)
-    entries.push({ size, png: rendered.png })
+    if (!options.sizes.includes(rendered.width as typeof options.sizes[number])) {
+      throw new Error('The source image is too small for this ICO size')
+    }
+    entries.push({ size: rendered.width as typeof options.sizes[number], png: rendered.png })
   }
   const ico = encodeIco(entries)
   const token = icoSizesToken(options.sizes)
@@ -161,7 +168,7 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
   let outputs: Record<string, string>
 
   if (job.options.kind === 'sprite_svg') {
-    const sprite = buildSvgSymbolSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId)
+    const sprite = buildSvgSymbolSprite(prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), job.options.prefix, job.options.sort), spriteId)
     const base = `development/icons/sprite/u${shard}/${setHash}`
     const svgBytes = new TextEncoder().encode(sprite.svg)
     const jsonBytes = new TextEncoder().encode(JSON.stringify(sprite.json, null, 2))
@@ -174,7 +181,9 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
   } else {
     const options = job.options as Extract<IconJobOptions, { kind: 'sprite_png' }>
     const base = `development/icons/sprite/u${shard}/${setHash}`
-    const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss)
+    const spriteAssets = prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort)
+    const template = options.template ?? 'css'
+    const rendered = await buildPngSprite(spriteAssets, spriteId, options.padding, 1, options.scss || template === 'scss', options.scales.includes(2), template)
     const pngBytes = rendered.png
     const jsonBytes = new TextEncoder().encode(JSON.stringify(rendered.json, null, 2))
     const cssBytes = new TextEncoder().encode(rendered.css)
@@ -187,7 +196,7 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
       css: spriteObjectUrl(shard, setHash, 'sprite.css'),
     }
     if (options.scales.includes(2)) {
-      const high = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 2, false)
+      const high = await buildPngSprite(spriteAssets, spriteId, options.padding, 2, false)
       addFile(files, budget, { name: 'sprite2x', key: `${base}/sprite@2x.png`, bytes: high.png, contentType: 'image/png', public: true })
       outputs.png2x = spriteObjectUrl(shard, setHash, 'sprite@2x.png')
     }
@@ -195,30 +204,55 @@ async function processSprite(env: Env, userId: string, job: IconJob, assets: rea
       addFile(files, budget, { name: 'scss', key: `${base}/sprite.scss`, bytes: new TextEncoder().encode(rendered.scss), contentType: 'text/x-scss', public: true })
       outputs.scss = spriteObjectUrl(shard, setHash, 'sprite.scss')
     }
+    if (rendered.templateFile) {
+      const file = rendered.templateFile
+      addFile(files, budget, { name: 'template', key: `${base}/${file.name}`, bytes: new TextEncoder().encode(file.content), contentType: file.contentType, public: true })
+      outputs.template = spriteObjectUrl(shard, setHash, file.name)
+    }
   }
 
-  await writeFiles(env, files)
-  for (const file of files) {
-    const digest = await sha256Hex(file.bytes)
-    await recordJobOutput(env.DB, userId, job.id, job.id, file.name, file.key, file.bytes.byteLength, digest)
+  try {
+    await writeFiles(env, files)
+    for (const file of files) {
+      const digest = await sha256Hex(file.bytes)
+      await recordJobOutput(env.DB, userId, job.id, job.id, file.name, file.key, file.bytes.byteLength, digest)
+    }
+    for (const asset of assets) await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'done', outputs)
+  } catch (error) {
+    await discardFiles(env, files)
+    throw error
   }
-  for (const asset of assets) await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'done', outputs)
+}
+
+async function discardFiles(env: Env, files: readonly ConvertedFile[]): Promise<void> {
+  for (const file of files) {
+    try {
+      await deleteIconObject(env, file.key)
+    } catch (error) {
+      console.warn('[inkstone] icon output cleanup failed:', error)
+    }
+  }
 }
 
 async function processItems(env: Env, userId: string, job: IconJob, assets: readonly JobAssetRow[], budget: Budget): Promise<void> {
   const shard = await userShard(userId)
   for (const asset of assets) {
+    await touchJobLease(env.DB, userId, job.id)
+    let files: ConvertedFile[] = []
     try {
       if (job.options.kind === 'png') {
         const result = await convertPng(env, shard, asset, job.options, budget)
-        await writeFiles(env, result.files)
-        await recordFiles(env, userId, job.id, asset.id, result.files, result.outputs)
+        files = result.files
+        await writeFiles(env, files)
+        await recordFiles(env, userId, job.id, asset.id, files, result.outputs)
       } else if (job.options.kind === 'ico') {
         const result = await convertIco(env, shard, asset, job.options, budget)
-        await writeFiles(env, result.files)
-        await recordFiles(env, userId, job.id, asset.id, result.files, result.outputs)
+        files = result.files
+        await writeFiles(env, files)
+        await recordFiles(env, userId, job.id, asset.id, files, result.outputs)
       }
     } catch (error) {
+      if (files.length) await discardFiles(env, files)
       const reason = error instanceof Error ? error.message : 'Conversion failed'
       await setJobItemOutcome(env.DB, userId, job.id, asset.id, 'failed', {}, reason)
     }
@@ -246,6 +280,7 @@ export async function processJob(env: Env, userId: string, jobId: string): Promi
     return { status: job.status, pending: 0 }
   }
   await markJobRunning(env.DB, userId, jobId)
+  await touchJobLease(env.DB, userId, jobId)
   const usage = await usageFor(env.DB, userId)
   const budget = new Budget(usage.quotaBytes, usage.usedBytes)
   const pending = await getJobAssets(env.DB, userId, jobId, true)
@@ -284,11 +319,17 @@ export async function finalizeBrowserJob(env: Env, userId: string, jobId: string
   const counts = await syncJobProgress(env.DB, userId, jobId)
   if (counts.pending > 0) {
     await markJobRunning(env.DB, userId, jobId)
+    await touchJobLease(env.DB, userId, jobId)
     return 'running'
   }
   const assets = await getJobAssets(env.DB, userId, jobId, false)
   const key = await writeManifest(env, userId, job, assets)
   return (await finishJobIfComplete(env.DB, userId, jobId, key)) ?? 'running'
+}
+
+export async function renderAssetPng(env: Env, asset: JobAssetRow, size: number): Promise<Uint8Array> {
+  const rendered = await pngAt(env, asset, size)
+  return rendered.png
 }
 
 export interface ExportArtifacts {
@@ -316,19 +357,25 @@ export async function buildExportArtifacts(
     const spriteId = `sprite-${setHash.slice(0, 12)}`
     const base = `development/icons/sprite/u${shard}/${setHash}`
     if (options.kind === 'sprite_svg') {
-      const sprite = buildSvgSymbolSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId)
+      const sprite = buildSvgSymbolSprite(prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort), spriteId)
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.svg`, bytes: new TextEncoder().encode(sprite.svg), contentType: 'image/svg+xml', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(sprite.json, null, 2)), contentType: 'application/json', public: true })
     } else {
-      const rendered = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 1, options.scss)
+      const spriteAssets = prepareSpriteAssets(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), options.prefix, options.sort)
+      const template = options.template ?? 'css'
+      const rendered = await buildPngSprite(spriteAssets, spriteId, options.padding, 1, options.scss || template === 'scss', options.scales.includes(2), template)
       addFile(files, budget, { name: 'sprite', key: `${base}/sprite.png`, bytes: rendered.png, contentType: 'image/png', public: true })
       addFile(files, budget, { name: 'index', key: `${base}/sprite.json`, bytes: new TextEncoder().encode(JSON.stringify(rendered.json, null, 2)), contentType: 'application/json', public: true })
       addFile(files, budget, { name: 'css', key: `${base}/sprite.css`, bytes: new TextEncoder().encode(rendered.css), contentType: 'text/css', public: true })
       if (options.scales.includes(2)) {
-        const high = await buildPngSprite(sources.map(({ asset, svg }) => ({ name: asset.name, svg })), spriteId, options.padding, 2, false)
+        const high = await buildPngSprite(spriteAssets, spriteId, options.padding, 2, false)
         addFile(files, budget, { name: 'sprite2x', key: `${base}/sprite@2x.png`, bytes: high.png, contentType: 'image/png', public: true })
       }
       if (rendered.scss) addFile(files, budget, { name: 'scss', key: `${base}/sprite.scss`, bytes: new TextEncoder().encode(rendered.scss), contentType: 'text/x-scss', public: true })
+      if (rendered.templateFile) {
+        const file = rendered.templateFile
+        addFile(files, budget, { name: 'template', key: `${base}/${file.name}`, bytes: new TextEncoder().encode(file.content), contentType: file.contentType, public: true })
+      }
     }
     for (const file of files) shared[file.name] = file.key
     return { files, perAsset, shared }

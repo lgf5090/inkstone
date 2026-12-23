@@ -1,6 +1,7 @@
 import { initWasm, Resvg } from '@resvg/resvg-wasm'
 import wasm from '@resvg/resvg-wasm/index_bg.wasm'
 import type { Env } from '../../env'
+import { readImageSize } from '../../lib/image'
 
 /**
  * Rasterization for conversion jobs.
@@ -13,7 +14,12 @@ import type { Env } from '../../env'
 let ready: Promise<void> | null = null
 
 async function ensureWasm(): Promise<void> {
-  if (!ready) ready = initWasm(wasm)
+  if (!ready) {
+    ready = initWasm(wasm).catch((error) => {
+      ready = null
+      throw error
+    })
+  }
   await ready
 }
 
@@ -51,7 +57,7 @@ interface ImagesBindingLike {
   }
 }
 
-async function throughImages(env: Env, body: BodyInit, width: number, format: 'image/png' | 'image/webp'): Promise<Uint8Array | null> {
+async function throughImages(env: Env, body: BodyInit, width: number, format: 'image/png' | 'image/webp' | 'image/avif'): Promise<Uint8Array | null> {
   if (!env.IMAGES) return null
   try {
     const images = env.IMAGES as unknown as ImagesBindingLike
@@ -65,30 +71,41 @@ async function throughImages(env: Env, body: BodyInit, width: number, format: 'i
   }
 }
 
-/**
- * Produce a PNG at `width` from an uploaded raster.
- *
- * `sourceWidth` lets the caller apply the "never upscale" rule without decoding the raster twice.
- */
+export interface RasterSourceSize {
+  width: number
+  height: number
+}
+
+/** Produce a PNG scaled down to at most `width` while preserving the source aspect ratio. */
 export async function rasterRasterToPng(
   env: Env,
   bytes: Uint8Array,
   mime: string,
   width: number,
-  sourceWidth: number,
+  sourceSize: RasterSourceSize,
 ): Promise<RasterResult | null> {
-  const target = Math.max(1, Math.min(width, sourceWidth))
-  if (mime === 'image/png' && target === sourceWidth) {
-    return { png: bytes, width: sourceWidth, height: sourceWidth }
+  const sourceWidth = Math.max(1, Math.round(sourceSize.width))
+  const sourceHeight = Math.max(1, Math.round(sourceSize.height))
+  const targetWidth = Math.max(1, Math.min(Math.round(width), sourceWidth))
+  if (mime === 'image/png' && targetWidth === sourceWidth) {
+    return { png: bytes, width: sourceWidth, height: sourceHeight }
   }
-  const output = await throughImages(env, bytes, target, 'image/png')
+  const output = await throughImages(env, bytes, targetWidth, 'image/png')
   if (!output) return null
-  return { png: output, width: target, height: target }
+  const actual = readImageSize(output, 'image/png') ?? {
+    width: targetWidth,
+    height: Math.max(1, Math.round((targetWidth * sourceHeight) / sourceWidth)),
+  }
+  return { png: output, width: actual.width, height: actual.height }
+}
+
+export async function encodeRaster(env: Env, png: Uint8Array, width: number, format: 'image/webp' | 'image/avif'): Promise<Uint8Array | null> {
+  return throughImages(env, png, width, format)
 }
 
 export async function webpThumbnail(env: Env, bytes: Uint8Array, mime: string, width: number): Promise<Uint8Array | null> {
   if (mime === 'image/svg+xml') {
-    const raster = await rasterizeSvg(new TextDecoder().decode(bytes), Math.max(width, 192))
+    const raster = await rasterizeSvg(new TextDecoder().decode(bytes), width)
     return throughImages(env, raster.png, width, 'image/webp')
   }
   return throughImages(env, bytes, width, 'image/webp')

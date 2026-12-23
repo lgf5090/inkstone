@@ -18,6 +18,13 @@ const MAP_TAIL = '\n])\n'
 const ALLOWLIST_CJK = /[\p{Script=Han}\u3000-\u303f\uff00-\uffef]/u
 
 const allowed = new Map([
+  ["src/worker/development/icons/svg-sanitize.ts", [
+    "/** Reads the root geometry from an already-sanitized, canonical SVG string. */",
+  ]],
+  ["src/shared/development/icons/svg-policy.ts", [
+    "/**\n * Shared allowlist for SVG markup that Inkstone is willing to store, preview and re-emit.\n *\n * The server sanitizer and the client preview tree use the same maps so a tag or attribute cannot be\n * accepted on one side and dropped on the other. Keys are lowercase for case-insensitive matching;\n * values are the canonical SVG spellings the serializer writes back.\n */",
+    "/** Values that must never survive in an attribute or text node. */",
+  ]],
   ["scripts/check-a11y.mjs", [
     "/**\n * Static accessibility rules for the things a green suite cannot see.\n *\n * Round 2 found a status icon carrying `aria-label` on a bare `<svg>` — a name on an element the\n * accessibility tree may never surface — and a progress bar whose value was announced only once the scan\n * had already been cancelled. Neither is visible to `tsc`, and both survived every gate at the time.\n *\n * The icon rule is scoped to components imported from `lucide-react` on purpose: `<Input aria-label>` and\n * friends name themselves correctly without a role, and a rule that swept them up would have been\n * silenced on its first run.\n */",
     "/**\n * Findings outside the navigation app, registered so the rules can land without adjudicating nine other\n * features in the change that introduced them. Each is `file:line`, so editing the surrounding code\n * retires the entry and the site has to be looked at again.\n */",
@@ -8351,6 +8358,7 @@ const allowed = new Map([
     "// A failed refresh keeps the last known numbers instead of zeroing the rail.",
     "/**\n   * Copy, download and detail are what \"recently used\" means. The route existed but no caller used it,\n   * so the rail's recent count could never leave zero; recording here also refreshes that count at once.\n   */",
     "// A usage counter is advisory: a failed write must not interrupt copying or opening.",
+    "// The job strip retries on the next poll; a failed lookup must not block the grid.",
   ]],
   ["src/client/features/development/icons/components/DetailDrawer.tsx", [
     "/**\n * The drawer is a workbench: the glyph is the subject, size/stroke/colour repaint it live, and the\n * code and download controls sit under it. Copy and download stay pinned to the bottom so a long\n * metadata list never pushes the primary verbs out of reach.\n */",
@@ -8386,7 +8394,9 @@ const allowed = new Map([
     "// A failed import from an earlier visit must not be invisible just because nobody is driving it:",
     "// the banner carries the failure count and the Retry entry that runs the fill-missing pass.",
     "// A failed look-up leaves the page usable; the banner appears on the next visit.",
-    "/**\n     * The first-run seed, driven from the browser through the resumable bulk import.\n     *\n     * It used to run in `waitUntil` with a per-icon importer capped at 140 icons; the platform killed it\n     * partway and the remaining rows were treated as complete, which is how a library ended up with 85\n     * icons forever. Now every seed is a small import job with a cursor: it is announced in the banner,\n     * it survives a reload, and the collection's own numbers always match D1.\n     */",
+    "/**\n   * The first-run seed, driven from the browser through the resumable bulk import.\n   *\n   * It used to run in `waitUntil` with a per-icon importer capped at 140 icons; the platform killed it\n   * partway and the remaining rows were treated as complete, which is how a library ended up with 85\n   * icons forever. Now every seed is a small import job with a cursor: it is announced in the banner,\n   * it survives a reload, and the collection's own numbers always match D1.\n   */",
+    "// A transient heartbeat failure is retried on the next tick; the job lease still has headroom.",
+    "// A deleted asset makes the job unrecoverable here; its item will expire with the lease.",
   ]],
   ["src/client/features/development/icons/icons-app-support.tsx", [
     "/** Icon app shared constants, byte formatting, and grid skeleton. */",
@@ -8399,7 +8409,8 @@ const allowed = new Map([
     "/**\n * Browser-side conversion.\n *\n * This is the fallback when no Queues binding is deployed: the client rasterizes with Canvas,\n * packs ICO/sprite containers itself, and uploads the real bytes to the job. The server re-checks\n * every file before it records an output, so the job cannot reach `done` on a status change alone.\n */",
   ]],
   ["src/client/features/development/icons/lib/preview.ts", [
-    "/**\n * Stroke libraries paint through the wrapper, fill libraries through their own paths, and brand sets\n * keep their own colours. The body is already sanitized on the way in, so the only rewrite here is\n * the colour a reader is previewing.\n */",
+    "/** Elements whose subtree is dropped outright instead of being copied without the wrapper. */",
+    "/**\n * Parses untrusted SVG text through the browser's XML parser and returns only allowlisted nodes,\n * so previews never depend on regex rewriting or the dangerous HTML sink.\n */",
   ]],
   ["src/client/features/development/xget/XgetApp.tsx", [
     "// The address is the source of truth, so a refresh, a shared link and the back button all land",
@@ -35462,8 +35473,8 @@ const allowed = new Map([
     "/** Records whether a job is meant to run in a queue consumer or in the browser. */",
     "/** The base cell of a PNG sheet; the padding is added on each side. */",
     "/** A per-user ceiling on conversion jobs created in one minute. */",
-    "/** How long a failed first-run seed is allowed to wait before another visit may retry it. */",
     "/** Material Symbols ships one 8.5 MB `icons.json`; the ceiling has to clear the largest built-in set. */",
+    "/** Adds the job lease so a stopped worker or closed tab can be reclaimed. */",
   ]],
   ["src/shared/development/icons/schemas.ts", [
     "/** `seed` tops a collection up to its announced seed target; it never claims to be a full import. */",
@@ -45373,7 +45384,7 @@ const allowed = new Map([
   ]],
   ["src/worker/development/icons/raster.ts", [
     "/**\n * Rasterization for conversion jobs.\n *\n * `resvg` is compiled at deploy time and initialized once per isolate. Raster sources already carry\n * pixels, so they go through the Images binding instead; when that binding is absent the original\n * bytes are only usable at their own size, which is the same \"do not upscale\" rule the UI states.\n */",
-    "/**\n * Produce a PNG at `width` from an uploaded raster.\n *\n * `sourceWidth` lets the caller apply the \"never upscale\" rule without decoding the raster twice.\n */",
+    "/** Produce a PNG scaled down to at most `width` while preserving the source aspect ratio. */",
   ]],
   ["src/worker/development/icons/sprite.ts", [
     "/** The children of an outer `<svg>` element, with declarations, comments and the wrapper removed. */",
@@ -48403,10 +48414,6 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/development-github-support.ts", [
     "/** GitHub route budgets, validation schemas, and request parsing helpers. */",
-  ]],
-  ["src/worker/routes/development-icons.ts", [
-    "/** A brake on a client that spams the conversion endpoint; it is per isolate, like the other budgets. */",
-    "/**\n * The browser fallback's upload door.\n *\n * The client rasterizes with Canvas, then posts the produced files here. The bytes are re-checked\n * (PNG signature, ICO directory) and stored under content-addressed keys, so a job only reaches\n * `done` when a real artifact exists — never merely because a status column changed.\n */",
   ]],
   ["src/worker/routes/development-xget.ts", [
     "// The probe runs through the same engine an external client hits, so a green result covers DNS,",

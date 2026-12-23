@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { encodePngRgba } from '../src/worker/development/icons/png'
 import { encodeIco, icoSizesToken, inspectIco } from '../src/worker/development/icons/ico'
 import { buildSvgSymbolSprite, iconSlug, svgInner, svgViewBox, uniqueSlugs } from '../src/worker/development/icons/sprite'
-import { sanitizeSvgText } from '../src/worker/development/icons/svg-sanitize'
+import { scopeSvgIds, spriteSheetCss, spriteSheetScss } from '../src/shared/development/icons/sprite-utils'
+import { readSvgGeometry, sanitizeSvgText } from '../src/worker/development/icons/svg-sanitize'
 import { readImageSize } from '../src/worker/lib/image'
 
 describe('icon PNG encoder', () => {
@@ -72,6 +73,23 @@ describe('sprite helpers', () => {
     expect(sprite.svg).toContain('<symbol id="arrow-2"')
     expect(sprite.json.icons.map((icon) => icon.id)).toEqual(['arrow', 'arrow-2'])
   })
+
+  it('namespaces internal ids and references per symbol', () => {
+    const scoped = scopeSvgIds('<defs><clipPath id="a"><path d="M0 0"/></clipPath></defs><g clip-path="url(#a)"><use href="#a"/></g>', 'icon-a')
+    expect(scoped).toContain('id="icon-a-a"')
+    expect(scoped).toContain('url(#icon-a-a)')
+    expect(scoped).toContain('href="#icon-a-a"')
+  })
+
+  it('emits @2x CSS and SCSS rules only when the high-density sheet exists', () => {
+    const icons = [{ id: 'arrow', x: 8, y: 12 }]
+    const base = { icons, cell: 32, width: 64, height: 64 }
+    expect(spriteSheetCss({ ...base, hasHigh: false })).not.toContain('@2x')
+    expect(spriteSheetCss({ ...base, hasHigh: true })).toContain("url('sprite@2x.png')")
+    expect(spriteSheetCss({ ...base, hasHigh: true })).toContain('background-position:-16px -24px')
+    expect(spriteSheetScss({ ...base, hasHigh: true })).toContain('background-position:-16px -24px')
+    expect(spriteSheetScss({ ...base, hasHigh: false })).not.toContain('@2x')
+  })
 })
 
 describe('SVG attack vectors', () => {
@@ -89,6 +107,16 @@ describe('SVG attack vectors', () => {
     ['external use', '<svg><use fill="url(https://evil.example/x.svg#a)"/></svg>'],
     ['entity', '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg/>'],
     ['unbalanced', '<svg><g></svg>'],
+    ['slash handler', '<svg xmlns="http://www.w3.org/2000/svg"><path/onmouseover="alert(1)" d="M0 0"/></svg>'],
+    ['slash focus handler', '<svg xmlns="http://www.w3.org/2000/svg"><rect/onfocus=alert(1) tabindex=0 /></svg>'],
+    ['slash load handler', '<svg xmlns="http://www.w3.org/2000/svg"><g/onload="alert(1)" /><path d="M0 0"/></svg>'],
+    ['unquoted handler', '<svg><use/onload="alert(1)" href="#x" /></svg>'],
+    ['unknown href target', '<svg><use href="#missing"/></svg>'],
+    ['class attribute', '<svg><path class="app-shell" d="M0 0"/></svg>'],
+    ['entity encoded javascript', '<svg><path fill="&#106;avascript:alert(1)" d="M0 0"/></svg>'],
+    ['foreign url in values', '<svg><filter><feColorMatrix values="url(https://evil.example/a)"/></filter></svg>'],
+    ['wrong namespace', '<svg xmlns="http://www.w3.org/1999/xhtml"/>'],
+    ['processing instruction', '<?xml-stylesheet href="https://evil.example/x.css"?><svg/>'],
   ]
 
   for (const [name, payload] of attacks) {
@@ -96,6 +124,19 @@ describe('SVG attack vectors', () => {
       expect(() => sanitizeSvgText(payload, 4096)).toThrow()
     })
   }
+
+  it('canonicalizes accepted markup and keeps internal references', () => {
+    const input = `<?xml version="1.0" encoding="UTF-8"?>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox='0 0 24 24'><defs><linearGradient id='g'><stop offset="0"/></linearGradient></defs><path d='M0 0h24' fill='url(#g)'/></svg>`
+    const sanitized = sanitizeSvgText(input, 4096)
+    expect(sanitized).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><path d="M0 0h24" fill="url(#g)"/></svg>')
+    expect(readSvgGeometry(sanitized)).toEqual({ width: 24, height: 24, viewBox: '0 0 24 24' })
+  })
+
+  it('drops comments and restores a missing namespace', () => {
+    const sanitized = sanitizeSvgText('<svg><!-- note --><path d="M0 0"/></svg>', 4096)
+    expect(sanitized).toBe('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
+  })
 
   it('rejects an oversized SVG before parsing', () => {
     expect(() => sanitizeSvgText(`<svg>${'x'.repeat(2048)}</svg>`, 128)).toThrow()

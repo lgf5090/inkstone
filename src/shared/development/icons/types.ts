@@ -7,6 +7,7 @@ export type IconColorMode = 'mono' | 'multi' | 'unknown'
 export type IconSmartView = 'all' | 'favorites' | 'pinned' | 'recent' | 'uncategorized'
 
 export type IconSort = 'created' | 'updated' | 'name' | 'used'
+export type IconSortDirection = 'asc' | 'desc'
 
 export type IconUsageAction = 'copy' | 'download' | 'view'
 
@@ -28,9 +29,9 @@ export type IconImportStatus = 'pending' | 'running' | 'done' | 'failed' | 'canc
 
 export type IconImportItemStatus = 'pending' | 'done' | 'failed' | 'skipped'
 
-export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png'
+export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses' | 'css_mask' | 'data_urls' | 'android_vector' | 'xcode_image_set' | 'pdf' | 'webp' | 'avif' | 'icns'
 
-export type IconBatchAction = 'delete' | 'move' | 'tag' | 'favorite' | 'unfavorite' | 'pin' | 'unpin'
+export type IconBatchAction = 'delete' | 'move' | 'tag' | 'meta' | 'favorite' | 'unfavorite' | 'pin' | 'unpin' | 'optimize' | 'transform'
 
 export type IconCodegenTab =
   | 'svg'
@@ -93,6 +94,7 @@ export interface IconAssetDetail extends IconAssetSummary {
   viewBox: string | null
   keywords: string
   license: string
+  author: string
   sourceUrl: string
   sanitized: boolean
   createdAt: number
@@ -188,6 +190,8 @@ export interface IconIcoJobOptions {
 export interface IconSpriteSvgJobOptions {
   kind: 'sprite_svg'
   padding: number
+  prefix?: string
+  sort?: 'original' | 'name'
 }
 
 export interface IconSpritePngJobOptions {
@@ -195,6 +199,9 @@ export interface IconSpritePngJobOptions {
   padding: number
   scales: IconSpriteScale[]
   scss: boolean
+  prefix?: string
+  sort?: 'original' | 'name'
+  template?: 'css' | 'scss' | 'less' | 'styled' | 'react'
 }
 
 export type IconJobOptions =
@@ -282,7 +289,30 @@ export interface IconExport {
   downloadUrl: string
 }
 
+export interface IconExportPreset {
+  id: string
+  name: string
+  format: IconExportFormat
+  options: IconJobOptions | null
+  framework: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface IconOptimizeResult {
+  before: number
+  after: number
+  saved: number
+  changed: boolean
+  asset: IconAssetDetail
+}
+
 export interface IconUploadResult {
   asset: IconAssetDetail
   deduped: boolean
+}
+
+export interface IconUsageStats {
+  daily: { day: string; count: number }[]
+  top: { id: string; name: string; count: number }[]
 }

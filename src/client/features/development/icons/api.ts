@@ -5,15 +5,18 @@ import type {
   IconCollection,
   IconCollectionStats,
   IconExport,
+  IconExportPreset,
   IconImport,
   IconImportItem,
   IconJob,
   IconJobItem,
   IconLimits,
+  IconOptimizeResult,
   IconPage,
   IconSettings,
   IconTag,
   IconUploadResult,
+  IconUsageStats,
 } from '@shared/development/icons/types'
 import { request } from '../../../lib/api'
 
@@ -24,8 +27,8 @@ interface Envelope<T> {
   data: T
 }
 
-function readData<T>(path: string): Promise<T> {
-  return request<Envelope<T>>(`${BASE}${path}`).then((response) => response.data)
+function readData<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request<Envelope<T>>(`${BASE}${path}`, { signal }).then((response) => response.data)
 }
 
 export function fetchBootstrap(): Promise<IconBootstrap> {
@@ -40,8 +43,8 @@ export function fetchAssets(query: Record<string, string | number | undefined>):
   return readData(`/assets?${search.toString()}`)
 }
 
-export function fetchAsset(id: string): Promise<IconAssetDetail> {
-  return readData(`/assets/${id}`)
+export function fetchAsset(id: string, signal?: AbortSignal): Promise<IconAssetDetail> {
+  return readData(`/assets/${id}`, signal)
 }
 
 export function updateAsset(id: string, patch: Record<string, unknown>): Promise<IconAssetDetail> {
@@ -52,11 +55,81 @@ export function deleteAsset(id: string): Promise<void> {
   return request(`${BASE}/assets/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
-export function uploadAsset(file: File, collectionId?: string): Promise<IconUploadResult> {
+export function uploadAsset(file: File, collectionId?: string, name?: string, optimize = false): Promise<IconUploadResult> {
   const form = new FormData()
   form.set('file', file)
   if (collectionId) form.set('collectionId', collectionId)
+  if (name) form.set('name', name)
+  if (optimize) form.set('optimize', '1')
   return request<Envelope<IconUploadResult>>(`${BASE}/assets`, { method: 'POST', formData: form }).then((response) => response.data)
+}
+
+export function importIconFromUrl(url: string, collectionId?: string, optimize = false, license = ''): Promise<IconUploadResult> {
+  return request<Envelope<IconUploadResult>>(`${BASE}/imports/url`, { method: 'POST', body: { url, collectionId, optimize, license } }).then((response) => response.data)
+}
+
+export function optimizeAsset(id: string, mode: 'safe' | 'aggressive' = 'safe'): Promise<IconOptimizeResult> {
+  return request<Envelope<IconOptimizeResult>>(`${BASE}/assets/${id}/optimize`, { method: 'POST', body: { mode } }).then((response) => response.data)
+}
+
+export function deriveAsset(id: string, options: { mode: 'stroke' | 'fill' | 'multi'; color?: string; stroke?: number; size?: number }): Promise<IconUploadResult> {
+  return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/derive`, { method: 'POST', body: options }).then((response) => response.data)
+}
+
+export function fetchDuplicates(id: string): Promise<{ sameSha: { id: string; name: string; format: string }[]; sameName: { id: string; name: string; format: string }[]; similar: { id: string; name: string; format: string }[] }> {
+  return readData(`/assets/${id}/duplicates`)
+}
+
+export async function fetchTrash(): Promise<{ id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; deletedAt: number }[]> {
+  const response = await request<Envelope<{ id: string; name: string; format: string; bytes: number; width: number | null; height: number | null; deletedAt: number }[]>>(`${BASE}/trash`)
+  return response.data ?? []
+}
+
+export function restoreTrashAsset(id: string): Promise<IconAssetDetail> {
+  return request<Envelope<IconAssetDetail>>(`${BASE}/assets/${id}/restore`, { method: 'POST' }).then((response) => response.data)
+}
+
+export function purgeTrashAsset(id: string): Promise<void> {
+  return request(`${BASE}/trash/${id}`, { method: 'DELETE' }).then(() => undefined)
+}
+
+export function fetchRevisions(id: string): Promise<{ id: string; sha256: string; bytes: number; width: number | null; height: number | null; viewBox: string | null; note: string; createdAt: number }[]> {
+  return readData(`/assets/${id}/revisions`)
+}
+
+export function restoreRevision(id: string, revisionId: string): Promise<IconAssetDetail> {
+  return request<Envelope<IconAssetDetail>>(`${BASE}/assets/${id}/revisions/${revisionId}/restore`, { method: 'POST' }).then((response) => response.data)
+}
+
+export function replaceAsset(id: string, file: File, optimize = false, name?: string): Promise<IconUploadResult> {
+  const form = new FormData()
+  form.append('file', file)
+  if (optimize) form.append('optimize', '1')
+  if (name?.trim()) form.append('name', name.trim())
+  return request<Envelope<IconUploadResult>>(`${BASE}/assets/${id}/replace`, { method: 'POST', body: form }).then((response) => response.data)
+}
+
+export interface IconShareSummary {
+  id: string
+  collectionId: string
+  collectionName: string
+  passwordProtected: boolean
+  allowDownload: boolean
+  expiresAt: number | null
+  views: number
+  createdAt: number
+}
+
+export function createShare(collectionId: string, input: { password?: string; allowDownload?: boolean; expiresAt?: number | null }): Promise<{ share: IconShareSummary; token: string; url: string }> {
+  return request<Envelope<{ share: IconShareSummary; token: string; url: string }>>(`${BASE}/collections/${collectionId}/shares`, { method: 'POST', body: input }).then((response) => response.data)
+}
+
+export function listShares(): Promise<IconShareSummary[]> {
+  return readData('/shares')
+}
+
+export function deleteShare(id: string): Promise<void> {
+  return request(`${BASE}/shares/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
@@ -66,13 +139,14 @@ export function batchAssets(action: string, ids: string[], extra: Record<string,
   }).then((response) => response.data)
 }
 
+export function fetchStats(days = 30): Promise<IconUsageStats> {
+  return readData(`/stats?days=${days}`)
+}
+
 export function recordUsage(id: string, action: 'copy' | 'download' | 'view'): Promise<void> {
   return request(`${BASE}/assets/${id}/usage`, { method: 'POST', body: { action } }).then(() => undefined)
 }
 
-export function fetchStats(): Promise<{ daily: { day: string; count: number }[]; top: { id: string; name: string; count: number }[] }> {
-  return readData('/stats')
-}
 
 export function createCollection(input: Record<string, unknown>): Promise<IconCollection> {
   return request<Envelope<IconCollection>>(`${BASE}/collections`, { method: 'POST', body: input }).then((response) => response.data)
@@ -98,9 +172,6 @@ export function deleteTag(id: string): Promise<void> {
   return request(`${BASE}/tags/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
-export function fetchSettings(): Promise<{ settings: IconSettings; limits: IconLimits }> {
-  return readData('/settings')
-}
 
 export function updateSettings(patch: Record<string, number>): Promise<IconSettings> {
   return request<Envelope<IconSettings>>(`${BASE}/settings`, { method: 'PATCH', body: patch }).then((response) => response.data)
@@ -134,6 +205,10 @@ export function retryJob(id: string): Promise<void> {
   return request(`${BASE}/jobs/${id}/retry`, { method: 'POST' }).then(() => undefined)
 }
 
+export function heartbeatJob(id: string): Promise<{ status: string }> {
+  return request<Envelope<{ status: string }>>(`${BASE}/jobs/${id}/heartbeat`, { method: 'POST' }).then((response) => response.data)
+}
+
 export function uploadJobItemOutputs(
   jobId: string,
   assetId: string,
@@ -163,8 +238,20 @@ export function finishJob(id: string): Promise<{ status: string; job: IconJob }>
   return request<Envelope<{ status: string; job: IconJob }>>(`${BASE}/jobs/${id}/finish`, { method: 'POST' }).then((response) => response.data)
 }
 
-export function createExport(format: string, assetIds: string[], options?: Record<string, unknown>): Promise<IconExport> {
-  return request<Envelope<IconExport>>(`${BASE}/exports`, { method: 'POST', body: { format, assetIds, options } }).then((response) => response.data)
+export function createExport(format: string, assetIds: string[], options?: Record<string, unknown>, framework?: string): Promise<IconExport> {
+  return request<Envelope<IconExport>>(`${BASE}/exports`, { method: 'POST', body: { format, assetIds, options, framework } }).then((response) => response.data)
+}
+
+export function fetchExportPresets(): Promise<IconExportPreset[]> {
+  return readData('/presets')
+}
+
+export function createExportPreset(input: { name: string; format: string; options?: Record<string, unknown>; framework?: string }): Promise<IconExportPreset> {
+  return request<Envelope<IconExportPreset>>(`${BASE}/presets`, { method: 'POST', body: input }).then((response) => response.data)
+}
+
+export function deleteExportPreset(id: string): Promise<void> {
+  return request(`${BASE}/presets/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
 export function fetchImports(): Promise<IconImport[]> {
@@ -189,4 +276,18 @@ export function fetchImportFailures(id: string): Promise<IconImportItem[]> {
 
 export function fetchCollectionStats(id: string): Promise<IconCollectionStats> {
   return readData(`/collections/${id}/stats`)
+}
+
+export function searchIconify(query: string, prefix?: string, limit = 32): Promise<{ icons: string[]; total: number; limit: number; start: number }> {
+  return request<Envelope<{ icons: string[]; total: number; limit: number; start: number }>>(`${BASE}/imports/iconify/search`, {
+    method: 'POST',
+    body: { query, prefix, limit },
+  }).then((response) => response.data)
+}
+
+export function pickIconify(prefix: string, icons: string[], collectionId?: string | null, license?: string): Promise<{ imported: { name: string; id: string; deduped: boolean }[]; failed: { name: string; error: string }[] }> {
+  return request<Envelope<{ imported: { name: string; id: string; deduped: boolean }[]; failed: { name: string; error: string }[] }>>(`${BASE}/imports/iconify/pick`, {
+    method: 'POST',
+    body: { prefix, icons, collectionId, license },
+  }).then((response) => response.data)
 }

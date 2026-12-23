@@ -131,6 +131,11 @@ function isGatewayRequest(c: Context<AppBindings>): boolean {
 }
 
 /** Project API tokens are machine clients: they carry no browser identification header. */
+function isIconsPatRequest(c: Context<AppBindings>): boolean {
+  if (!c.req.path.startsWith('/api/development/icons')) return false
+  return /^Bearer\s+icn_[a-f0-9]{40}$/i.test((c.req.header('Authorization') ?? '').trim())
+}
+
 function isProjectTokenRequest(c: Context<AppBindings>): boolean {
   if (!c.req.path.startsWith('/api/project/')) return false
   return projectTokenFromAuthorization(c.req.header('Authorization')) !== null
@@ -153,6 +158,7 @@ export const requireClientHeader = createMiddleware<AppBindings>(async (c, next)
       !isCerthubTokenRequest(c) &&
       !isGatewayRequest(c) &&
       !isProjectTokenRequest(c) &&
+      !isIconsPatRequest(c) &&
       c.req.header(CLIENT_HEADER) !== '1'
     ) {
       throw new ApiError(403, 'forbidden', `Missing client identification header. Web clients must send ${CLIENT_HEADER}: 1`)

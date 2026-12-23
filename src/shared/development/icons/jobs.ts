@@ -8,7 +8,6 @@ import type {
 import {
   ICON_JOB_ITEM_STATUSES,
   ICON_JOB_KINDS,
-  ICON_JOB_MESSAGE_ITEMS,
   ICON_JOB_STATUSES,
   ICON_PNG_PRESETS,
   ICON_ICO_PRESETS,
@@ -41,16 +40,9 @@ export function defaultIconJobOptions(kind: IconJobKind): IconJobOptions {
   return { kind, padding: ICON_SPRITE_PADDING_DEFAULT, scales: [...ICON_SPRITE_SCALES], scss: false }
 }
 
-export function iconJobBatchSize(itemCount: number): number {
-  return Math.min(ICON_JOB_MESSAGE_ITEMS, Math.max(1, itemCount))
-}
-
 export function iconJobProgress(job: Pick<IconJob, 'totalItems' | 'processedItems' | 'failedItems'>): number {
   if (job.totalItems <= 0) return 0
   const finished = Math.min(job.totalItems, job.processedItems + job.failedItems)
   return Math.round((finished / job.totalItems) * 100)
 }
 
-export function iconJobOutputName(size: string | number): string {
-  return String(size)
-}

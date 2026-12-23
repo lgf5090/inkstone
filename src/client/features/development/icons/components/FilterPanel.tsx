@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   CalendarDays,
   Check,
@@ -14,7 +15,7 @@ import type { IconBootstrap, IconFormat } from '@shared/development/icons/types'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { Button } from '../../../../components/primitives'
-import { Checkbox, Input } from '../../../../components/form'
+import { Input, Segmented } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 import { DatePicker } from '../../../../components/date-picker'
 import { activeFilterCount, clearFilters, type BrowseState, type IconColorFilter, type IconStyleFilter } from '../lib/browse'
@@ -86,6 +87,27 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
   const counts = bootstrap.counts
   const toggle = <T,>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value])
   const active = activeFilterCount(state)
+  const [sizeDraft, setSizeDraft] = useState({ min: state.sizeMin, max: state.sizeMax })
+  const [sizeError, setSizeError] = useState('')
+  useEffect(() => {
+    setSizeDraft({ min: state.sizeMin, max: state.sizeMax })
+    setSizeError('')
+  }, [state.sizeMin, state.sizeMax])
+  const commitSizes = (): void => {
+    const valid = (raw: string): boolean => raw === '' || /^\d+$/.test(raw) && Number(raw) <= 8192
+    if (!valid(sizeDraft.min) || !valid(sizeDraft.max)) {
+      setSizeError(t('development.icons.filter.size_invalid'))
+      return
+    }
+    const min = sizeDraft.min === '' ? '' : String(Number(sizeDraft.min))
+    const max = sizeDraft.max === '' ? '' : String(Number(sizeDraft.max))
+    if (min && max && Number(min) > Number(max)) {
+      setSizeError(t('development.icons.filter.size_invalid'))
+      return
+    }
+    setSizeError('')
+    if (min !== state.sizeMin || max !== state.sizeMax) onChange({ ...state, sizeMin: min, sizeMax: max })
+  }
 
   return (
     <Modal
@@ -97,7 +119,7 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
       footer={(
         <div className="flex w-full items-center gap-2">
           <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.icons.filter.active')}: {active}</span>
-          <Button size="sm" variant="ghost" onClick={() => onChange(clearFilters(state))} disabled={!active}><RotateCcw size={12} />{t('development.icons.filter.reset')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => onChange(clearFilters(state))} disabled={!active && !state.q}><RotateCcw size={12} />{t('development.icons.filter.reset')}</Button>
           <Button size="sm" className="ml-auto" onClick={onClose}><Check size={12} />{t('development.icons.filter.done')}</Button>
         </div>
       )}
@@ -187,10 +209,12 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
               type="number"
               min={0}
               max={8192}
-              value={state.sizeMin}
+              value={sizeDraft.min}
               placeholder="0"
               aria-label={t('development.icons.filter.size_min')}
-              onChange={(event) => onChange({ ...state, sizeMin: event.target.value })}
+              onChange={(event) => setSizeDraft((current) => ({ ...current, min: event.target.value }))}
+              onBlur={commitSizes}
+              onKeyDown={(event) => { if (event.key === 'Enter') commitSizes() }}
               className="w-28"
             />
             <span className="text-[var(--text-tertiary)]">—</span>
@@ -198,14 +222,17 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
               type="number"
               min={0}
               max={8192}
-              value={state.sizeMax}
+              value={sizeDraft.max}
               placeholder="8192"
               aria-label={t('development.icons.filter.size_max')}
-              onChange={(event) => onChange({ ...state, sizeMax: event.target.value })}
+              onChange={(event) => setSizeDraft((current) => ({ ...current, max: event.target.value }))}
+              onBlur={commitSizes}
+              onKeyDown={(event) => { if (event.key === 'Enter') commitSizes() }}
               className="w-28"
             />
             <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{'px'}</span>
           </div>
+          {sizeError && <p role="alert" className="text-[length:var(--text-10)] text-[var(--danger)]">{sizeError}</p>}
         </Section>
 
         <Section title={t('development.icons.filter.created')} icon={<CalendarDays size={12} />}>
@@ -217,18 +244,16 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
         </Section>
 
         <Section title={t('development.icons.filter.views')} icon={<Star size={12} />}>
-          <div className="flex flex-wrap gap-3">
-            <Checkbox
-              checked={state.state === 'favorites'}
-              onChange={(checked) => onChange({ ...state, state: checked ? 'favorites' : 'all' })}
-              label={t('development.icons.sidebar.favorites')}
-            />
-            <Checkbox
-              checked={state.state === 'pinned'}
-              onChange={(checked) => onChange({ ...state, state: checked ? 'pinned' : 'all' })}
-              label={t('development.icons.sidebar.pinned')}
-            />
-          </div>
+          <Segmented
+            value={state.state === 'favorites' || state.state === 'pinned' ? state.state : 'all'}
+            onChange={(value) => onChange({ ...state, state: value as BrowseState['state'], collections: [], tags: [], style: '', colorMode: '' })}
+            label={t('development.icons.filter.views')}
+            options={[
+              { value: 'all', label: t('development.icons.sidebar.all') },
+              { value: 'favorites', label: t('development.icons.sidebar.favorites') },
+              { value: 'pinned', label: t('development.icons.sidebar.pinned') },
+            ]}
+          />
         </Section>
       </div>
     </Modal>

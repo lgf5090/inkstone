@@ -19,12 +19,33 @@ const ATTRIBUTE_MAP: Record<string, string> = {
   'clip-rule': 'clipRule',
   'fill-opacity': 'fillOpacity',
   'fill-rule': 'fillRule',
+  'flood-color': 'floodColor',
+  'flood-opacity': 'floodOpacity',
   'stroke-width': 'strokeWidth',
   'stroke-linecap': 'strokeLinecap',
   'stroke-linejoin': 'strokeLinejoin',
+  'stroke-miterlimit': 'strokeMiterlimit',
   'stroke-opacity': 'strokeOpacity',
   'stroke-dasharray': 'strokeDasharray',
   'stroke-dashoffset': 'strokeDashoffset',
+  'stop-color': 'stopColor',
+  'stop-opacity': 'stopOpacity',
+  'color-interpolation-filters': 'colorInterpolationFilters',
+  'marker-end': 'markerEnd',
+  'marker-start': 'markerStart',
+  'marker-mid': 'markerMid',
+  'vector-effect': 'vectorEffect',
+  'paint-order': 'paintOrder',
+  'shape-rendering': 'shapeRendering',
+  'gradientunits': 'gradientUnits',
+  'gradienttransform': 'gradientTransform',
+  'patternunits': 'patternUnits',
+  'clippathunits': 'clipPathUnits',
+  'maskunits': 'maskUnits',
+  'preserveaspectratio': 'preserveAspectRatio',
+  'stddeviation': 'stdDeviation',
+  'xchannelselector': 'xChannelSelector',
+  'ychannelselector': 'yChannelSelector',
   'xlink:href': 'xlinkHref',
   'xmlns:xlink': 'xmlnsXlink',
 }
@@ -50,10 +71,10 @@ function escapeJsxText(text: string): string {
 }
 
 function escapeJsxBody(body: string): string {
-  return body
-    .replace(/(>)([^<]*)(<)/g, (_match, open: string, text: string, close: string) => `${open}${escapeJsxText(text)}${close}`)
-    .replace(/\bclass=/g, 'className=')
-    .replace(/\b([a-z]+(?:-[a-z]+)+)=/g, (_match, name: string) => `${ATTRIBUTE_MAP[name] ?? name}=`)
+  return body.replace(/<[^>]*>|[^<]+/g, (segment) => {
+    if (!segment.startsWith('<')) return escapeJsxText(segment)
+    return segment.replace(/\bclass=/g, 'className=').replace(/\b([a-z]+(?:-[a-z]+)+)=/g, (_match, name: string) => `${ATTRIBUTE_MAP[name] ?? name}=`)
+  })
 }
 
 function normalizedContext(context: IconCodegenContext): IconCodegenContext {
@@ -112,12 +133,14 @@ export function buildSvelteCode(context: IconCodegenContext): string {
 
 export function buildAngularCode(context: IconCodegenContext): string {
   const value = normalizedContext(context)
-  return `import { Component, Input } from "@angular/core"\n\n@Component({\n  selector: "app-icon",\n  template: \`${buildSvgString(value).replace(/`/g, '\\`')}\`,\n})\nexport class IconComponent {\n  @Input() size = ${value.size}\n}`
+  const template = buildSvgString(value).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')
+  return `import { Component, Input } from "@angular/core"\n\n@Component({\n  selector: "app-${value.slug || 'icon'}",\n  template: \`${template}\`,\n})\nexport class IconComponent {\n  @Input() size = ${value.size}\n}`
 }
 
 export function buildTsImport(context: IconCodegenContext): string {
-  const name = buildComponentName(context.slug)
-  return `import { ${name} } from "./icons/${name}"`
+  const value = normalizedContext(context)
+  const name = buildComponentName(value.slug)
+  return `import { ${name} } from "./icons/${value.slug || 'icon'}"`
 }
 
 export function buildCodegen(tab: IconCodegenTab, context: IconCodegenContext): string {
@@ -128,6 +151,11 @@ export function buildCodegen(tab: IconCodegenTab, context: IconCodegenContext): 
   if (tab === 'vue') return buildVueCode(context)
   if (tab === 'svelte') return buildSvelteCode(context)
   if (tab === 'angular') return buildAngularCode(context)
-  if (tab === 'component') return buildComponentName(context.slug)
+  if (tab === 'component') {
+    const value = normalizedContext(context)
+    const name = buildComponentName(value.slug)
+    const file = value.slug || 'icon'
+    return `// ${name}.tsx\nimport { ${name} } from "./icons/${file}"\n\n<${name} size={${value.size}} />`
+  }
   return buildTsImport(context)
 }

@@ -1,9 +1,48 @@
 /** Icon library collection, tag, asset write, and statistics methods. */
 import type { IconCollection, IconLimits, IconSettings, IconTag } from '@shared/development/icons/types'
+import {
+  ICON_HARD_BATCH_LIMIT,
+  ICON_HARD_MAX_DIMENSION,
+  ICON_HARD_MAX_RASTER_BYTES,
+  ICON_HARD_MAX_SVG_BYTES,
+  ICON_HARD_QUOTA_BYTES,
+  ICON_HARD_ZIP_LIMIT_BYTES,
+  ICON_HARD_ZIP_LIMIT_ENTRIES,
+} from '@shared/development/icons/limits'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { ensureLimits, ensureSettings, text } from './icons-store-support'
 import type { Row } from './icons-store-support'
+
+export async function assertCollectionOwned(db: D1Database, userId: string, collectionId: string): Promise<void> {
+  const row = await db.prepare(
+    `SELECT 1 AS n FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`,
+  ).bind(userId, collectionId).first()
+  if (!row) throw ApiError.badRequest('The collection was not found')
+}
+
+async function assertAssetOwned(db: D1Database, userId: string, id: string): Promise<void> {
+  const row = await db.prepare(
+    `SELECT 1 AS n FROM development_icons_assets WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+  ).bind(userId, id).first()
+  if (!row) throw ApiError.notFound('The icon was not found')
+}
+
+async function assertTagsOwned(db: D1Database, userId: string, tagIds: readonly string[]): Promise<void> {
+  const unique = [...new Set(tagIds)]
+  if (!unique.length) return
+  let found = 0
+  for (let index = 0; index < unique.length; index += 80) {
+    const slice = unique.slice(index, index + 80)
+    const marks = slice.map((_, offset) => `?${offset + 2}`).join(', ')
+    const row = await db.prepare(
+      `SELECT COUNT(*) AS n FROM development_icons_tags WHERE user_id = ?1 AND id IN (${marks})`,
+    ).bind(userId, ...slice).first<{ n: number }>()
+    found += Number(row?.n ?? 0)
+  }
+  if (found !== unique.length) throw ApiError.badRequest('A tag was not found')
+}
+
 export async function createCollection(db: D1Database, userId: string, input: { name: string; description: string; source: string; license: string; homepage: string; sortOrder: number }): Promise<IconCollection> {
   const id = newId()
   const now = Date.now()
@@ -35,9 +74,12 @@ export async function updateCollection(db: D1Database, userId: string, id: strin
 }
 
 export async function deleteCollection(db: D1Database, userId: string, id: string): Promise<void> {
+  const exists = await db.prepare(`SELECT 1 AS n FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first()
+  if (!exists) throw ApiError.notFound('The collection was not found')
   const now = Date.now()
   await db.batch([
     db.prepare(`UPDATE development_icons_assets SET collection_id = NULL, updated_at = ?3 WHERE user_id = ?1 AND collection_id = ?2`).bind(userId, id, now),
+    db.prepare(`DELETE FROM development_icons_shares WHERE user_id = ?1 AND collection_id = ?2`).bind(userId, id),
     db.prepare(`DELETE FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`).bind(userId, id),
   ])
 }
@@ -47,6 +89,10 @@ export async function createTag(db: D1Database, userId: string, input: { name: s
     const parent = await db.prepare(`SELECT id FROM development_icons_tags WHERE user_id = ?1 AND id = ?2`).bind(userId, input.parentId).first()
     if (!parent) throw ApiError.badRequest('The parent tag was not found')
   }
+  const duplicate = await db.prepare(
+    `SELECT id FROM development_icons_tags WHERE user_id = ?1 AND name_key = ?2 AND parent_id IS ?3`,
+  ).bind(userId, input.name.trim().toLowerCase(), input.parentId).first()
+  if (duplicate) throw ApiError.conflict('A tag with this name already exists here')
   const id = newId()
   const now = Date.now()
   await db.prepare(
@@ -59,6 +105,8 @@ export async function createTag(db: D1Database, userId: string, input: { name: s
 export async function updateTag(db: D1Database, userId: string, id: string, patch: Record<string, unknown>): Promise<void> {
   if (patch.parentId) {
     const rows = await db.prepare(`SELECT id, parent_id FROM development_icons_tags WHERE user_id = ?1`).bind(userId).all<Row>()
+    const known = new Set((rows.results ?? []).map((row) => text(row.id)))
+    if (!known.has(String(patch.parentId))) throw ApiError.badRequest('The parent tag was not found')
     const descendants = new Set<string>([id])
     let changed = true
     while (changed) {
@@ -80,9 +128,23 @@ export async function updateTag(db: D1Database, userId: string, id: string, patc
     values.push(value)
     fields.push(`${column} = ?${values.length}`)
   }
+  const existing = await db.prepare(
+    `SELECT name_key, parent_id FROM development_icons_tags WHERE user_id = ?1 AND id = ?2`,
+  ).bind(userId, id).first<Row>()
+  if (!existing) throw ApiError.notFound('The tag was not found')
+  if (patch.name !== undefined || patch.parentId !== undefined) {
+    const nextKey = patch.name !== undefined ? String(patch.name).trim().toLowerCase() : text(existing.name_key)
+    const nextParent = patch.parentId !== undefined
+      ? (typeof patch.parentId === 'string' ? patch.parentId : null)
+      : (typeof existing.parent_id === 'string' ? existing.parent_id : null)
+    const duplicate = await db.prepare(
+      `SELECT id FROM development_icons_tags WHERE user_id = ?1 AND name_key = ?2 AND parent_id IS ?3 AND id != ?4`,
+    ).bind(userId, nextKey, nextParent, id).first()
+    if (duplicate) throw ApiError.conflict('A tag with this name already exists here')
+  }
   if (patch.name !== undefined) {
     set('name', patch.name)
-    set('name_key', String(patch.name).toLowerCase())
+    set('name_key', String(patch.name).trim().toLowerCase())
   }
   if (patch.color !== undefined) set('color', patch.color)
   if (patch.parentId !== undefined) set('parent_id', patch.parentId)
@@ -96,11 +158,13 @@ export async function updateTag(db: D1Database, userId: string, id: string, patc
 
 export async function deleteTag(db: D1Database, userId: string, id: string): Promise<void> {
   const rows = await db.prepare(`SELECT id, parent_id FROM development_icons_tags WHERE user_id = ?1`).bind(userId).all<Row>()
+  const all = rows.results ?? []
+  if (!all.some((row) => text(row.id) === id)) throw ApiError.notFound('The tag was not found')
   const remove = new Set<string>([id])
   let changed = true
   while (changed) {
     changed = false
-    for (const row of rows.results ?? []) {
+    for (const row of all) {
       const rowId = text(row.id)
       const parentId = typeof row.parent_id === 'string' ? row.parent_id : null
       if (parentId && remove.has(parentId) && !remove.has(rowId)) {
@@ -130,38 +194,71 @@ export async function setAsset(db: D1Database, userId: string, id: string, patch
   }
   if (patch.collectionId !== undefined) set('collection_id', patch.collectionId)
   if (patch.keywords !== undefined) set('keywords', patch.keywords)
+  if (patch.license !== undefined) set('license', patch.license)
+  if (patch.author !== undefined) set('author', patch.author)
+  if (patch.sourceUrl !== undefined) set('source_url', patch.sourceUrl)
+  const hasTags = Array.isArray(patch.tagIds)
+  if (!fields.length && !hasTags) return
+  await assertAssetOwned(db, userId, id)
+  if (typeof patch.collectionId === 'string') await assertCollectionOwned(db, userId, patch.collectionId)
   if (fields.length) {
     values.push(Date.now())
     fields.push(`updated_at = ?${values.length}`)
-    await db.prepare(`UPDATE development_icons_assets SET ${fields.join(', ')} WHERE user_id = ?1 AND id = ?2`).bind(...values).run()
+    const result = await db.prepare(`UPDATE development_icons_assets SET ${fields.join(', ')} WHERE user_id = ?1 AND id = ?2`).bind(...values).run()
+    if (!result.meta.changes) throw ApiError.notFound('The icon was not found')
   }
-  if (Array.isArray(patch.tagIds)) await setAssetTags(db, userId, id, patch.tagIds.map(String))
+  if (hasTags) await setAssetTags(db, userId, id, (patch.tagIds as unknown[]).map(String))
 }
 
 export async function setAssetTags(db: D1Database, userId: string, id: string, tagIds: string[]): Promise<void> {
   const unique = [...new Set(tagIds)]
+  await assertAssetOwned(db, userId, id)
+  if (unique.length) await assertTagsOwned(db, userId, unique)
   const statements = [
     db.prepare(`DELETE FROM development_icons_tag_links WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
     ...unique.map((tagId) => db.prepare(
       `INSERT OR IGNORE INTO development_icons_tag_links (user_id, asset_id, tag_id, created_at) VALUES (?1, ?2, ?3, ?4)`,
     ).bind(userId, id, tagId, Date.now())),
+    db.prepare(`UPDATE development_icons_assets SET updated_at = ?3 WHERE user_id = ?1 AND id = ?2`).bind(userId, id, Date.now()),
   ]
   await db.batch(statements)
 }
 
 export async function deleteAsset(db: D1Database, userId: string, id: string): Promise<{ r2Key: string; thumbKey: string | null }> {
-  const row = await db.prepare(`SELECT r2_key, thumb_key FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Row>()
+  const row = await db.prepare(`SELECT r2_key, thumb_key, deleted_at FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id).first<Row>()
   if (!row) throw ApiError.notFound('The icon was not found')
-  await db.batch([
-    db.prepare(`DELETE FROM development_icons_tag_links WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(`DELETE FROM development_icons_user_state WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(`DELETE FROM development_icons_usage_daily WHERE user_id = ?1 AND asset_id = ?2`).bind(userId, id),
-    db.prepare(`DELETE FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`).bind(userId, id),
-  ])
+  const now = Date.now()
+  if (row.deleted_at === null || row.deleted_at === undefined) {
+    await db.batch([
+      db.prepare(
+        `UPDATE development_icons_job_items SET status='skipped', error='icons_asset_deleted', updated_at=?3
+          WHERE user_id = ?1 AND asset_id = ?2 AND status IN ('queued','running')`,
+      ).bind(userId, id, now),
+      db.prepare(`UPDATE development_icons_assets SET deleted_at = ?3, updated_at = ?3 WHERE user_id = ?1 AND id = ?2`).bind(userId, id, now),
+    ])
+  }
   return { r2Key: text(row.r2_key), thumbKey: typeof row.thumb_key === 'string' ? row.thumb_key : null }
 }
 
+export async function replaceAssetSvg(db: D1Database, userId: string, id: string, input: { sha256: string; bytes: number; r2Key: string; thumbKey: string | null; width: number; height: number; viewBox: string }): Promise<{ r2Key: string; thumbKey: string | null }> {
+  const current = await db.prepare(
+    `SELECT r2_key, thumb_key FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`,
+  ).bind(userId, id).first<Row>()
+  if (!current) throw ApiError.notFound('The icon was not found')
+  const result = await db.prepare(
+    `UPDATE development_icons_assets
+        SET sha256 = ?3, bytes = ?4, r2_key = ?5, thumb_key = ?6, width = ?7, height = ?8, view_box = ?9,
+            updated_at = ?10
+      WHERE user_id = ?1 AND id = ?2`,
+  ).bind(
+    userId, id, input.sha256, input.bytes, input.r2Key, input.thumbKey, input.width, input.height, input.viewBox, Date.now(),
+  ).run()
+  if (!result.meta.changes) throw ApiError.notFound('The icon was not found')
+  return { r2Key: text(current.r2_key), thumbKey: typeof current.thumb_key === 'string' ? current.thumb_key : null }
+}
+
 export async function setState(db: D1Database, userId: string, id: string, patch: { favorited?: boolean; pinned?: boolean }): Promise<void> {
+  await assertAssetOwned(db, userId, id)
   const now = Date.now()
   const favorite = patch.favorited === undefined ? null : patch.favorited ? 1 : 0
   const pinned = patch.pinned === undefined ? null : patch.pinned ? 1 : 0
@@ -177,6 +274,7 @@ export async function setState(db: D1Database, userId: string, id: string, patch
 }
 
 export async function recordUsage(db: D1Database, userId: string, id: string, action: string, day: string): Promise<void> {
+  await assertAssetOwned(db, userId, id)
   const now = Date.now()
   await db.batch([
     db.prepare(
@@ -214,13 +312,13 @@ export async function updateSettings(db: D1Database, userId: string, patch: Reco
   const settings = await ensureSettings(db, userId)
   const limits = await ensureLimits(db)
   const merged = {
-    quotaBytes: Math.min(patch.quotaBytes ?? settings.quotaBytes, limits.hardQuotaBytes),
-    maxSvgBytes: Math.min(patch.maxSvgBytes ?? settings.maxSvgBytes, limits.hardMaxSvgBytes),
-    maxRasterBytes: Math.min(patch.maxRasterBytes ?? settings.maxRasterBytes, limits.hardMaxRasterBytes),
-    maxDimension: Math.min(patch.maxDimension ?? settings.maxDimension, limits.hardMaxDimension),
-    batchLimit: Math.min(patch.batchLimit ?? settings.batchLimit, limits.hardBatchLimit),
-    zipLimitBytes: Math.min(patch.zipLimitBytes ?? settings.zipLimitBytes, limits.hardZipLimitBytes),
-    zipLimitEntries: Math.min(patch.zipLimitEntries ?? settings.zipLimitEntries, limits.hardZipLimitEntries),
+    quotaBytes: Math.max(1, Math.min(patch.quotaBytes ?? settings.quotaBytes, limits.hardQuotaBytes)),
+    maxSvgBytes: Math.max(1, Math.min(patch.maxSvgBytes ?? settings.maxSvgBytes, limits.hardMaxSvgBytes)),
+    maxRasterBytes: Math.max(1, Math.min(patch.maxRasterBytes ?? settings.maxRasterBytes, limits.hardMaxRasterBytes)),
+    maxDimension: Math.max(1, Math.min(patch.maxDimension ?? settings.maxDimension, limits.hardMaxDimension)),
+    batchLimit: Math.max(1, Math.min(patch.batchLimit ?? settings.batchLimit, limits.hardBatchLimit)),
+    zipLimitBytes: Math.max(1, Math.min(patch.zipLimitBytes ?? settings.zipLimitBytes, limits.hardZipLimitBytes)),
+    zipLimitEntries: Math.max(1, Math.min(patch.zipLimitEntries ?? settings.zipLimitEntries, limits.hardZipLimitEntries)),
   }
   await db.prepare(
     `UPDATE development_icons_settings SET quota_bytes=?2, max_svg_bytes=?3, max_raster_bytes=?4, max_dimension=?5,
@@ -231,14 +329,15 @@ export async function updateSettings(db: D1Database, userId: string, patch: Reco
 
 export async function updateLimits(db: D1Database, patch: Record<string, number>): Promise<IconLimits> {
   const limits = await ensureLimits(db)
+  const limit = (value: number, max: number): number => Math.max(1, Math.min(max, Math.floor(value)))
   const merged = {
-    hardQuotaBytes: patch.hardQuotaBytes ?? limits.hardQuotaBytes,
-    hardMaxSvgBytes: patch.hardMaxSvgBytes ?? limits.hardMaxSvgBytes,
-    hardMaxRasterBytes: patch.hardMaxRasterBytes ?? limits.hardMaxRasterBytes,
-    hardMaxDimension: patch.hardMaxDimension ?? limits.hardMaxDimension,
-    hardBatchLimit: patch.hardBatchLimit ?? limits.hardBatchLimit,
-    hardZipLimitBytes: patch.hardZipLimitBytes ?? limits.hardZipLimitBytes,
-    hardZipLimitEntries: patch.hardZipLimitEntries ?? limits.hardZipLimitEntries,
+    hardQuotaBytes: limit(patch.hardQuotaBytes ?? limits.hardQuotaBytes, ICON_HARD_QUOTA_BYTES),
+    hardMaxSvgBytes: limit(patch.hardMaxSvgBytes ?? limits.hardMaxSvgBytes, ICON_HARD_MAX_SVG_BYTES),
+    hardMaxRasterBytes: limit(patch.hardMaxRasterBytes ?? limits.hardMaxRasterBytes, ICON_HARD_MAX_RASTER_BYTES),
+    hardMaxDimension: limit(patch.hardMaxDimension ?? limits.hardMaxDimension, ICON_HARD_MAX_DIMENSION),
+    hardBatchLimit: limit(patch.hardBatchLimit ?? limits.hardBatchLimit, ICON_HARD_BATCH_LIMIT),
+    hardZipLimitBytes: limit(patch.hardZipLimitBytes ?? limits.hardZipLimitBytes, ICON_HARD_ZIP_LIMIT_BYTES),
+    hardZipLimitEntries: limit(patch.hardZipLimitEntries ?? limits.hardZipLimitEntries, ICON_HARD_ZIP_LIMIT_ENTRIES),
   }
   await db.prepare(
     `UPDATE development_icons_limits SET hard_quota_bytes=?1, hard_max_svg_bytes=?2, hard_max_raster_bytes=?3,

@@ -3,6 +3,7 @@ import type { IconAssetDetail, IconAssetSummary, IconCounts, IconPage, IconTagSu
 import { ICON_RECENT_DAYS } from '@shared/development/icons/limits'
 import { decodeIconCursor, encodeIconCursor } from '@shared/development/icons/cursor'
 import { ICON_BRAND_PREFIXES, ICON_FILL_PREFIXES } from '@shared/development/icons/builtins'
+import { parseIconSearch } from '@shared/development/icons/search-syntax'
 import { ApiError } from '../../lib/errors'
 import { userShard } from './r2'
 import { ASSET_COLUMNS, assetDetail, assetSummary, nullableNumber, number, tagSummary, text } from './icons-store-support'
@@ -21,27 +22,29 @@ export async function countsFor(db: D1Database, userId: string, _shard: string):
               SUM(CASE WHEN a.collection_id IS NULL THEN 1 ELSE 0 END) AS uncategorized
          FROM development_icons_assets a
          LEFT JOIN development_icons_user_state s ON s.user_id = a.user_id AND s.asset_id = a.id
-        WHERE a.user_id = ?1`,
+        WHERE a.user_id = ?1 AND a.deleted_at IS NULL`,
     ).bind(userId, cutoff).first<{ all_rows: number; favorites: number; pinned: number; recent: number; uncategorized: number }>(),
     db.prepare(
       `SELECT collection_id AS id, COUNT(*) AS n FROM development_icons_assets
-        WHERE user_id = ?1 AND collection_id IS NOT NULL GROUP BY collection_id`,
+        WHERE user_id = ?1 AND deleted_at IS NULL AND collection_id IS NOT NULL GROUP BY collection_id`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
-      `SELECT tag_id AS id, COUNT(*) AS n FROM development_icons_tag_links WHERE user_id = ?1 GROUP BY tag_id`,
+      `SELECT l.tag_id AS id, COUNT(*) AS n FROM development_icons_tag_links l
+        JOIN development_icons_assets a ON a.user_id = l.user_id AND a.id = l.asset_id
+        WHERE l.user_id = ?1 AND a.deleted_at IS NULL GROUP BY l.tag_id`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
-      `SELECT format AS id, COUNT(*) AS n FROM development_icons_assets WHERE user_id = ?1 GROUP BY format`,
+      `SELECT format AS id, COUNT(*) AS n FROM development_icons_assets WHERE user_id = ?1 AND deleted_at IS NULL GROUP BY format`,
     ).bind(userId).all<{ id: string; n: number }>(),
     db.prepare(
       `SELECT (${colorModeCase('a')}) AS color_key, COUNT(*) AS n
-         FROM development_icons_assets a WHERE a.user_id = ?1 GROUP BY color_key`,
+         FROM development_icons_assets a WHERE a.user_id = ?1 AND a.deleted_at IS NULL GROUP BY color_key`,
     ).bind(userId).all<{ color_key: string; n: number }>(),
     db.prepare(
       `SELECT (${styleCase('a', 'c')}) AS style_key, COUNT(*) AS n
          FROM development_icons_assets a
          LEFT JOIN development_icons_collections c ON c.user_id = a.user_id AND c.id = a.collection_id
-        WHERE a.user_id = ?1
+        WHERE a.user_id = ?1 AND a.deleted_at IS NULL
         GROUP BY style_key`,
     ).bind(userId).all<{ style_key: string; n: number }>(),
   ])
@@ -87,6 +90,7 @@ export interface IconListInput {
   to?: number
   state: string
   sort: string
+  direction?: 'asc' | 'desc'
 }
 
 export function sqlList(values: readonly string[]): string {
@@ -144,7 +148,7 @@ export interface AssetFilter {
  * Callers append their own cursor or LIMIT afterwards.
  */
 export async function buildAssetFilter(db: D1Database, userId: string, input: Partial<IconListInput>): Promise<AssetFilter> {
-  const where: string[] = ['a.user_id = ?1']
+  const where: string[] = ['a.user_id = ?1', 'a.deleted_at IS NULL']
   const values: unknown[] = [userId]
   const add = (sql: string, value: unknown): void => {
     values.push(value)
@@ -157,9 +161,11 @@ export async function buildAssetFilter(db: D1Database, userId: string, input: Pa
     })
     where.push(`${column} IN (${marks.join(', ')})`)
   }
+  const syntax = parseIconSearch(input.q ?? '')
+  const searchText = syntax.text.trim()
   let searchRowIds: number[] | null = null
-  if (input.q && input.q.trim().length >= 3) {
-    const query = `"${input.q.trim().replace(/"/g, '""')}"`
+  if (searchText.length >= 3) {
+    const query = `"${searchText.replace(/"/g, '""')}"`
     const matches = await db.prepare(
       `SELECT rowid FROM development_icons_fts WHERE development_icons_fts MATCH ?1 AND user_id = ?2 LIMIT 80`,
     ).bind(query, userId).all<{ rowid: number }>()
@@ -190,8 +196,26 @@ export async function buildAssetFilter(db: D1Database, userId: string, input: Pa
   // list accepted any use ever, so an old library showed 0 in the rail and a non-zero grid.
   if (input.state === 'recent') add('s.last_used_at >= ?', Date.now() - ICON_RECENT_DAYS * 24 * 60 * 60 * 1000)
   if (input.state === 'uncategorized') where.push('a.collection_id IS NULL')
-  if (input.q) {
-    const query = input.q.trim()
+  if (syntax.tags.length) {
+    for (const tagName of syntax.tags) {
+      values.push(tagName)
+      const mark = `?${values.length}`
+      where.push(`EXISTS (SELECT 1 FROM development_icons_tag_links l JOIN development_icons_tags t ON t.user_id = l.user_id AND t.id = l.tag_id WHERE l.user_id = a.user_id AND l.asset_id = a.id AND t.name_key = ${mark})`)
+    }
+  }
+  if (syntax.format) add('a.format = ?', syntax.format)
+  if (syntax.collectionId) add('a.collection_id = ?', syntax.collectionId)
+  if (syntax.favorite) where.push('COALESCE(s.favorited, 0) = 1')
+  if (syntax.pinned) where.push('COALESCE(s.pinned, 0) = 1')
+  if (syntax.recent) add('s.last_used_at >= ?', Date.now() - ICON_RECENT_DAYS * 24 * 60 * 60 * 1000)
+  if (syntax.colorMode) add(`(${colorModeCase('a')}) = ?`, syntax.colorMode)
+  if (syntax.usedMin !== undefined) add('COALESCE(s.use_count, 0) >= ?', syntax.usedMin)
+  if (syntax.usedMax !== undefined) add('COALESCE(s.use_count, 0) <= ?', syntax.usedMax)
+  if (syntax.license) add("LOWER(COALESCE(a.license, '')) LIKE ? ESCAPE '\\'", `%${syntax.license.replace(/[\\%_]/g, '\\$&')}%`)
+  if (syntax.author) add("LOWER(COALESCE(a.author, '')) LIKE ? ESCAPE '\\'", `%${syntax.author.replace(/[\\%_]/g, '\\$&')}%`)
+  if (syntax.source) add("LOWER(COALESCE(a.source_url, '')) LIKE ? ESCAPE '\\'", `%${syntax.source.replace(/[\\%_]/g, '\\$&')}%`)
+  if (searchText) {
+    const query = searchText
     if (query.length >= 3 && searchRowIds) {
       const marks = searchRowIds.map((rowid) => {
         values.push(rowid)
@@ -232,7 +256,7 @@ export async function listAssets(db: D1Database, userId: string, input: IconList
   const total = await countFiltered(db, where, values)
   const cursor = input.cursor ? decodeIconCursor(input.cursor) : null
   if (input.cursor && !cursor) throw ApiError.badRequest('The cursor is not valid')
-  const direction = input.sort === 'name' ? 'asc' : 'desc'
+  const direction = input.direction ?? (input.sort === 'name' ? 'asc' : 'desc')
   if (cursor) {
     const condition = cursorCondition(input.sort, cursor, direction)
     let offset = values.length
@@ -240,13 +264,14 @@ export async function listAssets(db: D1Database, userId: string, input: IconList
     const shifted = condition.sql.replace(/\?/g, () => `?${++offset}`)
     where.push(shifted)
   }
-  const order = input.sort === 'name'
-    ? 'a.name_key ASC, a.id ASC'
+  const column = input.sort === 'name'
+    ? 'a.name_key'
     : input.sort === 'updated'
-      ? 'a.updated_at DESC, a.id DESC'
+      ? 'a.updated_at'
       : input.sort === 'used'
-        ? 'COALESCE(s.last_used_at, 0) DESC, a.id DESC'
-        : 'a.created_at DESC, a.id DESC'
+        ? 'COALESCE(s.last_used_at, 0)'
+        : 'a.created_at'
+  const order = `${column} ${direction === 'asc' ? 'ASC' : 'DESC'}, a.id ${direction === 'asc' ? 'ASC' : 'DESC'}`
   const limit = input.limit
   values.push(limit + 1)
   const rows = await db.prepare(
@@ -309,7 +334,7 @@ export async function getAsset(db: D1Database, userId: string, id: string): Prom
             COALESCE(s.use_count, 0) AS use_count, s.last_used_at
        FROM development_icons_assets a
        LEFT JOIN development_icons_user_state s ON s.user_id = a.user_id AND s.asset_id = a.id
-      WHERE a.user_id = ?1 AND a.id = ?2`,
+      WHERE a.user_id = ?1 AND a.id = ?2 AND a.deleted_at IS NULL`,
   ).bind(userId, id).first<Row>()
   if (!row) throw ApiError.notFound('The icon was not found')
   const tagMap = await tagsForAssets(db, userId, [id])

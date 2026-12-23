@@ -1,13 +1,13 @@
 /** Icon library storage row mapping, settings, and quota helpers. */
 import type { IconAssetDetail, IconAssetSummary, IconBootstrap, IconCollection, IconLimits, IconSettings, IconTag, IconTagSummary, IconUsageSummary } from '@shared/development/icons/types'
-import { ICON_DEFAULT_BATCH_LIMIT, ICON_DEFAULT_MAX_DIMENSION, ICON_DEFAULT_MAX_RASTER_BYTES, ICON_DEFAULT_MAX_SVG_BYTES, ICON_DEFAULT_QUOTA_BYTES, ICON_DEFAULT_ZIP_LIMIT_BYTES, ICON_DEFAULT_ZIP_LIMIT_ENTRIES, ICON_HARD_BATCH_LIMIT, ICON_HARD_MAX_DIMENSION, ICON_HARD_MAX_RASTER_BYTES, ICON_HARD_MAX_SVG_BYTES, ICON_HARD_QUOTA_BYTES, ICON_HARD_ZIP_LIMIT_BYTES, ICON_HARD_ZIP_LIMIT_ENTRIES } from '@shared/development/icons/limits'
+import { ICON_DEFAULT_BATCH_LIMIT, ICON_DEFAULT_MAX_DIMENSION, ICON_DEFAULT_MAX_RASTER_BYTES, ICON_DEFAULT_MAX_SVG_BYTES, ICON_DEFAULT_QUOTA_BYTES, ICON_DEFAULT_ZIP_LIMIT_BYTES, ICON_DEFAULT_ZIP_LIMIT_ENTRIES, ICON_HARD_BATCH_LIMIT, ICON_HARD_MAX_DIMENSION, ICON_HARD_MAX_RASTER_BYTES, ICON_HARD_MAX_SVG_BYTES, ICON_HARD_QUOTA_BYTES, ICON_HARD_ZIP_LIMIT_BYTES, ICON_HARD_ZIP_LIMIT_ENTRIES, DEVELOPMENT_ICONS_SCHEMA_VERSIONS } from '@shared/development/icons/limits'
 import { iconObjectUrl, iconPublicUrl, userShard } from './r2'
 import { countsFor } from './icons-store-listing'
 export type Row = Record<string, unknown>
 
 export const ASSET_COLUMNS = `a.id, a.collection_id, a.name, a.name_key, a.format, a.mime, a.bytes,
   a.width, a.height, a.view_box, a.sha256, a.r2_key, a.thumb_key, a.keywords, a.color_mode,
-  a.license, a.source_url, a.sanitized, a.created_at, a.updated_at`
+  a.license, a.author, a.source_url, a.sanitized, a.created_at, a.updated_at`
 
 export function text(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -87,6 +87,7 @@ export function assetDetail(row: Row, shard: string, tags: IconTagSummary[], fav
     viewBox: typeof row.view_box === 'string' ? row.view_box : null,
     keywords: text(row.keywords),
     license: text(row.license),
+    author: text(row.author),
     sourceUrl: text(row.source_url),
     sanitized: number(row.sanitized) === 1,
     createdAt: number(row.created_at),
@@ -176,7 +177,7 @@ export async function usageFor(db: D1Database, userId: string): Promise<IconUsag
 export async function bootstrap(db: D1Database, userId: string, isOwner = false): Promise<IconBootstrap> {
   const [collectionsResult, tagsResult, settings, limits, shard, usage] = await Promise.all([
     db.prepare(
-      `SELECT c.*, (SELECT COUNT(*) FROM development_icons_assets a WHERE a.user_id = c.user_id AND a.collection_id = c.id) AS count
+      `SELECT c.*, (SELECT COUNT(*) FROM development_icons_assets a WHERE a.user_id = c.user_id AND a.collection_id = c.id AND a.deleted_at IS NULL) AS count
          FROM development_icons_collections c WHERE c.user_id = ?1 ORDER BY c.sort_order, c.name`,
     ).bind(userId).all<Row>(),
     db.prepare(`SELECT * FROM development_icons_tags WHERE user_id = ?1 ORDER BY sort_order, created_at`).bind(userId).all<Row>(),
@@ -194,6 +195,6 @@ export async function bootstrap(db: D1Database, userId: string, isOwner = false)
     limits,
     usage,
     isOwner,
-    schemaVersions: [320, 321, 327, 328],
+    schemaVersions: DEVELOPMENT_ICONS_SCHEMA_VERSIONS,
   }
 }
