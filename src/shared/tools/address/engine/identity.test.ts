@@ -59,8 +59,8 @@ describe('identity number formats', () => {
   it('generates a valid NIR', () => {
     const rng = createRng('nir')
     for (let index = 0; index < 50; index += 1) {
-      const value = generateNir(rng)
-      expect(value).toMatch(/^\d{15}$/)
+      const value = generateNir(rng, { country: 'fr', regionCode: 'IDF', birthday: BIRTHDAY })
+      expect(value).toMatch(/^[12]9104\d{10}$/)
       const check = 97 - (Number(value.slice(0, 13)) % 97)
       expect(value.slice(13)).toBe(String(check).padStart(2, '0'))
     }
@@ -176,6 +176,16 @@ describe('passport formats', () => {
     ph: /^[A-Z]{2}\d{7}$/,
     ar: /^[A-Z]{3}\d{6}$/,
     vn: /^B\d{7}$/,
+    br: /^[A-Z]\d{8}$/,
+    in: /^[A-Z]\d{8}$/,
+    id: /^[A-Z]\d{8}$/,
+    mx: /^[A-Z]\d{8}$/,
+    za: /^[A-Z]\d{8}$/,
+    nz: /^[A-Z]\d{8}$/,
+    ie: /^[A-Z]\d{8}$/,
+    ch: /^[A-Z]\d{8}$/,
+    se: /^[A-Z]\d{8}$/,
+    no: /^[A-Z]\d{8}$/,
   }
 
   it('matches every country passport shape', () => {

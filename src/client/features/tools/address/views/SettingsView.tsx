@@ -24,7 +24,10 @@ import { useAddressStore } from '../store'
 
 export function SettingsView() {
   const settings = useAddressStore((s) => s.settings)
+  const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
+  const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
   const applySettings = useAddressStore((s) => s.applySettings)
+  const retrySettings = useAddressStore((s) => s.retrySettings)
   const [country, setCountry] = useState<AddressCountryCode>(settings.defaultCountry)
   const [region, setRegion] = useState(settings.defaultRegion)
   const [displayMode, setDisplayMode] = useState<AddressDisplayMode>(settings.displayMode)
@@ -33,6 +36,7 @@ export function SettingsView() {
   const [retentionDays, setRetentionDays] = useState(settings.historyRetentionDays)
   const [shareExpiryDays, setShareExpiryDays] = useState(settings.shareExpiryDays)
   const [exportFormat, setExportFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
+  const [includeSensitive, setIncludeSensitive] = useState(settings.includeSensitiveInExport)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(false)
   const [dataBusy, setDataBusy] = useState(false)
@@ -46,9 +50,11 @@ export function SettingsView() {
     setRetentionDays(settings.historyRetentionDays)
     setShareExpiryDays(settings.shareExpiryDays)
     setExportFormat(settings.defaultExportFormat)
+    setIncludeSensitive(settings.includeSensitiveInExport)
   }, [settings])
 
   const save = async () => {
+    if (settingsLoadFailed || !settingsLoaded) return
     setSaving(true)
     setError(false)
     try {
@@ -61,6 +67,7 @@ export function SettingsView() {
         historyRetentionDays: retentionDays as (typeof ADDRESS_HISTORY_RETENTION_DAYS)[number],
         shareExpiryDays: shareExpiryDays as (typeof ADDRESS_SHARE_EXPIRY_DAYS)[number],
         defaultExportFormat: exportFormat,
+        includeSensitiveInExport: includeSensitive,
       })
       applySettings(updated)
       useUi.getState().toast({ title: t('tools.address.settings.saved'), tone: 'success' })
@@ -235,6 +242,16 @@ export function SettingsView() {
                 />
               </div>
             </SettingRow>
+            <SettingRow
+              title={t('tools.address.settings.include_sensitive')}
+              description={t('tools.address.settings.include_sensitive_hint')}
+            >
+              <Switch
+                checked={includeSensitive}
+                onChange={setIncludeSensitive}
+                label={t('tools.address.settings.include_sensitive')}
+              />
+            </SettingRow>
           </section>
 
           <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]/40 px-4 py-2">
@@ -260,8 +277,23 @@ export function SettingsView() {
         </div>
       </div>
 
-      <footer className="flex justify-end border-t border-[var(--border-subtle)] p-3 sm:px-4">
-        <Button variant="primary" onClick={() => void save()} loading={saving}>
+      <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] p-3 sm:px-4">
+        {settingsLoadFailed && (
+          <>
+            <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
+              {t('tools.address.settings.load_failed')}
+            </p>
+            <Button variant="secondary" onClick={retrySettings}>
+              {t('tools.address.generator.retry')}
+            </Button>
+          </>
+        )}
+        <Button
+          variant="primary"
+          onClick={() => void save()}
+          loading={saving}
+          disabled={settingsLoadFailed || !settingsLoaded}
+        >
           {t('tools.address.settings.save')}
         </Button>
       </footer>

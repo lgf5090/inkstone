@@ -99,6 +99,7 @@ export function TagEditor({
             event.preventDefault()
             add(draft)
           } else if (event.key === 'Backspace' && !draft && value.length > 0) {
+            event.preventDefault()
             onChange(value.slice(0, -1))
           }
         }}

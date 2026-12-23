@@ -23,6 +23,16 @@ export type AddressCountryCode =
   | 'ph'
   | 'ar'
   | 'vn'
+  | 'br'
+  | 'in'
+  | 'id'
+  | 'mx'
+  | 'za'
+  | 'nz'
+  | 'ie'
+  | 'ch'
+  | 'se'
+  | 'no'
 
 export type AddressDisplayMode = 'ui' | 'native'
 
@@ -49,6 +59,7 @@ export type AddressFieldKey =
   | 'title'
   | 'hairColor'
   | 'street'
+  | 'unit'
   | 'city'
   | 'district'
   | 'state'
@@ -101,6 +112,7 @@ export interface GeneratedAddress {
   city: string
   district: string
   street: string
+  unit: string
   addressAlias: string
   zip: string
   fullAddress: string
@@ -211,6 +223,11 @@ export interface AddressHistoryEntry {
   createdAt: number
 }
 
+export interface AddressHistoryInput {
+  displayMode: AddressDisplayMode
+  address: GeneratedAddress
+}
+
 export interface AddressShare {
   token: string
   recordId: string
@@ -232,7 +249,7 @@ export type AddressShareSnapshot = Omit<
   | 'userAgent'
 >
 
-export type AddressExportFormat = 'csv' | 'json' | 'txt'
+export type AddressExportFormat = 'csv' | 'json' | 'txt' | 'sql' | 'vcf'
 
 export interface AddressExportJob {
   id: string
@@ -255,6 +272,7 @@ export interface AddressSettings {
   historyRetentionDays: number
   shareExpiryDays: number
   defaultExportFormat: AddressExportFormat
+  includeSensitiveInExport: boolean
   updatedAt: number
 }
 

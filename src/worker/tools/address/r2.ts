@@ -5,6 +5,8 @@ const CONTENT_TYPES: Readonly<Record<AddressExportFormat, string>> = {
   csv: 'text/csv; charset=utf-8',
   json: 'application/json; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
+  sql: 'application/sql; charset=utf-8',
+  vcf: 'text/vcard; charset=utf-8',
 }
 
 export function getAddressExportContentType(format: AddressExportFormat): string {

@@ -604,4 +604,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'tools_NetworkPanel_runs', column: 'quality_score' },
     statements: [`ALTER TABLE tools_NetworkPanel_runs ADD COLUMN quality_score INTEGER NOT NULL DEFAULT 0`],
   },
+  {
+    version: 595,
+    skipIfColumnExists: { table: 'tools_address_t_settings', column: 'include_sensitive' },
+    statements: [
+      `ALTER TABLE tools_address_t_settings ADD COLUMN include_sensitive INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ]

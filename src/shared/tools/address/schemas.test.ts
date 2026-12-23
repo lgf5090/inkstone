@@ -37,6 +37,9 @@ describe('address record schemas', () => {
     expect(
       AddressRecordCreateSchema.safeParse({ displayMode: 'ui', data, tags: ['bad"tag'] }).success,
     ).toBe(false)
+    expect(
+      AddressRecordCreateSchema.safeParse({ displayMode: 'ui', data, category: 'bad"cat' }).success,
+    ).toBe(false)
   })
 
   it('accepts partial category and tag updates', () => {

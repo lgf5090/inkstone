@@ -18,6 +18,10 @@ const exportBudget = createMinuteBudget(
   ADDRESS_LIMITS.exportBudgetPerMinute,
   'Too many export requests at once. Try again in a minute.',
 )
+const readBudget = createMinuteBudget(
+  ADDRESS_LIMITS.readBudgetPerMinute,
+  'Too many address reads at once. Try again in a minute.',
+)
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -55,6 +59,7 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
 }
 
 toolsAddressExportRoutes.get('/exports', async (c) => {
+  readBudget(getUserId(c))
   const query = ListQuerySchema.safeParse(c.req.query())
   if (!query.success) throw ApiError.badRequest('Invalid query parameters')
   const result = await getStore(c).listExports(query.data.limit, query.data.offset)
@@ -74,11 +79,13 @@ toolsAddressExportRoutes.post('/exports', async (c) => {
     format: body.format,
     fieldKeys: body.fieldKeys,
     seed: body.seed,
+    includeSensitive: body.includeSensitive,
   })
   return c.json({ ok: true, data: job }, 201)
 })
 
 toolsAddressExportRoutes.get('/exports/:id/file', async (c) => {
+  readBudget(getUserId(c))
   const store = getStore(c)
   const row = await store.getExportRow(requireSafeId(c.req.param('id')))
   if (!row) throw ApiError.notFound('Export not found')
@@ -100,11 +107,13 @@ toolsAddressExportRoutes.get('/exports/:id/file', async (c) => {
 })
 
 toolsAddressExportRoutes.delete('/exports', async (c) => {
+  exportBudget(getUserId(c))
   await getStore(c).deleteAllExports(c.env.FILES)
   return c.json({ ok: true })
 })
 
 toolsAddressExportRoutes.delete('/exports/:id', async (c) => {
+  exportBudget(getUserId(c))
   const deleted = await getStore(c).deleteExport(c.env.FILES, requireSafeId(c.req.param('id')))
   if (!deleted) throw ApiError.notFound('Export not found')
   return c.json({ ok: true })

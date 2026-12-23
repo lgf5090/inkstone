@@ -1,5 +1,4 @@
-import { tify } from 'chinese-conv/phrase'
-import type { AddressGenerationOptions, GeneratedAddress } from '../types'
+import type { AddressCountryCode, AddressGenerationOptions, GeneratedAddress } from '../types'
 import { getCountryData } from '../data'
 import type { CityData, CountryData, DistrictData, RegionData } from '../data/types'
 import { createRng, pad2, randomSeed, type Rng } from './random'
@@ -8,6 +7,7 @@ import {
   formatStreet,
   resolveCountryName,
   resolveText,
+  toTraditionalText,
 } from './format'
 import { generatePassportNumber, generateIdNumber, resolveIdLabel, type Birthday } from './identity'
 import { generatePaymentCard } from './payment-card'
@@ -72,6 +72,22 @@ function birthdayToIso(birthday: Birthday): string {
   return `${birthday.year}-${pad2(birthday.month)}-${pad2(birthday.day)}`
 }
 
+const UNIT_LETTERS = 'ABCDEFGH'
+
+function generateUnit(country: AddressCountryCode, rng: Rng): string {
+  if (rng.int(0, 99) >= 40) return ''
+  switch (country) {
+    case 'gb':
+      return `Flat ${rng.int(1, 99)}`
+    case 'de':
+      return `Whg. ${rng.int(1, 99)}`
+    case 'fr':
+      return `Bât. ${rng.pick(UNIT_LETTERS.split(''))}, Apt ${rng.int(1, 99)}`
+    default:
+      return `Apt ${rng.int(1, 999)}${rng.pick(UNIT_LETTERS.split(''))}`
+  }
+}
+
 export function generateAddress(options: AddressGenerationOptions): GeneratedAddress {
   const country = getCountryData(options.country)
   const seed = options.seed?.trim() || randomSeed()
@@ -98,11 +114,12 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
 
   let firstName = firstNameRaw
   let lastName = lastNameRaw
+  const unit = generateUnit(country.code, rng)
   let street = formatStreet(country.code, streetName, houseNumber)
   if (country.code === 'hk' && options.displayMode === 'native') {
-    firstName = tify(firstName)
-    lastName = tify(lastName)
-    street = tify(street)
+    firstName = toTraditionalText(firstName)
+    lastName = toTraditionalText(lastName)
+    street = toTraditionalText(street)
   }
 
   const countryName = resolveCountryName(country, options.displayMode, options.locale)
@@ -126,6 +143,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
   const fullAddress = formatFullAddress({
     country: country.code,
     street,
+    unit,
     city: cityName,
     district: districtName,
     regionCode: region.code,
@@ -148,6 +166,7 @@ export function generateAddress(options: AddressGenerationOptions): GeneratedAdd
     city: cityName,
     district: districtName,
     street,
+    unit,
     addressAlias,
     zip,
     fullAddress,

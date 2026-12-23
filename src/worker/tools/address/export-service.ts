@@ -7,8 +7,9 @@ import type {
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { generateAddress } from '@shared/tools/address/engine/generate'
-import { randomSeed } from '@shared/tools/address/engine/random'
+import { deriveAddressSeed, randomSeed } from '@shared/tools/address/engine/random'
 import { serializeAddresses } from '@shared/tools/address/engine/export'
+import { isKnownAddressDistrict, isKnownAddressRegion } from '@shared/tools/address/engine/validation'
 import { ApiError } from '../../lib/errors'
 import {
   deleteAddressExport,
@@ -95,8 +96,15 @@ export class AddressExportStore {
       format: AddressExportFormat
       fieldKeys: readonly AddressFieldKey[]
       seed?: string
+      includeSensitive?: boolean
     },
   ): Promise<AddressExportJob> {
+    if (!isKnownAddressRegion(input.country, input.regionCode)) {
+      throw ApiError.badRequest('Unknown region for the selected country')
+    }
+    if (!isKnownAddressDistrict(input.country, input.districtCode, input.regionCode)) {
+      throw ApiError.badRequest('Unknown district for the selected region')
+    }
     const seed = input.seed?.trim() || randomSeed()
     const addresses = Array.from({ length: input.count }, (_, index) =>
       generateAddress({
@@ -104,12 +112,14 @@ export class AddressExportStore {
         regionCode: input.regionCode || null,
         districtCode: input.districtCode || null,
         displayMode: input.displayMode,
-        seed: `${seed}:${index}`,
+        seed: deriveAddressSeed(seed, index),
         locale: input.locale,
       }),
     )
-    const serialized = serializeAddresses(input.format, addresses, input.fieldKeys)
-    if (serialized.bytes.byteLength > 8 * 1024 * 1024) {
+    const serialized = serializeAddresses(input.format, addresses, input.fieldKeys, {
+      excludeSensitive: !input.includeSensitive,
+    })
+    if (serialized.bytes.byteLength > ADDRESS_LIMITS.maxExportBytes) {
       throw ApiError.tooLarge('The generated export is too large')
     }
 
@@ -146,11 +156,12 @@ export class AddressExportStore {
       .prepare(
         `SELECT * FROM tools_address_t_exports
          WHERE user_id = ?1
-         ORDER BY created_at DESC`,
+         ORDER BY created_at DESC
+         LIMIT -1 OFFSET ?2`,
       )
-      .bind(this.userId)
+      .bind(this.userId, ADDRESS_LIMITS.maxExports)
       .all<AddressExportRow>()
-    const excess = (rows.results ?? []).slice(ADDRESS_LIMITS.maxExports)
+    const excess = rows.results ?? []
     for (const row of excess) {
       try {
         await deleteAddressExport(r2, row.r2_key)

@@ -13,7 +13,7 @@ import {
   AddressShareCreateSchema,
 } from '@shared/tools/address/schemas'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
-import { getCountryData } from '@shared/tools/address/data'
+import { isKnownAddressRegion } from '@shared/tools/address/engine/validation'
 import type { GeneratedAddress } from '@shared/tools/address/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -57,10 +57,30 @@ function getShareStore(c: Context<AppBindings>): AddressShareStore {
   return new AddressShareStore(c.env.DB, getUserId(c))
 }
 
-async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
+const textEncoder = new TextEncoder()
+
+async function parseBody<T>(
+  c: Context<AppBindings>,
+  schema: z.ZodType<T>,
+  maxBytes?: number,
+  tooLargeMessage = 'Request payload is too large',
+): Promise<T> {
+  if (maxBytes !== undefined) {
+    const declared = Number(c.req.header('content-length'))
+    if (Number.isFinite(declared) && declared > maxBytes) throw ApiError.tooLarge(tooLargeMessage)
+  }
+  let text: string
+  try {
+    text = await c.req.text()
+  } catch {
+    throw ApiError.badRequest('Invalid JSON body')
+  }
+  if (maxBytes !== undefined && textEncoder.encode(text).byteLength > maxBytes) {
+    throw ApiError.tooLarge(tooLargeMessage)
+  }
   let raw: unknown
   try {
-    raw = await c.req.json()
+    raw = JSON.parse(text)
   } catch {
     throw ApiError.badRequest('Invalid JSON body')
   }
@@ -69,11 +89,10 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
   return result.data
 }
 
-function requireAddressRegion(data: GeneratedAddress): void {
-  const country = getCountryData(data.country)
-  if (data.regionCode && !country.regions[data.regionCode]) {
-    throw ApiError.badRequest('Unknown region for the selected country')
-  }
+function requireAddressRegion(data: GeneratedAddress, index?: number): void {
+  if (isKnownAddressRegion(data.country, data.regionCode)) return
+  if (index === undefined) throw ApiError.badRequest('Unknown region for the selected country')
+  throw ApiError.badRequest(`Invalid request body: records[${index}].data.regionCode`)
 }
 
 toolsAddressRoutes.get('/records', async (c) => {
@@ -104,10 +123,12 @@ toolsAddressRoutes.get('/records/:id', async (c) => {
 toolsAddressRoutes.post('/records', async (c) => {
   const userId = getUserId(c)
   writeBudget(userId)
-  const body = await parseBody(c, AddressRecordCreateSchema)
-  if (JSON.stringify(body.data).length > ADDRESS_LIMITS.maxRecordBytes) {
-    throw ApiError.tooLarge('Address payload is too large')
-  }
+  const body = await parseBody(
+    c,
+    AddressRecordCreateSchema,
+    ADDRESS_LIMITS.maxRecordBytes,
+    'Address payload is too large',
+  )
   requireAddressRegion(body.data)
   const record = await getStore(c).createRecord({
     label: body.label,
@@ -144,10 +165,13 @@ toolsAddressRoutes.post('/records/batch-update', async (c) => {
 
 toolsAddressRoutes.post('/records/import', async (c) => {
   writeBudget(getUserId(c))
-  const body = await parseBody(c, AddressImportSchema)
-  if (JSON.stringify(body.records).length > ADDRESS_LIMITS.maxBackupBytes) {
-    throw ApiError.tooLarge('Backup payload is too large')
-  }
+  const body = await parseBody(
+    c,
+    AddressImportSchema,
+    ADDRESS_LIMITS.maxBackupBytes,
+    'Backup payload is too large',
+  )
+  body.records.forEach((item, index) => requireAddressRegion(item.data, index))
   const imported = await getStore(c).importRecords(body.records)
   return c.json({ ok: true, data: { imported } })
 })
@@ -194,7 +218,8 @@ toolsAddressRoutes.post('/records/:id/share', async (c) => {
 
 toolsAddressRoutes.get('/shares', async (c) => {
   readBudget(getUserId(c))
-  const recordId = c.req.query('recordId')
+  const raw = c.req.query('recordId')
+  const recordId = raw === undefined ? undefined : requireSafeId(raw)
   const shares = await getShareStore(c).listShares(recordId)
   return c.json({ ok: true, data: shares })
 })
@@ -219,7 +244,7 @@ toolsAddressRoutes.post('/history', async (c) => {
   const userId = getUserId(c)
   writeBudget(userId)
   const body = await parseBody(c, AddressHistoryAppendSchema)
-  const inserted = await getStore(c).appendHistory(body.items as GeneratedAddress[])
+  const inserted = await getStore(c).appendHistory(body.items)
   return c.json({ ok: true, data: { inserted } }, 201)
 })
 
@@ -237,6 +262,7 @@ toolsAddressRoutes.delete('/history/:id', async (c) => {
 })
 
 toolsAddressRoutes.get('/settings', async (c) => {
+  readBudget(getUserId(c))
   const settings = await getStore(c).getSettings()
   return c.json({ ok: true, data: settings })
 })

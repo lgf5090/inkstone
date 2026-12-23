@@ -29,6 +29,16 @@ export const ADDRESS_COUNTRY_CODES = [
   'ph',
   'ar',
   'vn',
+  'br',
+  'in',
+  'id',
+  'mx',
+  'za',
+  'nz',
+  'ie',
+  'ch',
+  'se',
+  'no',
 ] as const satisfies readonly AddressCountryCode[]
 
 export const ADDRESS_COUNTRY_GROUPS = [
@@ -36,6 +46,7 @@ export const ADDRESS_COUNTRY_GROUPS = [
   'europe',
   'asia-pacific',
   'middle-east',
+  'africa',
 ] as const
 
 export type AddressCountryGroup = (typeof ADDRESS_COUNTRY_GROUPS)[number]
@@ -63,6 +74,16 @@ export const ADDRESS_COUNTRY_GROUP_MAP: Readonly<Record<AddressCountryCode, Addr
   vn: 'asia-pacific',
   au: 'asia-pacific',
   tr: 'middle-east',
+  br: 'americas',
+  mx: 'americas',
+  in: 'asia-pacific',
+  id: 'asia-pacific',
+  nz: 'asia-pacific',
+  ie: 'europe',
+  ch: 'europe',
+  se: 'europe',
+  no: 'europe',
+  za: 'africa',
 }
 
 export const ADDRESS_DISPLAY_MODES = ['ui', 'native'] as const
@@ -80,14 +101,21 @@ export const ADDRESS_FIELD_GROUPS = [
   'education',
 ] as const satisfies readonly AddressFieldGroup[]
 
-export const ADDRESS_EXPORT_FORMATS = ['csv', 'json', 'txt'] as const satisfies readonly AddressExportFormat[]
+export const ADDRESS_EXPORT_FORMATS = [
+  'csv',
+  'json',
+  'txt',
+  'sql',
+  'vcf',
+] as const satisfies readonly AddressExportFormat[]
 
 export const ADDRESS_LIMITS = {
   maxRecords: 500,
   maxHistory: 500,
   maxExports: 30,
   maxSharesPerRecord: 10,
-  maxBatchCount: 100,
+  maxBatchCount: 500,
+  maxExportBytes: 8 * 1024 * 1024,
   maxRecordBytes: 64 * 1024,
   maxHistoryItemsPerRequest: 20,
   maxSeedLength: 128,
@@ -129,5 +157,6 @@ export const DEFAULT_ADDRESS_SETTINGS: AddressSettings = {
   historyRetentionDays: 30,
   shareExpiryDays: 7,
   defaultExportFormat: 'csv',
+  includeSensitiveInExport: false,
   updatedAt: 0,
 }

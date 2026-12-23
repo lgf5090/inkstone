@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { RefreshCw, WandSparkles } from 'lucide-react'
+import { Copy, RefreshCw, WandSparkles } from 'lucide-react'
 import type { AddressExportFormat } from '@shared/tools/address/types'
+import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
 import { Tooltip } from '../../../../components/overlay'
+import { useSearch } from '../../../../lib/app-history'
 import { useMediaQuery } from '../../../../lib/hooks'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
@@ -12,6 +14,8 @@ import { addressApi } from '../api'
 import { randomSeed, useAddressStore } from '../store'
 import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { downloadAddress } from '../lib'
+import { copyText } from '../../../../lib/clipboard'
+import { addressConfigPath, parseAddressConfig } from '../deep-link'
 import { countryHasDistricts } from '@shared/tools/address/data'
 import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
@@ -25,7 +29,6 @@ export function GeneratorView() {
   const options = useAddressStore((s) => s.options)
   const current = useAddressStore((s) => s.current)
   const savedRecordId = useAddressStore((s) => s.savedRecordId)
-  const generating = useAddressStore((s) => s.generating)
   const error = useAddressStore((s) => s.error)
   const historySyncError = useAddressStore((s) => s.historySyncError)
   const settings = useAddressStore((s) => s.settings)
@@ -38,6 +41,10 @@ export function GeneratorView() {
   const generate = useAddressStore((s) => s.generate)
   const markSaved = useAddressStore((s) => s.markSaved)
   const retryHistory = useAddressStore((s) => s.retryHistory)
+  const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
+  const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
+  const search = useSearch()
+  const deepLinkRef = useRef<string | null>(null)
 
   const [seedInput, setSeedInput] = useState(options.seed)
   const [saving, setSaving] = useState(false)
@@ -45,17 +52,79 @@ export function GeneratorView() {
   const [shareRecordId, setShareRecordId] = useState<string | null>(null)
   const [exportFormat, setExportFormat] = useState<AddressExportFormat>(settings.defaultExportFormat)
   const resultRef = useRef<HTMLDivElement>(null)
+  const scrollTimerRef = useRef<number | null>(null)
   const isWide = useMediaQuery(WIDE_LAYOUT_QUERY)
 
   useEffect(() => {
     setExportFormat(settings.defaultExportFormat)
   }, [settings.defaultExportFormat])
 
+  useEffect(() => {
+    setSeedInput(options.seed)
+  }, [options.seed])
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!settingsLoaded && !settingsLoadFailed) return
+    if (deepLinkRef.current === search) return
+    deepLinkRef.current = search
+    const config = parseAddressConfig(search)
+    const hasConfig = Boolean(
+      config.country ||
+        config.regionCode ||
+        config.districtCode ||
+        config.displayMode ||
+        config.seed ||
+        config.fieldKeys,
+    )
+    if (!hasConfig) return
+    if (config.country) setCountry(config.country)
+    if (config.regionCode) setRegion(config.regionCode)
+    if (config.districtCode) setDistrict(config.districtCode)
+    if (config.displayMode) setDisplayMode(config.displayMode)
+    if (config.fieldKeys && config.fieldKeys.length > 0) setFieldKeys(config.fieldKeys)
+    const seed = config.seed ?? ''
+    if (seed) setSeed(seed)
+    generate(seed || undefined)
+  }, [
+    search,
+    settingsLoaded,
+    settingsLoadFailed,
+    setCountry,
+    setRegion,
+    setDistrict,
+    setDisplayMode,
+    setFieldKeys,
+    setSeed,
+    generate,
+  ])
+
+  const copyConfigLink = async () => {
+    const path = addressConfigPath('generator', {
+      country: options.country,
+      regionCode: options.regionCode || undefined,
+      districtCode: options.districtCode || undefined,
+      displayMode: options.displayMode,
+      seed: (seedInput.trim() || options.seed).trim() || undefined,
+      fieldKeys: options.fieldKeys,
+    })
+    const ok = await copyText(`${window.location.origin}${path}`)
+    useUi.getState().toast({
+      title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
+      tone: ok ? 'success' : 'danger',
+    })
+  }
+
   const runGenerate = () => {
     setSeed(seedInput)
     const address = generate(seedInput)
     if (address) {
-      window.setTimeout(() => {
+      scrollTimerRef.current = window.setTimeout(() => {
         resultRef.current?.scrollIntoView({
           behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
           block: 'start',
@@ -120,42 +189,51 @@ export function GeneratorView() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-country"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.country')}
-                </span>
+                </label>
                 <CountrySelect
+                  id="address-generator-country"
                   value={options.country}
                   onChange={setCountry}
                   label={t('tools.address.generator.country')}
-                  disabled={generating}
                 />
               </div>
               <div>
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-region"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.region')}
-                </span>
+                </label>
                 <RegionSelect
+                  id="address-generator-region"
                   country={options.country}
                   value={options.regionCode}
                   displayMode={options.displayMode}
                   onChange={setRegion}
                   label={t('tools.address.generator.region')}
-                  disabled={generating}
                 />
               </div>
               {countryHasDistricts(options.country) && (
                 <div>
-                  <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  <label
+                    htmlFor="address-generator-district"
+                    className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                  >
                     {t('tools.address.generator.district')}
-                  </span>
+                  </label>
                   <DistrictSelect
+                    id="address-generator-district"
                     country={options.country}
                     regionCode={options.regionCode}
                     value={options.districtCode}
                     displayMode={options.displayMode}
                     onChange={setDistrict}
                     label={t('tools.address.generator.district')}
-                    disabled={generating}
                   />
                 </div>
               )}
@@ -177,13 +255,19 @@ export function GeneratorView() {
                 />
               </div>
               <div className="min-w-[220px] flex-1">
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-seed"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.seed')}
-                </span>
+                </label>
                 <div className="flex items-center gap-1.5">
                   <Input
+                    id="address-generator-seed"
                     value={seedInput}
-                    onChange={(event) => setSeedInput(event.target.value.slice(0, 128))}
+                    onChange={(event) =>
+                      setSeedInput(event.target.value.slice(0, ADDRESS_LIMITS.maxSeedLength))
+                    }
                     placeholder={t('tools.address.generator.seed_placeholder')}
                     aria-label={t('tools.address.generator.seed')}
                   />
@@ -212,10 +296,9 @@ export function GeneratorView() {
               variant="primary"
               size="lg"
               icon={<WandSparkles size={15} />}
-              loading={generating}
               onClick={runGenerate}
             >
-              {generating ? t('tools.address.generator.generating') : t('tools.address.generator.generate')}
+              {t('tools.address.generator.generate')}
             </Button>
             <div className="w-[130px]">
               <ExportFormatSelect
@@ -224,11 +307,15 @@ export function GeneratorView() {
                 label={t('tools.address.batch.format')}
               />
             </div>
+            <Button variant="ghost" onClick={() => void copyConfigLink()}>
+              <Copy size={14} aria-hidden="true" />
+              {t('tools.address.generator.copy_link')}
+            </Button>
           </div>
 
           {error && (
             <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
-              {t('tools.address.generator.generate_failed')}
+              {t('tools.address.generator.generate_failed')} {error}
             </p>
           )}
           {historySyncError && (
@@ -246,7 +333,6 @@ export function GeneratorView() {
 
         <div
           ref={resultRef}
-          aria-live="polite"
           className={
             isWide
               ? 'flex min-h-0 w-[420px] shrink-0 flex-col overflow-y-auto bg-[var(--bg-sunken)]/30 p-4 xl:w-[480px] xl:p-6'
@@ -258,12 +344,16 @@ export function GeneratorView() {
               address={current}
               fieldKeys={options.fieldKeys}
               saved={Boolean(savedRecordId)}
-              busy={saving || generating}
+              busy={saving}
               exportFormat={exportFormat}
               onRegenerate={runGenerate}
               onSave={() => void ensureSaved()}
               onShare={() => void share()}
-              onExport={() => downloadAddress(current, options.fieldKeys, exportFormat)}
+              onExport={() =>
+                downloadAddress(current, options.fieldKeys, exportFormat, {
+                  includeSensitive: settings.includeSensitiveInExport,
+                })
+              }
             />
           ) : (
             <div className="flex h-full min-h-[280px] items-center justify-center rounded-[var(--r-lg)] border border-dashed border-[var(--border-subtle)]">
@@ -275,6 +365,9 @@ export function GeneratorView() {
               />
             </div>
           )}
+          <p className="sr-only" aria-live="polite">
+            {current ? formatDisplayName(current) : ''}
+          </p>
         </div>
       </div>
 

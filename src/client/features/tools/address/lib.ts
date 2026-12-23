@@ -87,8 +87,11 @@ export function downloadAddress(
   address: GeneratedAddress,
   fieldKeys: readonly AddressFieldKey[],
   format: AddressExportFormat,
+  options?: { includeSensitive?: boolean },
 ): void {
-  const serialized = serializeAddresses(format, [address], fieldKeys)
+  const serialized = serializeAddresses(format, [address], fieldKeys, {
+    excludeSensitive: !options?.includeSensitive,
+  })
   const date = new Date().toISOString().slice(0, 10)
   downloadBytes(
     `address-${address.country}-${date}.${serialized.extension}`,

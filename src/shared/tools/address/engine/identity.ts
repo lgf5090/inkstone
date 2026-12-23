@@ -128,10 +128,11 @@ export function generateNino(rng: Rng): string {
   return `${prefix}${digits(rng, 6)}${'ABCD'[rng.int(0, 3)]}`
 }
 
-export function generateNir(rng: Rng): string {
-  const body = `${rng.int(1, 2)}${rng.int(70, 99)}${pad2(rng.int(1, 12))}${pad2(
-    rng.int(1, 95),
-  )}${digits(rng, 3)}${digits(rng, 3)}`
+export function generateNir(rng: Rng, context: IdentityContext): string {
+  const sex = context.gender === 'female' ? 2 : 1
+  const year = pad2(context.birthday.year % 100)
+  const month = pad2(context.birthday.month)
+  const body = `${sex}${year}${month}${pad2(rng.int(1, 95))}${digits(rng, 3)}${digits(rng, 3)}`
   const check = 97 - (Number.parseInt(body, 10) % 97)
   return `${body}${String(check).padStart(2, '0')}`
 }
@@ -339,6 +340,65 @@ export function isValidVnCccd(value: string): boolean {
   return /^\d{12}$/.test(value)
 }
 
+function cpfCheck(value: string): number {
+  let sum = 0
+  for (let i = 0; i < value.length; i += 1) sum += Number(value[i]) * (value.length + 1 - i)
+  const check = (sum * 10) % 11
+  return check === 10 ? 0 : check
+}
+
+export function generateCpf(rng: Rng): string {
+  const base = digits(rng, 9)
+  const first = cpfCheck(base)
+  const second = cpfCheck(`${base}${first}`)
+  return `${base.slice(0, 3)}.${base.slice(3, 6)}.${base.slice(6)}-${first}${second}`
+}
+
+export function generateInPan(rng: Rng): string {
+  return `${randomLetters(rng, 5)}${digits(rng, 4)}${randomLetters(rng, 1)}`
+}
+
+export function generateIdNik(rng: Rng, context: IdentityContext): string {
+  return `${digits(rng, 6)}${pad2(context.birthday.day)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.year % 100,
+  )}${digits(rng, 4)}`
+}
+
+export function generateMxCurp(rng: Rng, context: IdentityContext): string {
+  const state = /^[A-Z]{2}$/.test(context.regionCode) ? context.regionCode : 'DF'
+  const sex = context.gender === 'female' ? 'M' : 'H'
+  return `${randomLetters(rng, 4)}${pad2(context.birthday.year % 100)}${pad2(
+    context.birthday.month,
+  )}${pad2(context.birthday.day)}${sex}${state}${randomLetters(rng, 3)}${randomLetters(rng, 1)}${rng.int(0, 9)}`
+}
+
+export function generateZaId(rng: Rng, context: IdentityContext): string {
+  const sex = context.gender === 'female' ? '0' : '1'
+  return `${pad2(context.birthday.year % 100)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.day,
+  )}${digits(rng, 4)}${sex}8${rng.int(0, 9)}`
+}
+
+export function generateIePps(rng: Rng): string {
+  return `${digits(rng, 7)}${randomLetters(rng, 1)}`
+}
+
+export function generateChAhv(rng: Rng): string {
+  return `756.${digits(rng, 4)}.${digits(rng, 4)}.${digits(rng, 2)}`
+}
+
+export function generateSePnr(rng: Rng, context: IdentityContext): string {
+  return `${pad2(context.birthday.year % 100)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.day,
+  )}-${digits(rng, 4)}`
+}
+
+export function generateNoFnr(rng: Rng, context: IdentityContext): string {
+  return `${pad2(context.birthday.day)}${pad2(context.birthday.month)}${pad2(
+    context.birthday.year % 100,
+  )}${digits(rng, 5)}`
+}
+
 export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: IdentityContext): string {
   switch (rule) {
     case 'ssn':
@@ -352,7 +412,7 @@ export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: Identi
     case 'steuer':
       return digits(rng, 11)
     case 'nir':
-      return generateNir(rng)
+      return generateNir(rng, context)
     case 'cnid':
       return generateCnId(rng, context)
     case 'hkid':
@@ -385,6 +445,26 @@ export function generateIdNumber(rule: IdentityRuleId, rng: Rng, context: Identi
       return generateArDni(rng)
     case 'vn-cccd':
       return generateVnCccd(rng, context)
+    case 'br-id':
+      return generateCpf(rng)
+    case 'in-id':
+      return generateInPan(rng)
+    case 'id-id':
+      return generateIdNik(rng, context)
+    case 'mx-id':
+      return generateMxCurp(rng, context)
+    case 'za-id':
+      return generateZaId(rng, context)
+    case 'nz-id':
+      return digits(rng, 8)
+    case 'ie-id':
+      return generateIePps(rng)
+    case 'ch-id':
+      return generateChAhv(rng)
+    case 'se-id':
+      return generateSePnr(rng, context)
+    case 'no-id':
+      return generateNoFnr(rng, context)
   }
 }
 
@@ -434,6 +514,26 @@ export function resolveIdLabel(rule: IdentityRuleId): string {
       return 'DNI'
     case 'vn-cccd':
       return 'CCCD'
+    case 'br-id':
+      return 'CPF'
+    case 'in-id':
+      return 'PAN'
+    case 'id-id':
+      return 'NIK'
+    case 'mx-id':
+      return 'CURP'
+    case 'za-id':
+      return 'ID Number'
+    case 'nz-id':
+      return 'IRD Number'
+    case 'ie-id':
+      return 'PPSN'
+    case 'ch-id':
+      return 'AHV Number'
+    case 'se-id':
+      return 'Personnummer'
+    case 'no-id':
+      return 'Fødselsnummer'
   }
 }
 
@@ -479,5 +579,16 @@ export function generatePassportNumber(rule: PassportRuleId, rng: Rng): string {
       return `${letter()}${letter()}${letter()}${digits(rng, 6)}`
     case 'vn':
       return `B${digits(rng, 7)}`
+    case 'br':
+    case 'in':
+    case 'id':
+    case 'mx':
+    case 'za':
+    case 'nz':
+    case 'ie':
+    case 'ch':
+    case 'se':
+    case 'no':
+      return `${letter()}${digits(rng, 8)}`
   }
 }

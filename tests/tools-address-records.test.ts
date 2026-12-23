@@ -170,6 +170,20 @@ describe('address favorites metadata', () => {
     expect(touched?.updatedAt).toBe(record.updatedAt)
   })
 
+  it('keeps the display mode of history entries and searches localized names', async () => {
+    const native = generateAddress({
+      country: 'cn',
+      displayMode: 'native',
+      seed: 'history-native',
+      locale: 'en-US',
+    })
+    expect(await store.appendHistory([{ displayMode: 'native', address: native }])).toBe(1)
+    const page = await store.listHistory({ query: '中国' })
+    expect(page.total).toBe(1)
+    expect(page.items[0].displayMode).toBe('native')
+    expect(page.items[0].data.country).toBe('cn')
+  })
+
   it('deletes selected favorites together with their share links', async () => {
     const first = await store.createRecord({
       label: 'First',

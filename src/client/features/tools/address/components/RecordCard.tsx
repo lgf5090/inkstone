@@ -11,6 +11,7 @@ import { formatDateTime } from '../lib'
 export function RecordCard({
   record,
   selected,
+  busy = false,
   onSelect,
   onOpen,
   onPin,
@@ -22,6 +23,7 @@ export function RecordCard({
 }: {
   record: AddressRecord
   selected: boolean
+  busy?: boolean
   onSelect: (checked: boolean) => void
   onOpen: () => void
   onPin: () => void
@@ -41,6 +43,7 @@ export function RecordCard({
       <header className="flex items-start gap-2 p-3">
         <Checkbox
           checked={selected}
+          disabled={busy}
           onChange={onSelect}
           ariaLabel={record.label}
           className="mt-0.5 shrink-0"
@@ -69,13 +72,14 @@ export function RecordCard({
               size="sm"
               label={record.isPinned ? t('tools.address.favorites.unpin') : t('tools.address.favorites.pin')}
               active={record.isPinned}
+              disabled={busy}
               onClick={onPin}
             >
               <Pin size={13} />
             </IconButton>
           </Tooltip>
           <Tooltip label={t('tools.address.generator.copy_all')}>
-            <IconButton size="sm" label={t('tools.address.generator.copy_all')} onClick={onCopy}>
+            <IconButton size="sm" label={t('tools.address.generator.copy_all')} disabled={busy} onClick={onCopy}>
               <Copy size={13} />
             </IconButton>
           </Tooltip>
@@ -83,18 +87,25 @@ export function RecordCard({
             <IconButton
               size="sm"
               label={t('tools.address.favorites.duplicate')}
+              disabled={busy}
               onClick={onDuplicate}
             >
               <CopyPlus size={13} />
             </IconButton>
           </Tooltip>
           <Tooltip label={t('tools.address.generator.share')}>
-            <IconButton size="sm" label={t('tools.address.generator.share')} onClick={onShare}>
+            <IconButton size="sm" label={t('tools.address.generator.share')} disabled={busy} onClick={onShare}>
               <Share2 size={13} />
             </IconButton>
           </Tooltip>
           <Tooltip label={t('tools.address.favorites.delete')}>
-            <IconButton size="sm" label={t('tools.address.favorites.delete')} variant="danger" onClick={onDelete}>
+            <IconButton
+                size="sm"
+                label={t('tools.address.favorites.delete')}
+                variant="danger"
+                disabled={busy}
+                onClick={onDelete}
+              >
               <Trash2 size={13} />
             </IconButton>
           </Tooltip>
