@@ -13,7 +13,6 @@ type Candidate = MusicSearchSuggestion | string
 
 const SUGGESTION_TYPE_KEYS: Record<MusicSuggestionKind, string> = {
   song: 'music.search.type.song',
-  lyric: 'music.search.type.lyric',
   artist: 'music.search.type.artist',
   album: 'music.search.type.album',
   playlist: 'music.search.type.playlist',
