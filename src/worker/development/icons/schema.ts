@@ -105,6 +105,18 @@ export const DEVELOPMENT_ICONS_CORE_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_development_icons_tokens_hash
      ON development_icons_tokens(token_hash)`,
 
+  `CREATE TABLE IF NOT EXISTS development_icons_export_presets (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    format       TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    framework    TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+
   `CREATE TABLE IF NOT EXISTS development_icons_tags (
     user_id    TEXT NOT NULL,
     id         TEXT NOT NULL,
@@ -421,6 +433,20 @@ export const DEVELOPMENT_ICONS_AUTHOR_STATEMENTS: readonly string[] = [
   `ALTER TABLE development_icons_assets ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
 ]
 
+export const DEVELOPMENT_ICONS_PRESETS_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS development_icons_export_presets (
+    user_id      TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    format       TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    framework    TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+]
+
 export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_collections',
   'development_icons_assets',
@@ -437,6 +463,7 @@ export const DEVELOPMENT_ICONS_REQUIRED_TABLES: readonly string[] = [
   'development_icons_asset_revisions',
   'development_icons_shares',
   'development_icons_tokens',
+  'development_icons_export_presets',
   'development_icons_settings',
   'development_icons_limits',
 ]
@@ -478,6 +505,7 @@ export const DEVELOPMENT_ICONS_REQUIRED_COLUMNS: Readonly<Record<string, readonl
   development_icons_asset_revisions: ['user_id', 'asset_id', 'id', 'sha256', 'bytes', 'r2_key', 'thumb_key', 'width', 'height', 'view_box', 'note', 'created_at'],
   development_icons_shares: ['user_id', 'id', 'token_hash', 'collection_id', 'password_hash', 'password_salt', 'allow_download', 'expires_at', 'views', 'created_at'],
   development_icons_tokens: ['user_id', 'id', 'name', 'token_prefix', 'token_hash', 'last_used_at', 'created_at', 'revoked_at'],
+  development_icons_export_presets: ['user_id', 'id', 'name', 'format', 'options_json', 'framework', 'created_at', 'updated_at'],
   development_icons_tags: ['user_id', 'id', 'name', 'name_key', 'color', 'parent_id', 'sort_order', 'created_at', 'updated_at'],
   development_icons_tag_links: ['user_id', 'asset_id', 'tag_id', 'created_at'],
   development_icons_user_state: ['user_id', 'asset_id', 'favorited', 'pinned', 'pinned_at', 'use_count', 'last_used_at', 'updated_at'],

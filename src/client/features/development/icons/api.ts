@@ -5,6 +5,7 @@ import type {
   IconCollection,
   IconCollectionStats,
   IconExport,
+  IconExportPreset,
   IconImport,
   IconImportItem,
   IconJob,
@@ -239,6 +240,18 @@ export function finishJob(id: string): Promise<{ status: string; job: IconJob }>
 
 export function createExport(format: string, assetIds: string[], options?: Record<string, unknown>, framework?: string): Promise<IconExport> {
   return request<Envelope<IconExport>>(`${BASE}/exports`, { method: 'POST', body: { format, assetIds, options, framework } }).then((response) => response.data)
+}
+
+export function fetchExportPresets(): Promise<IconExportPreset[]> {
+  return readData('/presets')
+}
+
+export function createExportPreset(input: { name: string; format: string; options?: Record<string, unknown>; framework?: string }): Promise<IconExportPreset> {
+  return request<Envelope<IconExportPreset>>(`${BASE}/presets`, { method: 'POST', body: input }).then((response) => response.data)
+}
+
+export function deleteExportPreset(id: string): Promise<void> {
+  return request(`${BASE}/presets/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
 export function fetchImports(): Promise<IconImport[]> {

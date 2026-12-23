@@ -14,6 +14,7 @@ import {
   IconCollectionInputSchema,
   IconCollectionPatchSchema,
   IconExportCreateSchema,
+  IconExportPresetCreateSchema,
   IconJobCreateSchema,
   IconLimitsPatchSchema,
   IconListQuerySchema,
@@ -112,6 +113,7 @@ import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icon
 import { createCollectionShare, deleteCollectionShare, listCollectionShares, renderShareHtml, renderSharePasswordHtml, resolveShare } from '../development/icons/shares'
 import { createIconToken, iconTokenFromAuthorization, listIconTokens, resolveIconToken, revokeIconToken } from '../development/icons/tokens'
 import { suggestIconQueries } from '@shared/development/icons/search-syntax'
+import { createExportPreset, deleteExportPreset, listExportPresets } from '../development/icons/presets'
 import { buildIconsOpenApi } from '@shared/development/icons/openapi'
 import { USER_COLUMNS, rowToUser, type UserRow } from '../lib/user-row'
 
@@ -742,6 +744,23 @@ developmentIconsRoutes.get('/exports', async (c) => c.json({ ok: true, data: awa
 function safeName(name: string, fallback: string): string {
   return name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || fallback
 }
+
+developmentIconsRoutes.get('/presets', async (c) => {
+  readBudget(userId(c))
+  return c.json({ ok: true, data: await listExportPresets(c.env.DB, userId(c)) })
+})
+
+developmentIconsRoutes.post('/presets', async (c) => {
+  writeBudget(userId(c))
+  const body = IconExportPresetCreateSchema.parse(await readJson<unknown>(c, 32 * 1024))
+  return c.json({ ok: true, data: await createExportPreset(c.env.DB, userId(c), body) }, 201)
+})
+
+developmentIconsRoutes.delete('/presets/:id', async (c) => {
+  writeBudget(userId(c))
+  await deleteExportPreset(c.env.DB, userId(c), c.req.param('id'))
+  return c.json({ ok: true, data: { deleted: true } })
+})
 
 developmentIconsRoutes.post('/exports', async (c) => {
   exportBudget(userId(c))

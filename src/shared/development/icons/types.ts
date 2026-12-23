@@ -29,7 +29,7 @@ export type IconImportStatus = 'pending' | 'running' | 'done' | 'failed' | 'canc
 
 export type IconImportItemStatus = 'pending' | 'done' | 'failed' | 'skipped'
 
-export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses' | 'css_mask' | 'data_urls'
+export type IconExportFormat = 'svg' | 'png' | 'ico' | 'zip' | 'sprite_svg' | 'sprite_png' | 'framework' | 'licenses' | 'css_mask' | 'data_urls' | 'android_vector' | 'xcode_image_set' | 'pdf' | 'webp' | 'avif' | 'icns'
 
 export type IconBatchAction = 'delete' | 'move' | 'tag' | 'meta' | 'favorite' | 'unfavorite' | 'pin' | 'unpin' | 'optimize' | 'transform'
 
@@ -282,6 +282,16 @@ export interface IconExport {
   createdAt: number
   expiresAt: number
   downloadUrl: string
+}
+
+export interface IconExportPreset {
+  id: string
+  name: string
+  format: IconExportFormat
+  options: IconJobOptions | null
+  framework: string | null
+  createdAt: number
+  updatedAt: number
 }
 
 export interface IconOptimizeResult {

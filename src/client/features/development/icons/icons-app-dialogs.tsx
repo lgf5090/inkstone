@@ -1,14 +1,14 @@
 /** Icon app dialogs for stats, failures, export, and format conversion. */
 import { useEffect, useState } from 'react'
 import { Download, Images, Loader2 } from 'lucide-react'
-import type { IconCollection, IconCollectionStats, IconImportItem } from '@shared/development/icons/types'
+import type { IconCollection, IconCollectionStats, IconExportPreset, IconImportItem } from '@shared/development/icons/types'
 import { ICON_ICO_PRESETS, ICON_PNG_PRESETS } from '@shared/development/icons/limits'
 import { t } from '../../../lib/i18n'
 import { Button } from '../../../components/primitives'
-import { Checkbox, Slider } from '../../../components/form'
+import { Checkbox, Input, Slider } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal } from '../../../components/overlay'
-import { createExport, createShare, deleteShare, fetchTrash, listShares, purgeTrashAsset, restoreTrashAsset, type IconShareSummary } from './api'
+import { createExport, createExportPreset, createShare, deleteExportPreset, deleteShare, fetchExportPresets, fetchTrash, listShares, purgeTrashAsset, restoreTrashAsset, type IconShareSummary } from './api'
 import { formatBytes } from './icons-app-support'
 import { copyText } from '../../../lib/clipboard'
 
@@ -256,21 +256,69 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
   const [sizes, setSizes] = useState<number[]>([...ICON_PNG_PRESETS])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [presets, setPresets] = useState<IconExportPreset[]>([])
+  const [presetId, setPresetId] = useState('')
+  const [presetName, setPresetName] = useState('')
   const toggle = (size: number) => setSizes((current) => current.includes(size) ? current.filter((value) => value !== size) : [...current, size].sort((a, b) => a - b))
+  const currentOptions = (): Record<string, unknown> | undefined => format === 'png'
+    ? { kind: 'png', sizes }
+    : format === 'ico'
+      ? { kind: 'ico', sizes: ICON_ICO_PRESETS.filter((size) => sizes.includes(size)) }
+      : format === 'sprite_png'
+        ? { kind: 'sprite_png', padding: 2, scales: [1], scss: false }
+        : format === 'sprite_svg'
+          ? { kind: 'sprite_svg', padding: 2 }
+          : undefined
+  const loadPresets = async (): Promise<void> => {
+    try {
+      setPresets(await fetchExportPresets())
+    } catch (cause) {
+      setPresets([])
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
+    }
+  }
+  useEffect(() => {
+    if (open) {
+      setPresetId('')
+      setPresetName('')
+      void loadPresets()
+    }
+  }, [open])
+  const applyPreset = (id: string): void => {
+    setPresetId(id)
+    const preset = presets.find((entry) => entry.id === id)
+    if (!preset) return
+    setFormat(preset.format)
+    if (preset.framework === 'react' || preset.framework === 'vue' || preset.framework === 'svelte' || preset.framework === 'angular') setFramework(preset.framework)
+    const options = preset.options as { sizes?: number[] } | null
+    if (options?.sizes?.length) setSizes(options.sizes)
+  }
+  const savePreset = async (): Promise<void> => {
+    if (!presetName.trim()) return
+    try {
+      const created = await createExportPreset({ name: presetName.trim(), format, options: currentOptions(), framework: format === 'framework' ? framework : undefined })
+      setPresets((current) => [created, ...current])
+      setPresetId(created.id)
+      setPresetName('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
+    }
+  }
+  const removePreset = async (): Promise<void> => {
+    if (!presetId) return
+    try {
+      await deleteExportPreset(presetId)
+      setPresets((current) => current.filter((entry) => entry.id !== presetId))
+      setPresetId('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
+    }
+  }
   const start = async (): Promise<void> => {
     setBusy(true)
     setError('')
     try {
-      const options = format === 'png'
-        ? { kind: 'png', sizes }
-        : format === 'ico'
-          ? { kind: 'ico', sizes: ICON_ICO_PRESETS.filter((size) => sizes.includes(size)) }
-          : format === 'sprite_png'
-            ? { kind: 'sprite_png', padding: 2, scales: [1], scss: false }
-            : format === 'sprite_svg'
-              ? { kind: 'sprite_svg', padding: 2 }
-              : undefined
-      const exported = await createExport(format, assetIds, options, format === 'framework' ? framework : undefined)
+      const exported = await createExport(format, assetIds, currentOptions(), format === 'framework' ? framework : undefined)
       await onDone(exported)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('development.icons.grid.error'))
@@ -318,6 +366,16 @@ export function IconExportDialog({ open, onClose, onDone, assetIds, usingSelecti
             {ICON_ICO_PRESETS.map((size) => <Checkbox key={size} checked={sizes.includes(size)} onChange={() => toggle(size)} label={t('development.icons.convert.size_option', { size })} />)}
           </div>
         )}
+        <div className="space-y-1.5 rounded-[var(--r-md)] border border-[var(--border-subtle)] p-2">
+          <div className="flex items-center gap-1.5">
+            <SelectMenu label={t('development.icons.export.preset')} value={presetId} onChange={applyPreset} options={[{ value: '', label: t('development.icons.export.preset_none') }, ...presets.map((preset) => ({ value: preset.id, label: `${preset.name} · ${preset.format}` }))]} size="sm" className="min-w-0 flex-1" />
+            {presetId && <Button size="sm" variant="ghost" onClick={() => void removePreset()}>{t('development.icons.export.preset_delete')}</Button>}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Input value={presetName} onChange={(event) => setPresetName(event.target.value)} aria-label={t('development.icons.export.preset_name')} placeholder={t('development.icons.export.preset_name')} className="min-w-0 flex-1" />
+            <Button size="sm" variant="secondary" disabled={!presetName.trim()} onClick={() => void savePreset()}>{t('development.icons.export.preset_save')}</Button>
+          </div>
+        </div>
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.common.cancel')}</Button>

@@ -234,6 +234,20 @@ export const IconExportCreateSchema = z.object({
   }
 })
 
+export const IconExportPresetCreateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  format: z.enum(ICON_EXPORT_FORMATS),
+  options: IconJobOptionsSchema.optional(),
+  framework: z.enum(ICON_FRAMEWORKS).optional(),
+}).superRefine((value, context) => {
+  if (value.format === 'framework' && !value.framework) {
+    context.addIssue({ code: 'custom', path: ['framework'], message: 'A framework is required' })
+  }
+  if (value.format !== 'framework' && value.framework) {
+    context.addIssue({ code: 'custom', path: ['framework'], message: 'The framework only applies to framework exports' })
+  }
+})
+
 export const IconImportCreateSchema = z.object({
   kind: z.enum(ICON_IMPORT_KINDS),
   prefix: z.string().max(80).optional(),
