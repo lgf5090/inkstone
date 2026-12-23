@@ -5,7 +5,16 @@
  * opened Short Links. These cases pin the path-to-module reading and the path the sidebar links with.
  */
 import { describe, expect, it } from 'vitest'
-import { addressViewFromSearch, calculatorViewFromSearch, idPhotoPathForView, idPhotoViewFromSearch, toolsPathForSubmodule, toolsSubmoduleFromPath } from './store'
+import {
+  addressViewFromSearch,
+  calculatorViewFromSearch,
+  idPhotoPathForView,
+  idPhotoViewFromSearch,
+  networkPanelPathForView,
+  networkPanelViewFromSearch,
+  toolsPathForSubmodule,
+  toolsSubmoduleFromPath,
+} from './store'
 import { promptOptimizerViewFromSearch } from './prompt-optimizer/store'
 
 describe('tools submodule routing', () => {
@@ -68,5 +77,15 @@ describe('id photo view routing', () => {
   it('links a view with a shareable address', () => {
     expect(idPhotoPathForView('history')).toBe('/tools/id_photo?view=history')
     expect(toolsSubmoduleFromPath(idPhotoPathForView('print'))).toBe('id_photo')
+  })
+})
+
+describe('network panel view routing', () => {
+  it('reads the view a network panel query names and builds its deep link', () => {
+    expect(networkPanelViewFromSearch('?view=history')).toBe('history')
+    expect(networkPanelViewFromSearch('?view=settings')).toBe('settings')
+    expect(networkPanelViewFromSearch('?view=not-a-view')).toBeNull()
+    expect(networkPanelViewFromSearch('')).toBeNull()
+    expect(networkPanelPathForView('speed')).toBe('/tools/network_panel?view=speed')
   })
 })

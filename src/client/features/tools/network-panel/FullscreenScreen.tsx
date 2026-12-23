@@ -4,11 +4,16 @@
  * It is a real fullscreen request on this element, so the browser's own escape works, plus a screen
  * wake lock while it is up. Neither is guaranteed — a phone may refuse the lock and a browser may
  * refuse fullscreen — and both failures leave the same usable overlay rather than an error.
+ *
+ * The overlay is portalled to the body so it is not clipped by the panel's overflow, and it uses the
+ * same dialog contract as every other modal: locked scroll, inert background, focus inside the panel
+ * (the close button included), Escape to leave.
  */
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { IconButton } from '../../../components/primitives'
-import { Tooltip, useDialogFocus, useEscape } from '../../../components/overlay'
+import { Tooltip, useDialogFocus, useDialogInert, useEscape, useLockScroll } from '../../../components/overlay'
 import { formatBandwidth, formatBytes, formatSpeed } from '@shared/tools/network-panel/engine'
 import { getLocale, t } from '../../../lib/i18n'
 import { useNetworkPanelStore } from './store'
@@ -19,11 +24,15 @@ type WakeLockNavigator = Navigator & {
 }
 
 export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const runtime = useNetworkPanelStore((s) => s.runtime)
+  const running = useNetworkPanelStore((s) => s.runtime.running)
+  const bytesUsed = useNetworkPanelStore((s) => s.runtime.bytesUsed)
+  const speedBps = useNetworkPanelStore((s) => s.runtime.speedBps)
   const [now, setNow] = useState(() => new Date())
   const panelRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   useEscape(open, onClose)
+  useLockScroll(open)
+  useDialogInert(open, panelRef)
   useDialogFocus(open, panelRef)
 
   useEffect(() => {
@@ -55,9 +64,14 @@ export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: ()
   useEffect(() => {
     if (!open) return
     const element = overlayRef.current
-    if (!element) return
+    if (!element || typeof element.requestFullscreen !== 'function' || document.fullscreenEnabled === false) return
     let entered = false
-    const request = element.requestFullscreen?.()
+    let request: Promise<void> | undefined
+    try {
+      request = element.requestFullscreen()
+    } catch {
+      // Older browsers throw synchronously when fullscreen is refused; the viewport overlay still works.
+    }
     request
       ?.then(() => {
         entered = true
@@ -71,11 +85,15 @@ export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: ()
     document.addEventListener('fullscreenchange', onFullscreenChange)
     return () => {
       document.removeEventListener('fullscreenchange', onFullscreenChange)
-      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {})
+      if (document.fullscreenElement === element) {
+        void document.exitFullscreen?.().catch(() => {
+          // Leaving the overlay after the browser already dropped fullscreen has nothing to exit.
+        })
+      }
     }
   }, [open, onClose])
 
-  if (!open) return null
+  if (!open || typeof document === 'undefined') return null
 
   const time = now.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' })
   const date = now.toLocaleDateString(getLocale(), {
@@ -86,42 +104,27 @@ export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: ()
   })
 
   const rows = [
-    { label: t('tools.network_panel.metric.total'), value: formatBytes(runtime.bytesUsed) },
+    { label: t('tools.network_panel.metric.total'), value: formatBytes(bytesUsed) },
     {
-      label: runtime.running
+      label: running
         ? t('tools.network_panel.metric.speed_live')
         : t('tools.network_panel.metric.speed_average'),
-      value: runtime.speedBps > 0 ? formatSpeed(runtime.speedBps) : '—',
+      value: speedBps > 0 ? formatSpeed(speedBps) : '—',
     },
     {
-      label: runtime.running
+      label: running
         ? t('tools.network_panel.metric.bandwidth_live')
         : t('tools.network_panel.metric.bandwidth_average'),
-      value: runtime.speedBps > 0 ? formatBandwidth(runtime.speedBps) : '—',
+      value: speedBps > 0 ? formatBandwidth(speedBps) : '—',
     },
   ]
 
-  return (
+  return createPortal(
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-[var(--z-top)] flex bg-black text-white"
+      className="fixed inset-0 z-[var(--z-top)] flex bg-[var(--media-stage)] text-[var(--on-scrim)]"
       onClick={onClose}
     >
-      <div className="absolute right-3 top-3 z-10">
-        <Tooltip label={t('tools.network_panel.fullscreen.close')} side="left">
-          <IconButton
-            label={t('tools.network_panel.fullscreen.close')}
-            size="lg"
-            className="text-white/70 hover:bg-white/10 hover:text-white"
-            onClick={(event) => {
-              event.stopPropagation()
-              onClose()
-            }}
-          >
-            <X size={18} />
-          </IconButton>
-        </Tooltip>
-      </div>
       <div
         ref={panelRef}
         role="dialog"
@@ -129,21 +132,33 @@ export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: ()
         aria-label={t('tools.network_panel.fullscreen.label')}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className="m-auto grid w-full max-w-[720px] gap-6 px-6 text-center sm:grid-cols-2 sm:text-left"
+        className="relative m-auto grid w-full max-w-[720px] gap-6 px-6 text-center outline-none sm:grid-cols-2 sm:text-left"
       >
+        <div className="absolute right-3 top-3">
+          <Tooltip label={t('tools.network_panel.fullscreen.close')} side="left">
+            <IconButton
+              label={t('tools.network_panel.fullscreen.close')}
+              size="lg"
+              className="text-[var(--media-text)] hover:bg-[var(--media-surface)] hover:text-[var(--on-scrim)]"
+              onClick={onClose}
+            >
+              <X size={18} />
+            </IconButton>
+          </Tooltip>
+        </div>
         <div className="space-y-1">
-          <p className="text-[length:var(--text-13)] font-medium uppercase tracking-[0.28em] text-white/55">
+          <p className="text-[length:var(--text-13)] font-medium uppercase tracking-[0.28em] text-[var(--media-text)]">
             {t('tools.network_panel.fullscreen.title')}
           </p>
           <p className="text-[length:var(--text-30)] font-bold leading-none tabular-nums tracking-[-0.03em]">
             {time}
           </p>
-          <p className="text-[length:var(--text-13)] text-white/70">{date}</p>
+          <p className="text-[length:var(--text-13)] text-[var(--media-text)]">{date}</p>
         </div>
         <dl className="space-y-3 sm:self-center">
           {rows.map((row) => (
             <div key={row.label} className="min-w-0">
-              <dt className="text-[length:var(--text-11-5)] font-medium uppercase tracking-[0.12em] text-white/55">
+              <dt className="text-[length:var(--text-11-5)] font-medium uppercase tracking-[0.12em] text-[var(--media-text)]">
                 {row.label}
               </dt>
               <dd className="truncate text-[length:var(--text-20)] font-semibold tabular-nums">
@@ -153,9 +168,10 @@ export function FullscreenScreen({ open, onClose }: { open: boolean; onClose: ()
           ))}
         </dl>
       </div>
-      <p className="absolute inset-x-0 bottom-4 text-center text-[length:var(--text-11)] text-white/45">
+      <p className="absolute inset-x-0 bottom-4 text-center text-[length:var(--text-11)] text-[var(--media-text)]">
         {t('tools.network_panel.fullscreen.hint')}
       </p>
-    </div>
+    </div>,
+    document.body,
   )
 }

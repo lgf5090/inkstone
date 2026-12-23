@@ -37,6 +37,8 @@ describe('network panel settings', () => {
       autoRefreshInfo: true,
       maxDataBytes: 0,
       maxSpeedBps: 0,
+      durationSec: 15,
+      direction: 'download',
       nodeId: 'builtin',
     })
   })
@@ -58,6 +60,22 @@ describe('network panel settings', () => {
     expect((await bob.getSettings()).threads).toBe(8)
     await bob.saveSettings({ threads: 2 })
     expect((await alice.getSettings()).threads).toBe(64)
+  })
+
+  it('stores direction and duration and refuses an unknown node id', async () => {
+    const store = new NetworkPanelStore(db, USER)
+    const saved = await store.saveSettings({ direction: 'upload', durationSec: 60 })
+    expect(saved).toMatchObject({ direction: 'upload', durationSec: 60 })
+    await expect(store.saveSettings({ nodeId: 'not-saved' })).rejects.toThrow('unknown_node')
+    expect((await store.getSettings()).nodeId).toBe('builtin')
+  })
+
+  it('falls back to the built-in node when the saved address has disappeared', async () => {
+    const store = new NetworkPanelStore(db, USER)
+    const node = await store.createNode({ id: 'gone', label: 'Gone', url: '/x' })
+    await store.saveSettings({ nodeId: node.id })
+    sqlite.prepare('DELETE FROM tools_NetworkPanel_nodes WHERE user_id = ? AND id = ?').run(USER, node.id)
+    expect((await store.getSettings()).nodeId).toBe('builtin')
   })
 })
 
@@ -81,6 +99,14 @@ describe('network panel addresses', () => {
       await store.createNode({ id: `n${index}`, label: `Address ${index}`, url: '/x' })
     }
     await expect(store.createNode({ id: 'extra', label: 'Extra', url: '/x' })).rejects.toThrow('node_limit')
+  })
+
+  it('resets the selected node to built-in when that address is deleted', async () => {
+    const store = new NetworkPanelStore(db, USER)
+    const node = await store.createNode({ id: 'n1', label: 'First', url: '/x' })
+    await store.saveSettings({ nodeId: node.id })
+    expect(await store.deleteNode(node.id)).toBe(true)
+    expect((await store.getSettings()).nodeId).toBe('builtin')
   })
 })
 
@@ -115,6 +141,65 @@ describe('network panel history', () => {
     const page = await store.listRuns(2, 2)
     expect(page.items).toHaveLength(2)
     expect(page.total).toBe(5)
+  })
+
+  it('filters by direction and node and follows the cursor without duplicating rows', async () => {
+    const store = new NetworkPanelStore(db, USER)
+    for (let index = 0; index < 5; index += 1) {
+      await store.recordRun({
+        ...run(100 + index, 100 + index),
+        node_label: index % 2 === 0 ? 'Node A' : 'Node B',
+        direction: index === 4 ? 'upload' : 'download',
+      })
+    }
+    const first = await store.listRuns(2, 0, { direction: 'download', node: 'Node A' })
+    expect(first.total).toBe(2)
+    expect(first.items).toHaveLength(2)
+    expect(first.items.every((item) => item.direction === 'download' && item.node_label === 'Node A')).toBe(true)
+    // A page that fills exactly hands out an optimistic cursor; the next call reports the end.
+    expect(first.next_cursor).not.toBeNull()
+    const firstTail = await store.listRuns(2, 0, { cursor: first.next_cursor, direction: 'download', node: 'Node A' })
+    expect(firstTail.items).toHaveLength(0)
+    expect(firstTail.next_cursor).toBeNull()
+    const allFirst = await store.listRuns(2, 0)
+    expect(allFirst.items).toHaveLength(2)
+    expect(allFirst.next_cursor).toMatch(/^\d+:[^:]+$/)
+    const allSecond = await store.listRuns(2, 0, { cursor: allFirst.next_cursor })
+    expect(allSecond.items).toHaveLength(2)
+    expect(allSecond.items.map((item) => item.id)).not.toEqual(allFirst.items.map((item) => item.id))
+    const allThird = await store.listRuns(2, 0, { cursor: allSecond.next_cursor })
+    expect(allThird.items).toHaveLength(1)
+    expect(allThird.next_cursor).toBeNull()
+    const uploads = await store.listRuns(10, 0, { direction: 'upload' })
+    expect(uploads.total).toBe(1)
+    expect(uploads.items[0]!.direction).toBe('upload')
+  })
+
+  it('stores the new run metrics and defaults old rows to safe values', async () => {
+    const store = new NetworkPanelStore(db, USER)
+    const recorded = await store.recordRun({
+      ...run(4096, 2048),
+      direction: 'upload',
+      latency_ms: 15,
+      jitter_ms: 2.5,
+      loaded_latency_ms: 32,
+      quality_score: 77,
+    })
+    expect(recorded).toMatchObject({
+      direction: 'upload',
+      latency_ms: 15,
+      jitter_ms: 2.5,
+      loaded_latency_ms: 32,
+      quality_score: 77,
+    })
+    sqlite.prepare(
+      `INSERT INTO tools_NetworkPanel_runs
+         (user_id, id, node_label, node_url, bytes_used, avg_speed_bps, duration_ms, threads, stop_reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(USER, 'legacy0001', 'Old', '/x', 100, 50, 1000, 1, 'manual', 123)
+    const history = await store.listRuns(10, 0)
+    const legacy = history.items.find((item) => item.id === 'legacy0001')
+    expect(legacy).toMatchObject({ direction: 'download', latency_ms: 0, jitter_ms: 0, loaded_latency_ms: 0, quality_score: 0 })
   })
 
   it('deletes one row, clears the rest, and never touches another account', async () => {

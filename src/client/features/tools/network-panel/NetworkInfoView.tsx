@@ -4,22 +4,38 @@
  * The address, country and network come from Cloudflare's own reading of the request, so nothing is
  * fetched from a third party and no arbitrary URL is involved. The latency is a round trip to this
  * deployment — the same origin the speed test measures — rather than to a foreign check endpoint the
- * page's security policy would refuse.
+ * page's security policy would refuse. Both readings pause while the tab is hidden and refresh when it
+ * comes back, so a background tab does not spend requests on numbers nobody is reading.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Copy, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import type { NetworkPanelInfo } from '@shared/tools/network-panel/types'
+import { summarizeRtt, type RttSummary } from '@shared/tools/network-panel/metrics'
 import { Button, IconButton } from '../../../components/primitives'
 import { LoadingBlock } from '../../../components/feedback'
 import { Tooltip } from '../../../components/overlay'
 import { getLocale, t } from '../../../lib/i18n'
 import { useOnlineStatus } from '../../../lib/hooks'
 import { useUi } from '../../../store/ui'
-import { networkPanelApi } from './api'
+import { networkPanelApi, samplePings } from './api'
 import { useNetworkPanelStore } from './store'
 
-const INFO_INTERVAL_MS = 5_000
+const INFO_INTERVAL_MS = 30_000
 const LATENCY_INTERVAL_MS = 5_000
+const LATENCY_SAMPLES = 4
+
+interface NetworkConnectionLike {
+  effectiveType?: string
+  downlink?: number
+  rtt?: number
+  saveData?: boolean
+}
+
+function readConnection(): NetworkConnectionLike | null {
+  if (typeof navigator === 'undefined') return null
+  const connection = (navigator as Navigator & { connection?: NetworkConnectionLike }).connection
+  return connection ?? null
+}
 
 function regionName(code: string | null): string {
   if (!code) return '—'
@@ -35,10 +51,11 @@ export function NetworkInfoView() {
   const [info, setInfo] = useState<NetworkPanelInfo | null>(null)
   const [infoError, setInfoError] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [latency, setLatency] = useState<number | null>(null)
+  const [latency, setLatency] = useState<RttSummary | null>(null)
   const [latencyError, setLatencyError] = useState(false)
   const [online, setOnline] = useState(() => navigator.onLine)
   const [reloadKey, setReloadKey] = useState(0)
+  const connection = readConnection()
 
   useOnlineStatus(setOnline)
 
@@ -64,10 +81,17 @@ export function NetworkInfoView() {
         cancelled = true
       }
     }
-    const timer = window.setInterval(() => { void run(false) }, INFO_INTERVAL_MS)
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void run(false)
+    }, INFO_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (!document.hidden) void run(false)
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [autoRefresh, reloadKey])
 
@@ -75,9 +99,9 @@ export function NetworkInfoView() {
     let cancelled = false
     const run = async () => {
       try {
-        const value = await networkPanelApi.ping()
+        const samples = await samplePings(LATENCY_SAMPLES)
         if (!cancelled) {
-          setLatency(value)
+          setLatency(summarizeRtt(samples))
           setLatencyError(false)
         }
       } catch {
@@ -90,10 +114,17 @@ export function NetworkInfoView() {
         cancelled = true
       }
     }
-    const timer = window.setInterval(() => { void run() }, LATENCY_INTERVAL_MS)
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void run()
+    }, LATENCY_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (!document.hidden) void run()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [autoRefresh, reloadKey])
 
@@ -146,7 +177,7 @@ export function NetworkInfoView() {
           <LoadingBlock label={t('tools.network_panel.info.loading')} />
         </div>
       ) : infoError || !info ? (
-        <div className="rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-4 text-[length:var(--text-12)] text-[var(--danger)]">
+        <div role="alert" className="rounded-[var(--r-md)] border border-[var(--danger)]/40 bg-[var(--danger)]/10 p-4 text-[length:var(--text-12)] text-[var(--danger)]">
           <p>{t('tools.network_panel.info.load_failed')}</p>
           <Button
             size="sm"
@@ -190,8 +221,20 @@ export function NetworkInfoView() {
                 {t('tools.network_panel.info.latency')}
               </span>
               <p className="mt-1 text-[length:var(--text-18)] font-semibold tabular-nums text-[var(--text-primary)]">
-                {latencyError ? '—' : latency === null ? t('tools.network_panel.info.measuring') : `${latency} ms`}
+                {latencyError || !latency
+                  ? latencyError ? '—' : t('tools.network_panel.info.measuring')
+                  : `${Math.round(latency.median)} ms`}
               </p>
+              {latency && !latencyError ? (
+                <p className="mt-1 text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
+                  {t('tools.network_panel.info.latency_stats', {
+                    min: Math.round(latency.min),
+                    avg: Math.round(latency.avg),
+                    jitter: Math.round(latency.jitter * 10) / 10,
+                    max: Math.round(latency.max),
+                  })}
+                </p>
+              ) : null}
               <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
                 {t('tools.network_panel.info.latency_hint')}
               </p>
@@ -215,6 +258,37 @@ export function NetworkInfoView() {
                 {t('tools.network_panel.info.geo_unavailable')}
               </p>
             )}
+          </section>
+
+          <section className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+            <h3 className="mb-2 text-[length:var(--text-12)] font-semibold text-[var(--text-primary)]">
+              {t('tools.network_panel.info.connection')}
+            </h3>
+            <dl className="grid gap-x-4 gap-y-2 text-[length:var(--text-12)] sm:grid-cols-2">
+              <InfoRow
+                label={t('tools.network_panel.info.effective_type')}
+                value={connection?.effectiveType ?? '—'}
+              />
+              <InfoRow
+                label={t('tools.network_panel.info.downlink')}
+                value={typeof connection?.downlink === 'number' ? `${connection.downlink} Mbps` : '—'}
+              />
+              <InfoRow
+                label={t('tools.network_panel.info.rtt')}
+                value={typeof connection?.rtt === 'number' ? `${connection.rtt} ms` : '—'}
+              />
+              <InfoRow
+                label={t('tools.network_panel.info.save_data')}
+                value={connection && typeof connection.saveData === 'boolean'
+                  ? connection.saveData
+                    ? t('tools.network_panel.info.save_data_on')
+                    : t('tools.network_panel.info.save_data_off')
+                  : '—'}
+              />
+            </dl>
+            <p className="mt-2 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
+              {t('tools.network_panel.info.connection_hint')}
+            </p>
           </section>
         </>
       )}

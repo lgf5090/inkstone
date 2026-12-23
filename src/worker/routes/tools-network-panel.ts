@@ -2,7 +2,7 @@
  * Network panel API (`/api/tools/network-panel/*`).
  *
  * The speed test's payload is generated here rather than fetched from a CDN: the browser stays inside
- * the page's `connect-src`, the measurement is the reader's own downlink to this deployment, and no
+ * the page's `connect-src`, the measurement is the reader's own link to this deployment, and no
  * request carries a URL the server would have to trust. The only network metadata this file reads is
  * the one Cloudflare already attached to the request, so there is no SSRF surface at all.
  */
@@ -21,7 +21,7 @@ import {
 import { clampDownloadBytes } from '@shared/tools/network-panel/engine'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { createMinuteBudget } from '../lib/rate-limit'
+import { consumeD1MinuteBudget } from '../lib/rate-limit'
 import { newId } from '../lib/id'
 import { requireAuth } from '../middleware/auth'
 import { NetworkPanelStore } from '../tools/network-panel/store'
@@ -29,6 +29,15 @@ import { NetworkPanelStore } from '../tools/network-panel/store'
 export const toolsNetworkPanelRoutes = new Hono<AppBindings>()
 
 toolsNetworkPanelRoutes.use('*', requireAuth)
+
+// D1-backed per-user minute budgets. The download and upload ceilings are deliberately high: a
+// multi-gigabit test with many threads legitimately opens hundreds of requests a minute, while the
+// old unbounded endpoint let a single page keep pulling forever.
+const SETTINGS_BUDGET_PER_MINUTE = 120
+const NODE_BUDGET_PER_MINUTE = 30
+const RUN_BUDGET_PER_MINUTE = 60
+const DOWNLOAD_BUDGET_PER_MINUTE = 3_000
+const UPLOAD_BUDGET_PER_MINUTE = 6_000
 
 function getUserId(c: Context<AppBindings>): string {
   const user = c.get('user')
@@ -39,6 +48,15 @@ function getUserId(c: Context<AppBindings>): string {
 
 function getStore(c: Context<AppBindings>): NetworkPanelStore {
   return new NetworkPanelStore(c.env.DB, getUserId(c))
+}
+
+async function consumeBudget(
+  c: Context<AppBindings>,
+  scope: string,
+  limit: number,
+  message: string,
+): Promise<void> {
+  await consumeD1MinuteBudget(c.env.DB, `network-panel:${scope}`, getUserId(c), limit, message)
 }
 
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
@@ -67,20 +85,23 @@ function parseQuery<T>(c: Context<AppBindings>, schema: z.ZodType<T>): T {
   return result.data
 }
 
-const settingsBudget = createMinuteBudget(120, 'Too many settings changes in one minute, try again shortly')
-const nodeBudget = createMinuteBudget(30, 'Too many node changes in one minute, try again shortly')
-const runBudget = createMinuteBudget(60, 'Too many recorded tests in one minute, try again shortly')
-
 toolsNetworkPanelRoutes.get('/settings', async (c) => {
   const settings = await getStore(c).getSettings()
   return c.json({ data: settings })
 })
 
 toolsNetworkPanelRoutes.put('/settings', async (c) => {
-  settingsBudget(getUserId(c))
+  await consumeBudget(c, 'settings', SETTINGS_BUDGET_PER_MINUTE, 'Too many settings changes in one minute, try again shortly')
   const patch = await parseBody(c, SettingsPatchSchema)
-  const settings = await getStore(c).saveSettings(patch)
-  return c.json({ data: settings })
+  try {
+    const settings = await getStore(c).saveSettings(patch)
+    return c.json({ data: settings })
+  } catch (error) {
+    if (error instanceof Error && error.message === 'unknown_node') {
+      throw ApiError.badRequest('That address is not saved')
+    }
+    throw error
+  }
 })
 
 toolsNetworkPanelRoutes.get('/nodes', async (c) => {
@@ -89,8 +110,7 @@ toolsNetworkPanelRoutes.get('/nodes', async (c) => {
 })
 
 toolsNetworkPanelRoutes.post('/nodes', async (c) => {
-  const userId = getUserId(c)
-  nodeBudget(userId)
+  await consumeBudget(c, 'nodes', NODE_BUDGET_PER_MINUTE, 'Too many node changes in one minute, try again shortly')
   const input = await parseBody(c, NodeInputSchema)
   try {
     const node = await getStore(c).createNode({ id: newId(), label: input.label, url: input.url })
@@ -104,7 +124,7 @@ toolsNetworkPanelRoutes.post('/nodes', async (c) => {
 })
 
 toolsNetworkPanelRoutes.delete('/nodes/:id', async (c) => {
-  nodeBudget(getUserId(c))
+  await consumeBudget(c, 'nodes', NODE_BUDGET_PER_MINUTE, 'Too many node changes in one minute, try again shortly')
   const removed = await getStore(c).deleteNode(c.req.param('id'))
   if (!removed) throw ApiError.notFound('That address is not saved')
   return c.json({ data: { removed: true } })
@@ -115,40 +135,42 @@ toolsNetworkPanelRoutes.get('/runs', async (c) => {
   const history = await getStore(c).listRuns(
     query.limit ?? NETWORK_PANEL_LIMITS.runPageDefault,
     query.offset ?? 0,
+    { cursor: query.cursor, direction: query.direction, node: query.node },
   )
   c.header('Cache-Control', 'no-store')
   return c.json({ data: history })
 })
 
 toolsNetworkPanelRoutes.post('/runs', async (c) => {
-  runBudget(getUserId(c))
+  await consumeBudget(c, 'runs', RUN_BUDGET_PER_MINUTE, 'Too many recorded tests in one minute, try again shortly')
   const input = await parseBody(c, RunInputSchema)
   const run = await getStore(c).recordRun(input)
   return c.json({ data: run }, 201)
 })
 
 toolsNetworkPanelRoutes.delete('/runs', async (c) => {
-  runBudget(getUserId(c))
+  await consumeBudget(c, 'runs', RUN_BUDGET_PER_MINUTE, 'Too many recorded tests in one minute, try again shortly')
   const removed = await getStore(c).clearRuns()
   return c.json({ data: { removed } })
 })
 
 toolsNetworkPanelRoutes.delete('/runs/:id', async (c) => {
-  runBudget(getUserId(c))
+  await consumeBudget(c, 'runs', RUN_BUDGET_PER_MINUTE, 'Too many recorded tests in one minute, try again shortly')
   const id = c.req.param('id')
   if (!id) throw ApiError.badRequest('Unknown history row')
-  const removed = await getStore(c).deleteRun(id)
+  const store = getStore(c)
+  const removed = await store.deleteRun(id)
   if (!removed) throw ApiError.notFound('That history row is gone')
-  return c.json({ data: { removed: true } })
+  return c.json({ data: { removed: true, summary: await store.getRunSummary() } })
 })
 
 /** Cloudflare's own reading of the request. A local run has none, which the screen says out loud. */
 toolsNetworkPanelRoutes.get('/info', async (c) => {
   const request = c.req.raw as Request & { cf?: Record<string, unknown> }
   const cf = request.cf
-  const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
   const info: NetworkPanelInfo = {
-    ip: c.req.header('cf-connecting-ip') ?? forwarded ?? null,
+    // Only the edge-injected header is trusted; x-forwarded-for is client-writable off the edge.
+    ip: c.req.header('cf-connecting-ip') ?? null,
     country: typeof cf?.country === 'string' ? cf.country : null,
     region: typeof cf?.region === 'string' ? cf.region : null,
     city: typeof cf?.city === 'string' ? cf.city : null,
@@ -176,8 +198,8 @@ toolsNetworkPanelRoutes.get('/ping', (c) => {
  * (random bytes) and the response forbids caching and compression, or a CDN would answer the second
  * thread from its cache and the test would measure the network that is not there.
  */
-toolsNetworkPanelRoutes.get('/download', (c) => {
-  getUserId(c)
+toolsNetworkPanelRoutes.get('/download', async (c) => {
+  await consumeBudget(c, 'download', DOWNLOAD_BUDGET_PER_MINUTE, 'Too many download requests in one minute, try again shortly')
   const requested = Number.parseInt(c.req.query('bytes') ?? '', 10)
   const bytes = clampDownloadBytes(Number.isFinite(requested) ? requested : null)
   let sent = 0
@@ -201,6 +223,44 @@ toolsNetworkPanelRoutes.get('/download', (c) => {
   c.header('Cache-Control', 'no-store, no-cache, must-revalidate')
   c.header('X-Content-Type-Options', 'nosniff')
   return c.body(body)
+})
+
+/**
+ * The upload endpoint counts the bytes the browser actually sends and discards them without keeping
+ * a copy. The body is bounded per request so a hand-written client cannot stream forever; the panel
+ * sends {@link NETWORK_PANEL_LIMITS.uploadChunkBytes} chunks from a reusable random block.
+ */
+toolsNetworkPanelRoutes.post('/upload', async (c) => {
+  await consumeBudget(c, 'upload', UPLOAD_BUDGET_PER_MINUTE, 'Too many upload requests in one minute, try again shortly')
+  const declared = Number.parseInt(c.req.header('content-length') ?? '', 10)
+  if (Number.isFinite(declared) && declared > NETWORK_PANEL_LIMITS.uploadBodyMax) {
+    throw ApiError.tooLarge(`Upload chunks are limited to ${NETWORK_PANEL_LIMITS.uploadBodyMax} bytes`)
+  }
+  const body = c.req.raw.body
+  if (!body) throw ApiError.badRequest('Missing upload body')
+  const reader = body.getReader()
+  let received = 0
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (!value || value.length === 0) continue
+      received += value.length
+      if (received > NETWORK_PANEL_LIMITS.uploadBodyMax) {
+        try {
+          await reader.cancel()
+        } catch {
+          // The oversized request is already being refused; a failed cancel changes no outcome.
+        }
+        throw ApiError.tooLarge(`Upload chunks are limited to ${NETWORK_PANEL_LIMITS.uploadBodyMax} bytes`)
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  if (received === 0) throw ApiError.badRequest('Empty upload body')
+  c.header('Cache-Control', 'no-store')
+  return c.json({ data: { received } })
 })
 
 /** One incompressible block per isolate, reused by every chunk and every reader of this isolate. */
