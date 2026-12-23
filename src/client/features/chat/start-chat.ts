@@ -12,11 +12,12 @@
  * guessing at it.
  */
 import { tabIdForPath } from '../shell/app-tabs'
-import { currentPathname, navigateToPath } from '../../lib/app-history'
+import { currentPathname, currentSearch, navigateToAddress, navigateToPath } from '../../lib/app-history'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
 import { useAssistant } from './assistant-store'
+import { CHAT_ADDRESS_PATH, chatAddressSearch, onChatPath } from './chat-address'
 
 /** Put the assistant in front of the reader: the notebook's dock where it exists, the chat tab otherwise. */
 function surfaceAssistant(): void {
@@ -91,10 +92,15 @@ export function startChatAboutTask(task: { id: string, title: string, descriptio
  * is "show me what we said". So the thread is opened as it is, and the tab switch is the same one every
  * other entry point uses. A turn named here is the one the reader was looking at when they left the note,
  * so the thread opens around it instead of at its newest page.
+ *
+ * A thread pointer is a move to a screen of its own, so it pushes one entry whose address already names
+ * the thread — `/chat?c=…` — rather than a bare `/chat` followed by a second entry the address sync
+ * would push once the store heard about the thread. Coming from the chat tab, the other query parameters
+ * already on `/chat` are kept; coming from another tab, that tab's query is not carried across.
  */
 export function openConversationInChat(conversationId: string, messageId?: string): void {
-  navigateToPath('/chat')
   const assistant = useAssistant.getState()
   assistant.setView('chat')
+  navigateToAddress(CHAT_ADDRESS_PATH, chatAddressSearch('chat', conversationId, onChatPath() ? currentSearch() : ''))
   void assistant.openConversation(conversationId, messageId ? { focusMessageId: messageId } : undefined)
 }

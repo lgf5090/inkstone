@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest'
 /**
  * A field the reader may leave out must not be validated by the validator that refuses an empty string.
  *
- * Five PATCH sites in `src/worker/routes/assistant.ts` read an optional, legitimately-empty body field
- * through `text()` — `instructions`, `priceCurrency`, and the three the model editor posts on every save.
+ * Optional, legitimately-empty body fields across the assistant route modules (`assistant-*-routes.ts`)
+ * were read through `text()` — `instructions`, `priceCurrency`, and the three the model editor posts on
+ * every save.
  * `text()` throws `This cannot be empty.`, so the whole request 400'd and every other field travelling with
  * it was lost: the editor's own dialog took the failure as success (the client half is
  * `tests/client-save-await-discipline.test.ts`), so a reader who cleared a currency or a brief saw their
@@ -27,7 +28,18 @@ import { describe, expect, it } from 'vitest'
  * field, and why the empty string is not a value there, and an entry whose site has gone fails the same way
  * a new site does.
  */
-const ROUTE_FILE = path.join('src', 'worker', 'routes', 'assistant.ts')
+const ROUTE_DIR = path.join('src', 'worker', 'routes')
+/**
+ * Every module that can register an assistant route: the split `assistant-*-routes.ts` files and the
+ * `assistant.ts` entry that mounts them. A route added back into the entry is scanned too, so no handler
+ * can sit outside the rule by choosing the other file.
+ */
+const ROUTE_FILES = fs.readdirSync(ROUTE_DIR)
+  .filter((name) => /^assistant(?:-.*)?\.ts$/.test(name))
+  .sort()
+  .map((name) => path.join(ROUTE_DIR, name))
+/** The module that defines the validators themselves; the rule points at it rather than at a route file. */
+const SUPPORT_FILE = path.join(ROUTE_DIR, 'assistant-route-support.ts')
 const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete'])
 /** A call to this validator is what the rule forbids for an optional field. */
 const REQUIRED_TEXT_VALIDATOR = 'text'
@@ -172,7 +184,7 @@ function isPresenceTest(condition: string, field: string): boolean {
 }
 
 /** Every `text(body.field…)` read the rule covers in this source. */
-function requiredValidatorSites(sourceText: string, file = ROUTE_FILE): Site[] {
+function requiredValidatorSites(sourceText: string, file: string): Site[] {
   const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const found: Site[] = []
   const visit = (node: ts.Node): void => {
@@ -201,15 +213,18 @@ function requiredValidatorSites(sourceText: string, file = ROUTE_FILE): Site[] {
   return found
 }
 
-const REAL_SITES = requiredValidatorSites(fs.readFileSync(ROUTE_FILE, 'utf8'))
+const REAL_SITES = ROUTE_FILES.flatMap((file) => requiredValidatorSites(fs.readFileSync(file, 'utf8'), file))
 
 describe('an optional body field never meets the required-text validator', () => {
   it('reads a route file that still has both sides of the rule', () => {
-    // A guard whose target moved would report a clean tree forever.
-    const text = fs.readFileSync(ROUTE_FILE, 'utf8')
-    expect(text, 'the assistant routes moved').toContain('assistantRoutes.patch(')
-    expect(text, 'text() is no longer the required-text validator').toContain(`function ${REQUIRED_TEXT_VALIDATOR}(`)
-    expect(text, 'the optional family is gone, so the rule has nothing to point at').toContain('optionalTextAllowEmpty(')
+    // A guard whose target moved would report a clean tree forever. The count is the sentinel: splitting or
+    // merging an assistant route module has to be acknowledged here instead of quietly shrinking the scan.
+    expect(ROUTE_FILES.length, 'the assistant route split changed; update this sentinel deliberately').toBe(21)
+    const routes = ROUTE_FILES.map((file) => fs.readFileSync(file, 'utf8')).join('\n')
+    expect(routes, 'no assistant route registers a handler through the app any more').toContain('.patch(')
+    const support = fs.readFileSync(SUPPORT_FILE, 'utf8')
+    expect(support, 'text() is no longer the required-text validator').toContain(`function ${REQUIRED_TEXT_VALIDATOR}(`)
+    expect(support, 'the optional family is gone, so the rule has nothing to point at').toContain('optionalTextAllowEmpty(')
     expect(REAL_SITES.length, 'no site was read, so the scan cannot be trusted').toBeGreaterThan(5)
   })
 

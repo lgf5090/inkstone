@@ -28,7 +28,7 @@ import type {
   Project,
   Task,
 } from '../src/shared/assistant'
-import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT, CHAT_ATTACHMENT_RETENTION_DAYS, DEFAULT_SEMANTIC_MODEL, MAX_ANSWER_VERSIONS, MAX_ARTIFACTS_PER_CONVERSATION, MAX_ARTIFACT_VERSIONS, MAX_MCP_TIMEOUT_SECONDS, MAX_SKILL_CONTENT_CHARS, MAX_SKILL_ICON_CHARS, MAX_SKILL_TITLE_CHARS, MAX_REASONING_CHARS, MAX_TOKEN_CEILING, MAX_TURN_SCOPES, MAX_TURN_TOOLS, ASSISTANT_TOOL_BY_NAME } from '../src/shared/assistant'
+import { CHAT_ATTACHMENT_QUOTA_BYTES, CHAT_ATTACHMENT_QUOTA_COUNT, CHAT_ATTACHMENT_RETENTION_DAYS, DEFAULT_SEMANTIC_MODEL, MAX_ANSWER_VERSIONS, MAX_ARTIFACTS_PER_CONVERSATION, MAX_ARTIFACT_VERSIONS, MAX_MCP_TIMEOUT_SECONDS, MAX_SKILL_CONTENT_CHARS, MAX_SKILL_ICON_CHARS, MAX_SKILL_TITLE_CHARS, MAX_REASONING_CHARS, MAX_TOKEN_CEILING, MAX_TURN_SCOPES, MAX_TURN_TOOLS, ASSISTANT_TOOL_BY_NAME, RUN_PARTIAL_MAX_CHARS } from '../src/shared/assistant'
 import { makeD1 } from './doubles/d1-sqlite'
 import { toBase64 } from '../src/worker/lib/encoding'
 import { AssistantStore, purgeExpiredChatAttachments, purgeExpiredEphemeralConversations } from '../src/worker/assistant/store'
@@ -2096,6 +2096,97 @@ describe('lease and streaming turn', () => {
     })
     await store.deleteConversation(created.conversation.id)
     expect(await store.listRunEvents(created.conversation.id, runId!, 0)).toEqual([])
+  })
+
+  it('reports a run as done when the cursor already passed its terminal frame', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Replay cursor' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'the answer' } },
+      { seq: 3, event: { type: 'done' } },
+    ])
+    // The lease is still held on purpose: the terminal frame at or before the cursor settles it on its own.
+    const response = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '3' } },
+    ), env, ctx)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ events: [], done: true })
+    await store.deleteConversation(created.conversation.id)
+  })
+
+  it('reports a run as done when its claim is gone or expired without a terminal frame', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Dead run' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'half an answer' } },
+    ])
+    // The worker died mid-answer: the lease row is there, but its window has run out.
+    await env.DB.prepare(`UPDATE chat_active_runs SET lease_until = ? WHERE conversation_id = ?`)
+      .bind(Date.now() - 1_000, created.conversation.id).run()
+    const expired = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '1' } },
+    ), env, ctx)
+    expect(await expired.json()).toEqual({
+      events: [{ seq: 2, event: { type: 'text', delta: 'half an answer' } }],
+      done: true,
+    })
+    // A released claim is just as final: there is no run left to replay.
+    await store.releaseRun(created.conversation.id)
+    const released = await app.fetch(new Request(
+      `http://localhost/api/assistant/chat/runs/${created.conversation.id}/${runId}/events`,
+      { headers: { 'Last-Event-ID': '2' } },
+    ), env, ctx)
+    expect(await released.json()).toEqual({ events: [], done: true })
+    await store.deleteConversation(created.conversation.id)
+  })
+
+  it('reports a live run, its frames after a cursor and the draft on its lease without reading the thread', async () => {
+    const created = await call<{ conversation: AssistantConversation }>('POST', '/api/assistant/conversations', { title: 'Watch' })
+    const store = new AssistantStore(env.DB as D1Database, USER, env)
+    const runId = await store.claimRun(created.conversation.id)
+    expect(runId).not.toBeNull()
+    await store.appendRunEvents(created.conversation.id, runId!, [
+      { seq: 1, event: { type: 'start', conversationId: created.conversation.id, runToken: runId } },
+      { seq: 2, event: { type: 'text', delta: 'in progress' } },
+    ])
+    await store.renewRun(created.conversation.id, runId!, Date.now(), 'in progress')
+    const live = await call<{ active: boolean, runId: number | null, events: unknown[], partialText: string | null, partialTruncated: boolean }>(
+      'GET', `/api/assistant/conversations/${created.conversation.id}/run?after=1`,
+    )
+    expect(live).toEqual({
+      active: true,
+      runId,
+      events: [{ seq: 2, event: { type: 'text', delta: 'in progress' } }],
+      partialText: 'in progress',
+      partialTruncated: false,
+    })
+
+    // A draft that filled the lease column's ceiling is reported as cut, which is the one way the reader
+    // can tell the excerpt is shorter than what the writer had produced.
+    await store.renewRun(created.conversation.id, runId!, Date.now(), 'y'.repeat(RUN_PARTIAL_MAX_CHARS + 50))
+    const cut = await call<{ partialText: string | null, partialTruncated: boolean }>(
+      'GET', `/api/assistant/conversations/${created.conversation.id}/run?after=2`,
+    )
+    expect(cut.partialText).toHaveLength(RUN_PARTIAL_MAX_CHARS)
+    expect(cut.partialTruncated).toBe(true)
+
+    expect(await status('GET', `/api/assistant/conversations/${created.conversation.id}/run?after=-1`)).toBe(400)
+    expect(await status('GET', `/api/assistant/conversations/${created.conversation.id}/run?after=abc`)).toBe(400)
+
+    await store.releaseRun(created.conversation.id, runId!)
+    const ended = await call<{ active: boolean, runId: number | null, events: unknown[] }>(
+      'GET', `/api/assistant/conversations/${created.conversation.id}/run?after=0`,
+    )
+    expect(ended).toMatchObject({ active: false, runId: null, events: [] })
+    await store.deleteConversation(created.conversation.id)
   })
 
   it('logs an unexpected stream failure with context and without credentials', async () => {

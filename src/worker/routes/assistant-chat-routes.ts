@@ -148,12 +148,46 @@ chatRoutes.get('/chat/runs/:conversationId/:runId/events', async (c) => {
   const after = Number(rawAfter)
   if (!Number.isSafeInteger(after) || after < 0) throw ApiError.badRequest('Unknown event cursor.')
   const events = await s.listRunEvents(conversationId, runId, after)
-  const done = events.some((entry) => {
+  const terminal = (entry: { event: unknown }): boolean => {
     if (!entry.event || typeof entry.event !== 'object') return false
     const type = (entry.event as { type?: unknown }).type
     return type === 'done' || type === 'error'
-  })
+  }
+  let done = events.some(terminal)
+  if (!done) {
+    // The cursor alone cannot say the run ended: it may already have moved past the terminal frame, or the
+    // run may have died without writing one. The store answers both — a terminal frame at or before the
+    // cursor, or no live claim for this run — so a replay always converges instead of polling forever.
+    const replay = await s.runReplayState(conversationId, runId)
+    done = replay.finished || !replay.active
+  }
   return c.json({ events, done })
+})
+
+/**
+ * A thread's live run without reading the thread: whether one is going, its frames after a cursor, and
+ * the draft last renewed on its lease.
+ *
+ * Another device watching a turn used to re-read the whole conversation every couple of seconds; this
+ * reads only the lease and the replay log. The lease is keyed by the account and the events are read
+ * under that same key, so a thread the caller does not own answers as one with no live run.
+ */
+chatRoutes.get('/conversations/:id/run', async (c) => {
+  const conversationId = requiredId(c.req.param('id'))
+  const rawAfter = c.req.query('after') ?? '0'
+  const after = Number(rawAfter)
+  if (!Number.isSafeInteger(after) || after < 0) throw ApiError.badRequest('Unknown event cursor.')
+  const s = store(c)
+  const lease = await s.readRunLease(conversationId)
+  const runId = lease.running ? lease.token : null
+  const events = runId === null ? [] : await s.listRunEvents(conversationId, runId, after)
+  return c.json({
+    active: lease.running,
+    runId,
+    events,
+    partialText: lease.text,
+    partialTruncated: lease.truncated,
+  })
 })
 
 chatRoutes.get('/research/run', async (c) => c.json({ run: await store(c).getResearchRun() }))

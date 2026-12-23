@@ -19,7 +19,7 @@ import type { ToolActivity } from '@shared/assistant'
 import { initI18n, t } from '../../lib/i18n'
 import { installTestGlobals } from '../../lib/test-render'
 import { AttachmentStrip } from './ChatAttachments'
-import chatViewSource from './ChatComposer?raw'
+import chatComposerPartsSource from './chat-composer-parts?raw'
 import { TurnPinRow } from './ComposerTriggers'
 import { SelectionTick } from './SelectionBar'
 import messageAnswerPartsSource from './message-answer-parts?raw'
@@ -301,7 +301,7 @@ function writtenButton(text: string, file: string, needle: string): string {
 
 describe('the context chip drawn over the composer', () => {
   it('pads a cross no component here can mount, read from the source that writes it', () => {
-    const cross = writtenButton(chatViewSource, 'ChatComposer.tsx', 'assistant.context.remove')
+    const cross = writtenButton(chatComposerPartsSource, 'chat-composer-parts.tsx', 'assistant.context.remove')
     expect(cross).toMatch(/className="[^"]*\bink-tap-pad\b/)
     expect(cross).toMatch(/className="[^"]*\b(?:relative|absolute)\b/)
     expect(cross).not.toMatch(/\bh-\d|\bw-\d|\bmin-h-\d|\bsize-\d/)

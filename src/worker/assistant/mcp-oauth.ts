@@ -23,6 +23,7 @@ import { toBase64Url, timingSafeEqual } from '../lib/encoding'
 import { ApiError } from '../lib/errors'
 import { isValidId } from '../lib/id'
 import { NO_REDIRECT } from '../lib/no-redirect'
+import { readStreamTextWithinLimit } from '../lib/request'
 import { mcpUrlProblem } from './mcp-client'
 
 /** How long a reader may take to come back from their identity provider with the code. */
@@ -32,6 +33,17 @@ export const PENDING_AUTH_LIVES_MS = 10 * 60 * 1000
 const EXPIRY_MARGIN_MS = 60 * 1000
 
 const MAX_METADATA_BYTES = 64 * 1024
+
+/**
+ * Reads a metadata or token reply, stopping once its body passes `MAX_METADATA_BYTES`.
+ *
+ * The ceiling is enforced while the stream is read rather than after: a body is only ever `slice`d after
+ * being read in full, and by then a hostile issuer has already made the worker hold all of it. A body that
+ * went over the limit answers as empty, which every caller already treats as "no usable JSON".
+ */
+async function boundedResponseText(response: Response): Promise<string> {
+  return (await readStreamTextWithinLimit(response.body, MAX_METADATA_BYTES)) ?? ''
+}
 
 export interface McpOAuthEndpoints {
   /** The authorization server the resource metadata named. */
@@ -133,7 +145,7 @@ async function readJsonDocument(fetchImpl: FetchLike, url: string, what: string)
     return null
   }
   if (!response.ok) return null
-  const text = (await response.text().catch(() => '')).slice(0, MAX_METADATA_BYTES)
+  const text = await boundedResponseText(response)
   try {
     const parsed: unknown = JSON.parse(text)
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
@@ -187,7 +199,14 @@ export async function discoverMcpOAuth(fetchImpl: FetchLike, mcpUrl: string, res
   if (!issuers.length) throw ApiError.badRequest('The server\u2019s OAuth metadata names no authorization server.')
   const issuer = issuers[0]!
 
-  const issuerUrl = new URL(issuer)
+  let issuerUrl: URL
+  try {
+    issuerUrl = new URL(issuer)
+  } catch {
+    // An issuer that is not a URL is the server's malformed metadata, not an internal failure: answer 400
+    // with the reason instead of letting the native TypeError surface as a 500.
+    throw ApiError.badRequest('The server\u2019s OAuth metadata named an authorization server that is not a URL.')
+  }
   const documents = [
     `${issuerUrl.origin}/.well-known/oauth-authorization-server${issuerUrl.pathname.replace(/\/+$/, '')}`,
     `${issuer}/.well-known/oauth-authorization-server`,
@@ -252,7 +271,7 @@ export async function registerMcpOAuthClient(
       scope: endpoints.scopes.join(' '),
     }),
   })
-  const text = (await response.text().catch(() => '')).slice(0, MAX_METADATA_BYTES)
+  const text = await boundedResponseText(response)
   let parsed: Record<string, unknown> | null = null
   try {
     const value: unknown = JSON.parse(text)
@@ -388,7 +407,7 @@ async function tokenRequest(
   } catch {
     throw ApiError.badRequest(`The ${what} could not be reached.`)
   }
-  const text = (await response.text().catch(() => '')).slice(0, MAX_METADATA_BYTES)
+  const text = await boundedResponseText(response)
   let parsed: Record<string, unknown> | null = null
   try {
     const value: unknown = JSON.parse(text)

@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatStreamEvent } from '@shared/assistant'
-import { streamAssistantTurn } from './stream'
+import { STREAM_LONG_TEXT_BATCH_MS, STREAM_LONG_TEXT_CHARS, streamAssistantTurn } from './stream'
 
 const frame = (payload: Record<string, unknown>): string => `data: ${JSON.stringify(payload)}\n\n`
 
@@ -39,7 +39,10 @@ async function read(options?: { batchMs?: number }): Promise<ChatStreamEvent[]> 
 const words = (events: ChatStreamEvent[]): string =>
   events.map((event) => (event.type === 'text' ? event.delta ?? '' : '')).join('')
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('a turn that opts into a text window', () => {
   it('hands one event to the store for a burst of text frames, keeping every word', async () => {
@@ -77,6 +80,29 @@ describe('a turn that opts into a text window', () => {
   it('still owns the words it wrote when the connection gives out mid-turn', async () => {
     stubBody([frame({ type: 'text', delta: 'half an answer' })], true)
     expect(words(await read({ batchMs: 60_000 }))).toBe('half an answer')
+  })
+
+  it('widens the window to the long-text pace once the answer passes the ceiling', async () => {
+    vi.useFakeTimers()
+    const encoder = new TextEncoder()
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({ start(stream) { controller = stream } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })))
+    const seen: ChatStreamEvent[] = []
+    const reading = streamAssistantTurn({ message: 'a question' }, (event) => seen.push(event), new AbortController().signal, { batchMs: 64 })
+    // Two frames in one chunk: the short frame schedules the snappy window, the crossing frame widens it.
+    controller.enqueue(encoder.encode(
+      frame({ type: 'text', delta: 'a'.repeat(STREAM_LONG_TEXT_CHARS - 10) }) + frame({ type: 'text', delta: 'b'.repeat(20) }),
+    ))
+    await vi.advanceTimersByTimeAsync(64)
+    expect(seen.filter((event) => event.type === 'text'), 'a long batch still flushed at the short-text pace').toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(STREAM_LONG_TEXT_BATCH_MS - 64)
+    expect(seen.filter((event) => event.type === 'text')).toHaveLength(1)
+    expect(words(seen)).toHaveLength(STREAM_LONG_TEXT_CHARS + 10)
+
+    controller.enqueue(encoder.encode(frame({ type: 'done' })))
+    controller.close()
+    await reading
   })
 })
 

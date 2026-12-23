@@ -39,6 +39,8 @@ const CHAT_COMMAND_IDS = [
 ]
 
 const CHAT_VIEW = readFileSync(resolve(__dirname, '../src/client/features/chat/ChatView.tsx'), 'utf8')
+/** The composer owns the stop chord and the trigger panel; the view keeps the find chord. */
+const CHAT_COMPOSER = readFileSync(resolve(__dirname, '../src/client/features/chat/ChatComposer.tsx'), 'utf8')
 
 function model(over: Partial<AssistantModel> = {}): AssistantModel {
   return {
@@ -206,11 +208,12 @@ describe("the chat's chords stay in one table", () => {
 
   it("is what the view's own handlers read, rather than a copy of the same literals", () => {
     expect(CHAT_VIEW).toMatch(/isChatShortcut\(event\.nativeEvent, 'find'(?:, [^)]+)?\)/)
-    expect(CHAT_VIEW).toMatch(/isChatShortcut\(event\.nativeEvent, 'stop'(?:, [^)]+)?\)/)
-    expect(CHAT_VIEW).toContain('sendOnEnter ? CHAT_SHORTCUTS.send : CHAT_SHORTCUTS.newLine')
+    expect(CHAT_COMPOSER).toMatch(/isChatShortcut\(event\.nativeEvent, 'stop'(?:, [^)]+)?\)/)
+    expect(CHAT_COMPOSER).toContain('sendOnEnter ? CHAT_SHORTCUTS.send : CHAT_SHORTCUTS.newLine')
     // The chord used to be spelled out where it was answered; a second place to change is a second
     // place that can disagree with the panel.
     expect(CHAT_VIEW).not.toContain("event.key.toLowerCase() === 'f'")
+    expect(CHAT_COMPOSER).not.toContain("event.key.toLowerCase() === 'f'")
   })
 
   it('names the picker chords the composer answers, which its own handler keeps', () => {
@@ -219,7 +222,7 @@ describe("the chat's chords stay in one table", () => {
     expect(CHAT_SHORTCUTS.pickerPick).toBe('enter')
     expect(CHAT_SHORTCUTS.pickerPickAlternate).toBe('tab')
     expect(CHAT_SHORTCUTS.closePanel).toBe('escape')
-    const panel = CHAT_VIEW.slice(CHAT_VIEW.indexOf('const onTriggerKey'))
+    const panel = CHAT_COMPOSER.slice(CHAT_COMPOSER.indexOf('const onTriggerKey'))
     for (const key of ['ArrowDown', 'ArrowUp', 'Escape', 'Enter', 'Tab']) {
       expect(panel.slice(0, 2000), `the trigger panel no longer answers ${key}`).toContain(`event.key === '${key}'`)
     }

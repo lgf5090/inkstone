@@ -207,6 +207,7 @@ providerRoutes.post('/providers/probe', async (c) => {
  * separate decision. A key that comes back `failed` is shown as such, and the reader may disable it.
  */
 providerRoutes.post('/providers/:id/keys/probe', async (c) => {
+  await throttle(c, 'provider.keys_probe', 10, 60_000)
   const s = store(c)
   const id = requiredId(c.req.param('id'))
   const provider = await s.providerRecord(id)
@@ -261,6 +262,7 @@ providerRoutes.post('/providers/:id/keys', async (c) => {
  * key that is working fine is a lie about the reader's account.
  */
 providerRoutes.get('/providers/:id/balance', async (c) => {
+  await throttle(c, 'provider.balance', 20, 60_000)
   const s = store(c)
   const id = requiredId(c.req.param('id'))
   const targets = await s.providerKeySecrets(id)
@@ -321,6 +323,7 @@ providerRoutes.post('/providers/:id/keys/:keyId/reset', async (c) => {
  * special-case: the screen still has to open, with the manual entry as the way forward.
  */
 providerRoutes.get('/providers/:id/vendor-models', async (c) => {
+  await throttle(c, 'provider.vendor_models', 20, 60_000)
   const access = await store(c).vendorAccess(requiredId(c.req.param('id')))
   if (!access) throw ApiError.notFound('Provider not found')
   return c.json(await listVendorModels(access.protocol, access.baseUrl, access.apiKey))
@@ -339,6 +342,7 @@ providerRoutes.get('/providers/:id/vendor-models', async (c) => {
  * `vendorAccess`, since neither the form nor the database is a trust boundary.
  */
 providerRoutes.post('/providers/model-list', async (c) => {
+  await throttle(c, 'provider.model_list', 20, 60_000)
   const body = await readJson<Record<string, unknown>>(c, JSON_BODY_LIMITS.small)
   const protocol = asProtocol(body.protocol)
   const baseUrl = vetBaseUrl(body.baseUrl)

@@ -361,6 +361,17 @@ describe('a broken stream whose row is not on the screen yet', () => {
     expect(line, 'the reader was left with a bubble that stopped growing and no word why').not.toBe('')
     expect(line, 'the browser’s own sentence about a socket reached the screen').not.toContain('Failed to fetch')
   })
+
+  it('settles the turn and keeps the words that arrived before the break', async () => {
+    harness.read = { messages: [userRow()], streaming: true }
+    await mount()
+    await breakTheStream(PARTIAL)
+
+    const turn = useAssistant.getState().turn
+    expect(turn?.done, 'the turn was left open, locking the composer in streaming').toBe(true)
+    expect(turn?.streamClosed, 'the turn was left with its stream open').toBe(true)
+    expect(turn?.text, 'the words received before the break were dropped').toContain(PARTIAL)
+  })
 })
 
 describe('a broken stream that arrived with no words at all', () => {

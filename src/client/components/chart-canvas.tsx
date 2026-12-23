@@ -14,11 +14,13 @@
 import { useEffect, useRef } from 'react'
 import type { ChartConfiguration, ChartType } from 'chart.js'
 import { chartPalette } from '../lib/markdown/chart'
+import type { ChartPalette } from '../lib/markdown/chart/accent'
 import { chartIdentityPalette } from '../lib/markdown/chart/accent'
 import { useThemeDark } from '../lib/hooks'
 
 export interface ChartColors {
-  palette: string[]
+  /** The accent's generated ramp, always at least one entry long — series never need a literal fallback. */
+  palette: ChartPalette
   identities: string[]
   text: string
   grid: string

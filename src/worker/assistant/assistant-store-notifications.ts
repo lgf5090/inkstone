@@ -4,9 +4,10 @@ import type { AssistantNotification, PendingAction } from '@shared/assistant'
 import { MAX_CHAT_ATTACHMENTS } from '@shared/assistant'
 import { type PendingActionStatus } from '@shared/assistant'
 
+import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { toAction, toNotification, toPushSubscription } from './assistant-store-automation-rows'
-import { PENDING_ACTION_TTL_MS, PUSH_SUBSCRIPTION_ERROR_CHARS, PUSH_SUBSCRIPTION_FAILURE_LIMIT } from './assistant-store-constants'
+import { PENDING_ACTION_TTL_MS, PUSH_SUBSCRIPTION_ERROR_CHARS, PUSH_SUBSCRIPTION_FAILURE_LIMIT, PUSH_SUBSCRIPTION_LIMIT } from './assistant-store-constants'
 import { NOTIFICATION_LINK_MAX_CHARS, Query, decodeStringList, decodeTools } from './assistant-store-core'
 import { idReadChunks } from './assistant-store-maintenance'
 
@@ -121,13 +122,21 @@ async upsertPushSubscription(input: { endpoint: string, p256dh: string, auth: st
     // would delete a working subscription on the fifth send after the reader had just asked to be notified.
     // The conflict target is the account-qualified unique index, so two accounts can never overwrite
     // each other's row even if a push service ever handed out the same endpoint string twice.
-    await this.write(
+    // The per-account ceiling is part of the same statement, so two registrations racing at the limit cannot
+    // both slip in: a row for an endpoint the account already holds always renews, any other row is written
+    // only while the account holds fewer than `PUSH_SUBSCRIPTION_LIMIT` devices.
+    const written = await this.write(
       `INSERT INTO chat_push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at, failures, last_error)
-       VALUES (?2, ?1, ?3, ?4, ?5, ?6, 0, NULL)
+       SELECT ?2, ?1, ?3, ?4, ?5, ?6, 0, NULL
+       WHERE EXISTS (SELECT 1 FROM chat_push_subscriptions WHERE user_id = ?1 AND endpoint = ?3)
+          OR (SELECT count(*) FROM chat_push_subscriptions WHERE user_id = ?1) < ?7
        ON CONFLICT(user_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth,
          failures = 0, last_error = NULL`,
-      id, input.endpoint, input.p256dh, input.auth, Date.now(),
+      id, input.endpoint, input.p256dh, input.auth, Date.now(), PUSH_SUBSCRIPTION_LIMIT,
     )
+    if (written === 0) {
+      throw ApiError.badRequest(`This account already holds ${PUSH_SUBSCRIPTION_LIMIT} notification devices, the most one account may have. Remove one before adding another.`)
+    }
     const row = await this.one<PushSubscriptionRow>(
       `SELECT * FROM chat_push_subscriptions WHERE user_id = ?1 AND endpoint = ?2`,
       this.userId, input.endpoint,
@@ -138,8 +147,10 @@ async upsertPushSubscription(input: { endpoint: string, p256dh: string, auth: st
 
 async listPushSubscriptions(): Promise<AssistantPushSubscription[]> {
     const q = new Query(this.userId)
+    // New accounts are held to `PUSH_SUBSCRIPTION_LIMIT` by the upsert; the hard cap here keeps a row set
+    // written before that ceiling existed from turning every fan-out into an unbounded read and send loop.
     const list = await this.rows<PushSubscriptionRow>(
-      `SELECT * FROM chat_push_subscriptions WHERE ${q.where} ORDER BY created_at`,
+      `SELECT * FROM chat_push_subscriptions WHERE ${q.where} ORDER BY created_at LIMIT ${PUSH_SUBSCRIPTION_LIMIT}`,
       ...q.binds,
     )
     return list.map(toPushSubscription)

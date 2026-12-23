@@ -95,6 +95,16 @@ export const assistantApi = {
       request<{ events: { seq: number, event: ChatStreamEvent }[], done: boolean }>(
         `/api/assistant/chat/runs/${encodeURIComponent(conversationId)}/${runId}/events?after=${after}`,
       ),
+    /**
+     * Whether a thread has a live run, its frames after a cursor, and the draft on its lease.
+     *
+     * This is the read a watching device polls while another device writes: it touches only the run lease
+     * and the replay log rather than the thread, its rows and its attachments.
+     */
+    runProgress: (conversationId: string, after: number) =>
+      request<{ active: boolean, runId: number | null, events: { seq: number, event: ChatStreamEvent }[], partialText: string | null, partialTruncated: boolean }>(
+        `/api/assistant/conversations/${encodeURIComponent(conversationId)}/run?after=${after}`,
+      ),
     /** One conversation as a file: the row, every turn, and the answers a turn displaced. */
     conversationExport: (id: string) =>
       request<Record<string, unknown>>(`/api/assistant/conversations/${id}/export`),

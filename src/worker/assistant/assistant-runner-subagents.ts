@@ -28,7 +28,7 @@ export abstract class AssistantRunnerSubagents extends AssistantRunnerContext {
     if (this.deps.env.SUBAGENT) {
       try {
         const stub = this.deps.env.SUBAGENT.get(this.deps.env.SUBAGENT.idFromName(taskId))
-        await stub.fetch('https://subagent/start', {
+        const started = await stub.fetch('https://subagent/start', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -41,9 +41,18 @@ export abstract class AssistantRunnerSubagents extends AssistantRunnerContext {
             origin: this.deps.origin,
           }),
         })
+        if (!started.ok) {
+          // A refusal is not an acceptance: a non-2xx answer must not leave the task row saying "running"
+          // with nobody running it. The error body names the reason, and the fallback below finalizes the
+          // row with the in-isolate run instead of leaving it behind.
+          const reason = (await started.text().catch(() => '')).trim().slice(0, 200)
+          throw new Error(`the sub-agent object refused the job (HTTP ${started.status})${reason ? `: ${reason}` : ''}`)
+        }
         return { taskId, status: 'running' }
-      } catch {
-        // The object could not be reached; the in-isolate fallback below still gives the task one run.
+      } catch (error) {
+        // The object could not be reached or refused the job; the in-isolate fallback below still gives the
+        // task one run and writes its final status to the row either way.
+        console.warn('[inkstone] sub-agent start fell back to the in-isolate run:', error instanceof Error ? error.message : String(error))
       }
     }
     const work = (async () => {

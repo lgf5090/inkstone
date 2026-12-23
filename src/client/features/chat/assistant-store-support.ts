@@ -332,14 +332,18 @@ export function handOffToRemoteWatch(conversationId: string, turn: LiveTurn | nu
 }
 
 /**
- * How often the open conversation asks whether another device is still writing into it.
+ * How often the open conversation first asks whether another device is still writing into it.
  *
  * The server tells the client that a run is live, but not when it ends — there is no SSE reconnect or
- * subscription — so the one honest way to notice the other tab finishing is to ask again. The interval
- * is a read of a thread the reader is already looking at, which is cheap; a reader who is not looking
- * at it has no poll running at all.
+ * subscription — so the one honest way to notice the other tab finishing is to ask again. Each ask reads
+ * only the run lease and its replay log, and the gap doubles up to `REMOTE_WATCH_BACKOFF_MAX_MS`: a long
+ * answer can hold the lease for minutes, and asking every couple of seconds for all of it is a price a
+ * slow turn does not earn.
  */
 export const REMOTE_WATCH_POLL_MS = 2500
+
+/** The longest gap between two watch reads; the doubling stops here. */
+export const REMOTE_WATCH_BACKOFF_MAX_MS = 10_000
 
 /**
  * How long that question is asked before the marker is treated as stale.
@@ -356,7 +360,8 @@ export interface RemoteWatch {
   conversationId: string
   startedAt: number
   timer: number
-  runId: number | null
+  /** How long until the next read, doubled by every scheduled round until it reaches the cap. */
+  delayMs: number
   lastSeq: number
   partial: string
   /**
@@ -379,16 +384,31 @@ export function stopRemoteStreamWatch(): void {
 }
 
 export function scheduleRemotePoll(watch: RemoteWatch): void {
-  watch.timer = window.setTimeout(() => void pollRemoteStream(watch), REMOTE_WATCH_POLL_MS)
+  // The last beat lands on the budget's own edge rather than a capped gap past it, so a marker nobody
+  // clears is given up exactly when the budget runs out.
+  const remaining = Math.max(0, watch.startedAt + REMOTE_WATCH_MAX_MS - Date.now())
+  watch.timer = window.setTimeout(() => void pollRemoteStream(watch), Math.min(watch.delayMs, remaining))
+  watch.delayMs = Math.min(watch.delayMs * 2, REMOTE_WATCH_BACKOFF_MAX_MS)
+}
+
+/** One failed round inside the budget asks again; past it the marker is given up like any other stale one. */
+function retryRemotePoll(watch: RemoteWatch): void {
+  if (remoteWatch !== watch) return
+  if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
+    giveUpRemoteStream(watch)
+    return
+  }
+  scheduleRemotePoll(watch)
 }
 
 /**
- * Reads a conversation until the turn another device started is over.
+ * Reads a conversation's run until the turn another device started is over.
  *
- * The answer itself is never assembled here: the worker writes it, and this only swaps in the stored
- * rows once `streaming` turns false, which is the same read that opening the conversation would do.
- * When the read fails it is retried inside the same budget, because a poll that gives up on one bad
- * round trip would leave the placeholder exactly as stuck as it was before the poll existed.
+ * Every round but the last is the lightweight run read: whether the thread still has a live run and the
+ * frames written after this watch's cursor. The stored thread itself is read once, when that read says
+ * the run is over, to swap in the rows the worker filed — the answer is never assembled here. When a read
+ * fails it is retried inside the same budget, because a poll that gives up on one bad round trip would
+ * leave the placeholder exactly as stuck as it was before the poll existed.
  */
 export async function pollRemoteStream(watch: RemoteWatch): Promise<void> {
   if (remoteWatch !== watch) return
@@ -396,16 +416,11 @@ export async function pollRemoteStream(watch: RemoteWatch): Promise<void> {
     stopRemoteStreamWatch()
     return
   }
-  let detail
+  let progress
   try {
-    detail = await api.assistant.conversation(watch.conversationId)
+    progress = await api.assistant.runProgress(watch.conversationId, watch.lastSeq)
   } catch {
-    if (remoteWatch !== watch) return
-    if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
-      giveUpRemoteStream(watch)
-      return
-    }
-    scheduleRemotePoll(watch)
+    retryRemotePoll(watch)
     return
   }
   if (remoteWatch !== watch) return
@@ -413,58 +428,77 @@ export async function pollRemoteStream(watch: RemoteWatch): Promise<void> {
     stopRemoteStreamWatch()
     return
   }
-  if (!detail.streaming) {
-    stopRemoteStreamWatch()
-    assistantStore().setState((current) => ({
-      // The same two rules the chase applies: rows the reader had scrolled back to stay, and the words
-      // this tab watched arrive are filled into a row the worker filed blank. Then, and not before, the
-      // bubble goes — which is what keeps a turn that broke mid-stream from losing its own answer.
-      messages: fillStoppedAnswer(mergeThreadPage(current.messages, detail.messages), watch.turn),
-      messagesReady: true,
-      messagesError: null,
-      remoteStreaming: false,
-      // The draft a claim is still carrying, if this read found one. A turn that finished filed its row and
-      // let go of the claim, so this is null for the ordinary end of a watch; a writer that was killed
-      // leaves the claim standing with the words it had written, and those are what the thread has to show
-      // until the next turn takes them over into a row of their own.
-      ...interruptedDraft(detail),
-      fileIndex: { ...current.fileIndex, ...Object.fromEntries((detail.attachments ?? []).map((entry) => [entry.id, entry])) },
-    }))
-    // The bubble goes only once its own row is actually on screen. A thread that stops claiming a run
-    // without ever filing this turn's row keeps the fragment the reader watched instead of taking it
-    // down with the marker — and an ordinary watch, which carries no turn, matches nothing here and
-    // leaves whatever is on screen alone, exactly as it did before.
-    const assistantId = watch.turn?.assistantId
-    if (assistantId && assistantStore().getState().messages.some((message) => message.id === assistantId)) {
-      releaseTurn(watch.turn?.token)
+  if (progress.active) {
+    for (const entry of progress.events) {
+      if (entry.seq <= watch.lastSeq) continue
+      watch.lastSeq = entry.seq
+      if (entry.event.type === 'text') watch.partial += entry.event.delta ?? ''
     }
-    void assistantStore().getState().loadConversations()
-    return
-  }
-  if (detail.runId !== null && detail.runId !== undefined) watch.runId = detail.runId
-  if (watch.runId !== null) {
-    try {
-      const replay = await api.assistant.runEvents(watch.conversationId, watch.runId, watch.lastSeq)
-      for (const entry of replay.events) {
-        if (entry.seq <= watch.lastSeq) continue
-        watch.lastSeq = entry.seq
-        if (entry.event.type === 'text') watch.partial += entry.event.delta ?? ''
-      }
-      if (watch.partial) assistantStore().setState({ remotePartial: watch.partial, remotePartialTruncated: false })
-    } catch {
-      if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
-        giveUpRemoteStream(watch)
-        return
-      }
-      scheduleRemotePoll(watch)
+    // The lease's own snapshot is what the writer last renewed with, already cut at the server's ceiling
+    // and carrying the server's word on whether it was cut. The frames collected above stand in only
+    // until the turn renews a snapshot, and those are whole, so that fallback is never truncated.
+    const snapshot = progress.partialText
+    const partial = snapshot ?? (watch.partial || null)
+    if (partial) {
+      assistantStore().setState({
+        remotePartial: partial,
+        remotePartialTruncated: snapshot !== null && progress.partialTruncated,
+      })
+    }
+    if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
+      giveUpRemoteStream(watch)
       return
     }
-  }
-  if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
-    giveUpRemoteStream(watch)
+    scheduleRemotePoll(watch)
     return
   }
-  scheduleRemotePoll(watch)
+  let detail
+  try {
+    detail = await api.assistant.conversation(watch.conversationId)
+  } catch {
+    retryRemotePoll(watch)
+    return
+  }
+  if (remoteWatch !== watch) return
+  if (assistantStore().getState().activeId !== watch.conversationId) {
+    stopRemoteStreamWatch()
+    return
+  }
+  if (detail.streaming) {
+    // A new turn claimed the thread between the run read and this one; keep watching rather than settle
+    // the screen on rows a live writer is still changing.
+    if (Date.now() - watch.startedAt >= REMOTE_WATCH_MAX_MS) {
+      giveUpRemoteStream(watch)
+      return
+    }
+    scheduleRemotePoll(watch)
+    return
+  }
+  stopRemoteStreamWatch()
+  assistantStore().setState((current) => ({
+    // The same two rules the chase applies: rows the reader had scrolled back to stay, and the words
+    // this tab watched arrive are filled into a row the worker filed blank. Then, and not before, the
+    // bubble goes — which is what keeps a turn that broke mid-stream from losing its own answer.
+    messages: fillStoppedAnswer(mergeThreadPage(current.messages, detail.messages), watch.turn),
+    messagesReady: true,
+    messagesError: null,
+    remoteStreaming: false,
+    // The draft a claim is still carrying, if this read found one. A turn that finished filed its row and
+    // let go of the claim, so this is null for the ordinary end of a watch; a writer that was killed
+    // leaves the claim standing with the words it had written, and those are what the thread has to show
+    // until the next turn takes them over into a row of their own.
+    ...interruptedDraft(detail),
+    fileIndex: { ...current.fileIndex, ...Object.fromEntries((detail.attachments ?? []).map((entry) => [entry.id, entry])) },
+  }))
+  // The bubble goes only once its own row is actually on screen. A thread that stops claiming a run
+  // without ever filing this turn's row keeps the fragment the reader watched instead of taking it
+  // down with the marker — and an ordinary watch, which carries no turn, matches nothing here and
+  // leaves whatever is on screen alone, exactly as it did before.
+  const assistantId = watch.turn?.assistantId
+  if (assistantId && assistantStore().getState().messages.some((message) => message.id === assistantId)) {
+    releaseTurn(watch.turn?.token)
+  }
+  void assistantStore().getState().loadConversations()
 }
 
 export function giveUpRemoteStream(watch: RemoteWatch): void {
@@ -484,9 +518,17 @@ export function giveUpRemoteStream(watch: RemoteWatch): void {
  * a chase that already ran out. Opening a conversation somebody else is writing carries nothing, because
  * the bubble on that screen belongs to a different turn.
  */
-export function watchRemoteStream(conversationId: string, turn: LiveTurn | null = null, runId: number | null = null): void {
+export function watchRemoteStream(conversationId: string, turn: LiveTurn | null = null): void {
   stopRemoteStreamWatch()
-  const watch: RemoteWatch = { conversationId, startedAt: Date.now(), timer: 0, turn, runId, lastSeq: 0, partial: '' }
+  const watch: RemoteWatch = {
+    conversationId,
+    startedAt: Date.now(),
+    timer: 0,
+    delayMs: REMOTE_WATCH_POLL_MS,
+    turn,
+    lastSeq: 0,
+    partial: '',
+  }
   remoteWatch = watch
   scheduleRemotePoll(watch)
 }
