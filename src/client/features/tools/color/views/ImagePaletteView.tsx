@@ -24,6 +24,7 @@ import { t, type MessageKey } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { useColorStudioStore } from '../store'
 import { AiPosterModal } from '../components/AiPosterModal'
+import { SwatchOverlay } from '../components/SwatchOverlay'
 
 // Pre-packaged SVG sample image for quick testing
 const SAMPLE_IMAGE_SVG = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><defs><linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="%23ff7e5f"/><stop offset="50%" stop-color="%23feb47b"/><stop offset="100%" stop-color="%2386a8e7"/></linearGradient><linearGradient id="g2" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="%232b5876"/><stop offset="100%" stop-color="%234e4376"/></linearGradient></defs><rect width="600" height="400" fill="url(%23g1)"/><circle cx="480" cy="120" r="80" fill="%23fbeeac" opacity="0.85"/><path d="M 0,280 Q 150,200 300,260 T 600,220 L 600,400 L 0,400 Z" fill="url(%23g2)"/><path d="M 0,330 Q 180,270 360,310 T 600,280 L 600,400 L 0,400 Z" fill="%231e3c72" opacity="0.9"/></svg>`
@@ -264,7 +265,7 @@ export function ImagePaletteView() {
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`relative flex flex-col items-center justify-center min-h-[260px] max-h-[360px] overflow-hidden rounded-[var(--radius-lg)] border-2 border-dashed transition-colors ${
+            className={`relative flex flex-col items-center justify-center min-h-[260px] max-h-[360px] overflow-hidden rounded-[var(--r-lg)] border-2 border-dashed transition-colors ${
               isDragging
                 ? 'border-[var(--accent)] bg-[var(--bg-raised)]'
                 : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
@@ -275,7 +276,7 @@ export function ImagePaletteView() {
                 <img
                   src={imageSrc}
                   alt={t('tools.color.image.preview_alt')}
-                  className="max-h-[320px] max-w-full rounded-[var(--radius-md)] object-contain shadow-xs"
+                  className="max-h-[320px] max-w-full rounded-[var(--r-md)] object-contain shadow-xs"
                 />
                 <div className="absolute top-4 right-4 flex items-center gap-1.5 opacity-90 transition-opacity">
                   <Tooltip label={t('tools.color.image.change_image')}>
@@ -325,7 +326,7 @@ export function ImagePaletteView() {
           </div>
 
           {/* Color count slider */}
-          <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+          <div className="flex items-center justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
             <span className="text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]">
               {t('tools.color.image.extract_count')}: {maxColors}
             </span>
@@ -345,7 +346,7 @@ export function ImagePaletteView() {
         {/* Right: Extracted colors & actions */}
         <div className="lg:col-span-7 flex flex-col space-y-6">
           {/* Dominant color hero card */}
-          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
+          <div className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
               <span className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
                 {t('tools.color.image.dominant')}
@@ -383,7 +384,7 @@ export function ImagePaletteView() {
 
             <div className="mt-4 flex items-center gap-4">
               <div
-                className="h-16 w-24 shrink-0 rounded-[var(--radius-md)] border border-black/10 shadow-inner"
+                className="h-16 w-24 shrink-0 rounded-[var(--r-md)] border border-black/10 shadow-inner"
                 style={{ backgroundColor: dominantColor }}
               />
               <div className="min-w-0 flex-1">
@@ -398,7 +399,7 @@ export function ImagePaletteView() {
           </div>
 
           {/* Palette grid */}
-          <div className="rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
+          <div className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
               <span className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
                 {t('tools.color.image.palette')} ({extractedPalette.length})
@@ -460,7 +461,7 @@ export function ImagePaletteView() {
                   return (
                     <div
                       key={`${hex}-${index}`}
-                      className="group flex flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] transition-all hover:border-[var(--accent)]"
+                      className="group flex flex-col overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] transition-all hover:border-[var(--accent)]"
                     >
                       <button
                         type="button"
@@ -469,9 +470,9 @@ export function ImagePaletteView() {
                         style={{ backgroundColor: hex }}
                         onClick={() => setCurrentHex(hex, 'image')}
                       >
-                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/60 transition-opacity">
-                          <Pipette size={16} className="text-white drop-shadow-sm" />
-                        </div>
+                        <SwatchOverlay>
+                          <Pipette size={16} className="text-[var(--on-scrim)] drop-shadow-sm" />
+                        </SwatchOverlay>
                       </button>
                       <div className="p-2.5">
                         <div className="flex items-center justify-between">

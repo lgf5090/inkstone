@@ -95,7 +95,7 @@ export function ExportPaletteModal() {
     >
       <div className="space-y-4">
         {/* Swatches preview strip */}
-        <div className="flex h-10 w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] shadow-xs">
+        <div className="flex h-10 w-full overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] shadow-xs">
           {paletteData.colors.map((hex, i) => (
             <div
               key={i}
@@ -122,7 +122,7 @@ export function ExportPaletteModal() {
         </Field>
 
         {/* Code Preview Box */}
-        <div className="relative rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
+        <div className="relative rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
           <pre className="max-h-56 overflow-auto font-mono text-[length:var(--text-12)] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
             {getCodePreview()}
           </pre>

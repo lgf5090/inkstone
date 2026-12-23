@@ -87,7 +87,7 @@ export function TokenScaleModal() {
         {/* 11-step scale grid: four columns on a phone, eleven once there is room for a hex to read */}
         <div
           data-testid="token-scale-strip"
-          className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-11 gap-1.5 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-subtle)] p-2 bg-[var(--bg-sunken)]"
+          className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-11 gap-1.5 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] p-2 bg-[var(--bg-sunken)]"
         >
           {scaleItems.map((item) => (
             <button
@@ -95,10 +95,10 @@ export function TokenScaleModal() {
               type="button"
               onClick={() => copyColor(item.hex, t('tools.color.token.step_label', { step: item.step }))}
               aria-label={t('tools.color.token.copy_step', { step: item.step, hex: item.hex })}
-              className="group flex min-h-11 flex-col items-center overflow-hidden rounded-[var(--radius-md)] p-1 text-center transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="group flex min-h-11 flex-col items-center overflow-hidden rounded-[var(--r-md)] p-1 text-center transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <div
-                className="h-16 w-full rounded-[var(--radius-sm)] shadow-xs flex items-center justify-center font-mono text-[length:var(--text-10)] font-bold transition-opacity"
+                className="h-16 w-full rounded-[var(--r-sm)] shadow-xs flex items-center justify-center font-mono text-[length:var(--text-10)] font-bold transition-opacity"
                 style={{
                   backgroundColor: item.hex,
                   color: item.textRecommended,
@@ -117,7 +117,7 @@ export function TokenScaleModal() {
         </div>
 
         {/* Step details table */}
-        <div className="max-h-60 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+        <div className="max-h-60 overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-subtle)]">
           <table className="w-full text-left text-[length:var(--text-12)]">
             <thead className="bg-[var(--bg-sunken)] text-[var(--text-tertiary)] uppercase font-semibold text-[length:var(--text-11)] sticky top-0">
               <tr>
@@ -136,7 +136,7 @@ export function TokenScaleModal() {
                   <td className="px-3 py-1.5 font-bold text-[var(--text-primary)]">{item.step}</td>
                   <td className="px-3 py-1.5">
                     <div
-                      className="h-5 w-8 rounded-[var(--radius-xs)] border border-black/10"
+                      className="h-5 w-8 rounded-[var(--r-xs)] border border-black/10"
                       style={{ backgroundColor: item.hex }}
                     />
                   </td>

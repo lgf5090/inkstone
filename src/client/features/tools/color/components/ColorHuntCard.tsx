@@ -45,7 +45,7 @@ export function ColorHuntCard({ palette }: ColorHuntCardProps) {
   const heights = ['h-24', 'h-16', 'h-12', 'h-10']
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all duration-[var(--dur-base)] hover:shadow-md hover:border-[var(--accent)]">
+    <div className="flex flex-col overflow-hidden rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all duration-[var(--dur-base)] hover:shadow-md hover:border-[var(--accent)]">
       {/* 4-Color Stacked Swatches */}
       <div className="flex flex-col w-full overflow-hidden">
         {palette.colors.map((hex, index) => {

@@ -44,7 +44,7 @@ export function SwatchActions({
             type="button"
             aria-label={action.label}
             onClick={action.onSelect}
-            className="pointer-events-auto flex items-center justify-center rounded-[var(--r-sm)] bg-black/75 p-1 text-white transition-colors hover:bg-black/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="pointer-events-auto flex items-center justify-center rounded-[var(--r-sm)] bg-[var(--scrim-strong)] p-1 text-[var(--on-scrim)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             {action.icon}
           </button>

@@ -21,6 +21,7 @@ import { useColorStudioStore } from '../store'
 import { useUi } from '../../../../store/ui'
 import { EditFavoriteModal } from '../components/modals/EditFavoriteModal'
 import { PaletteHealthSummary } from '../components/PaletteHealthSummary'
+import { SwatchOverlay } from '../components/SwatchOverlay'
 import { EditPaletteModal } from '../components/modals/EditPaletteModal'
 
 type FavoritesSubTab = 'colors' | 'palettes' | 'history'
@@ -210,7 +211,7 @@ export function FavoritesView() {
               {favorites.map((fav, index) => (
                 <div
                   key={fav.id}
-                  className="group flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all hover:border-[var(--accent)]"
+                  className="group flex flex-col overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all hover:border-[var(--accent)]"
                 >
                   <button
                     type="button"
@@ -219,9 +220,9 @@ export function FavoritesView() {
                     style={{ backgroundColor: fav.hex }}
                     onClick={() => setCurrentHex(fav.hex, 'favorites')}
                   >
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/60 transition-opacity">
-                      <Pipette size={16} className="text-white drop-shadow-sm" />
-                    </div>
+                    <SwatchOverlay>
+                      <Pipette size={16} className="text-[var(--on-scrim)] drop-shadow-sm" />
+                    </SwatchOverlay>
                   </button>
                   <div className="p-2.5">
                     <div className="flex items-center justify-between">
@@ -326,7 +327,7 @@ export function FavoritesView() {
                 return (
                   <div
                     key={p.id}
-                    className="flex flex-col overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all hover:border-[var(--accent)]"
+                    className="flex flex-col overflow-hidden rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all hover:border-[var(--accent)]"
                   >
                     {/* Swatch Strip */}
                     <div className="flex h-16 w-full overflow-hidden">
@@ -472,12 +473,12 @@ export function FavoritesView() {
               {history.map((item) => (
                 <div
                   key={item.id}
-                  className="group flex flex-col items-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 transition-all hover:border-[var(--accent)]"
+                  className="group flex flex-col items-center overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 transition-all hover:border-[var(--accent)]"
                 >
                   <button
                     type="button"
                     aria-label={t('tools.color.swatch.use', { hex: item.hex })}
-                    className="h-12 w-full rounded-[var(--radius-xs)] cursor-pointer shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="h-12 w-full rounded-[var(--r-xs)] cursor-pointer shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     style={{ backgroundColor: item.hex }}
                     onClick={() => setCurrentHex(item.hex, 'history')}
                   />

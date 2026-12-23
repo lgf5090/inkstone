@@ -71,7 +71,8 @@ export function ColorStudioView() {
     setCurrentHex(randomHex, 'random')
   }
 
-  // Slider gradients
+  // Slider gradients. The hue track is a fixed rainbow spectrum, not a themed surface: a design token would
+  // make the slider show theme colours instead of the hues it actually selects.
   const hueGradient =
     'linear-gradient(to right, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)'
   const satGradient = `linear-gradient(to right, hsl(${h}, 0%, ${l}%), hsl(${h}, 100%, ${l}%))`
