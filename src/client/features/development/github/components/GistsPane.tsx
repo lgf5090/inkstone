@@ -21,6 +21,7 @@ import { TagManager } from './TagManager'
 import { SidebarFooter } from './SidebarFooter'
 import { GistCreateDialog, GistImportDialog } from './GistDialogs'
 import { ExportHistoryDialog } from './ExportHistoryDialog'
+import { GistHistoryDialog } from './GistHistoryDialog'
 import { confirm } from '../../../../components/overlay'
 import { Button, Spinner } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
@@ -91,6 +92,7 @@ export function GistsPane({
   const [importOpen, setImportOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [exportHistoryOpen, setExportHistoryOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [searchIds, setSearchIds] = useState<Set<string> | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
   const [fullGists, setFullGists] = useState<Map<string, SavedGist>>(new Map())
@@ -381,6 +383,26 @@ export function GistsPane({
     void remoteQuery.refetch()
     void remoteDetail.refetch()
   }
+  const restoreRemoteRevision = async (revision: GistItem): Promise<boolean> => {
+    if (!remote || !canEditRemote || !detailGist) return false
+    try {
+      const files = buildGistFilesPatch(detailGist.files, revision.files)
+      const updated = await githubApi.updateRemoteGist(detailGist.id, {
+        description: revision.description,
+        ...(Object.keys(files).length > 0 ? { files } : {}),
+      }, remoteAccountId)
+      setSelectedRemoteId(updated.id)
+      const local = gists.find((entry) => entry.id === detailGist.id)
+      if (local) await persist({ ...local, description: updated.description, data: updated, updatedAt: Date.now() })
+      void remoteQuery.refetch()
+      void remoteDetail.refetch()
+      toast({ title: t('development.github.gists.history_restored'), tone: 'success' })
+      return true
+    } catch (cause) {
+      toast({ title: t('development.github.gists.history_restore_failed'), description: causeText(cause), tone: 'danger' })
+      return false
+    }
+  }
   const updateLocal = (gist: GistItem) => {
     const current = useGithubStore.getState().gists.find((entry) => entry.id === selectedGistId)
     if (!current) return Promise.resolve(false)
@@ -504,7 +526,7 @@ export function GistsPane({
           ? <div className="flex h-full items-center justify-center gap-2 text-[length:var(--text-12)] text-[var(--text-tertiary)]"><Spinner size={15} />{t('development.github.common.loading')}</div>
           : detailError && !detailGist
             ? <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center"><p className="text-[length:var(--text-12)] text-[var(--danger)]" role="alert">{detailError}</p><Button variant="secondary" size="sm" onClick={retryFull}>{t('development.github.common.retry')}</Button></div>
-            : <GistDetail gist={detailGist} notes={remote ? '' : selectedLocal?.notes ?? ''} readOnly={remote ? !canEditRemote : !selectedLocal} exportsEnabled={exportsEnabled} exportable={!remote && Boolean(selectedLocal)} onUpdateNotes={remote || !selectedLocal ? undefined : updateNotes} onUpdateGist={remote ? updateRemote : selectedLocal ? updateLocal : undefined} onDeleteGist={remote || selectedLocal ? (id) => void deleteOne(id) : undefined} onOpenExportHistory={exportsEnabled ? () => setExportHistoryOpen(true) : undefined} onPushToGithub={canPushLocal ? pushLocal : undefined} />}
+            : <GistDetail gist={detailGist} notes={remote ? '' : selectedLocal?.notes ?? ''} readOnly={remote ? !canEditRemote : !selectedLocal} exportsEnabled={exportsEnabled} exportable={!remote && Boolean(selectedLocal)} onUpdateNotes={remote || !selectedLocal ? undefined : updateNotes} onUpdateGist={remote ? updateRemote : selectedLocal ? updateLocal : undefined} onDeleteGist={remote || selectedLocal ? (id) => void deleteOne(id) : undefined} onOpenExportHistory={exportsEnabled ? () => setExportHistoryOpen(true) : undefined} onOpenHistory={remote && detailGist ? () => setHistoryOpen(true) : undefined} onPushToGithub={canPushLocal ? pushLocal : undefined} />}
       />
       <TagManager open={tagManagerOpen} onClose={() => setTagManagerOpen(false)} tags={gistTags} title={t('development.github.tags.manage_gist_title')} description={t('development.github.tags.manage_gist_desc')} onAdd={addTag} onUpdate={editTag} onDelete={(id) => void deleteGistTag(id)} />
       <GistImportDialog open={importOpen} onClose={() => setImportOpen(false)} accountId={activeAccountId} onImport={(gist) => { if (!snapshotFits(gist)) { toast({ title: snapshotTooLarge(), tone: 'danger' }); return } const now = Date.now(); persist({ id: gist.id, description: gist.description, url: gist.url, data: gist, tagIds: [], pinned: false, favorited: false, notes: '', createdAt: now, updatedAt: now }); setSelectedView(GIST_ALL_VIEW); setSelectedGistId(gist.id); navigateToAddress(gistAddress(gist.id)) }} />
@@ -515,6 +537,7 @@ export function GistsPane({
         return true
       }} />
       <ExportHistoryDialog open={exportHistoryOpen} onClose={() => setExportHistoryOpen(false)} />
+      <GistHistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} gistId={detailGist?.id ?? ''} accountId={remoteAccountId} onRestore={remote && canEditRemote ? restoreRemoteRevision : undefined} />
     </>
   )
 }

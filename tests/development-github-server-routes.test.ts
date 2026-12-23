@@ -870,6 +870,58 @@ describe('development github proxies', () => {
     expect(calls).toBe(1)
   })
 
+  it('lists gist revisions and reads a revision snapshot', async () => {
+    const alice = await createAccount('alice', TOKEN_A)
+    const snapshot = {
+      id: GIST_ID,
+      description: 'Older snapshot',
+      html_url: 'https://gist.github.com/abcdef12',
+      public: false,
+      owner: { login: 'alice', avatar_url: '' },
+      files: {
+        'note.md': { filename: 'note.md', type: 'text/markdown', language: 'Markdown', size: 5, truncated: false, content: 'old' },
+      },
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-02T00:00:00Z',
+    }
+    stubGithub((url, init) => {
+      const authorized = new Headers(init?.headers).get('authorization')
+      if (authorized !== `Bearer ${TOKEN_A}`) return new Response(null, { status: 404 })
+      if (url.endsWith(`/gists/${GIST_ID}/commits`)) {
+        return jsonResponse([
+          {
+            url: `https://api.github.com/gists/${GIST_ID}/abc1234`,
+            version: 'abc1234',
+            user: { login: 'alice', avatar_url: 'https://avatars.example/alice.png' },
+            change_status: { additions: 10, deletions: 2, total: 12 },
+            committed_at: '2024-01-02T00:00:00Z',
+          },
+          { version: 'not-a-sha' },
+        ])
+      }
+      if (url.endsWith(`/gists/${GIST_ID}/abc1234`)) return jsonResponse(snapshot)
+      return jsonResponse({}, 404)
+    })
+
+    const revisions = await call('GET', `/gist/github-gists/${GIST_ID}/revisions?account=${alice.id}`)
+    expect(revisions.status).toBe(200)
+    expect((await bodyOf<{ revisions: Array<Record<string, unknown>> }>(revisions)).data?.revisions).toEqual([{
+      version: 'abc1234',
+      url: `https://api.github.com/gists/${GIST_ID}/abc1234`,
+      committedAt: '2024-01-02T00:00:00Z',
+      authorLogin: 'alice',
+      authorAvatarUrl: 'https://avatars.example/alice.png',
+      additions: 10,
+      deletions: 2,
+      total: 12,
+    }])
+
+    const snapshotResponse = await call('GET', `/gist/github-gists/${GIST_ID}/revisions/abc1234?account=${alice.id}`)
+    expect(snapshotResponse.status).toBe(200)
+    expect((await bodyOf<{ gist: { description: string } }>(snapshotResponse)).data?.gist.description).toBe('Older snapshot')
+    expect((await call('GET', `/gist/github-gists/${GIST_ID}/revisions/not-a-sha?account=${alice.id}`)).status).toBe(400)
+  })
+
   it('uses the selected account for private gist reads and writes', async () => {
     const alice = await createAccount('alice', TOKEN_A)
     const bob = await createAccount('bob', TOKEN_B)

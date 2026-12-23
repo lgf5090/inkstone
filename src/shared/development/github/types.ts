@@ -179,6 +179,17 @@ export interface GithubRepoFile {
   downloadUrl: string | null
 }
 
+export interface GithubGistRevision {
+  version: string
+  url: string
+  committedAt: string
+  authorLogin: string
+  authorAvatarUrl: string
+  additions: number
+  deletions: number
+  total: number
+}
+
 export type GithubTimeRange = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'all'
 export type GithubSortKey = 'stars' | 'forks' | 'updated' | 'best-match'
 export type GithubOrder = 'desc' | 'asc'

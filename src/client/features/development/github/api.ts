@@ -24,6 +24,7 @@ import {
   type GithubExportFormat,
   type GithubMirrorProbeResult,
   type GithubMirrorSource,
+  type GithubGistRevision,
   type GithubRepo,
   type GithubRepoDetail,
   type GithubRepoFile,
@@ -498,5 +499,17 @@ export const githubApi = {
   repoFile(repo: string, ref: string, path: string, signal?: AbortSignal): Promise<GithubRepoFile> {
     const query = new URLSearchParams({ repo, ref, path })
     return readData<GithubRepoFile>(`/file?${query.toString()}`, { signal })
+  },
+
+  gistRevisions(id: string, accountId?: string | null, signal?: AbortSignal): Promise<GithubGistRevision[]> {
+    const suffix = accountId ? `?account=${encodeURIComponent(accountId)}` : ''
+    return readData<{ revisions: GithubGistRevision[] }>(`/gist/github-gists/${encodeURIComponent(id)}/revisions${suffix}`, { signal })
+      .then((response) => response.revisions)
+  },
+
+  gistRevision(id: string, revision: string, accountId?: string | null, signal?: AbortSignal): Promise<GistItem> {
+    const suffix = accountId ? `?account=${encodeURIComponent(accountId)}` : ''
+    return readData<{ gist: GistItem }>(`/gist/github-gists/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revision)}${suffix}`, { signal })
+      .then((response) => response.gist)
   },
 }

@@ -64,6 +64,7 @@ export function GistDetail({
   onUpdateGist,
   onDeleteGist,
   onOpenExportHistory,
+  onOpenHistory,
   onPushToGithub,
 }: {
   gist: GistItem | null
@@ -75,6 +76,7 @@ export function GistDetail({
   onUpdateGist?: (gist: GistItem, files: GistFilesPatch) => void | boolean | Promise<void | boolean>
   onDeleteGist?: (id: string) => void
   onOpenExportHistory?: () => void
+  onOpenHistory?: () => void
   onPushToGithub?: () => Promise<void>
 }) {
   const toast = useUi((state) => state.toast)
@@ -280,6 +282,7 @@ export function GistDetail({
               <Button variant="secondary" size="sm" onClick={() => void cancelEdit()} disabled={saving}><X size={12} />{t('common.cancel')}</Button>
               <Button size="sm" title={t('development.github.gists.save_shortcut')} onClick={() => void save()} disabled={saving} loading={saving}><Save size={12} />{t('common.save')}</Button>
             </> : <Button variant="secondary" size="sm" onClick={startEdit}><Edit3 size={12} />{t('common.edit')}</Button>)}
+            {!editing && onOpenHistory && <Button variant="secondary" size="sm" onClick={onOpenHistory}><History size={12} />{t('development.github.gists.history_title')}</Button>}
             {!readOnly && exportable && exportsEnabled && !editing && <><Button ref={exportAnchor} variant="secondary" size="sm" onClick={() => setExportOpen(true)} loading={exporting}><Download size={12} />{t('development.github.gists.export')}</Button><Menu anchor={exportAnchor} open={exportOpen} onClose={() => setExportOpen(false)} items={[{ id: 'json', label: t('development.github.gists.export_json'), onSelect: () => void exportGist('json') }, { id: 'md', label: t('development.github.gists.export_md'), onSelect: () => void exportGist('md') }, { id: 'txt', label: t('development.github.gists.export_txt'), onSelect: () => void exportGist('txt') }, ...(onOpenExportHistory ? [{ id: 'history', label: t('development.github.gists.exports_title'), icon: <History size={13} />, separatorBefore: true, onSelect: onOpenExportHistory }] : [])] satisfies MenuItem[]} align="end" width={200} label={t('development.github.gists.export')} /></>}
             {!readOnly && onDeleteGist && !editing && <IconButton label={t('common.delete')} size="sm" onClick={() => onDeleteGist(gist.id)}><Trash2 size={13} /></IconButton>}
           </div>

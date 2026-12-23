@@ -7,7 +7,7 @@ import {
   MAX_GIST_FILE_BYTES,
   MAX_GIST_TOTAL_CONTENT_BYTES,
 } from '@shared/development/github/limits'
-import type { GistFile, GistFilesPatch, GistItem, GistListResult } from '@shared/development/github/types'
+import type { GistFile, GistFilesPatch, GistItem, GistListResult, GithubGistRevision } from '@shared/development/github/types'
 import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../../lib/errors'
 import { githubJson } from './github-http'
@@ -189,6 +189,62 @@ export async function fetchGistDetail(
   const gist = normalizeGist(data)
   if (gist.truncated) {
     throw new ApiError(413, 'gist_truncated', 'The gist is truncated by GitHub and cannot be saved completely')
+  }
+  return gist
+}
+
+const GIST_REVISION_PATTERN = /^[a-f0-9]{7,64}$/
+
+export function isGistRevision(value: string): boolean {
+  return GIST_REVISION_PATTERN.test(value)
+}
+
+export async function listGithubGistRevisions(
+  gistId: string,
+  token?: string | null,
+): Promise<GithubGistRevision[]> {
+  if (!isGistId(gistId)) throw ApiError.badRequest('A GitHub gist id must be hexadecimal')
+  const { data } = await githubJson<unknown>(`/gists/${encodeURIComponent(gistId)}/commits`, {
+    token,
+    timeoutMs: GITHUB_TIMEOUT_MS,
+    maxBytes: MAX_GIST_DETAIL_BYTES,
+  })
+  const rows = Array.isArray(data) ? data : []
+  return rows.slice(0, 50).flatMap((row) => {
+    if (!isRecord(row)) return []
+    const version = readString(row.version, 64).toLowerCase()
+    if (!GIST_REVISION_PATTERN.test(version)) return []
+    const user = isRecord(row.user) ? row.user : null
+    const changes = isRecord(row.change_status) ? row.change_status : null
+    return [{
+      version,
+      url: readHttpUrl(row.url, 2048),
+      committedAt: readString(row.committed_at, 64),
+      authorLogin: user ? readString(user.login, 100) : '',
+      authorAvatarUrl: user ? readHttpUrl(user.avatar_url, 2048) : '',
+      additions: changes ? readNumber(changes.additions) : 0,
+      deletions: changes ? readNumber(changes.deletions) : 0,
+      total: changes ? readNumber(changes.total) : 0,
+    }]
+  })
+}
+
+export async function fetchGithubGistRevision(
+  gistId: string,
+  revision: string,
+  token?: string | null,
+): Promise<GistItem> {
+  if (!isGistId(gistId)) throw ApiError.badRequest('A GitHub gist id must be hexadecimal')
+  const sha = revision.trim().toLowerCase()
+  if (!isGistRevision(sha)) throw ApiError.badRequest('A GitHub gist revision must be hexadecimal')
+  const { data } = await githubJson<unknown>(`/gists/${encodeURIComponent(gistId)}/${encodeURIComponent(sha)}`, {
+    token,
+    timeoutMs: GITHUB_TIMEOUT_MS,
+    maxBytes: MAX_GIST_DETAIL_BYTES,
+  })
+  const gist = normalizeGist(data)
+  if (gist.truncated) {
+    throw new ApiError(413, 'gist_truncated', 'The gist revision is truncated by GitHub and cannot be previewed completely')
   }
   return gist
 }

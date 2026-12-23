@@ -135,6 +135,10 @@ export const GistDetailQuerySchema = z.object({
   account: z.string().min(1).max(100).optional(),
 })
 
+export const GistAccountQuerySchema = z.object({
+  account: z.string().min(1).max(100).optional(),
+})
+
 export function userIdOf(c: Context<AppBindings>): string {
   return c.get('userId')
 }

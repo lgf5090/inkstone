@@ -5,9 +5,9 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { deleteGistTagsAtomically } from '../development/github/atomic'
 import { effectiveGithubToken, githubTokenForUsername } from '../development/github/accounts'
-import { createGithubGist, deleteGithubGist, fetchGistDetail, isGistId, isGithubUsername, listGithubGists, updateGithubGist } from '../development/github/github-gists'
+import { createGithubGist, deleteGithubGist, fetchGistDetail, fetchGithubGistRevision, isGistId, isGithubUsername, listGithubGists, listGithubGistRevisions, updateGithubGist } from '../development/github/github-gists'
 import { batchUpdateGists, collectDescendantTagIds, deleteGist, deleteGists, findGist, listGistSummaries, listGistSummariesPage, listGistTags, patchGist, searchGistIds, toGistSummary, upsertGist, upsertGistTag } from '../development/github/store'
-import { BATCH_BODY_LIMIT, GIST_BODY_LIMIT, GistDetailQuerySchema, GistSearchQuerySchema, GithubGistCreateSchema, GithubGistUpdateSchema, PageQuerySchema, SMALL_BODY_LIMIT, SavedGistPatchSchema, accountQuery, assertGistTags, assertSavedGistData, assertTagNameAvailable, assertTagParent, detailBudget, gistPathId, githubNotFound, listBudget, parseBody, parseQuery, requireToken, resolveGistWriteToken, slugId, userIdOf, writeBudget } from './development-github-support'
+import { BATCH_BODY_LIMIT, GIST_BODY_LIMIT, GistAccountQuerySchema, GistDetailQuerySchema, GistSearchQuerySchema, GithubGistCreateSchema, GithubGistUpdateSchema, PageQuerySchema, SMALL_BODY_LIMIT, SavedGistPatchSchema, accountQuery, assertGistTags, assertSavedGistData, assertTagNameAvailable, assertTagParent, detailBudget, gistPathId, githubNotFound, listBudget, parseBody, parseQuery, requireToken, resolveGistWriteToken, slugId, userIdOf, writeBudget } from './development-github-support'
 
 export function registerGithubGistRoutes(app: Hono<AppBindings>): void {
 
@@ -215,6 +215,26 @@ app.post('/gist/github-gists', async (c) => {
     token,
   )
   return c.json({ ok: true, data: { gist } })
+})
+
+app.get('/gist/github-gists/:id/revisions', async (c) => {
+  const userId = userIdOf(c)
+  await detailBudget.spend(c.env, userId)
+  const id = gistPathId(c)
+  const query = parseQuery(c, GistAccountQuerySchema)
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId, query.account)
+  const revisions = await listGithubGistRevisions(id, token)
+  return c.json({ ok: true, data: { revisions } })
+})
+
+app.get('/gist/github-gists/:id/revisions/:sha', async (c) => {
+  const userId = userIdOf(c)
+  await detailBudget.spend(c.env, userId)
+  const id = gistPathId(c)
+  const query = parseQuery(c, GistAccountQuerySchema)
+  const token = await effectiveGithubToken(c.env, c.env.DB, userId, query.account)
+  const revision = await fetchGithubGistRevision(id, c.req.param('sha'), token)
+  return c.json({ ok: true, data: { gist: revision } })
 })
 
 app.get('/gist/github-gists/:id', async (c) => {
