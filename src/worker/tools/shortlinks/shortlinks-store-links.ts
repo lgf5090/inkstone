@@ -5,7 +5,7 @@ import { hashPassword } from '../../lib/password'
 
 import { generateUniqueSlug, validateCustomSlug } from './slugs'
 import { fetchPageTitle } from './title-fetch'
-import { LINK_ID_CHUNK_SIZE, normalizeUrl, ogPreviewFromRow, routingRulesFromRow } from './shortlinks-store-support'
+import { LINK_ID_CHUNK_SIZE, escapeLikePattern, normalizeUrl, normalizedUrlKey, ogPreviewFromRow, routingRulesFromRow } from './shortlinks-store-support'
 import { ShortlinksStoreSettings } from './shortlinks-store-settings'
 
 export abstract class ShortlinksStoreLinks extends ShortlinksStoreSettings {
@@ -25,7 +25,7 @@ async createLink(params: {
     og_preview?: OgPreview | null
   }): Promise<ShortLink> {
     const url = normalizeUrl(params.url)
-    const normalizedUrl = params.allow_duplicate ? null : url.toLowerCase()
+    const normalizedUrl = params.allow_duplicate ? null : normalizedUrlKey(url)
 
     // Duplicate check
     if (!params.allow_duplicate) {
@@ -313,41 +313,30 @@ async setLinkTags(linkId: number, tags: string[]): Promise<void> {
         .map((tag) => tag.trim().toLowerCase())
         .filter((tag) => tag.length > 0 && tag.length <= MAX_TAG_LENGTH),
     )].slice(0, MAX_TAGS_PER_LINK)
-    const now = Math.floor(Date.now() / 1000)
-    await this.db
-      .prepare('DELETE FROM tools_shortlinks_link_tags WHERE link_id = ? AND user_id = ?')
-      .bind(linkId, this.userId)
-      .run()
-    if (names.length === 0) return
-
-    const statements = []
-    for (const name of names) {
-      statements.push(
-        this.db
-          .prepare('INSERT OR IGNORE INTO tools_shortlinks_tags (user_id, name, created_at) VALUES (?, ?, ?)')
-          .bind(this.userId, name, now),
+    const statements = [
+      this.db
+        .prepare('DELETE FROM tools_shortlinks_link_tags WHERE link_id = ? AND user_id = ?')
+        .bind(linkId, this.userId),
+      ...names.map((name) =>
         this.db
           .prepare('INSERT OR IGNORE INTO tools_shortlinks_link_tags (user_id, link_id, tag_name) VALUES (?, ?, ?)')
-          .bind(this.userId, linkId, name),
-      )
-    }
+          .bind(this.userId, linkId, name)),
+    ]
     await this.db.batch(statements)
   }
 
 async listLinks(params: {
-    filter?: 'all' | 'active' | 'disabled'
     status?: 'all' | 'active' | 'disabled'
-    sort?: 'created_at' | 'clicks'
-    sort_by?: string
+    sort_by?: 'created_at' | 'clicks'
     sort_order?: 'asc' | 'desc'
     bundle_id?: number
     search?: string
     tag?: string
     offset?: number
     limit?: number
-  }): Promise<{ items: ShortLink[]; links: ShortLink[]; total: number }> {
-    const filter = params.status || params.filter || 'all'
-    const sort = params.sort_by === 'clicks' || params.sort === 'clicks' ? 'clicks' : 'created_at'
+  }): Promise<{ items: ShortLink[]; total: number }> {
+    const filter = params.status || 'all'
+    const sort = params.sort_by === 'clicks' ? 'clicks' : 'created_at'
     const sortOrder = params.sort_order?.toLowerCase() === 'asc' ? 'ASC' : 'DESC'
     const offset = Math.min(1_000_000, Math.max(0, Math.floor(params.offset || 0)))
     const limit = Math.min(100, Math.max(1, Math.floor(params.limit || 20)))
@@ -370,8 +359,8 @@ async listLinks(params: {
     }
 
     if (params.search && params.search.trim().length > 0) {
-      const q = `%${params.search.trim()}%`
-      whereClause += ' AND (l.url LIKE ? OR l.label LIKE ? OR EXISTS (SELECT 1 FROM tools_shortlinks_slugs s WHERE s.link_id = l.id AND s.slug LIKE ?))'
+      const q = `%${escapeLikePattern(params.search.trim().slice(0, 200))}%`
+      whereClause += " AND (l.url LIKE ? ESCAPE '\\' OR l.label LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM tools_shortlinks_slugs s WHERE s.link_id = l.id AND s.slug LIKE ? ESCAPE '\\'))"
       binds.push(q, q, q)
     }
 
@@ -419,7 +408,7 @@ async listLinks(params: {
 
     const linkIds = (rows.results ?? []).map((r) => r.id)
     if (linkIds.length === 0) {
-      return { items: [], links: [], total }
+      return { items: [], total }
     }
 
     // Batch load slugs in slices so a full page stays inside D1's bound-parameter limit.
@@ -446,7 +435,7 @@ async listLinks(params: {
       tags: tagMap.get(r.id) || [],
     }))
 
-    return { items, links: items, total }
+    return { items, total }
   }
 
 async updateLink(
@@ -473,20 +462,32 @@ async updateLink(
 
     if (data.url !== undefined) {
       const url = normalizeUrl(data.url)
-      const normalized = url.toLowerCase()
-      const conflict = await this.db
-        .prepare('SELECT id FROM tools_shortlinks_links WHERE user_id = ? AND normalized_url = ? AND id != ? LIMIT 1')
-        .bind(this.userId, normalized, id)
-        .first<{ id: number }>()
-      if (conflict) throw ApiError.conflict('Another short link already points at this URL')
-      updates.push('url = ?, normalized_url = ?')
-      binds.push(url, normalized)
+      // A duplicate row carries normalized_url = NULL; submitting its unchanged URL must not re-run
+      // the conflict lookup or claim a uniqueness key it deliberately does not own.
+      if (url !== existing.url) {
+        const normalized = normalizedUrlKey(url)
+        const conflict = await this.db
+          .prepare('SELECT id FROM tools_shortlinks_links WHERE user_id = ? AND normalized_url = ? AND id != ? LIMIT 1')
+          .bind(this.userId, normalized, id)
+          .first<{ id: number }>()
+        if (conflict) throw ApiError.conflict('Another short link already points at this URL')
+        updates.push('url = ?, normalized_url = ?')
+        binds.push(url, normalized)
+      }
     }
     if (data.label !== undefined) {
       updates.push('label = ?')
       binds.push(data.label ? data.label.trim() : null)
     }
     if (data.expires_at !== undefined) {
+      const now = Math.floor(Date.now() / 1000)
+      if (
+        data.expires_at !== null &&
+        data.expires_at !== existing.expires_at &&
+        data.expires_at <= now
+      ) {
+        throw ApiError.badRequest('Expiry must be a future time')
+      }
       updates.push('expires_at = ?')
       binds.push(data.expires_at)
     }
@@ -553,24 +554,14 @@ async deleteLink(id: number): Promise<void> {
 async setLinkLifecycle(id: number, state: 'active' | 'disabled' | 'archived'): Promise<void> {
     const link = await this.getLinkById(id)
     if (!link) throw ApiError.notFound('Link not found')
-    const now = Math.floor(Date.now() / 1000)
 
-    await this.db.batch([
-      this.db
-        .prepare('UPDATE tools_shortlinks_links SET lifecycle_state = ? WHERE id = ? AND user_id = ?')
-        .bind(state, id, this.userId),
-      state === 'active'
-        ? this.db
-            .prepare('UPDATE tools_shortlinks_slugs SET disabled_at = NULL WHERE link_id = ? AND user_id = ?')
-            .bind(id, this.userId)
-        : this.db
-            .prepare('UPDATE tools_shortlinks_slugs SET disabled_at = COALESCE(disabled_at, ?) WHERE link_id = ? AND user_id = ?')
-            .bind(now, id, this.userId),
-    ])
-  }
-
-async archiveLink(id: number): Promise<void> {
-    await this.setLinkLifecycle(id, 'archived')
+    // Link lifecycle and per-alias disabled_at are separate switches: taking the whole link down
+    // must not stamp over aliases that were individually disabled, and bringing it back up must not
+    // silently re-enable an alias someone turned off on purpose.
+    await this.db
+      .prepare('UPDATE tools_shortlinks_links SET lifecycle_state = ? WHERE id = ? AND user_id = ?')
+      .bind(state, id, this.userId)
+      .run()
   }
 
 async addSlug(linkId: number, rawSlug: string): Promise<ShortLinkSlug> {
@@ -618,12 +609,15 @@ async addSlug(linkId: number, rawSlug: string): Promise<ShortLinkSlug> {
 
 async setPrimarySlug(linkId: number, slug: string): Promise<void> {
     const row = await this.db
-      .prepare('SELECT slug FROM tools_shortlinks_slugs WHERE link_id = ? AND slug = ? AND user_id = ?')
+      .prepare('SELECT slug, disabled_at FROM tools_shortlinks_slugs WHERE link_id = ? AND slug = ? AND user_id = ?')
       .bind(linkId, slug, this.userId)
-      .first()
+      .first<{ slug: string; disabled_at: number | null }>()
 
     if (!row) {
       throw ApiError.notFound('Slug not found for this link')
+    }
+    if (row.disabled_at !== null) {
+      throw ApiError.badRequest('Cannot make a disabled slug the primary slug')
     }
 
     await this.db.batch([
@@ -689,7 +683,12 @@ async deleteSlug(linkId: number, slug: string): Promise<void> {
     ]
     if (slugRow.is_primary) {
       const nextSlug = await this.db
-        .prepare('SELECT slug FROM tools_shortlinks_slugs WHERE link_id = ? AND slug != ? AND user_id = ? LIMIT 1')
+        .prepare(
+          `SELECT slug FROM tools_shortlinks_slugs
+           WHERE link_id = ? AND slug != ? AND user_id = ?
+           ORDER BY CASE WHEN disabled_at IS NULL THEN 0 ELSE 1 END, is_primary DESC, created_at ASC
+           LIMIT 1`,
+        )
         .bind(slugRow.link_id, slug, this.userId)
         .first<{ slug: string }>()
       if (nextSlug) {

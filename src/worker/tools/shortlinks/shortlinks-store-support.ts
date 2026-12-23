@@ -20,8 +20,24 @@ export function ogPreviewFromRow(raw: string | null | undefined): OgPreview | nu
   return parseOgPreview(raw)
 }
 
+/** Escapes LIKE wildcards so a user search is matched literally (use with ESCAPE '\'). */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
+
 export function normalizeUrl(rawUrl: string): string {
   return rawUrl.trim().replace(/[?#]+$/, '')
+}
+
+/**
+ * Dedupe key for a target URL. Only the scheme and authority (host, port, credentials) are
+ * case-insensitive; path and query values keep their case because servers may treat them as distinct.
+ */
+export function normalizedUrlKey(rawUrl: string): string {
+  const cleaned = normalizeUrl(rawUrl)
+  const match = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)(.*)$/i.exec(cleaned)
+  if (!match) return cleaned.toLowerCase()
+  return `${match[1].toLowerCase()}://${match[2].toLowerCase()}${match[3]}`
 }
 
 export function clip(value: string | null | undefined, max: number): string | null {

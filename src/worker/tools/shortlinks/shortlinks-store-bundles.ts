@@ -269,6 +269,26 @@ export abstract class ShortlinksStoreBundles extends ShortlinksStoreAnalytics {
       .run()
   }
 
+  async removeBundleLinks(bundleId: number, linkIds: number[]): Promise<void> {
+    const bundle = await this.db
+      .prepare('SELECT id FROM tools_shortlinks_bundles WHERE id = ? AND user_id = ?')
+      .bind(bundleId, this.userId)
+      .first<{ id: number }>()
+    if (!bundle) throw ApiError.notFound('Bundle not found')
+    const unique = [...new Set(linkIds)]
+    for (let offset = 0; offset < unique.length; offset += LINK_ID_CHUNK_SIZE) {
+      const chunk = unique.slice(offset, offset + LINK_ID_CHUNK_SIZE)
+      const placeholders = chunk.map(() => '?').join(', ')
+      await this.db
+        .prepare(
+          `DELETE FROM tools_shortlinks_bundle_links
+           WHERE user_id = ? AND bundle_id = ? AND link_id IN (${placeholders})`,
+        )
+        .bind(this.userId, bundleId, ...chunk)
+        .run()
+    }
+  }
+
   async getBundleLinks(bundleId: number): Promise<ShortLink[]> {
     const rows = await this.db
       .prepare(

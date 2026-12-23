@@ -59,7 +59,7 @@ export function urlProblem(value: string): string | null {
   return null
 }
 
-const HttpUrlSchema = z
+export const HttpUrlSchema = z
   .string()
   .max(2048, 'URL exceeds maximum length of 2048 characters')
   .superRefine((value, context) => {
@@ -87,18 +87,14 @@ export const OgPreviewSchema = z.object({
   image: HttpUrlSchema.optional(),
 })
 
-const ExpiresAtSchema = z
-  .number()
-  .int()
-  .nonnegative()
-  .refine((value) => value > Math.floor(Date.now() / 1000), 'Expiry must be a future time')
+const ExpiresAtSchema = z.number().int().nonnegative()
 
 export const CreateLinkSchema = z.object({
   url: HttpUrlSchema,
   label: z.string().max(256, 'Label exceeds 256 characters').optional().nullable(),
   password: z.string().min(1).max(64).optional().nullable(),
   slug_length: z.number().int().min(MIN_SLUG_LENGTH).max(MAX_SLUG_LENGTH).optional(),
-  expires_at: ExpiresAtSchema.optional().nullable(),
+  expires_at: ExpiresAtSchema.refine((value) => value > Math.floor(Date.now() / 1000), 'Expiry must be a future time').optional().nullable(),
   allow_duplicate: z.boolean().optional(),
   custom_slug: CustomSlugSchema.optional().nullable(),
   unsafe: z.boolean().optional(),
@@ -112,6 +108,7 @@ export const UpdateLinkSchema = z.object({
   url: HttpUrlSchema.optional(),
   label: z.string().max(256).nullable().optional(),
   password: z.string().max(64).nullable().optional(),
+  // A link may keep an expiry that has already passed; only a changed value must be in the future.
   expires_at: ExpiresAtSchema.nullable().optional(),
   unsafe: z.boolean().optional(),
   redirect_with_query: z.boolean().optional(),
@@ -172,6 +169,45 @@ export const RestoreBackupSchema = z.object({
   backup_id: z.string().min(1, 'Backup id is required').max(200),
 })
 
+export const BackupSlugSchema = z.object({
+  slug: CustomSlugSchema,
+  is_primary: z.boolean().optional(),
+  is_custom: z.boolean().optional(),
+  disabled_at: z.number().int().nonnegative().nullable().optional(),
+})
+
+export const BackupLinkSchema = z.object({
+  id: z.number().int().optional(),
+  url: HttpUrlSchema,
+  label: z.string().max(256).nullable().optional(),
+  expires_at: ExpiresAtSchema.nullable().optional(),
+  password_protected: z.boolean().optional(),
+  password_hash: z.string().max(512).nullable().optional(),
+  unsafe: z.boolean().optional(),
+  redirect_with_query: z.boolean().optional(),
+  tags: TagsSchema.optional(),
+  routing_rules: RoutingRulesSchema.nullable().optional(),
+  og_preview: OgPreviewSchema.nullable().optional(),
+  slugs: z.array(BackupSlugSchema).max(50).optional(),
+})
+
+export const BackupBundleSchema = z.object({
+  id: z.number().int().optional(),
+  name: z.string().trim().min(1, 'Bundle name is required').max(64, 'Bundle name exceeds 64 characters'),
+  description: z.string().max(256).nullable().optional(),
+  icon: z.string().max(64).nullable().optional(),
+  accent: z.enum(['orange', 'red', 'green', 'blue', 'purple']).optional(),
+  link_ids: z.array(z.number().int()).max(1000).optional(),
+})
+
+export const ShortlinksBackupDocumentSchema = z.object({
+  _backup_info: z.object({ type: z.string().optional() }).optional(),
+  _export_info: z.object({ type: z.string().optional() }).optional(),
+  settings: UpdateSettingsSchema.optional(),
+  links: z.array(BackupLinkSchema).max(5000).default([]),
+  bundles: z.array(BackupBundleSchema).max(500).default([]),
+})
+
 export const TimelineRangeSchema = z.enum(TIMELINE_RANGES)
 export const LinkStatusSchema = z.enum(['all', 'active', 'disabled'])
 
@@ -215,6 +251,8 @@ export const BREAKDOWN_DIMENSIONS = [
 export const BreakdownQuerySchema = z.object({
   dimension: z.enum(BREAKDOWN_DIMENSIONS).default('country'),
   range: TimelineRangeSchema.default('30d'),
+  from: z.coerce.number().int().min(0).optional(),
+  to: z.coerce.number().int().min(0).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(10),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
   search: z.string().max(200).optional(),

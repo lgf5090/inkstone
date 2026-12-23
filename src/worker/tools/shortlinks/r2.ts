@@ -3,9 +3,8 @@
  *
  * Path invariants:
  * - Backups: `tools/shortlinks/backup/${userId}/${backupId}.json`
- * - Plaintext TXT: `tools/shortlinks/txt/${userId}/${fileId}.txt`
- * - Protected TXT: `tools/shortlinks/txt/${userId}/protected_${fileId}.txt`
- * - Plaintext CSV: `tools/shortlinks/csv/${userId}/${fileId}.csv`
+ * - TXT: `tools/shortlinks/txt/${userId}/${fileId}.txt`
+ * - CSV: `tools/shortlinks/csv/${userId}/${fileId}.csv`
  */
 
 import { ApiError } from '../../lib/errors'
@@ -14,14 +13,36 @@ export function getShortlinksBackupR2Key(userId: string, backupId: string): stri
   return `tools/shortlinks/backup/${userId}/${backupId}.json`
 }
 
-export function getShortlinksExportTxtR2Key(userId: string, fileId: string, isProtected = false): string {
-  return isProtected
-    ? `tools/shortlinks/txt/${userId}/protected_${fileId}.txt`
-    : `tools/shortlinks/txt/${userId}/${fileId}.txt`
+export function getShortlinksExportTxtR2Key(userId: string, fileId: string): string {
+  return `tools/shortlinks/txt/${userId}/${fileId}.txt`
 }
 
 export function getShortlinksExportCsvR2Key(userId: string, fileId: string): string {
   return `tools/shortlinks/csv/${userId}/${fileId}.csv`
+}
+
+export async function pruneExpiredShortlinksExports(r2: R2Bucket | undefined, userId: string, maxAgeSeconds = 86400): Promise<void> {
+  if (!r2 || typeof r2.list !== 'function') return
+  const cutoff = Date.now() - maxAgeSeconds * 1000
+  const prefixes = [
+    `tools/shortlinks/txt/${userId}/`,
+    `tools/shortlinks/csv/${userId}/`,
+    `tools/shortlinks/backup/${userId}/export_`,
+  ]
+  try {
+    for (const prefix of prefixes) {
+      let cursor: string | undefined
+      do {
+        const page = await r2.list({ prefix, cursor })
+        for (const object of page.objects) {
+          if (object.uploaded.getTime() < cutoff) await r2.delete(object.key)
+        }
+        cursor = page.truncated ? page.cursor : undefined
+      } while (cursor)
+    }
+  } catch (err) {
+    console.warn('[shortlinks] failed to prune expired export files', err instanceof Error ? err.message : String(err))
+  }
 }
 
 export async function uploadShortlinksFileToR2(
@@ -38,6 +59,7 @@ export async function uploadShortlinksFileToR2(
   await r2.put(key, bytes, {
     httpMetadata: {
       contentType,
+      cacheControl: 'no-store',
     },
   })
 

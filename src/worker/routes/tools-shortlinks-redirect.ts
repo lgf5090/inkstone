@@ -37,9 +37,53 @@ export const toolsShortlinksRedirectRoutes = new Hono<AppBindings>()
  * does not ask for Chinese gets English, which is the catalog's source language.
  */
 export function shortlinksPublicCopy(acceptLanguage: string | undefined): { locale: 'en-US' | 'zh-CN'; copy: ShortlinksPublicCopy } {
-  return (acceptLanguage ?? '').toLowerCase().startsWith('zh')
+  let bestTag = ''
+  let bestQ = -1
+  for (const part of (acceptLanguage ?? '').split(',')) {
+    const [rawTag, ...params] = part.trim().split(';')
+    const tag = rawTag.trim().toLowerCase()
+    if (!tag) continue
+    const qParam = params.find((param) => param.trim().startsWith('q='))
+    const parsedQ = qParam ? Number(qParam.trim().slice(2)) : 1
+    const q = Number.isFinite(parsedQ) ? Math.min(1, Math.max(0, parsedQ)) : 0
+    if (q > bestQ) {
+      bestQ = q
+      bestTag = tag
+    }
+  }
+  return bestTag.startsWith('zh')
     ? { locale: 'zh-CN', copy: ZH_CN_SHORTLINKS_PUBLIC }
     : { locale: 'en-US', copy: EN_US_SHORTLINKS_PUBLIC }
+}
+
+const PUBLIC_HTML_SECURITY_HEADERS: Record<string, string> = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'unsafe-inline'; img-src * data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+}
+
+function htmlDocument(locale: 'en-US' | 'zh-CN', title: string, style: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="${locale}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(title)} - Inkstone Shortlinks</title>
+  <style>${style}</style>
+</head>
+<body>${body}</body>
+</html>`
+}
+
+function publicHtmlResponse(html: string, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(html, {
+    status,
+    headers: { ...PUBLIC_HTML_SECURITY_HEADERS, ...extraHeaders },
+  })
 }
 
 function renderPasswordPage(
@@ -50,13 +94,7 @@ function renderPasswordPage(
   status = 401,
 ): Response {
   const safeSlug = encodeURIComponent(slug)
-  const html = `<!DOCTYPE html>
-<html lang="${locale}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(copy.passwordTitle)} - Inkstone Shortlinks</title>
-  <style>
+  const html = htmlDocument(locale, copy.passwordTitle, `
     :root {
       --bg: #0f172a;
       --card-bg: #1e293b;
@@ -154,9 +192,7 @@ function renderPasswordPage(
     button:hover {
       background-color: var(--primary-hover);
     }
-  </style>
-</head>
-<body>
+  `, `
   <div class="card" role="main">
     <svg class="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
@@ -172,16 +208,9 @@ function renderPasswordPage(
       <button type="submit">${escapeHtml(copy.passwordSubmit)}</button>
     </form>
   </div>
-</body>
-</html>`
+`)
 
-  return new Response(html, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-    },
-  })
+  return publicHtmlResponse(html, status)
 }
 
 function renderNotFoundPage(
@@ -191,13 +220,7 @@ function renderNotFoundPage(
 ): Response {
   const safeTitle = escapeHtml(title)
   const safeMessage = escapeHtml(message)
-  const html = `<!DOCTYPE html>
-<html lang="${locale}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${safeTitle} - Inkstone Shortlinks</title>
-  <style>
+  const html = htmlDocument(locale, title, `
     body {
       margin: 0;
       padding: 0;
@@ -217,32 +240,20 @@ function renderNotFoundPage(
     h1 { font-size: 4rem; margin: 0 0 1rem 0; color: #64748b; }
     h2 { font-size: 1.5rem; margin: 0 0 0.5rem 0; }
     p { color: #94a3b8; font-size: 0.95rem; line-height: 1.6; }
-  </style>
-</head>
-<body>
+  `, `
   <div class="box">
     <h1>404</h1>
     <h2>${safeTitle}</h2>
     <p>${safeMessage}</p>
   </div>
-</body>
-</html>`
+`)
 
-  return new Response(html, {
-    status: 404,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-  })
+  return publicHtmlResponse(html, 404)
 }
 
 function renderUnsafePage(slug: string, locale: 'en-US' | 'zh-CN', copy: ShortlinksPublicCopy): Response {
   const safeSlug = encodeURIComponent(slug)
-  const html = `<!DOCTYPE html>
-<html lang="${locale}">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(copy.unsafeTitle)} - Inkstone Shortlinks</title>
-  <style>
+  const html = htmlDocument(locale, copy.unsafeTitle, `
     body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
     .box { text-align: center; max-width: 460px; padding: 2rem; }
     h1 { font-size: 3rem; margin: 0 0 1rem 0; color: #f59e0b; }
@@ -252,9 +263,7 @@ function renderUnsafePage(slug: string, locale: 'en-US' | 'zh-CN', copy: Shortli
     button { background: #3b82f6; color: white; border: 0; border-radius: 8px; padding: 0.7rem 1.2rem; font-size: 0.95rem; cursor: pointer; }
     button:hover { background: #2563eb; }
     a { display: block; margin-top: 1rem; color: #64748b; font-size: 0.85rem; }
-  </style>
-</head>
-<body>
+  `, `
   <div class="box">
     <h1>!</h1>
     <h2>${escapeHtml(copy.unsafeTitle)}</h2>
@@ -265,13 +274,9 @@ function renderUnsafePage(slug: string, locale: 'en-US' | 'zh-CN', copy: Shortli
     </form>
     <a href="/">${escapeHtml(copy.unsafeCancel)}</a>
   </div>
-</body>
-</html>`
+`)
 
-  return new Response(html, {
-    status: 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-  })
+  return publicHtmlResponse(html, 200)
 }
 
 async function handleRedirect(c: Context<AppBindings>, providedPassword?: string, confirmedByForm = false) {
@@ -332,11 +337,14 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
     let authKey: string = entry.password_hash
     const submittedPassword = (providedPassword ?? '').trim()
     const submitted = submittedPassword.length > 0
-    const bucket = ip ? await attemptBucket(slug, ip) : null
+    // Without an edge IP, still rate-limit per slug using a coarse client hint so a missing header
+    // cannot disable the password gate's brute-force protection entirely.
+    const bucketKey = ip || `noip:${(c.req.header('user-agent') || '').slice(0, 128)}:${(c.req.header('accept-language') || '').slice(0, 64)}`
+    const bucket = await attemptBucket(slug, bucketKey)
 
-    if (bucket) {
-      const gate = await store.passwordGateState(bucket, now)
-      if (gate.blocked) {
+    if (submitted) {
+      const gate = await store.consumePasswordAttempt(bucket, now)
+      if (!gate.allowed) {
         return renderPasswordPage(
           slug,
           locale,
@@ -359,10 +367,9 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
         }
       }
       if (!verified) {
-        if (bucket) await store.recordPasswordFailure(bucket, now)
         return renderPasswordPage(slug, locale, copy, copy.wrongPassword)
       }
-      if (bucket) await store.clearPasswordFailures(bucket)
+      await store.clearPasswordFailures(bucket)
       issuedCookie = await mintAuthToken(authKey, slug, now + AUTH_TOKEN_TTL_SECONDS)
     } else {
       const token = getCookie(c, authCookieName(slug))
@@ -408,14 +415,16 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
       return new Response(html, {
         status: 200,
         headers: {
-          'Content-Type': 'text/html; charset=utf-8',
+          ...PUBLIC_HTML_SECURITY_HEADERS,
           'Cache-Control': fetchedOg ? 'no-store' : 'public, max-age=300',
         },
       })
     }
   }
 
-  const urlObj = new URL(c.req.url)
+  // UTM parameters are read from the inbound short URL and stored on the click row. `utm_medium`
+// doubles as the channel when present; `qr` (or `src=qr`/`qr=1`) marks QR-generated visits.
+const urlObj = new URL(c.req.url)
   const utmSource = urlObj.searchParams.get('utm_source')
   const utmMedium = urlObj.searchParams.get('utm_medium')
   const utmCampaign = urlObj.searchParams.get('utm_campaign')
@@ -425,6 +434,9 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
   const isQr = utmMedium === 'qr' || urlObj.searchParams.get('src') === 'qr' || urlObj.searchParams.get('qr') === '1'
   const linkMode = isQr ? 'qr' : 'link'
 
+  const acceptLanguage = c.req.header('accept-language') || ''
+  const primaryLanguage = acceptLanguage.split(',')[0]?.trim().slice(0, 32) || null
+  const channel = (utmMedium || '').trim().slice(0, 64) || (referrerHost && !isLoop ? 'referral' : 'direct')
   const recordPromise = (async () => {
     try {
       const visitorFp = await computeVisitorFingerprint(ip, ua, c.env.SHORTLINKS_SECRET)
@@ -437,6 +449,8 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
         deviceType: uaInfo.deviceType,
         os: uaInfo.os,
         browser: uaInfo.browser,
+        language: primaryLanguage,
+        channel,
         isBot: uaInfo.isBot,
         linkMode,
         utmSource,
@@ -448,8 +462,8 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
         isSelfReferrer: isLoop ? 1 : 0,
         visitorFp,
       })
-    } catch {
-      // Best-effort record swallow in click tracker
+    } catch (err) {
+      console.warn('[shortlinks] click tracking failed', err instanceof Error ? err.message : String(err))
     }
   })()
 
@@ -457,8 +471,8 @@ async function handleRedirect(c: Context<AppBindings>, providedPassword?: string
     c.executionCtx.waitUntil(recordPromise)
   } catch {
     // Execution context is not present in local test environments; wait for record directly
-    await recordPromise.catch(() => {
-      // Best-effort swallow of click tracking failure when background execution context is unavailable
+    await recordPromise.catch((err) => {
+      console.warn('[shortlinks] click tracking failed without execution context', err instanceof Error ? err.message : String(err))
     })
   }
 

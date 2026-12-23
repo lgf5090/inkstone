@@ -11,6 +11,8 @@ export const SLUG_ALPHABET_SIZE = 32
 export const TIMELINE_RANGES = ['24h', '7d', '30d', '90d', '1y', 'all'] as const
 export type TimelineRange = (typeof TIMELINE_RANGES)[number]
 export const DEFAULT_TIMELINE_RANGE: TimelineRange = '30d'
+export const TIMELINE_RANGE_OPTIONS: ReadonlyArray<{ value: TimelineRange; labelKey: string }> =
+  TIMELINE_RANGES.map((value) => ({ value, labelKey: `tools.shortlinks.detail.range_${value}` }))
 
 export const PAGINATED_DIMENSIONS = ['countries', 'referrers', 'referrer_hosts'] as const
 export type PaginatedDimension = (typeof PAGINATED_DIMENSIONS)[number]
@@ -57,6 +59,7 @@ export interface ShortLink {
   created_via?: string | null
   created_by?: string
   slugs: ShortLinkSlug[]
+  /** Lifetime counter, including bot and self-referrer clicks; used to decide archive vs delete. */
   total_clicks: number
   lifecycle_state?: 'active' | 'disabled' | 'archived'
   unsafe?: boolean
@@ -164,7 +167,6 @@ export interface ClickStats {
   browsers: { name: string; count: number }[]
   link_modes: { name: string; count: number }[]
   channels: { name: string; count: number }[]
-  clicks_over_time: { date: string; count: number }[]
   slug_clicks: { slug: string; count: number }[]
   num_countries: number
   num_referrers: number
@@ -225,7 +227,6 @@ export interface ShortlinksSettings {
   default_range: TimelineRange
   filter_bots: boolean
   filter_self_referrers: boolean
-  stats_rollup_enabled?: boolean
   updated_at?: number
   /** Read-only server state: whether SHORTLINKS_SECRET is configured for visitor dedupe. */
   secret_configured?: boolean

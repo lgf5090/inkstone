@@ -32,9 +32,14 @@ export const toolsShortlinksRoutes = new Hono<AppBindings>()
 const WRITE_SCOPE_DENIED = /\/(settings|backups|api-keys|export|import|stats)(\/|$)/
 
 function scopeAllows(scope: string, method: string, path: string): boolean {
-  if (scope === 'admin') return true
-  if (scope === 'read') return method === 'GET' && !/\/export(\/|$)/.test(path)
-  if (method === 'GET') return true
+  const scopes = new Set(scope.split(',').map((part) => part.trim()))
+  if (scopes.has('admin')) return true
+  if (method === 'GET') {
+    if (scopes.has('write')) return true
+    if (scopes.has('read')) return !/\/export(\/|$)/.test(path)
+    return false
+  }
+  if (!scopes.has('write')) return false
   return !WRITE_SCOPE_DENIED.test(path)
 }
 
@@ -139,8 +144,8 @@ function slugParam(c: Context<AppBindings>): string {
 // ---------------------------------------------------------------- Dashboard
 toolsShortlinksRoutes.get('/dashboard', async (c) => {
   const store = getStore(c)
-  const { range, timezone } = parseQuery(c, AnalyticsRangeQuerySchema)
-  const stats = await store.getDashboardStats(range, timezone)
+  const { range, timezone, from, to } = parseQuery(c, AnalyticsRangeQuerySchema)
+  const stats = await store.getDashboardStats(range, timezone, from || to ? { from, to } : undefined)
   return c.json({ ok: true, data: stats })
 })
 
@@ -156,8 +161,8 @@ toolsShortlinksRoutes.get('/links', async (c) => {
   const query = parseQuery(c, ListLinksQuerySchema)
 
   const res = await store.listLinks({
-    filter: query.status,
-    sort: query.sort_by,
+    status: query.status,
+    sort_by: query.sort_by,
     sort_order: query.sort_order,
     bundle_id: query.bundle_id,
     search: query.search,
@@ -208,7 +213,7 @@ toolsShortlinksRoutes.delete('/links/:id', async (c) => {
   const store = getStore(c)
   const id = idParam(c)
   await store.deleteLink(id)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.patch('/links/:id/lifecycle', async (c) => {
@@ -233,7 +238,7 @@ toolsShortlinksRoutes.on(['PUT', 'PATCH'], '/links/:id/slugs/:slug/primary', asy
   const id = idParam(c)
   const slug = slugParam(c)
   await store.setPrimarySlug(id, slug)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.on(['PUT', 'PATCH'], '/links/:id/slugs/:slug/status', async (c) => {
@@ -246,7 +251,7 @@ toolsShortlinksRoutes.on(['PUT', 'PATCH'], '/links/:id/slugs/:slug/status', asyn
   } else {
     await store.disableSlug(id, slug)
   }
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.delete('/links/:id/slugs/:slug', async (c) => {
@@ -254,7 +259,7 @@ toolsShortlinksRoutes.delete('/links/:id/slugs/:slug', async (c) => {
   const id = idParam(c)
   const slug = slugParam(c)
   await store.deleteSlug(id, slug)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 // ---------------------------------------------------------------- Link Analytics & Breakdown
@@ -277,8 +282,8 @@ toolsShortlinksRoutes.get('/links/:id/timeline', async (c) => {
 toolsShortlinksRoutes.get('/links/:id/heatmap', async (c) => {
   const store = getStore(c)
   const id = idParam(c)
-  const { range, timezone } = parseQuery(c, AnalyticsRangeQuerySchema)
-  const heatmap = await store.getHeatmap(id, undefined, range, timezone)
+  const { range, timezone, from, to } = parseQuery(c, AnalyticsRangeQuerySchema)
+  const heatmap = await store.getHeatmap(id, undefined, range, timezone, from || to ? { from, to } : undefined)
   return c.json({ ok: true, data: heatmap })
 })
 
@@ -291,6 +296,7 @@ toolsShortlinksRoutes.get('/links/:id/breakdown', async (c) => {
     linkId: id,
     dimension: query.dimension,
     range: query.range,
+    bounds: query.from || query.to ? { from: query.from, to: query.to } : undefined,
     offset: query.offset,
     limit: query.limit,
     search: query.search,
@@ -335,7 +341,7 @@ toolsShortlinksRoutes.delete('/bundles/:id', async (c) => {
   const store = getStore(c)
   const id = idParam(c)
   await store.deleteBundle(id)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.get('/bundles/:id/links', async (c) => {
@@ -350,7 +356,15 @@ toolsShortlinksRoutes.post('/bundles/:id/links', async (c) => {
   const id = idParam(c)
   const body = await parseBody(c, AddBundleLinksSchema)
   await store.addBundleLinks(id, body.link_ids)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
+})
+
+toolsShortlinksRoutes.delete('/bundles/:id/links', async (c) => {
+  const store = getStore(c)
+  const id = idParam(c)
+  const body = await parseBody(c, AddBundleLinksSchema)
+  await store.removeBundleLinks(id, body.link_ids)
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.delete('/bundles/:id/links/:linkId', async (c) => {
@@ -358,7 +372,7 @@ toolsShortlinksRoutes.delete('/bundles/:id/links/:linkId', async (c) => {
   const id = idParam(c)
   const linkId = idParam(c, 'linkId')
   await store.removeBundleLink(id, linkId)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.get('/bundles/:id/stats', async (c) => {
@@ -372,16 +386,11 @@ toolsShortlinksRoutes.get('/bundles/:id/stats', async (c) => {
 toolsShortlinksRoutes.get('/bundles/:id/heatmap', async (c) => {
   const store = getStore(c)
   const id = idParam(c)
-  const { range, timezone } = parseQuery(c, AnalyticsRangeQuerySchema)
-  const heatmap = await store.getHeatmap(undefined, id, range, timezone)
+  const { range, timezone, from, to } = parseQuery(c, AnalyticsRangeQuerySchema)
+  const heatmap = await store.getHeatmap(undefined, id, range, timezone, from || to ? { from, to } : undefined)
   return c.json({ ok: true, data: heatmap })
 })
 
-toolsShortlinksRoutes.post('/stats/backfill', async (c) => {
-  const store = getStore(c)
-  const res = await store.backfillStatsRollups()
-  return c.json({ ok: true, data: res })
-})
 
 toolsShortlinksRoutes.get('/bundles/:id/breakdown', async (c) => {
   const store = getStore(c)
@@ -392,6 +401,7 @@ toolsShortlinksRoutes.get('/bundles/:id/breakdown', async (c) => {
     bundleId: id,
     dimension: query.dimension,
     range: query.range,
+    bounds: query.from || query.to ? { from: query.from, to: query.to } : undefined,
     offset: query.offset,
     limit: query.limit,
     search: query.search,
@@ -416,7 +426,7 @@ toolsShortlinksRoutes.on(['PUT', 'PATCH'], '/settings', async (c) => {
 // ---------------------------------------------------------------- Backups & Import/Export
 toolsShortlinksRoutes.get('/backups', async (c) => {
   const store = getStore(c)
-  const backups = await store.listBackups(c.env.FILES)
+  const backups = await store.listBackups()
   return c.json({ ok: true, data: backups })
 })
 
@@ -424,7 +434,7 @@ toolsShortlinksRoutes.delete('/backups/:id', async (c) => {
   const store = getStore(c)
   const id = c.req.param('id') ?? ''
   await store.deleteBackup(id, c.env.FILES)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })
 
 toolsShortlinksRoutes.post('/backups', async (c) => {
@@ -442,31 +452,49 @@ toolsShortlinksRoutes.post('/backups/restore', async (c) => {
 
 toolsShortlinksRoutes.get('/export/download', async (c) => {
   const key = c.req.query('key')
-  const filename = c.req.query('filename') || 'export.txt'
+  const rawFilename = c.req.query('filename') || 'export.txt'
   if (!key) throw ApiError.badRequest('Missing key')
   const userId = getUserId(c)
   const parts = key.split('/')
+  const fileSegment = parts[4] ?? ''
+  const keyExtension = /\.(txt|csv|json)$/.exec(fileSegment)?.[1]
   const isOwnedExport =
     parts.length === 5 &&
     parts[0] === 'tools' &&
     parts[1] === 'shortlinks' &&
     (parts[2] === 'txt' || parts[2] === 'csv' || parts[2] === 'backup') &&
-    parts[3] === userId
+    parts[3] === userId &&
+    keyExtension !== undefined &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(fileSegment) &&
+    !fileSegment.includes('..') &&
+    (parts[2] === 'txt' ? keyExtension === 'txt'
+      : parts[2] === 'csv' ? keyExtension === 'csv'
+        : keyExtension === 'json')
   if (!isOwnedExport) {
     throw ApiError.forbidden('Access denied to requested export file')
   }
   const obj = await c.env.FILES?.get(key)
   if (!obj) throw ApiError.notFound('Export file not found')
-  const fallbackName = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  const cleanName = rawFilename
+    .replace(/[\\/]/g, '_')
+    .replace(/[\x00-\x1f\x7f]/g, '_')
+    .replace(/[";]/g, '_')
+    .trim()
+    .slice(0, 128)
+  const fallbackName = cleanName || `export.${keyExtension}`
+  const asciiName = fallbackName.replace(/[^\x20-\x7e]/g, '_') || `export.${keyExtension}`
+  const contentType = keyExtension === 'csv'
+    ? 'text/csv; charset=utf-8'
+    : keyExtension === 'json'
+      ? 'application/json; charset=utf-8'
+      : 'text/plain; charset=utf-8'
   return new Response(obj.body, {
     headers: {
-      'content-type': filename.endsWith('.csv')
-        ? 'text/csv; charset=utf-8'
-        : filename.endsWith('.json')
-          ? 'application/json; charset=utf-8'
-          : 'text/plain; charset=utf-8',
-      'content-disposition': `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'content-type': contentType,
+      'content-disposition': `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fallbackName)}`,
+      'cache-control': 'private, no-store',
       'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
     },
   })
 })
@@ -517,5 +545,5 @@ toolsShortlinksRoutes.delete('/api-keys/:id', async (c) => {
   const store = getStore(c)
   const id = idParam(c)
   await store.deleteApiKey(id)
-  return c.json({ ok: true })
+  return c.json({ ok: true, data: { success: true } })
 })

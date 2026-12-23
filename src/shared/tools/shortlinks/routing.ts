@@ -77,11 +77,21 @@ export function routingCountriesFromText(text: string): Record<string, string> {
   return countries
 }
 
-/** Builds the rules object from the three editor fields, returning null when every field is empty. */
-export function buildRoutingRules(input: { status: string; mobile: string; countries: string }): RoutingRules | null {
+/** Builds the rules object from the editor fields, returning null when every field is empty. */
+export function buildRoutingRules(input: {
+  status: string
+  mobile: string
+  tablet?: string
+  desktop?: string
+  countries: string
+}): RoutingRules | null {
   const rules: RoutingRules = {}
   if (input.status === '301' || input.status === '302') rules.status = Number(input.status) as 301 | 302
-  if (input.mobile.trim()) rules.devices = { mobile: input.mobile.trim() }
+  const devices: Partial<Record<RouteDevice, string>> = {}
+  if (input.mobile.trim()) devices.mobile = input.mobile.trim()
+  if (input.tablet?.trim()) devices.tablet = input.tablet.trim()
+  if (input.desktop?.trim()) devices.desktop = input.desktop.trim()
+  if (Object.keys(devices).length > 0) rules.devices = devices
   const countries = routingCountriesFromText(input.countries)
   if (Object.keys(countries).length > 0) rules.countries = countries
   return Object.keys(rules).length > 0 ? rules : null

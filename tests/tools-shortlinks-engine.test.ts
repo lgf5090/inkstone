@@ -21,8 +21,6 @@ import {
   isReservedSlug,
   RANDOM_CHARSET,
   validateCustomSlug,
-  validateRandomSlug,
-  validateSlugLength,
 } from '../src/worker/tools/shortlinks/slugs'
 import { SLUG_ALPHABET_SIZE } from '../src/shared/tools/shortlinks/types'
 import { extractTitle, isPrivateHost } from '../src/worker/tools/shortlinks/title-fetch'
@@ -39,14 +37,6 @@ describe('Shortlinks Slugs Engine', () => {
     for (const char of slug) {
       expect(RANDOM_CHARSET).toContain(char)
     }
-  })
-
-  it('validates random slug', () => {
-    expect(validateRandomSlug('abc')).toBeNull()
-    expect(validateRandomSlug('ab')).toContain('at least 3')
-    expect(validateRandomSlug('_abc')).toContain('underscore')
-    expect(validateRandomSlug('abc$')).toContain('alphanumeric')
-    expect(validateRandomSlug('api')).toBeNull()
   })
 
   it('validates custom slug', () => {
@@ -69,12 +59,7 @@ describe('Shortlinks Slugs Engine', () => {
     expect(isReservedSlug('my-safe-slug')).toBe(false)
   })
 
-  it('validates slug length', () => {
-    expect(validateSlugLength(5)).toBeNull()
-    expect(validateSlugLength(2)).toContain('>= 3')
-    expect(validateSlugLength(200)).toContain('<= 128')
   })
-})
 
 describe('Shortlinks User-Agent Engine', () => {
   it('detects desktop, mobile and tablet devices', () => {

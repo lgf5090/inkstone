@@ -17,7 +17,6 @@ async getSettings(): Promise<ShortlinksSettings> {
         default_range: string
         filter_bots: number
         filter_self_referrers: number
-        stats_rollup_enabled: number
         updated_at: number
       }>()
 
@@ -27,7 +26,6 @@ async getSettings(): Promise<ShortlinksSettings> {
         default_range: DEFAULT_TIMELINE_RANGE,
         filter_bots: true,
         filter_self_referrers: true,
-        stats_rollup_enabled: true,
         updated_at: Math.floor(Date.now() / 1000),
       }
     }
@@ -37,7 +35,6 @@ async getSettings(): Promise<ShortlinksSettings> {
       default_range: (row.default_range as TimelineRange) || DEFAULT_TIMELINE_RANGE,
       filter_bots: Boolean(row.filter_bots),
       filter_self_referrers: Boolean(row.filter_self_referrers),
-      stats_rollup_enabled: Boolean(row.stats_rollup_enabled ?? 1),
       updated_at: row.updated_at,
     }
   }
@@ -74,39 +71,31 @@ async updateSettings(settings: Partial<ShortlinksSettings>): Promise<ShortlinksS
     return updated
   }
 
-async passwordGateState(bucket: string, now: number): Promise<{ blocked: boolean; retryAfter: number }> {
+async consumePasswordAttempt(bucket: string, now: number): Promise<{ allowed: boolean; retryAfter: number }> {
+    const windowStart = now - PASSWORD_ATTEMPT_WINDOW_SECONDS
     const row = await this.db
-      .prepare('SELECT failures, window_start FROM tools_shortlinks_password_attempts WHERE bucket = ?')
-      .bind(bucket)
+      .prepare(
+        `INSERT INTO tools_shortlinks_password_attempts (bucket, failures, window_start) VALUES (?, 1, ?)
+         ON CONFLICT (bucket) DO UPDATE SET
+           failures = CASE
+             WHEN tools_shortlinks_password_attempts.window_start <= ? THEN 1
+             WHEN tools_shortlinks_password_attempts.failures >= ? THEN tools_shortlinks_password_attempts.failures
+             ELSE tools_shortlinks_password_attempts.failures + 1
+           END,
+           window_start = CASE
+             WHEN tools_shortlinks_password_attempts.window_start <= ? THEN excluded.window_start
+             ELSE tools_shortlinks_password_attempts.window_start
+           END
+         RETURNING failures, window_start`,
+      )
+      .bind(bucket, now, windowStart, PASSWORD_ATTEMPT_LIMIT + 1, windowStart)
       .first<{ failures: number; window_start: number }>()
-
-    if (!row) return { blocked: false, retryAfter: 0 }
-    if (row.window_start <= now - PASSWORD_ATTEMPT_WINDOW_SECONDS) return { blocked: false, retryAfter: 0 }
-    if (row.failures < PASSWORD_ATTEMPT_LIMIT) return { blocked: false, retryAfter: 0 }
-    return { blocked: true, retryAfter: row.window_start + PASSWORD_ATTEMPT_WINDOW_SECONDS - now }
-  }
-
-async recordPasswordFailure(bucket: string, now: number): Promise<void> {
-    const row = await this.db
-      .prepare('SELECT failures, window_start FROM tools_shortlinks_password_attempts WHERE bucket = ?')
-      .bind(bucket)
-      .first<{ failures: number; window_start: number }>()
-
-    if (!row || row.window_start <= now - PASSWORD_ATTEMPT_WINDOW_SECONDS) {
-      await this.db
-        .prepare(
-          `INSERT INTO tools_shortlinks_password_attempts (bucket, failures, window_start) VALUES (?, 1, ?)
-           ON CONFLICT (bucket) DO UPDATE SET failures = 1, window_start = excluded.window_start`,
-        )
-        .bind(bucket, now)
-        .run()
-      return
+    const failures = row?.failures ?? 1
+    if (failures <= PASSWORD_ATTEMPT_LIMIT) return { allowed: true, retryAfter: 0 }
+    return {
+      allowed: false,
+      retryAfter: Math.max(1, (row?.window_start ?? now) + PASSWORD_ATTEMPT_WINDOW_SECONDS - now),
     }
-
-    await this.db
-      .prepare('UPDATE tools_shortlinks_password_attempts SET failures = failures + 1 WHERE bucket = ?')
-      .bind(bucket)
-      .run()
   }
 
 async consumeRateLimit(
@@ -115,31 +104,30 @@ async consumeRateLimit(
     windowSeconds: number,
     now: number,
   ): Promise<{ allowed: boolean; retryAfter: number }> {
+    const windowStart = now - windowSeconds
     const row = await this.db
-      .prepare('SELECT count, window_start FROM tools_shortlinks_rate_limits WHERE bucket = ?')
-      .bind(bucket)
+      .prepare(
+        `INSERT INTO tools_shortlinks_rate_limits (bucket, count, window_start) VALUES (?, 1, ?)
+         ON CONFLICT (bucket) DO UPDATE SET
+           count = CASE
+             WHEN tools_shortlinks_rate_limits.window_start <= ? THEN 1
+             WHEN tools_shortlinks_rate_limits.count >= ? THEN tools_shortlinks_rate_limits.count
+             ELSE tools_shortlinks_rate_limits.count + 1
+           END,
+           window_start = CASE
+             WHEN tools_shortlinks_rate_limits.window_start <= ? THEN excluded.window_start
+             ELSE tools_shortlinks_rate_limits.window_start
+           END
+         RETURNING count, window_start`,
+      )
+      .bind(bucket, now, windowStart, limit + 1, windowStart)
       .first<{ count: number; window_start: number }>()
-
-    if (!row || row.window_start <= now - windowSeconds) {
-      await this.db
-        .prepare(
-          `INSERT INTO tools_shortlinks_rate_limits (bucket, count, window_start) VALUES (?, 1, ?)
-           ON CONFLICT (bucket) DO UPDATE SET count = 1, window_start = excluded.window_start`,
-        )
-        .bind(bucket, now)
-        .run()
-      return { allowed: true, retryAfter: 0 }
+    const count = row?.count ?? 1
+    if (count <= limit) return { allowed: true, retryAfter: 0 }
+    return {
+      allowed: false,
+      retryAfter: Math.max(1, (row?.window_start ?? now) + windowSeconds - now),
     }
-
-    if (row.count >= limit) {
-      return { allowed: false, retryAfter: row.window_start + windowSeconds - now }
-    }
-
-    await this.db
-      .prepare('UPDATE tools_shortlinks_rate_limits SET count = count + 1 WHERE bucket = ?')
-      .bind(bucket)
-      .run()
-    return { allowed: true, retryAfter: 0 }
   }
 
 async clearPasswordFailures(bucket: string): Promise<void> {

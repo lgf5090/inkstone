@@ -91,7 +91,7 @@ describe('Shortlinks backup round trip', () => {
 
     const backup = await store.createBackup(bucket)
     expect(backup.link_count).toBe(1)
-    const listed = await store.listBackups(bucket)
+    const listed = await store.listBackups()
     expect(listed[0].link_count).toBe(1)
 
     sqlite.exec(`
@@ -144,8 +144,37 @@ describe('Shortlinks backup round trip', () => {
 
   it('deletes a backup row and leaves no stale entries', async () => {
     const backup = await store.createBackup(bucket)
-    expect((await store.listBackups(bucket)).length).toBeGreaterThan(0)
+    expect((await store.listBackups()).length).toBeGreaterThan(0)
     await store.deleteBackup(String(backup.id), bucket)
-    expect(await store.listBackups(bucket)).toHaveLength(0)
+    expect(await store.listBackups()).toHaveLength(0)
+  })
+
+  it('rejects malformed backup documents before mutating settings or links', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    sqlite
+      .prepare('INSERT INTO tools_shortlinks_backups (id, user_id, filename, r2_key, size, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('bad-json', USER, 'bad-json.json', 'tools/shortlinks/backup/user-io/bad-json.json', 10, 'manual', now)
+    await bucket.put('tools/shortlinks/backup/user-io/bad-json.json', '{not json', { httpMetadata: { contentType: 'application/json' } })
+    await expect(store.restoreBackup('bad-json', bucket)).rejects.toThrow(/not valid JSON/i)
+
+    await bucket.put(
+      'tools/shortlinks/backup/user-io/bad-json.json',
+      JSON.stringify({ _backup_info: { type: 'unknown' }, links: [] }),
+      { httpMetadata: { contentType: 'application/json' } },
+    )
+    await expect(store.restoreBackup('bad-json', bucket)).rejects.toThrow(/Unrecognized backup format/i)
+    expect((sqlite.prepare('SELECT COUNT(*) AS cnt FROM tools_shortlinks_links').get() as { cnt: number }).cnt).toBe(0)
+
+    await bucket.put(
+      'tools/shortlinks/backup/user-io/bad-json.json',
+      JSON.stringify({
+        _backup_info: { type: 'inkstone_shortlinks_backup' },
+        settings: { slug_default_length: 99 },
+        links: [],
+      }),
+      { httpMetadata: { contentType: 'application/json' } },
+    )
+    await expect(store.restoreBackup('bad-json', bucket)).rejects.toThrow(/Invalid backup file/i)
+    expect((await store.getSettings()).slug_default_length).toBe(6)
   })
 })

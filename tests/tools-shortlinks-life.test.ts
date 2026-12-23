@@ -51,7 +51,7 @@ describe('Shortlinks link lifecycle', () => {
     await store.recordClick('life-archived', link.id, USER, { visitorFp: 'life-v1' })
 
     await expect(store.deleteLink(link.id)).rejects.toThrow(/archiv/i)
-    await store.archiveLink(link.id)
+    await store.setLinkLifecycle(link.id, 'archived')
 
     expect(await store.findSlugForRedirect('life-archived')).toBeNull()
     const list = await store.listLinks({ status: 'all' })
@@ -74,6 +74,21 @@ describe('Shortlinks link lifecycle', () => {
     await expect(store.disableSlug(second.id, 'life-first')).rejects.toThrow(/not found/i)
     await expect(store.deleteSlug(second.id, 'life-first')).rejects.toThrow(/not found/i)
     expect((await store.getLinkById(first.id))?.slugs[0].disabled_at).toBeNull()
+  })
+
+  it('keeps an individually disabled alias disabled across link lifecycle changes', async () => {
+    const link = await store.createLink({ url: 'https://example.com/aliases', custom_slug: 'life-alias-main' })
+    await store.addSlug(link.id, 'life-alias-off')
+    await store.disableSlug(link.id, 'life-alias-off')
+
+    await store.setLinkLifecycle(link.id, 'disabled')
+    await store.setLinkLifecycle(link.id, 'active')
+
+    expect(await store.findSlugForRedirect('life-alias-main')).not.toBeNull()
+    expect((await store.findSlugForRedirect('life-alias-off'))?.disabled_at).not.toBeNull()
+    const refreshed = await store.getLinkById(link.id)
+    expect(refreshed?.slugs.find((slug) => slug.slug === 'life-alias-off')?.disabled_at).not.toBeNull()
+    await expect(store.setPrimarySlug(link.id, 'life-alias-off')).rejects.toThrow(/disabled/i)
   })
 
   it('returns 404 when deleting a bundle that does not exist', async () => {

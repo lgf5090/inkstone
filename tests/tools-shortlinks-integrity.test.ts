@@ -21,21 +21,23 @@ describe('Shortlinks data integrity', () => {
     sqlite.close()
   })
 
-  it('treats URL case as the same target but still allows an explicit duplicate', async () => {
+  it('lowercases only the origin when detecting duplicate targets', async () => {
     const first = await store.createLink({ url: 'https://Example.com/Path', custom_slug: 'int-a' })
-    await expect(store.createLink({ url: 'https://example.com/path', custom_slug: 'int-b' })).rejects.toThrow(
-      /already been shortened/i,
-    )
+    const differentPathCase = await store.createLink({ url: 'https://example.com/path', custom_slug: 'int-b' })
+    expect(differentPathCase.id).not.toBe(first.id)
+    await expect(
+      store.createLink({ url: 'https://EXAMPLE.com/Path', custom_slug: 'int-c' }),
+    ).rejects.toThrow(/already been shortened/i)
     const duplicate = await store.createLink({
-      url: 'https://EXAMPLE.com/PATH',
-      custom_slug: 'int-c',
+      url: 'https://EXAMPLE.com/Path',
+      custom_slug: 'int-d',
       allow_duplicate: true,
     })
     expect(duplicate.id).not.toBe(first.id)
     const row = sqlite
       .prepare('SELECT normalized_url FROM tools_shortlinks_links WHERE id = ?')
       .get(first.id) as { normalized_url: string }
-    expect(row.normalized_url).toBe('https://example.com/path')
+    expect(row.normalized_url).toBe('https://example.com/Path')
   })
 
   it('normalises a custom slug to lowercase before checking availability', async () => {

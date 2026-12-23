@@ -8,6 +8,7 @@ import { DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS } from '../development/xget/sc
 import { PROJECT_AUX_SCHEMA_STATEMENTS, PROJECT_CONTENT_SCHEMA_STATEMENTS, PROJECT_CORE_SCHEMA_STATEMENTS, PROJECT_ENHANCE_SCHEMA_STATEMENTS, PROJECT_TIME_SCHEMA_STATEMENTS } from '../project/schema'
 
 import { TOOLS_PASSWORD_SCHEMA_STATEMENTS } from '../tools/password/schema'
+import { TOOLS_SHORTLINKS_NORMALIZED_URL_SQL } from '../tools/shortlinks/schema'
 
 import { WEBSSH_DASHBOARD_SCHEMA_STATEMENTS, WEBSSH_FORWARD_SCHEMA_STATEMENTS, WEBSSH_HOST_EGRESS_STATEMENTS, WEBSSH_HOST_FILTER_INDEX_STATEMENTS, WEBSSH_HOST_METADATA_STATEMENTS, WEBSSH_PROVIDERS_SCHEMA_STATEMENTS, WEBSSH_AI_SUMMARY_SCHEMA_STATEMENTS, WEBSSH_SESSION_REGION_STATEMENTS, WEBSSH_SCHEMA_STATEMENTS } from '../webssh/schema'
 import type { SchemaMigration } from './schema-types'
@@ -444,5 +445,44 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     // edit and two people timing the same card cannot overwrite each other.
     version: 394,
     statements: PROJECT_TIME_SCHEMA_STATEMENTS,
+  },
+  {
+    // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
+    // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
+    version: 395,
+    statements: [
+      `UPDATE tools_shortlinks_links SET normalized_url = ${TOOLS_SHORTLINKS_NORMALIZED_URL_SQL} WHERE normalized_url IS NOT NULL`,
+    ],
+  },
+  {
+    // The daily rollup tables were never read by any query; drop the unused materialized copies and
+    // keep the raw click ledger as the single source of truth.
+    version: 396,
+    statements: [
+      'DROP TABLE IF EXISTS tools_shortlinks_clicks_daily',
+      'DROP TABLE IF EXISTS tools_shortlinks_breakdown_daily',
+    ],
+  },
+  {
+    // Tag names live on tools_shortlinks_link_tags; the separate catalog table was written but
+    // never read or cleaned up, so drop it.
+    version: 397,
+    statements: ['DROP TABLE IF EXISTS tools_shortlinks_tags'],
+  },
+  {
+    // Backups list shows the link count without fetching and parsing every file from R2.
+    version: 398,
+    skipIfColumnExists: { table: 'tools_shortlinks_backups', column: 'link_count' },
+    statements: ['ALTER TABLE tools_shortlinks_backups ADD COLUMN link_count INTEGER NOT NULL DEFAULT 0'],
+  },
+  {
+    // Link lifecycle used to stamp slug.disabled_at whenever the link was disabled. Now the two
+    // switches are independent; clear the stale stamps on links that are not active while keeping
+    // deliberate per-alias disables on active links.
+    version: 399,
+    statements: [
+      `UPDATE tools_shortlinks_slugs SET disabled_at = NULL
+       WHERE link_id IN (SELECT id FROM tools_shortlinks_links WHERE lifecycle_state != 'active')`,
+    ],
   }
 ]

@@ -1,8 +1,22 @@
 /** Redirect lookup, click recording, rollups and analytics queries. */
 import type { AnalyticsBounds, BreakdownPage, ClickData, ClickStats, DashboardStats, RealtimeClick, RealtimeFeed, ShortlinksSettings, TimelineData, TimelineRange } from '@shared/tools/shortlinks/types'
-import { computeDelta, fillMissingOptions, formatAvgPerDay, heatmapCells, rangeToSinceTs, timelineBuckets } from './analytics'
-import { CLICK_DEDUPE_WINDOW_SECONDS, clip } from './shortlinks-store-support'
+import { computeDelta, fillMissingOptions, formatAvgPerDay, heatmapCells, rangeToSinceTs, timelineBuckets, timeZoneOffsetSeconds } from './analytics'
+import { CLICK_DEDUPE_WINDOW_SECONDS, clip, escapeLikePattern } from './shortlinks-store-support'
 import { ShortlinksStoreLinks } from './shortlinks-store-links'
+import { ApiError } from '../../lib/errors'
+
+const RAW_ANALYTICS_ROW_LIMIT = 200_000
+const TIME_SLOT_SECONDS = 900
+
+/** Offset shared across the window when the zone is stable (no DST change inside it), else null. */
+function stableOffsetSeconds(timeZone: string | undefined, from: number, to: number): number | null {
+  if (to <= from) return null
+  const start = timeZoneOffsetSeconds(timeZone, from)
+  const mid = timeZoneOffsetSeconds(timeZone, Math.floor((from + to) / 2))
+  const end = timeZoneOffsetSeconds(timeZone, to)
+  if (start !== mid || mid !== end || start % TIME_SLOT_SECONDS !== 0) return null
+  return start
+}
 export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
 
   // -------------------------------------------------------------------------
@@ -131,15 +145,6 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       this.db
         .prepare('UPDATE tools_shortlinks_links SET total_clicks = total_clicks + 1, last_clicked_at = ? WHERE id = ? AND user_id = ?')
         .bind(now, linkId, targetUserId),
-      this.db
-        .prepare(
-          `INSERT INTO tools_shortlinks_clicks_daily (user_id, link_id, day, clicks, last_updated)
-           VALUES (?1, ?2, date(?3, 'unixepoch'), 1, ?3)
-           ON CONFLICT (user_id, link_id, day) DO UPDATE SET
-             clicks = clicks + 1,
-             last_updated = excluded.last_updated`,
-        )
-        .bind(targetUserId, linkId, now),
     ])
   }
 
@@ -154,12 +159,67 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     return scope
   }
 
+  private async assertScopeExists(linkId?: number, bundleId?: number): Promise<void> {
+    if (linkId) {
+      const link = await this.db
+        .prepare('SELECT id FROM tools_shortlinks_links WHERE id = ? AND user_id = ?')
+        .bind(linkId, this.userId)
+        .first<{ id: number }>()
+      if (!link) throw ApiError.notFound('Link not found')
+    } else if (bundleId) {
+      const bundle = await this.db
+        .prepare('SELECT id FROM tools_shortlinks_bundles WHERE id = ? AND user_id = ?')
+        .bind(bundleId, this.userId)
+        .first<{ id: number }>()
+      if (!bundle) throw ApiError.notFound('Bundle not found')
+    }
+  }
+
+  /** SQL pre-aggregates clicks into aligned slots when the zone offset is stable; raw rows otherwise. */
+  private async loadClickTimes(
+    where: string,
+    binds: (string | number)[],
+    timeZone: string | undefined,
+    from: number,
+    to: number,
+  ): Promise<{ clicked_at: number; count?: number }[]> {
+    const offset = stableOffsetSeconds(timeZone, from, to)
+    if (offset !== null) {
+      const rows = await this.db
+        .prepare(
+          `SELECT CAST((clicked_at + ?) / ${TIME_SLOT_SECONDS} AS INTEGER) * ${TIME_SLOT_SECONDS} - ? AS clicked_at,
+                  COUNT(*) AS count
+           FROM tools_shortlinks_clicks
+           WHERE ${where}
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+        )
+        .bind(offset, offset, ...binds)
+        .all<{ clicked_at: number; count: number }>()
+      return rows.results ?? []
+    }
+    const rows = await this.db
+      .prepare(
+        `SELECT clicked_at FROM tools_shortlinks_clicks
+         WHERE ${where}
+         ORDER BY clicked_at ASC
+         LIMIT ?`,
+      )
+      .bind(...binds, RAW_ANALYTICS_ROW_LIMIT)
+      .all<{ clicked_at: number }>()
+    if ((rows.results?.length ?? 0) >= RAW_ANALYTICS_ROW_LIMIT) {
+      console.warn('[shortlinks] analytics raw row limit reached; result may be truncated')
+    }
+    return rows.results ?? []
+  }
+
   async getLinkAnalytics(linkId: number, range: TimelineRange = '30d', bounds?: AnalyticsBounds): Promise<ClickStats> {
     const settings = await this.getSettings()
     const link = await this.db
       .prepare('SELECT created_at FROM tools_shortlinks_links WHERE id = ? AND user_id = ?')
       .bind(linkId, this.userId)
       .first<{ created_at: number }>()
+    if (!link) throw ApiError.notFound('Link not found')
     let scope = `user_id = ? AND link_id = ?`
     const binds: (string | number)[] = [this.userId, linkId]
 
@@ -185,7 +245,6 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       browsers,
       linkModes,
       channels,
-      timelineRows,
       slugClicks,
       numCountriesRow,
       numReferrersRow,
@@ -205,7 +264,6 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       this.db.prepare(`SELECT browser as name, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where} AND browser IS NOT NULL GROUP BY browser ORDER BY count DESC LIMIT 10`).bind(...binds).all<{ name: string; count: number }>(),
       this.db.prepare(`SELECT link_mode as name, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where} GROUP BY link_mode ORDER BY count DESC`).bind(...binds).all<{ name: string; count: number }>(),
       this.db.prepare(`SELECT channel as name, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where} AND channel IS NOT NULL GROUP BY channel ORDER BY count DESC LIMIT 10`).bind(...binds).all<{ name: string; count: number }>(),
-      this.db.prepare(`SELECT date(clicked_at, 'unixepoch') as date, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where} GROUP BY date ORDER BY date DESC LIMIT 30`).bind(...binds).all<{ date: string; count: number }>(),
       this.db.prepare(`SELECT slug, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where} GROUP BY slug ORDER BY count DESC`).bind(...binds).all<{ slug: string; count: number }>(),
       this.db.prepare(`SELECT COUNT(DISTINCT country) as cnt FROM tools_shortlinks_clicks WHERE ${where} AND country IS NOT NULL`).bind(...binds).first<{ cnt: number }>(),
       this.db.prepare(`SELECT COUNT(DISTINCT referrer) as cnt FROM tools_shortlinks_clicks WHERE ${where} AND referrer IS NOT NULL AND referrer NOT LIKE 'android-app://%'`).bind(...binds).first<{ cnt: number }>(),
@@ -228,7 +286,6 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       browsers: browsers.results ?? [],
       link_modes: fillMissingOptions(linkModes.results ?? [], ['link', 'qr']),
       channels: channels.results ?? [],
-      clicks_over_time: (timelineRows.results ?? []).reverse(),
       slug_clicks: slugClicks.results ?? [],
       num_countries: numCountriesRow?.cnt || 0,
       num_referrers: numReferrersRow?.cnt || 0,
@@ -247,6 +304,7 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     timeZone?: string,
     bounds?: AnalyticsBounds,
   ): Promise<TimelineData> {
+    await this.assertScopeExists(linkId, bundleId)
     const settings = await this.getSettings()
     const now = Math.floor(Date.now() / 1000)
     let where = `user_id = ?${this.clickScope(settings)}`
@@ -270,20 +328,12 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       binds.push(bounds.to)
     }
 
-    // Bucketing happens in the reader's calendar, so the rows have to cross the boundary as raw
-    // timestamps: SQLite's date() is UTC-only and would put a post-midnight Shanghai click on the
-    // previous day.
-    const rows = await this.db
-      .prepare(
-        `SELECT clicked_at FROM tools_shortlinks_clicks
-         WHERE ${where}
-         ORDER BY clicked_at ASC`,
-      )
-      .bind(...binds)
-      .all<{ clicked_at: number }>()
+    // Bucketing happens in the reader's calendar, so timestamps are pre-grouped in aligned slots
+    // (or fetched raw for DST-crossing windows) and then bucketed locally.
+    const rows = await this.loadClickTimes(where, binds, timeZone, sinceTs ?? 0, bounds?.to ?? now)
 
     const buckets = timelineBuckets(
-      rows.results ?? [],
+      rows,
       bounds?.from !== undefined || bounds?.to !== undefined ? 'all' : range,
       bounds?.to ?? now,
       timeZone,
@@ -296,10 +346,12 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     bundleId?: number
     dimension: string
     range?: TimelineRange
+    bounds?: AnalyticsBounds
     offset?: number
     limit?: number
     search?: string
   }): Promise<BreakdownPage> {
+    await this.assertScopeExists(params.linkId, params.bundleId)
     const dimension = params.dimension
     const offset = Math.min(1_000_000, Math.max(0, Math.floor(params.offset || 0)))
     const limit = Math.min(100, Math.max(1, Math.floor(params.limit || 10)))
@@ -327,18 +379,23 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       binds.push(params.bundleId, this.userId)
     }
 
-    const sinceTs = rangeToSinceTs(range)
+    const sinceTs = params.bounds?.from ?? rangeToSinceTs(range)
     if (sinceTs !== undefined) {
       where += ' AND clicked_at >= ?'
       binds.push(sinceTs)
+    }
+    if (params.bounds?.to !== undefined) {
+      where += ' AND clicked_at < ?'
+      binds.push(params.bounds.to)
     }
 
     where += ` AND ${col} IS NOT NULL`
 
     const search = params.search?.trim()
     if (search) {
-      where += ` AND ${col} LIKE ?`
-      binds.push(`%${search}%`)
+      const escaped = escapeLikePattern(search)
+      where += ` AND ${col} LIKE ? ESCAPE '\\'`
+      binds.push(`%${escaped}%`)
     }
 
     const countRow = await this.db
@@ -375,7 +432,9 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     bundleId?: number,
     range: TimelineRange = '30d',
     timeZone?: string,
+    bounds?: AnalyticsBounds,
   ): Promise<{ cells: { weekday: number; hour: number; count: number }[]; max: number }> {
+    await this.assertScopeExists(linkId, bundleId)
     const settings = await this.getSettings()
     const now = Math.floor(Date.now() / 1000)
     let where = `user_id = ?${this.clickScope(settings)}`
@@ -389,78 +448,20 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       binds.push(bundleId, this.userId)
     }
 
-    const sinceTs = rangeToSinceTs(range, now)
+    const sinceTs = bounds?.from ?? rangeToSinceTs(range, now)
     if (sinceTs !== undefined) {
       where += ' AND clicked_at >= ?'
       binds.push(sinceTs)
     }
+    if (bounds?.to !== undefined) {
+      where += ' AND clicked_at < ?'
+      binds.push(bounds.to)
+    }
 
-    const rows = await this.db
-      .prepare(`SELECT clicked_at FROM tools_shortlinks_clicks WHERE ${where}`)
-      .bind(...binds)
-      .all<{ clicked_at: number }>()
-    const cells = heatmapCells(rows.results ?? [], timeZone)
+    const rows = await this.loadClickTimes(where, binds, timeZone, sinceTs ?? 0, bounds?.to ?? now)
+    const cells = heatmapCells(rows, timeZone)
     const max = cells.reduce((peak, cell) => Math.max(peak, cell.count), 0)
     return { cells, max }
-  }
-
-  /**
-   * Rebuilds the daily rollups from the raw click ledger. Re-runnable: both tables are cleared for
-   * this account first, and the raw table stays the source of truth for every custom range.
-   */
-  async backfillStatsRollups(): Promise<{ days: number; clicks: number; breakdown_rows: number }> {
-    const settings = await this.getSettings()
-    if (settings.stats_rollup_enabled === false) {
-      return { days: 0, clicks: 0, breakdown_rows: 0 }
-    }
-
-    await this.db.batch([
-      this.db.prepare('DELETE FROM tools_shortlinks_clicks_daily WHERE user_id = ?').bind(this.userId),
-      this.db.prepare('DELETE FROM tools_shortlinks_breakdown_daily WHERE user_id = ?').bind(this.userId),
-    ])
-
-    await this.db
-      .prepare(
-        `INSERT INTO tools_shortlinks_clicks_daily (user_id, link_id, day, clicks, last_updated)
-         SELECT user_id, link_id, date(clicked_at, 'unixepoch') AS day, COUNT(*), MAX(clicked_at)
-         FROM tools_shortlinks_clicks
-         WHERE user_id = ?
-         GROUP BY link_id, day`,
-      )
-      .bind(this.userId)
-      .run()
-
-    for (const dimension of ['country', 'referrer_host', 'device_type', 'browser'] as const) {
-      await this.db
-        .prepare(
-          `INSERT INTO tools_shortlinks_breakdown_daily
-             (user_id, link_id, day, dimension, name, count, last_updated)
-           SELECT user_id, link_id, date(clicked_at, 'unixepoch') AS day, '${dimension}', ${dimension}, COUNT(*), MAX(clicked_at)
-           FROM tools_shortlinks_clicks
-           WHERE user_id = ? AND ${dimension} IS NOT NULL
-           GROUP BY link_id, day, ${dimension}`,
-        )
-        .bind(this.userId)
-        .run()
-    }
-
-    const daily = await this.db
-      .prepare(
-        `SELECT COUNT(*) AS days, COALESCE(SUM(clicks), 0) AS clicks
-         FROM tools_shortlinks_clicks_daily WHERE user_id = ?`,
-      )
-      .bind(this.userId)
-      .first<{ days: number; clicks: number }>()
-    const breakdown = await this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM tools_shortlinks_breakdown_daily WHERE user_id = ?')
-      .bind(this.userId)
-      .first<{ cnt: number }>()
-
-    return {
-      days: daily?.days ?? 0,
-      clicks: daily?.clicks ?? 0,
-      breakdown_rows: breakdown?.cnt ?? 0,
-    }
   }
 
   /**
@@ -531,10 +532,10 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     }
   }
 
-  async getDashboardStats(range: TimelineRange = '30d', timeZone?: string): Promise<DashboardStats> {
+  async getDashboardStats(range: TimelineRange = '30d', timeZone?: string, bounds?: AnalyticsBounds): Promise<DashboardStats> {
     const settings = await this.getSettings()
     const now = Math.floor(Date.now() / 1000)
-    const sinceTs = rangeToSinceTs(range, now)
+    const sinceTs = bounds?.from ?? rangeToSinceTs(range, now)
     const prevSinceTs = sinceTs !== undefined ? sinceTs - (now - sinceTs) : undefined
 
     const scope = 'user_id = ?'
@@ -543,18 +544,23 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
 
     let timeFilter = ''
     if (sinceTs !== undefined) {
-      timeFilter = ' AND clicked_at >= ?'
+      timeFilter += ' AND clicked_at >= ?'
       binds.push(sinceTs)
+    }
+    if (bounds?.to !== undefined) {
+      timeFilter += ' AND clicked_at < ?'
+      binds.push(bounds.to)
     }
 
     const totalLinksRow = await this.db
       .prepare(
         `SELECT
            COUNT(*) as total,
-           SUM(CASE WHEN (expires_at IS NULL OR expires_at > ?)
+           SUM(CASE WHEN lifecycle_state = 'active'
+             AND (expires_at IS NULL OR expires_at > ?)
              AND EXISTS (SELECT 1 FROM tools_shortlinks_slugs s WHERE s.link_id = tools_shortlinks_links.id AND s.disabled_at IS NULL)
              THEN 1 ELSE 0 END) as active
-         FROM tools_shortlinks_links WHERE user_id = ?`,
+         FROM tools_shortlinks_links WHERE user_id = ? AND lifecycle_state != 'archived'`,
       )
       .bind(now, this.userId)
       .first<{ total: number; active: number | null }>()
@@ -567,6 +573,8 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
       .prepare(`SELECT COUNT(DISTINCT visitor_fp) as cnt FROM tools_shortlinks_clicks WHERE ${where}${timeFilter} AND visitor_fp IS NOT NULL`)
       .bind(...binds)
       .first<{ cnt: number }>()
+    // Bot counts and their ratio are computed over every click in the window (including clicks the
+    // bot/self filters exclude elsewhere), so the ratio always has a matching denominator.
     const botClicksRow = await this.db
       .prepare(`SELECT COUNT(*) as cnt FROM tools_shortlinks_clicks WHERE ${scope}${timeFilter} AND is_bot = 1`)
       .bind(...binds)
@@ -589,8 +597,8 @@ export abstract class ShortlinksStoreAnalytics extends ShortlinksStoreLinks {
     const deltaClicks = computeDelta(totalClicks, totalClicksPrevious)
 
     const [timelineData, recent, topCountries, topReferrers] = await Promise.all([
-      this.getTimeline(undefined, undefined, range, timeZone),
-      this.listLinks({ limit: 5, sort: 'created_at' }),
+      this.getTimeline(undefined, undefined, range, timeZone, bounds),
+      this.listLinks({ limit: 5, sort_by: 'created_at' }),
       this.db.prepare(`SELECT country as name, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where}${timeFilter} AND country IS NOT NULL GROUP BY country ORDER BY count DESC LIMIT 5`).bind(...binds).all<{ name: string; count: number }>(),
       this.db.prepare(`SELECT referrer_host as name, COUNT(*) as count FROM tools_shortlinks_clicks WHERE ${where}${timeFilter} AND referrer_host IS NOT NULL GROUP BY referrer_host ORDER BY count DESC LIMIT 5`).bind(...binds).all<{ name: string; count: number }>(),
     ])

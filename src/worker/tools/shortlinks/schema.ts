@@ -2,6 +2,31 @@
  * D1 schema statements and invariants for the Short Links tool (`tools_shortlinks_*`).
  */
 
+const NORMALIZED_URL_SQL = `CASE
+  WHEN instr(url, '://') > 0 THEN
+    lower(substr(url, 1,
+      instr(url, '://') + 2 +
+      min(
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '/') > 0 THEN instr(substr(url, instr(url, '://') + 3), '/') ELSE 100000 END,
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '?') > 0 THEN instr(substr(url, instr(url, '://') + 3), '?') ELSE 100000 END,
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '#') > 0 THEN instr(substr(url, instr(url, '://') + 3), '#') ELSE 100000 END,
+        length(substr(url, instr(url, '://') + 3)) + 1
+      ) - 1
+    )) ||
+    rtrim(substr(url,
+      instr(url, '://') + 2 +
+      min(
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '/') > 0 THEN instr(substr(url, instr(url, '://') + 3), '/') ELSE 100000 END,
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '?') > 0 THEN instr(substr(url, instr(url, '://') + 3), '?') ELSE 100000 END,
+        CASE WHEN instr(substr(url, instr(url, '://') + 3), '#') > 0 THEN instr(substr(url, instr(url, '://') + 3), '#') ELSE 100000 END,
+        length(substr(url, instr(url, '://') + 3)) + 1
+      )
+    ), '?#')
+  ELSE lower(trim(url))
+END`
+
+export const TOOLS_SHORTLINKS_NORMALIZED_URL_SQL = NORMALIZED_URL_SQL
+
 export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tools_shortlinks_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,9 +55,9 @@ export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
     ON tools_shortlinks_links(user_id, last_clicked_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_tools_shortlinks_links_lifecycle
     ON tools_shortlinks_links(user_id, lifecycle_state)`,
-  `UPDATE tools_shortlinks_links SET normalized_url = lower(trim(url)) WHERE normalized_url IS NULL`,
+  `UPDATE tools_shortlinks_links SET normalized_url = ${NORMALIZED_URL_SQL} WHERE normalized_url IS NOT NULL`,
   `UPDATE tools_shortlinks_links SET normalized_url = NULL
-    WHERE id NOT IN (SELECT MIN(id) FROM tools_shortlinks_links GROUP BY user_id, normalized_url)`,
+    WHERE normalized_url IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM tools_shortlinks_links WHERE normalized_url IS NOT NULL GROUP BY user_id, normalized_url)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_tools_shortlinks_links_normalized_url
     ON tools_shortlinks_links(user_id, normalized_url) WHERE normalized_url IS NOT NULL`,
 
@@ -94,30 +119,6 @@ export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_tools_shortlinks_clicks_device 
     ON tools_shortlinks_clicks(user_id, device_type)`,
 
-  `CREATE TABLE IF NOT EXISTS tools_shortlinks_clicks_daily (
-    user_id TEXT NOT NULL,
-    link_id INTEGER NOT NULL,
-    day TEXT NOT NULL,
-    clicks INTEGER NOT NULL DEFAULT 0,
-    last_updated INTEGER NOT NULL,
-    PRIMARY KEY (user_id, link_id, day)
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_tools_shortlinks_clicks_daily_user
-    ON tools_shortlinks_clicks_daily(user_id, day)`,
-
-  `CREATE TABLE IF NOT EXISTS tools_shortlinks_breakdown_daily (
-    user_id TEXT NOT NULL,
-    link_id INTEGER NOT NULL,
-    day TEXT NOT NULL,
-    dimension TEXT NOT NULL,
-    name TEXT NOT NULL,
-    count INTEGER NOT NULL DEFAULT 0,
-    last_updated INTEGER NOT NULL,
-    PRIMARY KEY (user_id, link_id, day, dimension, name)
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_tools_shortlinks_breakdown_daily_user
-    ON tools_shortlinks_breakdown_daily(user_id, dimension, day)`,
-
   `CREATE TABLE IF NOT EXISTS tools_shortlinks_bundles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL,
@@ -154,7 +155,6 @@ export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
     default_range TEXT NOT NULL DEFAULT '30d',
     filter_bots INTEGER NOT NULL DEFAULT 1,
     filter_self_referrers INTEGER NOT NULL DEFAULT 1,
-    stats_rollup_enabled INTEGER NOT NULL DEFAULT 1,
     updated_at INTEGER NOT NULL
   )`,
 
@@ -191,6 +191,7 @@ export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
     filename TEXT NOT NULL,
     r2_key TEXT NOT NULL,
     size INTEGER NOT NULL DEFAULT 0,
+    link_count INTEGER NOT NULL DEFAULT 0,
     type TEXT NOT NULL DEFAULT 'manual',
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -198,12 +199,6 @@ export const TOOLS_SHORTLINKS_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_tools_shortlinks_backups_user 
     ON tools_shortlinks_backups(user_id, created_at DESC)`,
 
-  `CREATE TABLE IF NOT EXISTS tools_shortlinks_tags (
-    user_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (user_id, name)
-  )`,
   `CREATE TABLE IF NOT EXISTS tools_shortlinks_link_tags (
     user_id TEXT NOT NULL,
     link_id INTEGER NOT NULL,
@@ -218,8 +213,6 @@ export const TOOLS_SHORTLINKS_REQUIRED_TABLES: readonly string[] = [
   'tools_shortlinks_links',
   'tools_shortlinks_slugs',
   'tools_shortlinks_clicks',
-  'tools_shortlinks_clicks_daily',
-  'tools_shortlinks_breakdown_daily',
   'tools_shortlinks_bundles',
   'tools_shortlinks_bundle_links',
   'tools_shortlinks_settings',
@@ -227,7 +220,6 @@ export const TOOLS_SHORTLINKS_REQUIRED_TABLES: readonly string[] = [
   'tools_shortlinks_password_attempts',
   'tools_shortlinks_api_keys',
   'tools_shortlinks_backups',
-  'tools_shortlinks_tags',
   'tools_shortlinks_link_tags',
 ]
 
@@ -247,8 +239,6 @@ export const TOOLS_SHORTLINKS_REQUIRED_INDEXES: readonly string[] = [
   'idx_tools_shortlinks_clicks_country',
   'idx_tools_shortlinks_clicks_refhost',
   'idx_tools_shortlinks_clicks_device',
-  'idx_tools_shortlinks_clicks_daily_user',
-  'idx_tools_shortlinks_breakdown_daily_user',
   'idx_tools_shortlinks_bundles_user',
   'idx_tools_shortlinks_bundles_name',
   'idx_tools_shortlinks_bundle_links_link',
@@ -335,6 +325,7 @@ export const TOOLS_SHORTLINKS_REQUIRED_COLUMNS: Readonly<Record<string, readonly
     'filename',
     'r2_key',
     'size',
+    'link_count',
     'created_at',
   ],
 }

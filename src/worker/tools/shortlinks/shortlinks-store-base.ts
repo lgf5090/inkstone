@@ -8,8 +8,7 @@ export abstract class ShortlinksStoreBase {
   ) {}
   abstract getSettings(): Promise<ShortlinksSettings>;
   abstract updateSettings(settings: Partial<ShortlinksSettings>): Promise<ShortlinksSettings>;
-  abstract passwordGateState(bucket: string, now: number): Promise<{ blocked: boolean; retryAfter: number }>;
-  abstract recordPasswordFailure(bucket: string, now: number): Promise<void>;
+  abstract consumePasswordAttempt(bucket: string, now: number): Promise<{ allowed: boolean; retryAfter: number }>;
   abstract consumeRateLimit(bucket: string, limit: number, windowSeconds: number, now: number): Promise<{ allowed: boolean; retryAfter: number }>;
   abstract clearPasswordFailures(bucket: string): Promise<void>;
   abstract upgradePasswordHash(linkId: number, password: string): Promise<string>;
@@ -35,17 +34,15 @@ export abstract class ShortlinksStoreBase {
   abstract tagsForLinks(linkIds: number[]): Promise<Map<number, string[]>>;
   abstract setLinkTags(linkId: number, tags: string[]): Promise<void>;
   abstract listLinks(params: {
-    filter?: 'all' | 'active' | 'disabled'
     status?: 'all' | 'active' | 'disabled'
-    sort?: 'created_at' | 'clicks'
-    sort_by?: string
+    sort_by?: 'created_at' | 'clicks'
     sort_order?: 'asc' | 'desc'
     bundle_id?: number
     search?: string
     tag?: string
     offset?: number
     limit?: number
-  }): Promise<{ items: ShortLink[]; links: ShortLink[]; total: number }>;
+  }): Promise<{ items: ShortLink[]; total: number }>;
   abstract updateLink(id: number, data: {
       url?: string
       label?: string | null
@@ -59,8 +56,7 @@ export abstract class ShortlinksStoreBase {
     }): Promise<ShortLink>;
   abstract deleteLink(id: number): Promise<void>;
   abstract setLinkLifecycle(id: number, state: 'active' | 'disabled' | 'archived'): Promise<void>;
-  abstract archiveLink(id: number): Promise<void>;
-  abstract addSlug(linkId: number, rawSlug: string): Promise<ShortLinkSlug>;
+    abstract addSlug(linkId: number, rawSlug: string): Promise<ShortLinkSlug>;
   abstract setPrimarySlug(linkId: number, slug: string): Promise<void>;
   abstract disableSlug(linkId: number, slug: string): Promise<void>;
   abstract enableSlug(linkId: number, slug: string): Promise<void>;
@@ -88,14 +84,14 @@ export abstract class ShortlinksStoreBase {
     bundleId?: number
     dimension: string
     range?: TimelineRange
+    bounds?: AnalyticsBounds
     offset?: number
     limit?: number
     search?: string
   }): Promise<BreakdownPage>;
-  abstract getHeatmap(linkId?: number, bundleId?: number, range?: TimelineRange, timeZone?: string): Promise<{ cells: { weekday: number; hour: number; count: number }[]; max: number }>;
-  abstract backfillStatsRollups(): Promise<{ days: number; clicks: number; breakdown_rows: number }>;
+  abstract getHeatmap(linkId?: number, bundleId?: number, range?: TimelineRange, timeZone?: string, bounds?: AnalyticsBounds): Promise<{ cells: { weekday: number; hour: number; count: number }[]; max: number }>;
   abstract listRealtimeClicks(afterId?: number, limit?: number): Promise<RealtimeFeed>;
-  abstract getDashboardStats(range?: TimelineRange, timeZone?: string): Promise<DashboardStats>;
+  abstract getDashboardStats(range?: TimelineRange, timeZone?: string, bounds?: AnalyticsBounds): Promise<DashboardStats>;
   abstract listBundles(): Promise<ShortLinkBundle[]>;
   abstract createBundle(data: {
     name: string
@@ -113,6 +109,7 @@ export abstract class ShortlinksStoreBase {
   abstract assertBundleNameFree(name: string, excludeId?: number): Promise<void>;
   abstract deleteBundle(id: number): Promise<void>;
   abstract addBundleLinks(bundleId: number, linkIds: number[]): Promise<void>;
+  abstract removeBundleLinks(bundleId: number, linkIds: number[]): Promise<void>;
   abstract removeBundleLink(bundleId: number, linkId: number): Promise<void>;
   abstract getBundleLinks(bundleId: number): Promise<ShortLink[]>;
   abstract getBundleAnalytics(bundleId: number, range?: TimelineRange, timeZone?: string): Promise<BundleStats>;
@@ -120,14 +117,14 @@ export abstract class ShortlinksStoreBase {
   abstract createApiKey(title: string, scope?: string): Promise<{ apiKey: string; record: ShortlinkApiKey }>;
   abstract resolveApiKey(rawKey: string): Promise<{ userId: string; scope: string } | null>;
   abstract deleteApiKey(id: number): Promise<void>;
-  abstract listBackups(r2Bucket?: R2Bucket): Promise<ShortlinkBackup[]>;
+  abstract listBackups(): Promise<ShortlinkBackup[]>;
   abstract deleteBackup(backupId: string, r2Bucket?: R2Bucket): Promise<void>;
   abstract pruneBackups(keep: number, r2Bucket?: R2Bucket): Promise<void>;
   abstract passwordHashes(): Promise<Map<number, string>>;
   abstract bundleMemberships(): Promise<Map<number, number[]>>;
   abstract allLinksForExport(): Promise<ShortLink[]>;
   abstract createBackup(r2Bucket?: R2Bucket): Promise<ShortlinkBackup>;
-  abstract exportData(format: 'txt' | 'csv' | 'json' | 'passwords', r2Bucket?: R2Bucket): Promise<{ key: string; filename: string; size: number }>;
+  abstract exportData(format: 'txt' | 'csv' | 'json', r2Bucket?: R2Bucket): Promise<{ key: string; filename: string; size: number }>;
   abstract batchImportLinks(items: { url: string; label?: string; slug?: string }[]): Promise<{
     imported: number
     failed: number
@@ -136,6 +133,8 @@ export abstract class ShortlinksStoreBase {
   abstract restoreBackup(backupId: string, r2Bucket?: R2Bucket): Promise<{
     imported: number
     total: number
+    failed: number
+    skipped_slugs: string[]
     protectedWithoutPassword: number
     restored: { settings: boolean; bundles: number; bundle_links: number; slugs: number }
   }>;

@@ -1,8 +1,9 @@
 /** API keys, backups, import and restore methods. */
-import type { BundleAccent, OgPreview, RoutingRules, ShortLink, ShortlinkApiKey, ShortlinkBackup, ShortlinksSettings, TimelineRange } from '@shared/tools/shortlinks/types'
+import type { ShortLink, ShortlinkApiKey, ShortlinkBackup } from '@shared/tools/shortlinks/types'
+import { ShortlinksBackupDocumentSchema } from '@shared/tools/shortlinks/schemas'
 import { ApiError } from '../../lib/errors'
 import { sha256Hex } from '../../lib/encoding'
-import { getShortlinksBackupR2Key, getShortlinksExportCsvR2Key, getShortlinksExportTxtR2Key, uploadShortlinksFileToR2 } from './r2'
+import { getShortlinksBackupR2Key, getShortlinksExportCsvR2Key, getShortlinksExportTxtR2Key, pruneExpiredShortlinksExports, uploadShortlinksFileToR2 } from './r2'
 import { csvCell } from './shortlinks-store-support'
 import { ShortlinksStoreBundles } from './shortlinks-store-bundles'
 export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
@@ -84,28 +85,12 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
   // Backups & Export/Import
   // -------------------------------------------------------------------------
 
-  async listBackups(r2Bucket?: R2Bucket): Promise<ShortlinkBackup[]> {
+  async listBackups(): Promise<ShortlinkBackup[]> {
     const rows = await this.db
       .prepare('SELECT * FROM tools_shortlinks_backups WHERE user_id = ? ORDER BY created_at DESC')
       .bind(this.userId)
       .all<ShortlinkBackup>()
-    const backups = rows.results ?? []
-    if (!r2Bucket) return backups
-
-    // The D1 row has no link_count column; the number lives in the file's own header, so the list
-    // reads it back instead of inventing a migration for a display-only field.
-    return Promise.all(
-      backups.map(async (backup) => {
-        try {
-          const object = await r2Bucket.get(backup.r2_key)
-          if (!object) return backup
-          const parsed = JSON.parse(await object.text()) as { _backup_info?: { link_count?: number } }
-          return { ...backup, link_count: parsed._backup_info?.link_count }
-        } catch {
-          return backup
-        }
-      }),
-    )
+    return rows.results ?? []
   }
 
   async deleteBackup(backupId: string, r2Bucket?: R2Bucket): Promise<void> {
@@ -208,10 +193,10 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
 
     await this.db
       .prepare(
-        `INSERT INTO tools_shortlinks_backups (user_id, id, filename, r2_key, size, type, created_at)
-         VALUES (?, ?, ?, ?, ?, 'manual', ?)`,
+        `INSERT INTO tools_shortlinks_backups (user_id, id, filename, r2_key, size, link_count, type, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?)`,
       )
-      .bind(this.userId, backupId, filename, key, size, now)
+      .bind(this.userId, backupId, filename, key, size, links.length, now)
       .run()
     await this.pruneBackups(20, r2Bucket)
 
@@ -228,11 +213,12 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
   }
 
   async exportData(
-    format: 'txt' | 'csv' | 'json' | 'passwords',
+    format: 'txt' | 'csv' | 'json',
     r2Bucket?: R2Bucket,
   ): Promise<{ key: string; filename: string; size: number }> {
     const now = Math.floor(Date.now() / 1000)
     const fileId = `${now}_${crypto.randomUUID().slice(0, 6)}`
+    await pruneExpiredShortlinksExports(r2Bucket, this.userId)
     const links = await this.allLinksForExport()
 
     if (format === 'txt') {
@@ -243,19 +229,6 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
       })
       const content = lines.join('\n')
       const key = getShortlinksExportTxtR2Key(this.userId, fileId, false)
-      const { size } = await uploadShortlinksFileToR2(r2Bucket, key, content, 'text/plain; charset=utf-8')
-      return { key, filename, size }
-    }
-
-    if (format === 'passwords') {
-      const filename = `protected_links_${fileId}.txt`
-      const protectedLinks = links.filter((l) => l.password_protected)
-      const lines = protectedLinks.map((l) => {
-        const slug = l.slugs.find((s) => s.is_primary)?.slug || l.slugs[0]?.slug || ''
-        return `[Protected] [${slug}] -> ${l.url}${l.label ? ` (${l.label})` : ''}`
-      })
-      const content = lines.join('\n')
-      const key = getShortlinksExportTxtR2Key(this.userId, fileId, true)
       const { size } = await uploadShortlinksFileToR2(r2Bucket, key, content, 'text/plain; charset=utf-8')
       return { key, filename, size }
     }
@@ -315,24 +288,39 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
   }> {
     let imported = 0
     const errors: { line: number; slug?: string; url: string; reason: string }[] = []
+    const results = new Array<{ line: number; slug?: string; url: string; error?: string }>(items.length)
+    let cursor = 0
 
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index]
-      try {
-        await this.createLink({
-          url: item.url,
-          label: item.label,
-          custom_slug: item.slug,
-          allow_duplicate: true,
-        })
+    const worker = async () => {
+      for (;;) {
+        const index = cursor++
+        if (index >= items.length) return
+        const item = items[index]
+        try {
+          await this.createLink({
+            url: item.url,
+            label: item.label,
+            custom_slug: item.slug,
+            allow_duplicate: true,
+          })
+          results[index] = { line: index + 1, url: item.url }
+        } catch (err) {
+          results[index] = {
+            line: index + 1,
+            slug: item.slug,
+            url: item.url,
+            error: (err as Error).message,
+          }
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(5, items.length) }, () => worker()))
+
+    for (const result of results) {
+      if (result.error) {
+        errors.push({ line: result.line, slug: result.slug, url: result.url, reason: result.error })
+      } else {
         imported++
-      } catch (err) {
-        errors.push({
-          line: index + 1,
-          slug: item.slug,
-          url: item.url,
-          reason: (err as Error).message,
-        })
       }
     }
 
@@ -346,6 +334,8 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
     imported: number
     total: number
     protectedWithoutPassword: number
+    failed: number
+    skipped_slugs: string[]
     restored: { settings: boolean; bundles: number; bundle_links: number; slugs: number }
   }> {
     const backup = await this.db
@@ -365,62 +355,44 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
     if (!obj) {
       throw ApiError.notFound('Backup file not found in storage')
     }
-
-    const text = await obj.text()
-    let parsed: {
-      _backup_info?: { type?: string }
-      _export_info?: { type?: string }
-      settings?: Partial<ShortlinksSettings>
-      links?: Array<{
-        id?: number
-        url: string
-        label?: string | null
-        expires_at?: number | null
-        password_protected?: boolean
-        password_hash?: string | null
-        tags?: string[]
-        routing_rules?: RoutingRules | null
-        og_preview?: OgPreview | null
-        slugs?: Array<{ slug: string; is_primary?: boolean; is_custom?: boolean; disabled_at?: number | null }>
-      }>
-      bundles?: Array<{
-        id?: number
-        name: string
-        description?: string | null
-        icon?: string | null
-        accent?: BundleAccent
-        link_ids?: number[]
-      }>
+    const MAX_BACKUP_BYTES = 5 * 1024 * 1024
+    if (typeof obj.size === 'number' && obj.size > MAX_BACKUP_BYTES) {
+      throw ApiError.tooLarge('Backup file exceeds the 5 MB restore limit')
     }
+    const text = await obj.text()
+    if (text.length > MAX_BACKUP_BYTES) {
+      throw ApiError.tooLarge('Backup file exceeds the 5 MB restore limit')
+    }
+    let raw: unknown
     try {
-      parsed = JSON.parse(text)
+      raw = JSON.parse(text)
     } catch {
       throw ApiError.badRequest('Backup file is not valid JSON')
     }
-    if (!parsed._backup_info && !parsed._export_info) {
+    const document = ShortlinksBackupDocumentSchema.safeParse(raw)
+    if (!document.success) {
+      const issue = document.error.issues[0]
+      const path = issue ? issue.path.join('.') : ''
+      throw ApiError.badRequest(`Invalid backup file${path ? ` (${path})` : ''}: ${issue?.message ?? 'validation failed'}`)
+    }
+    const parsed = document.data
+    const infoType = parsed._backup_info?.type ?? parsed._export_info?.type
+    if (infoType !== 'inkstone_shortlinks_backup' && infoType !== 'inkstone_shortlinks_export') {
       throw ApiError.badRequest('Unrecognized backup format')
     }
 
     const settings = parsed.settings
     let settingsRestored = false
-    if (settings && typeof settings === 'object') {
-      const patch: Partial<ShortlinksSettings> = {}
-      if (typeof settings.slug_default_length === 'number') patch.slug_default_length = settings.slug_default_length
-      if (typeof settings.default_range === 'string') patch.default_range = settings.default_range as TimelineRange
-      if (typeof settings.filter_bots === 'boolean') patch.filter_bots = settings.filter_bots
-      if (typeof settings.filter_self_referrers === 'boolean') patch.filter_self_referrers = settings.filter_self_referrers
-      if (Object.keys(patch).length > 0) {
-        await this.updateSettings(patch)
-        settingsRestored = true
-      }
+    if (settings && Object.keys(settings).length > 0) {
+      await this.updateSettings(settings)
+      settingsRestored = true
     }
 
-    const bundles = Array.isArray(parsed.bundles) ? parsed.bundles : []
-    const linkList = Array.isArray(parsed.links) ? parsed.links : []
+    const bundles = parsed.bundles
+    const linkList = parsed.links
     const bundleMap = new Map<number, number>()
     let bundlesRestored = 0
     for (const bundle of bundles) {
-      if (!bundle?.name) continue
       const existing = await this.db
         .prepare('SELECT id FROM tools_shortlinks_bundles WHERE user_id = ? AND name = ?')
         .bind(this.userId, bundle.name)
@@ -440,21 +412,25 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
     }
 
     const linkMap = new Map<number, number>()
+    const skippedSlugs: string[] = []
     let imported = 0
+    let failed = 0
     let protectedWithoutPassword = 0
     let slugsRestored = 0
+    const now = Math.floor(Date.now() / 1000)
     for (const link of linkList) {
-      if (!link || typeof link.url !== 'string') continue
-      const slugs = Array.isArray(link.slugs) ? link.slugs : []
-      const primary = slugs.find((slug) => slug.is_primary)?.slug ?? slugs[0]?.slug
+      const slugs = link.slugs ?? []
+      const primary = slugs.find((slug) => slug.is_primary) ?? slugs[0]
       try {
         const created = await this.createLink({
           url: link.url,
           label: link.label ?? undefined,
-          custom_slug: primary,
+          custom_slug: primary?.slug,
           expires_at: link.expires_at ?? null,
           allow_duplicate: true,
-          tags: Array.isArray(link.tags) ? link.tags : undefined,
+          unsafe: link.unsafe,
+          redirect_with_query: link.redirect_with_query,
+          tags: link.tags,
           routing_rules: link.routing_rules ?? null,
           og_preview: link.og_preview ?? null,
         })
@@ -462,9 +438,18 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
         imported++
         slugsRestored++
 
-        const now = Math.floor(Date.now() / 1000)
+        if (primary) {
+          await this.db
+            .prepare(
+              `UPDATE tools_shortlinks_slugs SET is_custom = ?, disabled_at = ?
+               WHERE slug = ? AND link_id = ? AND user_id = ?`,
+            )
+            .bind(primary.is_custom === false ? 0 : 1, primary.disabled_at ?? null, primary.slug, created.id, this.userId)
+            .run()
+        }
+
         for (const slug of slugs) {
-          if (!slug?.slug || slug.slug === primary) continue
+          if (slug.slug === primary?.slug) continue
           const res = await this.db
             .prepare(
               `INSERT OR IGNORE INTO tools_shortlinks_slugs
@@ -473,7 +458,8 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
             )
             .bind(slug.slug, this.userId, created.id, slug.is_custom ? 1 : 0, now, slug.disabled_at ?? null)
             .run()
-          slugsRestored += res.meta.changes ?? 0
+          if ((res.meta.changes ?? 0) === 0) skippedSlugs.push(slug.slug)
+          else slugsRestored++
         }
 
         if (typeof link.password_hash === 'string' && link.password_hash) {
@@ -486,6 +472,7 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
         }
       } catch {
         // A slug that is still live on this account cannot be restored; the rest of the backup still lands.
+        failed++
       }
     }
 
@@ -493,8 +480,7 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
     for (const bundle of bundles) {
       const bundleId = typeof bundle.id === 'number' ? bundleMap.get(bundle.id) : undefined
       if (!bundleId) continue
-      const ids = Array.isArray(bundle.link_ids) ? bundle.link_ids : []
-      const now = Math.floor(Date.now() / 1000)
+      const ids = bundle.link_ids ?? []
       for (const oldLinkId of ids) {
         const newLinkId = linkMap.get(oldLinkId)
         if (!newLinkId) continue
@@ -510,6 +496,8 @@ export abstract class ShortlinksStoreBackups extends ShortlinksStoreBundles {
       imported,
       total: linkList.length,
       protectedWithoutPassword,
+      failed,
+      skipped_slugs: skippedSlugs,
       restored: {
         settings: settingsRestored,
         bundles: bundlesRestored,

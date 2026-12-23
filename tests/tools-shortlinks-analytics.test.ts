@@ -139,7 +139,7 @@ describe('Shortlinks analytics store and retention', () => {
     expect((sqlite.prepare('SELECT COUNT(*) AS cnt FROM tools_shortlinks_password_attempts').get() as { cnt: number }).cnt).toBe(0)
   })
 
-  it('maintains daily rollups on writes and rebuilds them idempotently', async () => {
+  it('aggregates the heatmap directly from raw clicks', async () => {
     const now = Math.floor(Date.now() / 1000)
     const linkId = seedLink(0)
     sqlite
@@ -155,20 +155,12 @@ describe('Shortlinks analytics store and retention', () => {
       )
       .run(USER, linkId, now)
 
-    const first = await store.backfillStatsRollups()
-    const second = await store.backfillStatsRollups()
-    expect(first).toEqual(second)
-    expect(first.clicks).toBe(2)
-    expect(first.days).toBe(1)
-    expect(first.breakdown_rows).toBeGreaterThan(0)
-
     const heatmap = await store.getHeatmap(linkId, undefined, 'all', 'UTC')
     expect(heatmap.cells.reduce((sum, cell) => sum + cell.count, 0)).toBe(2)
     expect(heatmap.max).toBe(2)
-    expect(second.clicks).toBe(2)
   })
 
-  it('writes a daily row and last_clicked_at through recordClick', async () => {
+  it('writes a click row and last_clicked_at through recordClick', async () => {
     const now = Math.floor(Date.now() / 1000)
     const linkId = seedLink(0)
     await store.recordClick('analytics-link', linkId, USER, {
@@ -176,11 +168,13 @@ describe('Shortlinks analytics store and retention', () => {
       country: 'CN',
       deviceType: 'desktop',
       browser: 'Chrome',
+      channel: 'qr',
+      language: 'zh-CN',
     })
-    const daily = sqlite
-      .prepare('SELECT SUM(clicks) AS clicks FROM tools_shortlinks_clicks_daily WHERE link_id = ?')
-      .get(linkId) as { clicks: number }
-    expect(daily.clicks).toBe(1)
+    const click = sqlite
+      .prepare('SELECT channel, language FROM tools_shortlinks_clicks WHERE link_id = ?')
+      .get(linkId) as { channel: string; language: string }
+    expect(click).toEqual({ channel: 'qr', language: 'zh-CN' })
     const link = sqlite.prepare('SELECT last_clicked_at FROM tools_shortlinks_links WHERE id = ?').get(linkId) as {
       last_clicked_at: number
     }

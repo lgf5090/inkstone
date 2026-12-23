@@ -136,6 +136,38 @@ export function isValidTimeZone(timeZone: string | undefined): timeZone is strin
   }
 }
 
+const offsetFormatterCache = new Map<string, Intl.DateTimeFormat>()
+
+/** Offset from UTC in seconds for `ts` in `timeZone`; used to align SQL time slots with local buckets. */
+export function timeZoneOffsetSeconds(timeZone: string | undefined, ts: number): number {
+  const tz = isValidTimeZone(timeZone) ? timeZone : 'UTC'
+  let formatter = offsetFormatterCache.get(tz)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    offsetFormatterCache.set(tz, formatter)
+  }
+  const parts: Record<string, string> = {}
+  for (const part of formatter.formatToParts(new Date(ts * 1000))) parts[part.type] = part.value
+  const localAsUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  )
+  return Math.round(localAsUtc / 1000 - ts)
+}
+
 function localParts(ts: number, timeZone: string, withHour: boolean): Record<string, string> {
   const parts = formatterFor(timeZone, withHour).formatToParts(new Date(ts * 1000))
   const out: Record<string, string> = {}
@@ -185,7 +217,7 @@ function shiftMonthKey(monthKey: string, months: number): string {
  * local midnight into the previous day. The raw column stays UTC; only the bucket key is local.
  */
 export function timelineBuckets(
-  rows: { clicked_at: number }[],
+  rows: { clicked_at: number; count?: number }[],
   range: TimelineRange,
   now: number = Math.floor(Date.now() / 1000),
   timeZone?: string,
@@ -193,7 +225,10 @@ export function timelineBuckets(
   const tz = isValidTimeZone(timeZone) ? timeZone : 'UTC'
   if (rows.length === 0 && range === 'all') return []
 
-  const earliest = rows.length > 0 ? Math.min(...rows.map((row) => row.clicked_at)) : now
+  let earliest = now
+  for (const row of rows) {
+    if (row.clicked_at < earliest) earliest = row.clicked_at
+  }
   const spanDays = (now - earliest) / 86400
 
   let kind: 'hour' | 'daily' | 'weekly' | 'monthly'
@@ -212,7 +247,7 @@ export function timelineBuckets(
   const dataMap = new Map<string, number>()
   for (const row of rows) {
     const key = keyFor(row.clicked_at)
-    dataMap.set(key, (dataMap.get(key) ?? 0) + 1)
+    dataMap.set(key, (dataMap.get(key) ?? 0) + (row.count ?? 1))
   }
 
   const buckets: TimelineBucket[] = []
@@ -255,7 +290,7 @@ export interface HeatmapCell {
 
 /** A week-by-hour grid in the reader's zone; weekday 0 is Sunday, matching Date#getUTCDay. */
 export function heatmapCells(
-  rows: { clicked_at: number }[],
+  rows: { clicked_at: number; count?: number }[],
   timeZone?: string,
 ): HeatmapCell[] {
   const tz = isValidTimeZone(timeZone) ? timeZone : 'UTC'
@@ -267,7 +302,7 @@ export function heatmapCells(
     ).getUTCDay()
     const hour = Number.parseInt(p.hour, 10)
     if (Number.isFinite(weekday) && Number.isFinite(hour) && hour >= 0 && hour < 24) {
-      counts[weekday][hour]++
+      counts[weekday][hour] += row.count ?? 1
     }
   }
   const cells: HeatmapCell[] = []
