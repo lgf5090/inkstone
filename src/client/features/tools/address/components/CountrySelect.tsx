@@ -9,9 +9,9 @@ import {
 import { countryFlag, countryName } from '@shared/country'
 import { resolveText } from '@shared/tools/address/engine/format'
 import { SelectMenu, type SelectMenuOption } from '../../../../components/select-menu'
-import { getLocale, t } from '../../../../lib/i18n'
+import { getLocale, t, type MessageKey } from '../../../../lib/i18n'
 
-const GROUP_LABEL_KEYS: Readonly<Record<AddressCountryGroup, Parameters<typeof t>[0]>> = {
+const GROUP_LABEL_KEYS: Readonly<Record<AddressCountryGroup, MessageKey>> = {
   americas: 'tools.address.country_groups.americas',
   europe: 'tools.address.country_groups.europe',
   'asia-pacific': 'tools.address.country_groups.asia_pacific',
@@ -30,7 +30,7 @@ function groupedCountryOptions(
       (country) => ADDRESS_COUNTRY_GROUP_MAP[country.code] === group,
     )
     if (countries.length === 0) continue
-    options.push({ value: '', label: t(GROUP_LABEL_KEYS[group]), disabled: true })
+    options.push({ value: `__group_${group}`, label: t(GROUP_LABEL_KEYS[group]), disabled: true })
     for (const country of countries) {
       options.push({
         value: country.code,
@@ -49,6 +49,7 @@ export function CountrySelect({
   disabled,
   className,
   searchable = true,
+  id,
 }: {
   value: AddressCountryCode
   onChange: (value: AddressCountryCode) => void
@@ -56,6 +57,7 @@ export function CountrySelect({
   disabled?: boolean
   className?: string
   searchable?: boolean
+  id?: string
 }) {
   const locale = getLocale()
   const options = useMemo(() => groupedCountryOptions(false), [locale])
@@ -72,6 +74,7 @@ export function CountrySelect({
       disabled={disabled}
       searchable={searchable}
       width={280}
+      id={id}
     />
   )
 }
@@ -84,6 +87,7 @@ export function RegionSelect({
   label,
   disabled,
   className,
+  id,
 }: {
   country: AddressCountryCode
   value: string
@@ -92,6 +96,7 @@ export function RegionSelect({
   label: string
   disabled?: boolean
   className?: string
+  id?: string
 }) {
   const locale = getLocale()
   const options = useMemo<SelectMenuOption<string>[]>(() => {
@@ -116,6 +121,7 @@ export function RegionSelect({
       disabled={disabled}
       searchable
       width={300}
+      id={id}
     />
   )
 }
@@ -126,12 +132,14 @@ export function CountryFilterSelect({
   label,
   disabled,
   className,
+  id,
 }: {
   value: AddressCountryCode | ''
   onChange: (value: AddressCountryCode | '') => void
   label: string
   disabled?: boolean
   className?: string
+  id?: string
 }) {
   const locale = getLocale()
   const options = useMemo(() => groupedCountryOptions(true), [locale])
@@ -146,6 +154,7 @@ export function CountryFilterSelect({
       disabled={disabled}
       searchable
       width={260}
+      id={id}
     />
   )
 }
@@ -159,6 +168,7 @@ export function DistrictSelect({
   label,
   disabled,
   className,
+  id,
 }: {
   country: AddressCountryCode
   regionCode: string
@@ -168,6 +178,7 @@ export function DistrictSelect({
   label: string
   disabled?: boolean
   className?: string
+  id?: string
 }) {
   const locale = getLocale()
   const options = useMemo<SelectMenuOption<string>[]>(() => {
@@ -208,6 +219,7 @@ export function DistrictSelect({
       disabled={disabled}
       searchable
       width={320}
+      id={id}
     />
   )
 }

@@ -31,7 +31,17 @@ export function ShareDialog({
   const [shares, setShares] = useState<AddressShare[]>([])
   const [link, setLink] = useState('')
   const [loading, setLoading] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [revoking, setRevoking] = useState<string | null>(null)
   const [error, setError] = useState(false)
+
+  useEffect(() => {
+    setExpiryDays(
+      ADDRESS_SHARE_EXPIRY_DAYS.includes(defaultExpiryDays as 1 | 7 | 30)
+        ? (defaultExpiryDays as 1 | 7 | 30)
+        : 7,
+    )
+  }, [defaultExpiryDays])
 
   useEffect(() => {
     if (!open) return
@@ -70,24 +80,28 @@ export function ShareDialog({
 
   const create = async () => {
     if (!recordId) return
-    setLoading(true)
+    setCreating(true)
     setError(false)
     try {
       const created = await addressApi.createShare(recordId, expiryDays)
       const absolute = `${window.location.origin}${created.url}`
       setLink(absolute)
-      await copyText(absolute)
-      useUi.getState().toast({ title: t('tools.address.toast.share_created'), tone: 'success' })
+      const copied = await copyText(absolute)
+      useUi.getState().toast({
+        title: copied ? t('tools.address.toast.share_created') : t('tools.address.toast.copy_failed'),
+        tone: copied ? 'success' : 'danger',
+      })
       await refresh()
     } catch {
       setError(true)
     } finally {
-      setLoading(false)
+      setCreating(false)
     }
   }
 
   const revoke = async (token: string) => {
-    setLoading(true)
+    setRevoking(token)
+    setError(false)
     try {
       await addressApi.revokeShare(token)
       useUi.getState().toast({ title: t('tools.address.toast.share_revoked'), tone: 'success' })
@@ -95,7 +109,7 @@ export function ShareDialog({
     } catch {
       setError(true)
     } finally {
-      setLoading(false)
+      setRevoking(null)
     }
   }
 
@@ -132,10 +146,15 @@ export function ShareDialog({
                 label: t('tools.address.share.expiry_days', { days }),
               }))}
               onChange={(value) => setExpiryDays(Number(value) as 1 | 7 | 30)}
-              disabled={loading}
+              disabled={loading || creating || revoking !== null}
             />
           </div>
-          <Button variant="primary" onClick={() => void create()} loading={loading} disabled={!recordId}>
+          <Button
+            variant="primary"
+            onClick={() => void create()}
+            loading={creating}
+            disabled={!recordId || loading || revoking !== null}
+          >
             {t('tools.address.share.create')}
           </Button>
         </div>
@@ -179,7 +198,13 @@ export function ShareDialog({
                       days: Math.max(1, Math.ceil((share.expiresAt - Date.now()) / 86_400_000)),
                     })}
                   </span>
-                  <Button size="sm" variant="danger" onClick={() => void revoke(share.token)} loading={loading}>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => void revoke(share.token)}
+                    loading={revoking === share.token}
+                    disabled={creating || (revoking !== null && revoking !== share.token)}
+                  >
                     {t('tools.address.share.revoke')}
                   </Button>
                 </li>

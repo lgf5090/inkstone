@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import type { AddressExportFormat, AddressFieldKey, GeneratedAddress } from '@shared/tools/address/types'
 import {
+  ADDRESS_FIELD_DEFINITION_MAP,
   ADDRESS_FIELD_DEFINITIONS,
   ADDRESS_FIELD_GROUP_LABELS,
   resolveFieldKeys,
@@ -55,7 +56,7 @@ export function ResultCard({
 
   const copyAll = async () => {
     const text = addressToPlainText(address, fieldKeys, (key) => {
-      const definition = ADDRESS_FIELD_DEFINITIONS.find((field) => field.key === key)
+      const definition = ADDRESS_FIELD_DEFINITION_MAP[key]
       return definition ? t(definition.labelKey) : key
     })
     const ok = await copyText(text)

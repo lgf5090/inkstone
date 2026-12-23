@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw, WandSparkles } from 'lucide-react'
 import type { AddressExportFormat } from '@shared/tools/address/types'
+import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
@@ -130,20 +131,28 @@ export function GeneratorView() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-country"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.country')}
-                </span>
+                </label>
                 <CountrySelect
+                  id="address-generator-country"
                   value={options.country}
                   onChange={setCountry}
                   label={t('tools.address.generator.country')}
                 />
               </div>
               <div>
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-region"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.region')}
-                </span>
+                </label>
                 <RegionSelect
+                  id="address-generator-region"
                   country={options.country}
                   value={options.regionCode}
                   displayMode={options.displayMode}
@@ -153,17 +162,21 @@ export function GeneratorView() {
               </div>
               {countryHasDistricts(options.country) && (
                 <div>
-                  <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  <label
+                    htmlFor="address-generator-district"
+                    className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                  >
                     {t('tools.address.generator.district')}
-                  </span>
+                  </label>
                   <DistrictSelect
+                    id="address-generator-district"
                     country={options.country}
                     regionCode={options.regionCode}
                     value={options.districtCode}
                     displayMode={options.displayMode}
                     onChange={setDistrict}
                     label={t('tools.address.generator.district')}
-                    />
+                  />
                 </div>
               )}
             </div>
@@ -184,13 +197,19 @@ export function GeneratorView() {
                 />
               </div>
               <div className="min-w-[220px] flex-1">
-                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                <label
+                  htmlFor="address-generator-seed"
+                  className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]"
+                >
                   {t('tools.address.generator.seed')}
-                </span>
+                </label>
                 <div className="flex items-center gap-1.5">
                   <Input
+                    id="address-generator-seed"
                     value={seedInput}
-                    onChange={(event) => setSeedInput(event.target.value.slice(0, 128))}
+                    onChange={(event) =>
+                      setSeedInput(event.target.value.slice(0, ADDRESS_LIMITS.maxSeedLength))
+                    }
                     placeholder={t('tools.address.generator.seed_placeholder')}
                     aria-label={t('tools.address.generator.seed')}
                   />
@@ -252,7 +271,6 @@ export function GeneratorView() {
 
         <div
           ref={resultRef}
-          aria-live="polite"
           className={
             isWide
               ? 'flex min-h-0 w-[420px] shrink-0 flex-col overflow-y-auto bg-[var(--bg-sunken)]/30 p-4 xl:w-[480px] xl:p-6'
@@ -285,6 +303,9 @@ export function GeneratorView() {
               />
             </div>
           )}
+          <p className="sr-only" aria-live="polite">
+            {current ? formatDisplayName(current) : ''}
+          </p>
         </div>
       </div>
 
