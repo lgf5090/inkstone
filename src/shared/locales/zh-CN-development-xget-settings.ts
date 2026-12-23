@@ -130,6 +130,8 @@ export const ZH_CN_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.audit.token_clear": "清除令牌",
   "development.xget.settings.audit.proxy_denied": "拒绝访问",
   "development.xget.settings.audit.proxy_rate_limited": "触发限流",
+  "development.xget.settings.audit.detail_invalid_token": "令牌无效",
+  "development.xget.settings.audit.detail_anonymous_disabled": "匿名访问已关闭",
   "development.xget.settings.test": "目标解析自检",
   "development.xget.settings.test_desc": "输入代理路径，验证平台识别与上游目标解析",
   "development.xget.settings.test_path_placeholder": "如 /gh/microsoft/vscode",

@@ -25,6 +25,17 @@ const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
   'proxy.rate_limited': 'development.xget.settings.audit.proxy_rate_limited',
 }
 
+const AUDIT_DETAIL_KEYS: Record<string, MessageKey> = {
+  'invalid-token': 'development.xget.settings.audit.detail_invalid_token',
+  'anonymous-disabled': 'development.xget.settings.audit.detail_anonymous_disabled',
+}
+
+function formatAuditDetail(detail: string): string {
+  if (!detail) return ''
+  const key = AUDIT_DETAIL_KEYS[detail]
+  return key ? t(key) : detail
+}
+
 interface EngineForm {
   timeout_seconds: string
   total_timeout_seconds: string
@@ -713,9 +724,9 @@ export function SettingsPanel({
                   <span className="shrink-0 font-medium text-[var(--text-primary)]">
                     {t(AUDIT_ACTION_KEYS[entry.action] ?? 'development.xget.settings.audit.unknown')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]" title={`${entry.actor}${entry.detail ? ` · ${entry.detail}` : ''}`}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]" title={`${entry.actor}${entry.detail ? ` · ${formatAuditDetail(entry.detail)}` : ''}`}>
                     {entry.actor}
-                    {entry.detail ? ` · ${entry.detail}` : ''}
+                    {entry.detail ? ` · ${formatAuditDetail(entry.detail)}` : ''}
                   </span>
                 </li>
               ))}

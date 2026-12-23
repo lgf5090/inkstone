@@ -1208,3 +1208,15 @@ describe('the Xget compressed rewrite path', () => {
     expect(response.status).toBe(404)
     expect(await response.text()).not.toContain('platformCount')
   })
+
+  it('streams SSE responses through the AI proxy without document CSP rewriting', async () => {
+    stubFetch(async () => new Response('data: hello\n\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+    }))
+    const response = await call('/ip/openai/v1/chat/completions', { method: 'POST', body: '{}' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    expect(response.headers.get('content-security-policy')).toBeNull()
+    expect(await response.text()).toBe('data: hello\n\n')
+  })

@@ -130,6 +130,8 @@ export const EN_US_DEVELOPMENT_XGET_SETTINGS = {
   "development.xget.settings.audit.token_clear": "Token cleared",
   "development.xget.settings.audit.proxy_denied": "Access denied",
   "development.xget.settings.audit.proxy_rate_limited": "Rate limited",
+  "development.xget.settings.audit.detail_invalid_token": "Invalid token",
+  "development.xget.settings.audit.detail_anonymous_disabled": "Anonymous access disabled",
   "development.xget.settings.test": "Target resolution self-test",
   "development.xget.settings.test_desc": "Enter a proxy path to verify platform detection and upstream resolution",
   "development.xget.settings.test_path_placeholder": "e.g. /gh/microsoft/vscode",
