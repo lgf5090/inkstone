@@ -262,6 +262,55 @@ export function sanitizeSvgText(input: string, maxBytes: number): string {
   return serializeElement(parsed.root)
 }
 
+export type SvgOptimizeMode = 'safe' | 'aggressive'
+
+const ROUNDED_ATTRS = new Set([
+  'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry',
+  'fill-opacity', 'stroke-opacity', 'opacity', 'stroke-width', 'stroke-miterlimit', 'stroke-dashoffset',
+  'offset', 'stop-opacity', 'flood-opacity', 'stddeviation', 'dx', 'dy', 'k1', 'k2', 'k3', 'k4', 'radius',
+])
+const PATH_LIKE_ATTRS = new Set(['d', 'points', 'transform', 'gradienttransform', 'stroke-dasharray'])
+const DROPPED_ATTRS = new Set(['aria-hidden', 'focusable'])
+
+function roundDimension(raw: string): string {
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return raw
+  const rounded = Number(value.toFixed(2))
+  return String(Object.is(rounded, -0) ? 0 : rounded)
+}
+
+function optimizeAttributeValue(name: string, value: string): string {
+  const lower = name.toLowerCase()
+  const trimmed = value.trim().replace(/\s+/g, ' ')
+  if (PATH_LIKE_ATTRS.has(lower)) {
+    return trimmed.replace(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi, (match) => roundDimension(match))
+  }
+  if (ROUNDED_ATTRS.has(lower) && /^-?\d+(?:\.\d+)?(?:e[-+]?\d+)?$/i.test(trimmed)) return roundDimension(trimmed)
+  return trimmed
+}
+
+function optimizeElement(element: ParsedElement, mode: SvgOptimizeMode): boolean {
+  if (mode === 'aggressive' && (element.name === 'title' || element.name === 'desc')) return false
+  element.attrs = element.attrs
+    .filter((attr) => !(mode === 'aggressive' && DROPPED_ATTRS.has(attr.name.toLowerCase())))
+    .map((attr) => ({ name: attr.name, value: optimizeAttributeValue(attr.name, attr.value) }))
+  const children = element.children.filter((child) => (typeof child === 'string' ? true : optimizeElement(child, mode)))
+  element.children = children
+  if (element.name === 'g' && element.attrs.length === 0 && element.children.length === 0) return false
+  return true
+}
+
+export function optimizeSvgText(input: string, maxBytes: number, mode: SvgOptimizeMode = 'safe'): { svg: string; before: number; after: number } {
+  const before = new TextEncoder().encode(input).byteLength
+  if (before > maxBytes) reject('The SVG is too large', 413, 'icons_file_too_large')
+  const parsed = parseSvg(input)
+  optimizeElement(parsed.root, mode)
+  const svg = serializeElement(parsed.root)
+  const after = new TextEncoder().encode(svg).byteLength
+  if (after > maxBytes) reject('The SVG is too large', 413, 'icons_file_too_large')
+  return { svg, before, after }
+}
+
 export interface SvgGeometry {
   width: number | null
   height: number | null

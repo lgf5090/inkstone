@@ -105,6 +105,7 @@ export const IconBatchSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('unfavorite'), ...IconBatchBase }),
   z.object({ action: z.literal('pin'), ...IconBatchBase }),
   z.object({ action: z.literal('unpin'), ...IconBatchBase }),
+  z.object({ action: z.literal('optimize'), ...IconBatchBase, mode: z.enum(['safe', 'aggressive']).default('safe') }),
 ])
 
 const IdCsv = z

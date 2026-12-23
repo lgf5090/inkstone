@@ -32,7 +32,7 @@ import {
   ICON_MAX_PIXELS,
 } from '@shared/development/icons/limits'
 import { iconFormatFromMime } from '@shared/development/icons/formats'
-import type { IconExport, IconJobOptions, IconUploadResult } from '@shared/development/icons/types'
+import type { IconExport, IconJobOptions, IconOptimizeResult, IconUploadResult } from '@shared/development/icons/types'
 import {
   assertCollectionOwned,
   bootstrap,
@@ -60,6 +60,7 @@ import {
   listImports,
   listJobs,
   recordUsage,
+  replaceAssetSvg,
   requestJobCancel,
   resetJobForRetry,
   setAsset,
@@ -83,7 +84,7 @@ import {
   putIconObject,
   userShard,
 } from '../development/icons/r2'
-import { readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
+import { optimizeSvgText, readSvgGeometry, sanitizeSvgText } from '../development/icons/svg-sanitize'
 import { webpThumbnail } from '../development/icons/raster'
 import { buildExportArtifacts, finalizeBrowserJob } from '../development/icons/convert'
 import { enqueueIconJob, iconQueueAvailable } from '../development/icons/queue'
@@ -210,7 +211,10 @@ developmentIconsRoutes.post('/assets', async (c) => {
   let height: number | null = null
   let viewBox: string | null = null
   if (format === 'svg') {
-    const sanitized = sanitizeSvgText(new TextDecoder().decode(raw), settings.maxSvgBytes)
+    const rawSvg = new TextDecoder().decode(raw)
+    const cleanSvg = sanitizeSvgText(rawSvg, settings.maxSvgBytes)
+    const optimizeFlag = form.get('optimize')
+    const sanitized = optimizeFlag === '1' || optimizeFlag === 'true' ? optimizeSvgText(cleanSvg, settings.maxSvgBytes, 'safe').svg : cleanSvg
     const geometry = readSvgGeometry(sanitized)
     width = geometry.width ?? 24
     height = geometry.height ?? 24
@@ -302,6 +306,63 @@ async function deleteAssetObjects(c: { env: Env }, deleted: { r2Key: string; thu
   }
 }
 
+async function optimizeStoredAsset(c: { env: Env }, userIdValue: string, id: string, mode: 'safe' | 'aggressive'): Promise<IconOptimizeResult> {
+  const [row] = await getAssetsByIds(c.env.DB, userIdValue, [id])
+  if (!row) throw ApiError.notFound('The icon was not found')
+  if (row.format !== 'svg') throw ApiError.badRequest('Only SVG icons can be optimized')
+  const settings = await ensureSettings(c.env.DB, userIdValue)
+  const object = await getIconObject(c.env, row.r2Key)
+  if (!object) throw ApiError.notFound('The icon object was not found')
+  const source = await object.text()
+  const optimized = optimizeSvgText(source, settings.maxSvgBytes, mode)
+  if (optimized.after >= optimized.before) {
+    return { before: optimized.before, after: optimized.after, saved: 0, changed: false, asset: await getAsset(c.env.DB, userIdValue, id) }
+  }
+  const sanitized = sanitizeSvgText(optimized.svg, settings.maxSvgBytes)
+  const content = new TextEncoder().encode(sanitized)
+  const sha256 = await sha256Hex(content)
+  const duplicate = await findAssetBySha(c.env.DB, userIdValue, 'svg', sha256)
+  if (duplicate && duplicate !== id) throw ApiError.conflict('An identical icon already exists')
+  const geometry = readSvgGeometry(sanitized)
+  const width = geometry.width ?? 24
+  const height = geometry.height ?? 24
+  const viewBox = geometry.viewBox ?? `0 0 ${width} ${height}`
+  const shard = await userShard(userIdValue)
+  const key = iconObjectKey('svg', shard, sha256)
+  await putIconObject(c.env, key, content, 'image/svg+xml')
+  let thumbKey: string | null = null
+  try {
+    const thumb = await webpThumbnail(c.env, content, 'image/svg+xml', 96)
+    if (thumb) {
+      const key96 = iconThumbKey(shard, sha256, 96)
+      await putIconObject(c.env, key96, thumb, 'image/webp')
+      thumbKey = key96
+      const thumb2x = await webpThumbnail(c.env, content, 'image/svg+xml', 192)
+      if (thumb2x) await putIconObject(c.env, iconThumbKey(shard, sha256, 192), thumb2x, 'image/webp')
+    }
+  } catch (error) {
+    console.warn('[inkstone] icon thumbnail generation failed:', error)
+  }
+  const previous = await replaceAssetSvg(c.env.DB, userIdValue, id, {
+    sha256, bytes: content.byteLength, r2Key: key, thumbKey, width, height, viewBox,
+  })
+  if (previous.r2Key !== key) await deleteAssetObjects(c, previous)
+  return {
+    before: optimized.before,
+    after: content.byteLength,
+    saved: Math.max(0, optimized.before - content.byteLength),
+    changed: true,
+    asset: await getAsset(c.env.DB, userIdValue, id),
+  }
+}
+
+developmentIconsRoutes.post('/assets/:id/optimize', async (c) => {
+  writeBudget(userId(c))
+  const body = await readJson<{ mode?: string }>(c, 16 * 1024).catch(() => ({ mode: 'safe' }))
+  const mode = body?.mode === 'aggressive' ? 'aggressive' : 'safe'
+  return c.json({ ok: true, data: await optimizeStoredAsset(c, userId(c), c.req.param('id'), mode) })
+})
+
 developmentIconsRoutes.delete('/assets/:id', async (c) => {
   writeBudget(userId(c))
   const deleted = await deleteAsset(c.env.DB, userId(c), c.req.param('id'))
@@ -323,6 +384,8 @@ developmentIconsRoutes.post('/assets/batch', async (c) => {
         await setAsset(c.env.DB, userId(c), id, { collectionId: body.collectionId })
       } else if (body.action === 'tag') {
         await setAssetTags(c.env.DB, userId(c), id, body.tagIds)
+      } else if (body.action === 'optimize') {
+        await optimizeStoredAsset(c, userId(c), id, body.mode)
       } else {
         await setState(c.env.DB, userId(c), id, {
           favorited: body.action === 'favorite' ? true : body.action === 'unfavorite' ? false : undefined,

@@ -209,14 +209,14 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
     }
   }, [browserAbort, refresh, refreshJobs, setConvertProgress, setConverting, toast])
 
-  const uploadFiles = useCallback(async (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void) => {
+  const uploadFiles = useCallback(async (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void, optimize = false) => {
     const list = Array.from(files)
     const target = collectionId || browseCollections[0]
     let done = 0
     let failed = 0
     for (const file of list) {
       try {
-        const result = await uploadAsset(file, target)
+        const result = await uploadAsset(file, target, undefined, optimize)
         done += 1
         if (result.deduped) toast({ title: t('development.icons.upload.deduped'), tone: 'default' })
       } catch (cause) {
@@ -275,7 +275,7 @@ export function useIconsJobActions(options: IconsJobActionsOptions) {
     }
   }, [runBrowser, toast])
 
-  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin' | 'move' | 'tag', extra: { collectionId?: string | null; tagIds?: string[] } = {}, idsOverride?: string[]) => {
+  const batch = useCallback(async (action: 'delete' | 'favorite' | 'pin' | 'move' | 'tag' | 'optimize', extra: { collectionId?: string | null; tagIds?: string[]; mode?: 'safe' | 'aggressive' } = {}, idsOverride?: string[]) => {
     const ids = idsOverride ?? [...selection]
     if (!ids.length) return
     if (action === 'delete' && !(await confirm({ title: t('development.icons.common.delete_title'), description: t('development.icons.common.delete_description'), tone: 'danger' }))) return

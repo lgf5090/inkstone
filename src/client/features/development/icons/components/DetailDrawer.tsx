@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Download, Loader2, Pin, Star, Tag as TagIcon, Trash2 } from 'lucide-react'
-import type { IconAssetDetail, IconCodegenTab, IconCollection, IconTag } from '@shared/development/icons/types'
+import { Copy, Download, Loader2, Minimize2, Pin, Save, Star, Tag as TagIcon, Trash2 } from 'lucide-react'
+import type { IconAssetDetail, IconCodegenTab, IconCollection, IconOptimizeResult, IconTag } from '@shared/development/icons/types'
 import { buildCodegen } from '@shared/development/icons/codegen'
 import { ICON_PNG_PRESETS } from '@shared/development/icons/limits'
 import { t } from '../../../../lib/i18n'
@@ -35,6 +35,8 @@ export interface DetailDrawerProps {
   onPin: (item: IconAssetDetail) => void
   onDelete: (item: IconAssetDetail) => void
   onTags: (item: IconAssetDetail, tagIds: string[]) => Promise<void>
+  onOptimize: (item: IconAssetDetail, mode: 'safe' | 'aggressive') => Promise<IconOptimizeResult>
+  onSaveStyled: (item: IconAssetDetail, svg: string) => Promise<void>
   notify: (input: { title: string; tone?: 'default' | 'success' | 'warning' | 'danger' }) => void
 }
 
@@ -43,7 +45,7 @@ export interface DetailDrawerProps {
  * code and download controls sit under it. Copy and download stay pinned to the bottom so a long
  * metadata list never pushes the primary verbs out of reach.
  */
-export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, notify }: DetailDrawerProps) {
+export function DetailDrawer({ detail, source, collections, tags, onClose, onFavorite, onPin, onDelete, onTags, onOptimize, onSaveStyled, notify }: DetailDrawerProps) {
   const [size, setSize] = useState(64)
   const [stroke, setStroke] = useState(2)
   const [color, setColor] = useState('#111827')
@@ -52,6 +54,8 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
   const [addTagId, setAddTagId] = useState('')
   const [busy, setBusy] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
+  const [optimizeMode, setOptimizeMode] = useState<'safe' | 'aggressive'>('safe')
+  const [optimizeResult, setOptimizeResult] = useState<{ before: number; after: number } | null>(null)
 
   useEffect(() => {
     setSize(64)
@@ -60,6 +64,7 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     setMonoColor(true)
     setCodegenTab('svg')
     setAddTagId('')
+    setOptimizeResult(null)
   }, [detail?.id])
 
   const parts = useMemo(() => source ? extractSvgParts(source.svg) : null, [source])
@@ -90,6 +95,36 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
     setPreviewUrl(url)
     return () => URL.revokeObjectURL(url)
   }, [previewSvg])
+
+  const runOptimize = async (): Promise<void> => {
+    if (!detail || detail.format !== 'svg') return
+    setBusy('optimize')
+    try {
+      const result = await onOptimize(detail, optimizeMode)
+      if (result.changed) {
+        setOptimizeResult({ before: result.before, after: result.after })
+        notify({ title: `${t('development.icons.detail.optimize_done')} · ${formatBytes(result.before)} → ${formatBytes(result.after)}`, tone: 'success' })
+      } else {
+        notify({ title: t('development.icons.detail.optimize_noop'), tone: 'default' })
+      }
+    } catch (cause) {
+      notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
+    } finally {
+      setBusy('')
+    }
+  }
+  const saveStyled = async (): Promise<void> => {
+    if (!detail || !previewSvg) return
+    setBusy('styled')
+    try {
+      await onSaveStyled(detail, previewSvg)
+      notify({ title: t('development.icons.detail.save_styled_done'), tone: 'success' })
+    } catch (cause) {
+      notify({ title: cause instanceof Error ? cause.message : t('development.icons.grid.error'), tone: 'danger' })
+    } finally {
+      setBusy('')
+    }
+  }
 
   const codegen = useMemo(() => parts && detail ? buildCodegen(codegenTab, {
     body: parts.body,
@@ -273,6 +308,31 @@ export function DetailDrawer({ detail, source, collections, tags, onClose, onFav
                   </Button>
                 ))}
               </div>
+              {detail.format === 'svg' && source && (
+                <div className="space-y-1.5">
+                  <div className="text-[length:var(--text-11)] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{t('development.icons.detail.optimize')}</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <SelectMenu
+                      label={t('development.icons.detail.optimize')}
+                      value={optimizeMode}
+                      onChange={(value) => setOptimizeMode(value as 'safe' | 'aggressive')}
+                      options={[
+                        { value: 'safe', label: t('development.icons.detail.optimize_safe') },
+                        { value: 'aggressive', label: t('development.icons.detail.optimize_aggressive') },
+                      ]}
+                      size="sm"
+                      width={150}
+                    />
+                    <Button size="sm" variant="secondary" disabled={busy === 'optimize'} onClick={() => void runOptimize()}>
+                      {busy === 'optimize' ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <Minimize2 size={12} />}{t('development.icons.detail.optimize')}
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={busy === 'styled'} onClick={() => void saveStyled()}>
+                      {busy === 'styled' ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <Save size={12} />}{t('development.icons.detail.save_styled')}
+                    </Button>
+                  </div>
+                  {optimizeResult && <div role="status" className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{formatBytes(optimizeResult.before)} → {formatBytes(optimizeResult.after)}</div>}
+                </div>
+              )}
             </div>
           </div>
 

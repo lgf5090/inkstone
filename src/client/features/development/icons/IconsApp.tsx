@@ -8,7 +8,7 @@ import { Button } from '../../../components/primitives'
 import { Drawer, Modal, confirm } from '../../../components/overlay'
 import { Empty, LoadingBlock } from '../../../components/feedback'
 import { useUi } from '../../../store/ui'
-import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, recordUsage, retryJob, updateAsset } from './api'
+import { batchAssets, cancelJob, cancelBulkImport, deleteAsset, fetchAsset, fetchAssets, fetchBootstrap, fetchJobs, optimizeAsset, recordUsage, retryJob, updateAsset, uploadAsset } from './api'
 import { activeFilterCount, browseQuery, clearFilters, readBrowseState, writeBrowseState, type BrowseState } from './lib/browse'
 import { Sidebar } from './components/Sidebar'
 import { Toolbar } from './components/Toolbar'
@@ -378,6 +378,25 @@ export function IconsApp() {
   }, [bootstrap, refreshCounts, toast])
 
 
+  const optimizeIcon = useCallback(async (item: IconAssetDetail, mode: 'safe' | 'aggressive') => {
+    const result = await optimizeAsset(item.id, mode)
+    if (result.changed) {
+      setDetail((current) => current?.id === item.id ? result.asset : current)
+      if (result.asset.format === 'svg') {
+        const response = await fetch(result.asset.rawUrl)
+        const svg = response.ok ? await response.text() : ''
+        setDetailSource((current) => svg.trim() ? { svg } : current)
+      }
+      await refresh()
+    }
+    return result
+  }, [refresh])
+  const saveStyled = useCallback(async (item: IconAssetDetail, svg: string) => {
+    const file = new File([svg], `${item.name}-styled.svg`, { type: 'image/svg+xml' })
+    await uploadAsset(file, item.collectionId ?? undefined, `${item.name}-styled`)
+    await refresh()
+  }, [refresh])
+
   const { uploadFiles, startConvert, resumeBrowserJob, batch } = useIconsJobActions({
     browseCollections: browse.collections, refresh, refreshJobs, toast, selection, setSelection, items,
     setUploadOpen, setConvertOpen, setJobs, setConverting, setConvertProgress, browserAbort,
@@ -602,6 +621,7 @@ export function IconsApp() {
           onBatchPin={() => void batch('pin')}
           onBatchMove={() => setBatchDialog('move')}
           onBatchTag={() => setBatchDialog('tag')}
+          onBatchOptimize={() => void batch('optimize')}
           onStats={() => setStatsOpen(true)}
           onHelp={() => setHelpOpen(true)}
         />
@@ -842,10 +862,12 @@ export function IconsApp() {
         onPin={(entry) => void togglePinned(entry)}
         onDelete={(entry) => void remove(entry)}
         onTags={updateTags}
+        onOptimize={optimizeIcon}
+        onSaveStyled={saveStyled}
         notify={toast}
       />
 
-      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={(files, collectionId) => uploadFiles(files, collectionId)} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} />
+      <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onFiles={(files, collectionId, onProgress, optimize) => uploadFiles(files, collectionId, onProgress, optimize)} collections={bootstrap?.collections ?? []} collectionId={browse.collections[0] ?? ''} onCollection={(id) => setBrowse({ ...browse, collections: id ? [id] : [] })} />
       <SettingsDialog
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}

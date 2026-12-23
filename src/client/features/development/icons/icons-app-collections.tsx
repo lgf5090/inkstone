@@ -6,7 +6,7 @@ import { ICON_BUILTIN_LIBRARIES } from '@shared/development/icons/builtins'
 import { t } from '../../../lib/i18n'
 import { cn } from '../../../lib/cn'
 import { Button, IconButton } from '../../../components/primitives'
-import { Input } from '../../../components/form'
+import { Checkbox, Input } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { Modal, confirm } from '../../../components/overlay'
 import { createCollection, createTag, deleteCollection, deleteTag, fetchCollectionStats, updateCollection, updateGlobalLimits, updateSettings, updateTag } from './api'
@@ -35,7 +35,7 @@ const JOB_STATUS_KEYS: Record<IconJob['status'], string> = {
 export interface UploadDialogProps {
   open: boolean
   onClose: () => void
-  onFiles: (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void) => Promise<void>
+  onFiles: (files: FileList | File[], collectionId?: string, onProgress?: (done: number, total: number) => void, optimize?: boolean) => Promise<void>
   collections: IconCollection[]
   collectionId: string
   onCollection: (id: string) => void
@@ -62,6 +62,7 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [optimize, setOptimize] = useState(true)
   const addFiles = (incoming: File[]): void => {
     const accepted = incoming.filter((file) => UPLOAD_ACCEPTED.some((ext) => file.name.toLowerCase().endsWith(ext)))
     const skipped = incoming.length - accepted.length
@@ -82,6 +83,7 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
           <input type="file" multiple accept=".svg,.png,.jpg,.jpeg,.webp" className="sr-only" onChange={(event) => addFiles(Array.from(event.target.files ?? []))} />
         </label>
         <SelectMenu label={t('development.icons.upload.prefix')} value={collectionId} onChange={onCollection} options={[{ value: '', label: t('development.icons.sidebar.uncategorized') }, ...collections.map((item) => ({ value: item.id, label: item.name }))]} />
+        <Checkbox checked={optimize} onChange={(checked) => setOptimize(checked)} label={t('development.icons.upload.optimize')} />
         {error && <div role="alert" className="text-[length:var(--text-11)] text-[var(--danger)]">{error}</div>}
         {files.length > 0 && <div className="max-h-32 overflow-auto text-[length:var(--text-11)] text-[var(--text-secondary)]">{files.map((file, index) => <div key={`${file.name}-${file.size}-${index}`} className="truncate">{file.name}</div>)}</div>}
         {progress && (
@@ -94,7 +96,7 @@ export function UploadDialog({ open, onClose, onFiles, collections, collectionId
         )}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>{t('development.icons.upload.cancel')}</Button>
-          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); setError(''); setProgress({ done: 0, total: files.length }); void onFiles(files, collectionId || undefined, (done, total) => setProgress({ done, total })).finally(() => { setBusy(false); setFiles([]); setProgress(null) }) }}>{busy ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : null}{t('development.icons.upload.start')}</Button>
+          <Button disabled={!files.length || busy} onClick={() => { setBusy(true); setError(''); setProgress({ done: 0, total: files.length }); void onFiles(files, collectionId || undefined, (done, total) => setProgress({ done, total }), optimize).finally(() => { setBusy(false); setFiles([]); setProgress(null) }) }}>{busy ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : null}{t('development.icons.upload.start')}</Button>
         </div>
       </div>
     </Modal>

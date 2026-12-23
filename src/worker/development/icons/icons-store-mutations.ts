@@ -228,6 +228,23 @@ export async function deleteAsset(db: D1Database, userId: string, id: string): P
   return { r2Key: text(row.r2_key), thumbKey: typeof row.thumb_key === 'string' ? row.thumb_key : null }
 }
 
+export async function replaceAssetSvg(db: D1Database, userId: string, id: string, input: { sha256: string; bytes: number; r2Key: string; thumbKey: string | null; width: number; height: number; viewBox: string }): Promise<{ r2Key: string; thumbKey: string | null }> {
+  const current = await db.prepare(
+    `SELECT r2_key, thumb_key FROM development_icons_assets WHERE user_id = ?1 AND id = ?2`,
+  ).bind(userId, id).first<Row>()
+  if (!current) throw ApiError.notFound('The icon was not found')
+  const result = await db.prepare(
+    `UPDATE development_icons_assets
+        SET sha256 = ?3, bytes = ?4, r2_key = ?5, thumb_key = ?6, width = ?7, height = ?8, view_box = ?9,
+            updated_at = ?10
+      WHERE user_id = ?1 AND id = ?2`,
+  ).bind(
+    userId, id, input.sha256, input.bytes, input.r2Key, input.thumbKey, input.width, input.height, input.viewBox, Date.now(),
+  ).run()
+  if (!result.meta.changes) throw ApiError.notFound('The icon was not found')
+  return { r2Key: text(current.r2_key), thumbKey: typeof current.thumb_key === 'string' ? current.thumb_key : null }
+}
+
 export async function setState(db: D1Database, userId: string, id: string, patch: { favorited?: boolean; pinned?: boolean }): Promise<void> {
   await assertAssetOwned(db, userId, id)
   const now = Date.now()

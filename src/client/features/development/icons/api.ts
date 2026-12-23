@@ -10,6 +10,7 @@ import type {
   IconJob,
   IconJobItem,
   IconLimits,
+  IconOptimizeResult,
   IconPage,
   IconSettings,
   IconTag,
@@ -53,12 +54,17 @@ export function deleteAsset(id: string): Promise<void> {
   return request(`${BASE}/assets/${id}`, { method: 'DELETE' }).then(() => undefined)
 }
 
-export function uploadAsset(file: File, collectionId?: string, name?: string): Promise<IconUploadResult> {
+export function uploadAsset(file: File, collectionId?: string, name?: string, optimize = false): Promise<IconUploadResult> {
   const form = new FormData()
   form.set('file', file)
   if (collectionId) form.set('collectionId', collectionId)
   if (name) form.set('name', name)
+  if (optimize) form.set('optimize', '1')
   return request<Envelope<IconUploadResult>>(`${BASE}/assets`, { method: 'POST', formData: form }).then((response) => response.data)
+}
+
+export function optimizeAsset(id: string, mode: 'safe' | 'aggressive' = 'safe'): Promise<IconOptimizeResult> {
+  return request<Envelope<IconOptimizeResult>>(`${BASE}/assets/${id}/optimize`, { method: 'POST', body: { mode } }).then((response) => response.data)
 }
 
 export function batchAssets(action: string, ids: string[], extra: Record<string, unknown> = {}): Promise<{ results: { id: string; ok: boolean; error?: string }[] }> {
