@@ -11,6 +11,7 @@ import type {
   NetworkPanelRun,
   NetworkPanelRunInput,
   NetworkPanelSettings,
+  TransferDirection,
 } from '@shared/tools/network-panel/types'
 import { DOWNLOAD_PATH } from '@shared/tools/network-panel/types'
 import type { SettingsPatch } from '@shared/tools/network-panel/schemas'
@@ -20,18 +21,35 @@ interface ApiData<T> {
   data: T
 }
 
-/** The reference panel's `checkUrl`: one chunk within five seconds, then cancel. */
+export interface RunListQuery {
+  cursor?: string | null
+  direction?: TransferDirection
+  node?: string | null
+}
+
+/**
+ * One chunk within five seconds, then cancel.
+ *
+ * Only the built-in download endpoint is probed with the reader's cookies. Any other address — a
+ * same-origin path the reader typed or an external URL — is fetched without credentials, so probing a
+ * saved address can never turn into an authenticated GET against an arbitrary page on this origin.
+ * External origins also need CORS and the deployment's connect-src policy to allow the request.
+ */
 export async function probeAddress(url: string, timeoutMs = 5_000): Promise<boolean> {
   const signal = AbortSignal.timeout(timeoutMs)
   try {
-    const target = url === DOWNLOAD_PATH ? `${DOWNLOAD_PATH}?bytes=1048576&_np=probe` : url
+    const baseOrigin = typeof location !== 'undefined' ? location.origin : 'http://localhost'
+    const parsed = new URL(url, baseOrigin)
+    const builtin = parsed.origin === baseOrigin && parsed.pathname === DOWNLOAD_PATH
+    const target = builtin ? `${DOWNLOAD_PATH}?bytes=1048576&_np=probe` : url
     const response = await fetch(target, {
+      mode: parsed.origin === baseOrigin ? 'same-origin' : 'cors',
       cache: 'no-store',
-      credentials: 'same-origin',
+      credentials: builtin ? 'same-origin' : 'omit',
       referrerPolicy: 'no-referrer',
       signal,
     })
-    if (response.status === 404 || !response.body) return false
+    if (!response.ok || !response.body) return false
     const reader = response.body.getReader()
     const { value } = await reader.read()
     try {
@@ -43,6 +61,23 @@ export async function probeAddress(url: string, timeoutMs = 5_000): Promise<bool
   } catch {
     return false
   }
+}
+
+/** A handful of round trips in a row; throws only when every attempt failed. */
+export async function samplePings(count = 3): Promise<number[]> {
+  const samples: number[] = []
+  let lastError: unknown = null
+  for (let index = 0; index < count; index += 1) {
+    try {
+      samples.push(await networkPanelApi.ping())
+    } catch (error) {
+      lastError = error
+    }
+  }
+  if (samples.length === 0 && lastError) {
+    throw lastError instanceof Error ? lastError : new Error('Latency probe failed')
+  }
+  return samples
 }
 
 export const networkPanelApi = {
@@ -69,18 +104,25 @@ export const networkPanelApi = {
       method: 'DELETE',
     }).then((response) => response.data),
 
-  listRuns: (limit: number, offset: number) =>
-    request<ApiData<NetworkPanelHistory>>(
-      `/api/tools/network-panel/runs?limit=${limit}&offset=${offset}`,
-    ).then((response) => response.data),
+  listRuns: (limit: number, offset = 0, query: RunListQuery = {}) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (query.cursor) params.set('cursor', query.cursor)
+    else if (offset > 0) params.set('offset', String(offset))
+    if (query.direction) params.set('direction', query.direction)
+    if (query.node) params.set('node', query.node)
+    return request<ApiData<NetworkPanelHistory>>(`/api/tools/network-panel/runs?${params.toString()}`)
+      .then((response) => response.data)
+  },
 
   recordRun: (input: NetworkPanelRunInput) =>
     request<ApiData<NetworkPanelRun>>('/api/tools/network-panel/runs', { method: 'POST', body: input })
       .then((response) => response.data),
 
   deleteRun: (id: string) =>
-    request<ApiData<{ removed: boolean }>>(`/api/tools/network-panel/runs/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      .then((response) => response.data),
+    request<ApiData<{ removed: boolean; summary: NetworkPanelHistory['summary'] }>>(
+      `/api/tools/network-panel/runs/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ).then((response) => response.data),
 
   clearRuns: () =>
     request<ApiData<{ removed: number }>>('/api/tools/network-panel/runs', { method: 'DELETE' })
