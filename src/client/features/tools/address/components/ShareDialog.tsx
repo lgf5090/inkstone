@@ -6,6 +6,7 @@ import { Input } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal } from '../../../../components/overlay'
 import { CopyButton } from '../../../../components/copy-button'
+import { QRCodeSVG } from 'qrcode.react'
 import { copyText } from '../../../../lib/clipboard'
 import { getLocale, t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
@@ -160,14 +161,23 @@ export function ShareDialog({
         </div>
 
         {link && (
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
-                {t('tools.address.share.created')}
-              </span>
-              <Input value={link} readOnly aria-label={t('tools.address.share.copy')} />
+          <div className="space-y-3">
+            <div className="flex items-end gap-2">
+              <div className="min-w-0 flex-1">
+                <span className="mb-1 block text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  {t('tools.address.share.created')}
+                </span>
+                <Input value={link} readOnly aria-label={t('tools.address.share.copy')} />
+              </div>
+              <CopyButton text={link} label={t('tools.address.share.copy')} />
             </div>
-            <CopyButton text={link} label={t('tools.address.share.copy')} />
+            <div
+              role="img"
+              aria-label={t('tools.address.share.qr_label')}
+              className="inline-flex rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-white p-2"
+            >
+              <QRCodeSVG value={link} size={112} marginSize={2} />
+            </div>
           </div>
         )}
 

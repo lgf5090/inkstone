@@ -2515,6 +2515,7 @@ export const ZH_CN_TOOLS = {
   "tools.address.share.create": "创建链接",
   "tools.address.share.created": "分享链接已创建",
   "tools.address.share.copy": "复制链接",
+  "tools.address.share.qr_label": "扫码打开分享链接",
   "tools.address.share.revoke": "撤销",
   "tools.address.share.empty": "暂无有效分享",
   "tools.address.share.hint": "证件号、卡号、密码与安全问题答案不会被分享。",

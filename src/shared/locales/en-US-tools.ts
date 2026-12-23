@@ -2515,6 +2515,7 @@ export const EN_US_TOOLS = {
   "tools.address.share.create": "Create link",
   "tools.address.share.created": "Share link created",
   "tools.address.share.copy": "Copy link",
+  "tools.address.share.qr_label": "Scan to open share link",
   "tools.address.share.revoke": "Revoke",
   "tools.address.share.empty": "No active links",
   "tools.address.share.hint": "ID numbers, card numbers, passwords, and security answers are never shared.",
