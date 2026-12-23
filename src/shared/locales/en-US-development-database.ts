@@ -512,6 +512,7 @@ export const EN_US_DEVELOPMENT_DATABASE = {
   "development.database.export.clear_confirm": "Clear all",
   "development.database.export.cleared": "Cleared {count} exports",
   "development.database.export.clear_failed": "Could not clear exports",
+  "development.database.local.storage_privacy_note": "Saved queries, query history, recent file names and connection metadata stay in this browser's local storage, scoped to your account and stored as plaintext. Clearing browser data removes them.",
   "development.database.export.downloaded": "Exported {count} rows",
   "development.database.export.encloser": "Quote character",
   "development.database.export.export": "Export",

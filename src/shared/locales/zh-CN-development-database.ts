@@ -512,6 +512,7 @@ export const ZH_CN_DEVELOPMENT_DATABASE = {
   "development.database.export.clear_confirm": "清空全部",
   "development.database.export.cleared": "已清理 {count} 个导出文件",
   "development.database.export.clear_failed": "清空导出失败",
+  "development.database.local.storage_privacy_note": "已保存查询、查询历史、最近文件名与连接元数据仅保存在本机浏览器 localStorage 中（按账号隔离、明文存储），清除浏览器数据后会被移除。",
   "development.database.export.downloaded": "已导出 {count} 行",
   "development.database.export.encloser": "引号",
   "development.database.export.export": "导出",

@@ -75,6 +75,7 @@ function LocalStorageSection() {
           {t('common.retry')}
         </Button>
       </div>
+      <p className="text-[var(--text-tertiary)]">{t('development.database.local.storage_privacy_note')}</p>
       <p className="text-[var(--text-secondary)]">{usageText}</p>
       {info && (
         <p className="text-[var(--text-tertiary)]">

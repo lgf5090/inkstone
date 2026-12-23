@@ -3,7 +3,7 @@ import type { DatabaseCapabilities, QueryHistoryEntry, SavedQuery, SchemaModel }
 import { MAX_SAVED_QUERIES, MAX_SAVED_SQL_LENGTH } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
 import { isAbortError, type StudioDriver } from './drivers'
-import { readJsonPreference } from './preferences'
+import { readJsonPreference, removePreference } from './preferences'
 import { findPlaceholders } from './placeholders'
 export const LOCAL_HISTORY_PREFIX = 'inkstone.development.database.history.'
 
@@ -14,11 +14,7 @@ export const LOCAL_SAVED_METADATA_PREFIX = 'inkstone.development.database.saved-
 /** Drops the local history and saved-query metadata of a connection that no longer exists. */
 export function clearLocalQueryStorage(connectionId: string): void {
   for (const prefix of [LOCAL_HISTORY_PREFIX, LOCAL_SAVED_PREFIX, LOCAL_SAVED_METADATA_PREFIX]) {
-    try {
-      localStorage.removeItem(`${prefix}${connectionId}`)
-    } catch (error) {
-      console.warn('[inkstone] Local query storage could not be removed', prefix, error)
-    }
+    removePreference(`${prefix}${connectionId}`)
   }
 }
 

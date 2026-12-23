@@ -5,6 +5,7 @@ import type { QueryResult } from '@shared/development/database/types'
 import { isWriteSql } from '@shared/development/database/sql-utils'
 import { t } from '../../../lib/i18n'
 import { runSqliteQuery, runSqliteTransaction } from './sqlite-query'
+import { preferenceStorageKey } from './preferences'
 import {
   isLocalSqliteFileName,
   MAX_LOCAL_SQLITE_FILE_BYTES,
@@ -101,7 +102,7 @@ function fileFingerprint(file: Pick<File, 'name' | 'size' | 'lastModified'>): st
 }
 
 export function listRecentLocalSqliteFiles(): LocalSqliteRecent[] {
-  const raw = browserStorage().getItem(RECENT_FILES_KEY)
+  const raw = browserStorage().getItem(preferenceStorageKey(RECENT_FILES_KEY))
   if (!raw) return []
   let parsed: unknown
   try {
@@ -121,7 +122,7 @@ function rememberRecent(entry: LocalSqliteRecent): void {
     ...listRecentLocalSqliteFiles().filter((current) => current.id !== entry.id),
   ].toSorted((left, right) => right.updatedAt - left.updatedAt).slice(0, RECENT_FILES_LIMIT)
   try {
-    browserStorage().setItem(RECENT_FILES_KEY, JSON.stringify(next))
+    browserStorage().setItem(preferenceStorageKey(RECENT_FILES_KEY), JSON.stringify(next))
   } catch (error) {
     throw new Error(t('development.database.error.recent_metadata_save', { detail: errorMessage(error) }))
   }
@@ -137,7 +138,7 @@ function touchRecent(entry: LocalSqliteRecent): LocalSqliteRecent {
 export async function removeRecentLocalSqliteFile(id: string): Promise<void> {
   assertLocalId(id)
   const remaining = listRecentLocalSqliteFiles().filter((entry) => entry.id !== id)
-  browserStorage().setItem(RECENT_FILES_KEY, JSON.stringify(remaining))
+  browserStorage().setItem(preferenceStorageKey(RECENT_FILES_KEY), JSON.stringify(remaining))
   try {
     await del(handleKey(id), HANDLE_STORE)
   } catch (error) {
