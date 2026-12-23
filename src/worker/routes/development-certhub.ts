@@ -25,7 +25,7 @@ import { parseOrderSort } from '@shared/development/certhub/sorting'
 import { accountRegistrationApiError, ensureAccount, importAccountKey, rotateAccountKey } from '../development/certhub/accounts'
 import { quotaContext, verifyTurnstile } from '../development/certhub/quota'
 import { createOrderForUser } from '../development/certhub/orders'
-import { bindOrderDomainProvider, handleOrderAction } from '../development/certhub/state-machine'
+import { bindOrderDomainProvider, cleanupOrderDnsRecords, handleOrderAction } from '../development/certhub/state-machine'
 import { kickOrder } from '../development/certhub/worker'
 import {
   appendEvent,
@@ -225,6 +225,7 @@ developmentCerthubRoutes.post('/orders/:id/actions', async (c) => {
     }
     if (body.confirm !== orderId) throw ApiError.badRequest('Type the order id to confirm deletion')
     await cancelJobsForOrder(c.env.DB, userId, orderId)
+    await cleanupOrderDnsRecords(c.env, c.env.DB, userId, orderId)
     const { orderObjectKeys, keyReferencedElsewhere } = await import('../development/certhub/store')
     const keys = await orderObjectKeys(c.env.DB, userId, orderId)
     const orphans: string[] = []
@@ -752,6 +753,7 @@ developmentCerthubRoutes.post('/admin/orders/:id/actions', async (c) => {
     }
     if (body.confirm !== order.id) throw ApiError.badRequest('Type the order id to confirm deletion')
     await cancelJobsForOrder(c.env.DB, owner, order.id)
+    await cleanupOrderDnsRecords(c.env, c.env.DB, owner, order.id)
     const { orderObjectKeys, keyReferencedElsewhere } = await import('../development/certhub/store')
     const keys = await orderObjectKeys(c.env.DB, owner, order.id)
     const orphans: string[] = []

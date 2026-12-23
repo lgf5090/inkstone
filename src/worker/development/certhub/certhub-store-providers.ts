@@ -110,8 +110,10 @@ export async function deleteProvider(db: D1Database, userId: string, providerId:
 }
 
 export async function providerReferenced(db: D1Database, userId: string, providerId: string): Promise<boolean> {
-  const row = await db.prepare(`SELECT COUNT(*) AS c FROM development_certhub_order_domains
-    WHERE user_id = ?1 AND dns_provider_id = ?2 AND status IN ('pending','prepared','validating')`)
+  const row = await db.prepare(`SELECT COUNT(*) AS c
+    FROM development_certhub_order_domains d
+    JOIN development_certhub_orders o ON o.user_id = d.user_id AND o.id = d.order_id
+    WHERE d.user_id = ?1 AND d.dns_provider_id = ?2 AND o.deleted_at IS NULL`)
     .bind(userId, providerId).first<{ c: number }>()
   return Number(row?.c ?? 0) > 0
 }

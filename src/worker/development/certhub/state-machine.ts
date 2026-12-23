@@ -21,15 +21,12 @@ import { parseCertificate } from './crypto/keys'
 import { splitCertificateChain } from './crypto/pem'
 import { queryDns } from './dns/doh'
 import { notifyFromOrder } from './notify'
-import { deleteDelegatedTxt } from './dns/dcv'
-import { deleteDnsRecord } from './dns/cloudflare'
 import {
   cancelJobsForOrder,
   enqueueJob,
   findAccount,
   findDomain,
   findOrder,
-  findProvider,
   insertOrder,
   listDomains,
   readSettings,
@@ -40,7 +37,7 @@ import {
   type OrderRow,
 } from './store'
 import { certhubObjectKey, deleteCerthubObjects, putCerthubText, readCerthubText } from './storage'
-import { autoBindMissingProviders, domainsWithoutProvider, now, providerToken, record, recordOrderFailed, recordProviderMissing, touchWaitingOrder } from './state-machine-providers'
+import { autoBindMissingProviders, cleanupOrderDnsRecords, domainsWithoutProvider, now, record, recordOrderFailed, recordProviderMissing, touchWaitingOrder } from './state-machine-providers'
 import { ensureKeyAndCsr, prepareChallenges } from './state-machine-challenges'
 export { autoBindMissingProviders, bindOrderDomainProvider, domainsWithoutProvider } from './state-machine-providers'
 
@@ -55,6 +52,13 @@ export interface AdvanceResult {
 }
 
 const TERMINAL = new Set(['issued', 'revoked', 'expired', 'canceled', 'deleting'])
+const ACTIVE_STATUSES = new Set(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready', 'finalizing'])
+
+/** Slows challenge polling as an order ages instead of hammering the CA every few minutes forever. */
+function pollingDelay(order: OrderRow, baseMs: number): number {
+  const steps = Math.floor(Math.max(0, now() - order.created_at) / (30 * 60_000))
+  return Math.min(baseMs * 2 ** Math.min(steps, 4), 30 * 60_000)
+}
 
 /** A waiting order may be re-checked often; its `updated_at` moves at most this slowly. */
 
@@ -317,6 +321,15 @@ export async function advanceOrder(
     }, order.version)
     if (resumed) order = (await findOrder(db, userId, orderId))!
   }
+  if (
+    ACTIVE_STATUSES.has(order.status)
+    && order.acme_order_url
+    && order.order_expires_at !== null
+    && now() >= order.order_expires_at - 30_000
+  ) {
+    await failOrder(env, db, userId, order, 'acme_order_expired', 'The ACME order expired before completion')
+    return { order: (await findOrder(db, userId, orderId))!, retryAfterMs: 0 }
+  }
   let domains = await listDomains(db, userId, order.id)
   // A stored order can predate the form's default provider, and no surface revisits it. The queue is
   // the one path every waiting order takes, so the matching provider is bound here before the step
@@ -393,10 +406,10 @@ export async function advanceOrder(
           // because the manual path becomes valid the moment the record appears in DNS.
           const touched = await touchWaitingOrder(db, userId, order, at)
           await recordProviderMissing(db, userId, order, freshDomains)
-          return { order: touched, retryAfterMs: 5 * 60_000, blocked: 'dns_provider_missing' }
+          return { order: touched, retryAfterMs: pollingDelay(order, 5 * 60_000), blocked: 'dns_provider_missing' }
         }
         if (order.status === 'awaiting_dns') {
-          return { order: await touchWaitingOrder(db, userId, order, at), retryAfterMs: 5 * 60_000 }
+          return { order: await touchWaitingOrder(db, userId, order, at), retryAfterMs: pollingDelay(order, 5 * 60_000) }
         }
         const changed = await updateOrder(db, userId, order.id, {
           status: 'awaiting_dns',
@@ -404,7 +417,7 @@ export async function advanceOrder(
           version: order.version + 1,
         }, order.version)
         if (!changed) throw ApiError.conflict('The order changed while it was waiting for DNS')
-        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 5 * 60_000 }
+        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: pollingDelay(order, 5 * 60_000) }
       }
       if (next === 'ready') {
         const changed = await updateOrder(db, userId, order.id, {
@@ -421,7 +434,7 @@ export async function advanceOrder(
           version: order.version + 1,
         }, order.version)
         if (!changed) throw ApiError.conflict('The order changed while its challenges were being verified')
-        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: 3 * 60_000 }
+        return { order: (await findOrder(db, userId, order.id))!, retryAfterMs: pollingDelay(order, 3 * 60_000) }
       }
     }
 
@@ -473,6 +486,7 @@ async function failOrder(env: Env, db: D1Database, userId: string, order: OrderR
     version: order.version + 1,
   }, order.version)
   const domains = await listDomains(db, userId, order.id)
+  await cleanupOrderDnsRecords(env, db, userId, order.id)
   await notifyFromOrder(
     env,
     db,
@@ -541,8 +555,8 @@ export async function renewOrder(
   if (source.status !== 'issued' && source.status !== 'expired') {
     throw new ApiError(409, 'order_state_conflict', 'Only an issued or expired certificate can be renewed')
   }
+  await cleanupOrderDnsRecords(env, db, userId, orderId)
   const domains = await listDomains(db, userId, orderId)
-  void env
   const nextId = newId()
   const nowMs = now()
   const newOrder: OrderRow = {
@@ -635,6 +649,7 @@ export async function revokeOrder(
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being revoked')
+  await cleanupOrderDnsRecords(env, db, userId, order.id)
   await record(db, userId, order.id, actor, 'cert.revoked', 'cert.revoked', 'warn', undefined, { reason })
   const domains = await listDomains(db, userId, order.id)
   await notifyFromOrder(
@@ -669,6 +684,7 @@ export async function purgeOrderKey(
 }
 
 export async function cancelOrder(
+  env: Env,
   db: D1Database,
   userId: string,
   orderId: string,
@@ -684,6 +700,7 @@ export async function cancelOrder(
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being canceled')
+  await cleanupOrderDnsRecords(env, db, userId, orderId)
   if (order.renew_from_order_id) {
     // Canceling a renewal child must not hand the source straight back to the next cron tick.
     const source = await findOrder(db, userId, order.renew_from_order_id)
@@ -739,7 +756,7 @@ export async function handleOrderAction(
     return { order, retryAfterMs: 0 }
   }
   if (action === 'cancel') {
-    const order = await cancelOrder(db, userId, orderId, actor)
+    const order = await cancelOrder(env, db, userId, orderId, actor)
     return { order, retryAfterMs: 0 }
   }
   if (action === 'delete') {
@@ -749,15 +766,8 @@ export async function handleOrderAction(
     const order = await findOrder(db, userId, orderId)
     if (!order) throw ApiError.notFound('The certificate order was not found')
     const domains = await listDomains(db, userId, orderId)
+    await cleanupOrderDnsRecords(env, db, userId, orderId)
     for (const domain of domains) {
-      if (domain.dns_record_id && domain.dns_provider_id) {
-        const provider = await findProvider(db, userId, domain.dns_provider_id)
-        if (provider?.kind === 'cloudflare') {
-          await deleteDnsRecord(await providerToken(env, provider), provider.zone_id, domain.dns_record_id)
-        } else if (provider?.kind === 'dcv-delegate') {
-          await deleteDelegatedTxt(env, domain.dns_record_id)
-        }
-      }
       await updateDomain(db, userId, orderId, domain.id, {
         status: 'pending',
         authz_url: '',

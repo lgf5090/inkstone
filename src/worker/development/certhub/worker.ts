@@ -2,6 +2,7 @@ import type { Env } from '../../env'
 import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { advanceOrder, recordRenewalFailure, renewOrder } from './state-machine'
+import { cleanupOrderDnsRecords } from './state-machine-providers'
 import {
   appendEvent,
   claimJobForOrder,
@@ -79,13 +80,14 @@ export async function kickOrder(env: Env, db: D1Database, userId: string, orderI
   await runJob(env, db, job)
 }
 
-async function expireCertificates(db: D1Database): Promise<void> {
+async function expireCertificates(env: Env, db: D1Database): Promise<void> {
   const now = Date.now()
   const { results } = await db.prepare(`SELECT user_id, id, cert_not_after FROM development_certhub_orders
     WHERE status = 'issued' AND cert_not_after IS NOT NULL AND cert_not_after <= ?1 AND deleted_at IS NULL
     LIMIT ?2`).bind(now, 100).all<{ user_id: string; id: string; cert_not_after: number }>()
   for (const row of results) {
     await updateOrder(db, row.user_id, row.id, { status: 'expired', updated_at: now })
+    await cleanupOrderDnsRecords(env, db, row.user_id, row.id)
     await appendEvent(db, {
       userId: row.user_id,
       orderId: row.id,
@@ -140,7 +142,7 @@ export async function runCerthubTick(env: Env, scheduledTime: number): Promise<v
   const owner = `cron:${newId()}`
   const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
   for (const job of jobs) await runJob(env, env.DB, job)
-  await expireCertificates(env.DB)
+  await expireCertificates(env, env.DB)
   await renewCertificates(env, env.DB)
   await cleanup(env.DB)
 }
