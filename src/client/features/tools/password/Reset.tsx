@@ -56,9 +56,12 @@ export function Reset({ open, onClose }: ResetProps) {
       setError(t('tools.password.setting.too_short', { min: String(MASTER_PASSWORD_MIN_LENGTH) }))
       return
     }
-
     if (newPassword !== confirmPassword) {
       setError(t('tools.password.setting.mismatch'))
+      return
+    }
+    if (strength.score < 2) {
+      setError(t('tools.password.setting.too_weak'))
       return
     }
 

@@ -47,9 +47,14 @@ export function Setting({ open, onClose }: SettingProps) {
       setError(t('tools.password.setting.too_short', { min: String(MASTER_PASSWORD_MIN_LENGTH) }))
       return
     }
-
     if (password !== confirmPassword) {
       setError(t('tools.password.setting.mismatch'))
+      return
+    }
+
+    // New vaults must not start with a one-word or sequential password; existing vaults still unlock.
+    if (strength.score < 2) {
+      setError(t('tools.password.setting.too_weak'))
       return
     }
 

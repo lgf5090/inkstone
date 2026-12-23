@@ -585,6 +585,15 @@ export function AccountForm({ onBack, className }: AccountFormProps) {
               {t('tools.password.account.decrypt_unreadable')}
             </p>
           )}
+          {formData.legacyFormat && (
+            <p
+              data-testid="legacy-format-warning"
+              role="status"
+              className="rounded-[var(--r-sm)] bg-[var(--warning-soft)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-primary)]"
+            >
+              {t('tools.password.account.legacy_format_warning')}
+            </p>
+          )}
           {saveStatus === 'error' && (
             <div
               data-testid="account-save-error"

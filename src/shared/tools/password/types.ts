@@ -112,6 +112,8 @@ export interface DecryptedAccount {
   totpUnreadable?: boolean
   /** Client-only: at least one sealed field could not be opened with the current key. */
   decryptUnreadable?: boolean
+  /** Client-only: at least one field uses the pre-v3 AES-CBC envelope and should be upgraded. */
+  legacyFormat?: boolean
   isFavorite: boolean
   sort: number
   createdAt: number

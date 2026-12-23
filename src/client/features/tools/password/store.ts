@@ -16,6 +16,7 @@ import {
   encryptValue,
   getKeyIv,
   hashMasterPassword,
+  SEALED_PREFIX_V3,
 } from './crypto'
 import { reencryptAccounts } from './utils/reencrypt'
 import { clearClipboardSecret } from './utils/clipboard'
@@ -260,8 +261,10 @@ function buildTree(groups: PasswordGroup[]): PasswordGroup[] {
 
 function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
   let decryptUnreadable = false
+  let legacyFormat = false
   const tryDecrypt = (field: string, val: string) => {
     if (!val) return ''
+    if (!val.startsWith(SEALED_PREFIX_V3)) legacyFormat = true
     try {
       return decryptValue(keyiv, val, sealedAad(acc.id, field))
     } catch {
@@ -277,6 +280,7 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
   const sealedTotp = acc.totpSecret ?? ''
   let totpSecret = ''
   if (sealedTotp) {
+    if (!sealedTotp.startsWith(SEALED_PREFIX_V3)) legacyFormat = true
     try {
       totpSecret = decryptValue(keyiv, sealedTotp, sealedAad(acc.id, 'totpSecret'))
     } catch {
@@ -295,6 +299,7 @@ function decryptAccount(acc: PasswordAccount, keyiv: KeyIV): DecryptedAccount {
     totpSecret,
     totpUnreadable,
     decryptUnreadable,
+    legacyFormat,
     isFavorite: acc.isFavorite,
     sort: acc.sort,
     createdAt: acc.createdAt,

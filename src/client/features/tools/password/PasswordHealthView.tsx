@@ -47,8 +47,8 @@ export function PasswordHealthView() {
   const ensureAllAccounts = usePasswordVaultStore((s) => s.ensureAllAccounts)
 
   // Health is a statement about the whole vault, so the first page is not enough. Wait until every
-// decryption chunk has been published before presenting counts, otherwise a big vault shows
-// "healthy" just because the remaining rows were not decrypted yet.
+  // decryption chunk has been published before presenting counts, otherwise a big vault shows
+  // "healthy" just because the remaining rows were not decrypted yet.
   const [loadingAll, setLoadingAll] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {

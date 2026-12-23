@@ -333,21 +333,21 @@ export function GroupTreeNode({
             <li key={child.id}>
               <GroupTreeNode
                 group={child}
-              depth={depth + 1}
-              selectedGroupId={selectedGroupId}
-              expandedIds={expandedIds}
-              accountCountMap={accountCountMap}
-              allGroups={allGroups ?? []}
-              onSelect={onSelect}
-              onToggleExpand={onToggleExpand}
-              onNewChild={onNewChild}
-              onSetIcon={onSetIcon}
-              onRename={onRename}
-              onDelete={onDelete}
-              onExport={onExport}
-              onImport={onImport}
-              onMoveGroup={onMoveGroup}
-              onMoveAccount={onMoveAccount}
+                depth={depth + 1}
+                selectedGroupId={selectedGroupId}
+                expandedIds={expandedIds}
+                accountCountMap={accountCountMap}
+                allGroups={allGroups ?? []}
+                onSelect={onSelect}
+                onToggleExpand={onToggleExpand}
+                onNewChild={onNewChild}
+                onSetIcon={onSetIcon}
+                onRename={onRename}
+                onDelete={onDelete}
+                onExport={onExport}
+                onImport={onImport}
+                onMoveGroup={onMoveGroup}
+                onMoveAccount={onMoveAccount}
               />
             </li>
           ))}

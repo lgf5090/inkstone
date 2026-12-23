@@ -3,6 +3,7 @@ import type { PasswordAccount, PasswordGroup } from '@shared/tools/password/type
 import { ApiError } from '../../lib/errors'
 import { STATEMENT_CHUNK, runBatched, assertRestorableBackup } from './password-store-support'
 import { PasswordStoreBackups } from './password-store-backups'
+
 export abstract class PasswordStoreTransfer extends PasswordStoreBackups {
 
   async getAllData(): Promise<{ groups: PasswordGroup[]; accounts: PasswordAccount[] }> {

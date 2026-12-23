@@ -28,7 +28,6 @@ function findNode(nodes: PasswordGroup[], id: string): PasswordGroup | null {
   return null
 }
 
-
 export function GroupTree() {
   const groupTree = usePasswordVaultStore((s) => s.groupTree)
   const groups = usePasswordVaultStore((s) => s.groups)
