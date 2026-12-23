@@ -10133,6 +10133,7 @@ const allowed = new Map([
     "/**\n   * Create and resume the context while the page still has the reader's gesture.\n   *\n   * A context created after the stream fetch has lost its activation, and one that stays suspended\n   * renders silence after capture. Preparing on the press keeps a later `connect` safe.\n   */",
     "/**\n   * Attach the graph to the element, once.\n   *\n   * Returns false — and keeps returning false until a later attempt — when this browser cannot build\n   * the graph, the source is not same-origin, or the context is still suspended after the stream\n   * load. Audio still plays through the element's own output in every one of those cases.\n   */",
     "/**\n * The ten-band equalizer, wired between music audio elements and the speakers.\n *\n * A `MediaElementAudioSourceNode` can only be created once per element, and a source that fails to\n * connect leaves the element silent, so every step here degrades to \"no equalizer\" instead of\n * throwing. The caller keeps playing; the settings panel can say that this source cannot be shaped.\n *\n * The graph is `source -> 10 x peaking BiquadFilter -> gain -> destination`. The gain stage stays at\n * unity: the audio element owns the volume, and keeping one place responsible for loudness means the\n * equalizer can be bypassed without a jump in level.\n */",
+    "/** Copies the current FFT magnitudes into `target`; false when no audio graph is attached. */",
   ]],
   ["src/client/features/music/player/folder-scan.ts", [
     "/**\n * Incremental local-folder scan index.\n *\n * A browser directory picker gives Files, not filesystem notifications, so the index remembers each\n * relative path's size and modified time. Only new or changed audio files enter the upload queue.\n */",
@@ -10304,6 +10305,9 @@ const allowed = new Map([
     "/**\n * The music app's own keys, registered only while the music container is mounted.\n *\n * They go through the shared hotkey registry rather than a second window listener, so the shortcut\n * reference lists them and the registry's input/IME guards apply. `allowInOverlay` is on because the\n * full-screen lyric is a dialog by design and a reader there still expects the transport keys; a text\n * field inside any overlay is still excluded by the registry's editable-target check.\n *\n * Play/pause is `k` rather than a bare space: the registry formats a chord as named key parts, and a\n * space would render as an empty key cap in the reference. A focused button already answers Space.\n */",
     "/** Register the keys and return the disposer, for a mount effect or a test. */",
     "/** Mount-time registration for the music container. */",
+  ]],
+  ["src/client/features/music/stage/SpectrumBars.tsx", [
+    "/**\n * FFT spectrum bars for the stage pane.\n *\n * The shared equalizer's Web Audio graph feeds the analyser; when a stream is cross-origin and no\n * graph exists the canvas stays empty rather than fabricating motion. Reduced-motion users get one\n * static frame.\n */",
   ]],
   ["src/client/features/music/stage/StagePane.tsx", [
     "// The lyric stage: three ways to watch one line at a time, driven by the audio element.",

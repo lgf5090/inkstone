@@ -24,6 +24,7 @@ import { QuietCommentLayer } from '../comments/QuietCommentLayer'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
 import { partitaRows } from './partita-layout'
+import { SpectrumBars } from './SpectrumBars'
 import { clearStageSparks, drawStageSparks, type SparkOrigin } from './stage-sparks'
 import {
   STAGE_OUTGOING_MS,
@@ -403,6 +404,7 @@ export function StagePane(): ReactElement {
         {nextLine && <p className="music-stage__next">{nextLine.fullText}</p>}
       </footer>
 
+      <SpectrumBars />
       <QuietCommentLayer lines={lyrics.lines} loaded={lyrics.status !== 'loading'} className="music-stage__quiet" />
     </section>
   )
