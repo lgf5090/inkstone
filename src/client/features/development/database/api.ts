@@ -12,12 +12,14 @@ import type {
   DatabaseConnectionPatch,
   DatabaseConnectionView,
   DatabaseExportFile,
+  DatabasePreferences,
   DatabaseSettings,
   ExportFormat,
   QueryHistoryEntry,
   QueryResult,
   QueryStatement,
   SavedQuery,
+  ScheduledDatabaseTask,
   TursoDatabaseCreateInput,
   TursoPlatformAccessInput,
   TursoPlatformCreateResult,
@@ -453,6 +455,57 @@ export function updateSettings(historyLimit: number): Promise<DatabaseSettings> 
     method: 'PUT',
     body: { historyLimit },
   })
+}
+
+export function getDatabasePreferences(): Promise<DatabasePreferences> {
+  return requestData<DatabasePreferences>('/preferences')
+}
+
+export function saveDatabasePreferences(preferences: Record<string, string>): Promise<DatabasePreferences> {
+  return requestData<DatabasePreferences>('/preferences', {
+    method: 'PUT',
+    body: { preferences },
+  })
+}
+
+export function listScheduledTasks(): Promise<ScheduledDatabaseTask[]> {
+  return requestData<ScheduledDatabaseTask[]>('/tasks')
+}
+
+export function createScheduledTask(input: {
+  connectionId: string
+  name: string
+  sql: string
+  schedule: string
+  enabled: boolean
+  allowWrite: boolean
+}): Promise<ScheduledDatabaseTask> {
+  return requestData<ScheduledDatabaseTask>('/tasks', { method: 'POST', body: input })
+}
+
+export function updateScheduledTask(
+  id: string,
+  patch: Partial<{
+    connectionId: string
+    name: string
+    sql: string
+    schedule: string
+    enabled: boolean
+    allowWrite: boolean
+  }>,
+): Promise<ScheduledDatabaseTask> {
+  return requestData<ScheduledDatabaseTask>(`/tasks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+  })
+}
+
+export async function deleteScheduledTask(id: string): Promise<void> {
+  await requestData<unknown>(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function runScheduledTask(id: string): Promise<ScheduledDatabaseTask> {
+  return requestData<ScheduledDatabaseTask>(`/tasks/${encodeURIComponent(id)}/run`, { method: 'POST' })
 }
 
 export function createExport(input: {

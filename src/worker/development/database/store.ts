@@ -7,6 +7,7 @@ import type { DatabaseSettings, QueryHistoryEntry, SavedQuery } from '@shared/de
 import type { SavedQueryInsert, SavedQueryPatch, HistoryInsert, ExportRecord, ExportInsert, SavedQueryRow, HistoryRow, ExportRow } from './store-connections'
 import { SAVED_QUERY_COLUMNS, HISTORY_COLUMNS, EXPORT_COLUMNS, rowToSavedQuery, rowToHistory, rowToExport } from './store-connections'
 export * from './store-connections'
+export * from './store-preferences'
 
 export async function listSavedQueries(
   db: D1Database,
@@ -137,8 +138,8 @@ export async function insertHistory(
   await db
     .prepare(
       `INSERT INTO development_database_query_history
-         (user_id, id, connection_id, query, executed_at, duration_ms, error, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+         (user_id, id, connection_id, query, executed_at, duration_ms, rows, bytes, error, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
     )
     .bind(
       userId,
@@ -147,6 +148,8 @@ export async function insertHistory(
       entry.query,
       entry.executedAt,
       entry.durationMs,
+      entry.rows ?? null,
+      entry.bytes ?? null,
       entry.error,
       createdAt,
     )

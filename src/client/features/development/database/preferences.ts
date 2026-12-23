@@ -1,5 +1,12 @@
 import { useSession } from '../../../store/session'
 
+export const PREFERENCE_CHANGE_EVENT = 'inkstone:development-database:preference-change'
+
+function notifyPreferenceChange(key: string): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent<string>(PREFERENCE_CHANGE_EVENT, { detail: key }))
+}
+
 export function preferenceStorageKey(key: string): string {
   const userId = useSession.getState().user?.id
   return userId ? `user:${userId}:${key}` : key
@@ -19,6 +26,7 @@ export function writeTextPreference(key: string, value: string): void {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(preferenceStorageKey(key), value)
+    notifyPreferenceChange(key)
   } catch (error) {
     console.warn('[inkstone] Development database preference could not be saved:', key, error)
   }
@@ -28,6 +36,7 @@ export function removePreference(key: string): void {
   if (typeof localStorage === 'undefined') return
   try {
     localStorage.removeItem(preferenceStorageKey(key))
+    notifyPreferenceChange(key)
   } catch (error) {
     console.warn('[inkstone] Development database preference could not be removed:', key, error)
   }

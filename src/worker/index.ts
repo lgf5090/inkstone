@@ -216,6 +216,12 @@ export default {
             return 0
           })
         : Promise.resolve(0)
+      const databaseTaskTick = import('./development/database/tasks')
+        .then(({ runDueDatabaseTasks }) => runDueDatabaseTasks(env, event.scheduledTime))
+        .catch((error) => {
+          console.warn('[inkstone] Scheduled database tasks failed:', (error as Error).message)
+          return { ran: 0, failed: 0 }
+        })
       // An upload the compare tool never saved into a project is an R2 object with no row pointing at
       // it. The sweep rides the top of the hour with the other bounded cleanups, not every minute.
       const compareTick = new Date(event.scheduledTime).getUTCMinutes() === 0
@@ -280,7 +286,7 @@ export default {
         return null
       })
       if (!isDrainFire(event.scheduledTime)) {
-        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, memoRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, databaseExportRetentionTick, compareTick, clouddriveTick])
+        await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, memoWebhookTick, noteWebhookTick, projectRetentionTick, memoTrashTick, memoFileGrantTick, memoImportTick, memoRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, databaseExportRetentionTick, compareTick, clouddriveTick, databaseTaskTick])
         return
       }
       const drains: Promise<unknown>[] = [
@@ -342,7 +348,7 @@ export default {
             })(),
           ]
         : []
-      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick])
+      await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, clouddriveTick, databaseTaskTick])
     })())
   },
 

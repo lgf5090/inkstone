@@ -54,6 +54,8 @@ export const DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS: readonly string[] = [
     query TEXT NOT NULL,
     executed_at INTEGER NOT NULL,
     duration_ms INTEGER NOT NULL DEFAULT 0,
+    rows INTEGER,
+    bytes INTEGER,
     error TEXT,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -81,6 +83,37 @@ export const DEVELOPMENT_DATABASE_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_development_database_exports_user_created
      ON development_database_exports(user_id, created_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS development_database_preferences (
+    user_id TEXT NOT NULL,
+    preferences_json TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id)
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS development_database_scheduled_tasks (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sql TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    allow_write INTEGER NOT NULL DEFAULT 0 CHECK (allow_write IN (0, 1)),
+    last_run_at INTEGER,
+    last_status TEXT,
+    last_error TEXT,
+    last_duration_ms INTEGER,
+    next_run_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_development_database_scheduled_tasks_due
+     ON development_database_scheduled_tasks(enabled, next_run_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_development_database_scheduled_tasks_user
+     ON development_database_scheduled_tasks(user_id, created_at DESC)`,
 ]
 
 export const DEVELOPMENT_DATABASE_REQUIRED_TABLES: readonly string[] = [
@@ -90,6 +123,8 @@ export const DEVELOPMENT_DATABASE_REQUIRED_TABLES: readonly string[] = [
   'development_database_query_history',
   'development_database_settings',
   'development_database_exports',
+  'development_database_preferences',
+  'development_database_scheduled_tasks',
 ]
 
 export const DEVELOPMENT_DATABASE_REQUIRED_INDEXES: readonly string[] = [
@@ -97,6 +132,8 @@ export const DEVELOPMENT_DATABASE_REQUIRED_INDEXES: readonly string[] = [
   'idx_development_database_saved_queries_user_connection',
   'idx_development_database_query_history_user_connection',
   'idx_development_database_exports_user_created',
+  'idx_development_database_scheduled_tasks_due',
+  'idx_development_database_scheduled_tasks_user',
 ]
 
 export const DEVELOPMENT_DATABASE_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -141,6 +178,8 @@ export const DEVELOPMENT_DATABASE_REQUIRED_COLUMNS: Readonly<Record<string, read
     'query',
     'executed_at',
     'duration_ms',
+    'rows',
+    'bytes',
     'error',
     'created_at',
   ],
@@ -153,5 +192,23 @@ export const DEVELOPMENT_DATABASE_REQUIRED_COLUMNS: Readonly<Record<string, read
     'r2_key',
     'size',
     'created_at',
+  ],
+  development_database_preferences: ['user_id', 'preferences_json', 'revision', 'updated_at'],
+  development_database_scheduled_tasks: [
+    'user_id',
+    'id',
+    'connection_id',
+    'name',
+    'sql',
+    'schedule',
+    'enabled',
+    'allow_write',
+    'last_run_at',
+    'last_status',
+    'last_error',
+    'last_duration_ms',
+    'next_run_at',
+    'created_at',
+    'updated_at',
   ],
 }

@@ -1,7 +1,8 @@
 import { type Context } from 'hono'
 
-import { AgentChatSchema, AiChatSchema, DatabaseIdSchema, DatabaseSettingsSchema, ExportCreateSchema, HistoryQuerySchema, QueryBatchSchema, QuerySchema, SavedQueryCreateSchema, SavedQueryUpdateSchema, TransactionSchema } from '@shared/development/database/schemas'
-import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_SAVED_QUERIES } from '@shared/development/database/types'
+import { AgentChatSchema, AiChatSchema, DatabaseIdSchema, DatabasePreferencesSchema, DatabaseSettingsSchema, ExportCreateSchema, HistoryQuerySchema, QueryBatchSchema, QuerySchema, SavedQueryCreateSchema, SavedQueryUpdateSchema, ScheduledTaskCreateSchema, ScheduledTaskUpdateSchema, TransactionSchema } from '@shared/development/database/schemas'
+import { D1_NATIVE_IMPORT_MAX_BYTES, MAX_SAVED_QUERIES, MAX_SCHEDULED_TASKS } from '@shared/development/database/types'
+import { nextCronTime } from '@shared/development/database/cron'
 import { splitSqlStatements } from '@shared/development/database/sql-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { AppBindings } from '../env'
@@ -16,10 +17,13 @@ import { createTursoDatabase, createTursoDatabaseToken, createTursoPlatformToken
 import { executeBatch, executeQuery, executeTransaction, failureFromError, failureToApiError, QueryFailure } from '../development/database/query'
 
 import { clearHistory, countSavedQueries, deleteExport, deleteSavedQuery, findExport, findSavedQuery, getSettings, insertExport, insertSavedQuery, listHistory, listSavedQueries, listExports, saveSettings, toConnectionView, updateConnection, updateSavedQuery } from '../development/database/store'
+import { getDatabasePreferences, saveDatabasePreferences } from '../development/database/store-preferences'
+import { countScheduledTasks, deleteScheduledTask, findScheduledTask, insertScheduledTask, listScheduledTasks, updateScheduledTask } from '../development/database/store-tasks'
+import { runScheduledDatabaseTask, validateScheduledTaskSql } from '../development/database/tasks'
 
 import { sealConnectionSecret } from '../development/database/credentials'
 import { assertExportSize, cleanupExpiredExports, clearExports, deleteExportObject, deleteExportObjectBestEffort, EXPORT_CONTENT_TYPES, exportContentDisposition, exportFileView, putExport, readExportObject } from '../development/database/r2'
-import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
+import { AGENT_BODY_LIMIT, AI_BODY_LIMIT, BATCH_BODY_LIMIT, CONNECTION_BODY_LIMIT, D1_IMPORT_BODY_LIMIT, EXPORT_BODY_LIMIT, MAX_EXPORT_FILES, PREFERENCES_BODY_LIMIT, QUERY_BODY_LIMIT, SAVED_QUERY_BODY_LIMIT, SETTINGS_BODY_LIMIT, TURSO_PLATFORM_BODY_LIMIT, acquireAccountLock, assertExportStorageQuota, enforceDailyExportBudget, enforceWorkBudget, parseBody, pathId, queryFailure, queueQueryHistory, recordQueryRun, requireConnection, userIdOf, withQuerySlot } from './development-database-support'
 import { developmentDatabaseRoutes } from './development-database-router'
 import { McpRequestSchema, handleDatabaseMcp } from '../development/database/mcp'
 import { registerDevelopmentDatabaseConnectionRoutes } from './development-database-connection-routes'
@@ -291,6 +295,97 @@ developmentDatabaseRoutes.post('/mcp', async (c) => {
   return c.json(response)
 })
 
+developmentDatabaseRoutes.get('/preferences', async (c) => {
+  const preferences = await getDatabasePreferences(c.env.DB, userIdOf(c))
+  return c.json({ ok: true, data: preferences })
+})
+
+developmentDatabaseRoutes.put('/preferences', async (c) => {
+  await enforceWorkBudget(c, 'preferences')
+  const body = await parseBody(c, DatabasePreferencesSchema, PREFERENCES_BODY_LIMIT)
+  const preferences = await saveDatabasePreferences(c.env.DB, userIdOf(c), body.preferences, Date.now())
+  return c.json({ ok: true, data: preferences })
+})
+
+developmentDatabaseRoutes.get('/tasks', async (c) => {
+  const tasks = await listScheduledTasks(c.env.DB, userIdOf(c))
+  return c.json({ ok: true, data: tasks })
+})
+
+developmentDatabaseRoutes.post('/tasks', async (c) => {
+  await enforceWorkBudget(c, 'tasks')
+  const body = await parseBody(c, ScheduledTaskCreateSchema, SAVED_QUERY_BODY_LIMIT)
+  await requireConnection(c, body.connectionId)
+  const userId = userIdOf(c)
+  if ((await countScheduledTasks(c.env.DB, userId)) >= MAX_SCHEDULED_TASKS) {
+    throw ApiError.badRequest(`Scheduled tasks are limited to ${MAX_SCHEDULED_TASKS} per account`)
+  }
+  const sql = validateScheduledTaskSql(body.sql, body.allowWrite === true)
+  const now = Date.now()
+  const enabled = body.enabled !== false
+  const id = newId()
+  await insertScheduledTask(c.env.DB, userId, {
+    id,
+    connectionId: body.connectionId,
+    name: body.name,
+    sql,
+    schedule: body.schedule,
+    enabled,
+    allowWrite: body.allowWrite === true,
+    nextRunAt: enabled ? nextCronTime(body.schedule, now) : null,
+    createdAt: now,
+    updatedAt: now,
+  })
+  return c.json({ ok: true, data: await findScheduledTask(c.env.DB, userId, id) })
+})
+
+developmentDatabaseRoutes.patch('/tasks/:id', async (c) => {
+  await enforceWorkBudget(c, 'tasks')
+  const id = pathId(c)
+  const body = await parseBody(c, ScheduledTaskUpdateSchema, SAVED_QUERY_BODY_LIMIT)
+  const userId = userIdOf(c)
+  const existing = await findScheduledTask(c.env.DB, userId, id)
+  if (!existing) throw ApiError.notFound('Scheduled task not found')
+  if (body.connectionId !== undefined) await requireConnection(c, body.connectionId)
+  const allowWrite = body.allowWrite ?? existing.allowWrite
+  const sql = body.sql === undefined ? existing.sql : body.sql
+  validateScheduledTaskSql(sql, allowWrite)
+  const enabled = body.enabled ?? existing.enabled
+  const schedule = body.schedule ?? existing.schedule
+  const scheduleChanged = schedule !== existing.schedule || enabled !== existing.enabled
+  const nextRunAt = enabled
+    ? scheduleChanged ? nextCronTime(schedule, Date.now()) : existing.nextRunAt
+    : null
+  const updated = await updateScheduledTask(c.env.DB, userId, id, {
+    ...(body.connectionId !== undefined ? { connectionId: body.connectionId } : {}),
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(body.sql !== undefined ? { sql } : {}),
+    ...(body.schedule !== undefined ? { schedule } : {}),
+    ...(body.enabled !== undefined ? { enabled } : {}),
+    ...(body.allowWrite !== undefined ? { allowWrite } : {}),
+    ...(scheduleChanged ? { nextRunAt } : {}),
+  }, Date.now())
+  return c.json({ ok: true, data: updated })
+})
+
+developmentDatabaseRoutes.delete('/tasks/:id', async (c) => {
+  await enforceWorkBudget(c, 'tasks')
+  const id = pathId(c)
+  const deleted = await deleteScheduledTask(c.env.DB, userIdOf(c), id)
+  if (!deleted) throw ApiError.notFound('Scheduled task not found')
+  return c.json({ ok: true, data: { deleted: true } })
+})
+
+developmentDatabaseRoutes.post('/tasks/:id/run', async (c) => {
+  await enforceWorkBudget(c, 'tasks')
+  const id = pathId(c)
+  const userId = userIdOf(c)
+  const task = await findScheduledTask(c.env.DB, userId, id)
+  if (!task) throw ApiError.notFound('Scheduled task not found')
+  const result = await runScheduledDatabaseTask(c.env, userId, task, Date.now())
+  return c.json({ ok: true, data: result })
+})
+
 developmentDatabaseRoutes.post('/query', async (c) => {
   await enforceWorkBudget(c, 'query')
   const body = await parseBody(c, QuerySchema, QUERY_BODY_LIMIT)
@@ -311,7 +406,7 @@ developmentDatabaseRoutes.post('/query', async (c) => {
         body.params ?? [],
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, body.sql, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, body.sql, Date.now() - startedAt, null, { rows: result.rows.length, bytes: utf8ByteLength(JSON.stringify(result.rows)) })
       return c.json({ ok: true, data: result })
     } catch (error) {
       if (error instanceof QueryFailure) {
@@ -346,7 +441,10 @@ developmentDatabaseRoutes.post('/query/batch', async (c) => {
         body.statements,
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null, {
+        rows: results.reduce((sum, result) => sum + result.rows.length, 0),
+        bytes: results.reduce((sum, result) => sum + utf8ByteLength(JSON.stringify(result.rows)), 0),
+      })
       return c.json({ ok: true, data: { results } })
     } catch (error) {
       if (body.recordHistory) {
@@ -380,7 +478,7 @@ developmentDatabaseRoutes.post('/query/transaction', async (c) => {
         body.statements,
         { confirmProduction: body.confirmProduction === true },
       )
-      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null)
+      if (body.recordHistory) await queueQueryHistory(c, body.connectionId, joined, Date.now() - startedAt, null, { rows: 0, bytes: 0 })
       return c.json({ ok: true, data: { statements: count } })
     } catch (error) {
       if (body.recordHistory) {
