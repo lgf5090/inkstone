@@ -40,6 +40,8 @@ export interface ScannabilityReport {
   inverted: boolean
   /** True when a decorative effect rewrites module geometry and needs a real-device scan. */
   decorativeTransform: boolean
+  /** True when a bitmap background sits behind the modules and color contrast is unknown. */
+  backgroundImage: boolean
   issues: MessageKey[]
 }
 
@@ -122,10 +124,12 @@ function computeScannability(
   const bgLum = relativeLuminance(background)
   const inverted = dotLum !== null && bgLum !== null && bgLum < dotLum
   const decorativeTransform = hasDecorativeTransform(options)
+  const backgroundImage = Boolean(options.backgroundOptions?.image)
 
   const issues: MessageKey[] = []
   if (contrastRatio !== null && contrastRatio < MIN_CONTRAST_RATIO) issues.push('tools.qrcode.check.low_contrast')
   if (inverted) issues.push('tools.qrcode.check.inverted_colors')
+  if (backgroundImage) issues.push('tools.qrcode.check.background_image')
   if (quietCells < RECOMMENDED_QUIET_CELLS) issues.push('tools.qrcode.check.small_quiet_zone')
   if (logoAreaRatio > eccTolerance) issues.push('tools.qrcode.check.logo_too_large')
   if (moduleMm < MIN_MODULE_MM) issues.push('tools.qrcode.check.small_module')
@@ -143,6 +147,7 @@ function computeScannability(
     moduleMm,
     inverted,
     decorativeTransform,
+    backgroundImage,
     issues,
   }
 }

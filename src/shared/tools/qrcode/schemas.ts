@@ -122,6 +122,9 @@ const BACKGROUND = z
   .object({
     color: COLOR.optional(),
     gradient: GRADIENT.optional(),
+    image: LOGO_SRC.optional(),
+    imageOpacity: z.number().min(0).max(1).optional(),
+    imageFit: z.enum(['cover', 'contain']).optional(),
   })
   .strict()
 

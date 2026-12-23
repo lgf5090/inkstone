@@ -356,6 +356,51 @@ function padCanvasQuietZone(
   return canvas
 }
 
+function loadBackgroundImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('background image failed to load'))
+    image.src = src
+  })
+}
+
+async function composeBackgroundImage(
+  foreground: HTMLCanvasElement,
+  src: string,
+  backgroundColor: string,
+  opacity: number,
+  fit: 'cover' | 'contain'
+): Promise<HTMLCanvasElement> {
+  const image = await loadBackgroundImage(src)
+  const canvas = document.createElement('canvas')
+  canvas.width = foreground.width
+  canvas.height = foreground.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return foreground
+  if (backgroundColor && backgroundColor !== 'transparent') {
+    ctx.fillStyle = backgroundColor
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  const scale =
+    fit === 'contain'
+      ? Math.min(canvas.width / image.width, canvas.height / image.height)
+      : Math.max(canvas.width / image.width, canvas.height / image.height)
+  const drawW = image.width * scale
+  const drawH = image.height * scale
+  ctx.globalAlpha = Math.max(0, Math.min(1, opacity))
+  ctx.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
+  ctx.globalAlpha = 1
+  ctx.drawImage(foreground, 0, 0)
+  return canvas
+}
+
+function rasterSvgFromCanvas(canvas: HTMLCanvasElement): string {
+  const dataUrl = canvas.toDataURL('image/png')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${dataUrl}" width="${canvas.width}" height="${canvas.height}"/></svg>`
+}
+
 /** Wraps a library-produced SVG in the same module-quiet zone the canvas path gets. */
 export function wrapSvgQuietZone(svg: string, cells: number, modulePx: number, backgroundColor: string): string {
   if (cells <= 0) return svg
@@ -488,24 +533,31 @@ export class QrEngine {
       logoOpts?.dataUrl ||
       (logoOpts?.logoId ? getOnlineLogoDataUrl(logoOpts.logoId) : undefined)
     const processedLogo = await prepareStyledLogo(rawLogoSrc, logoOpts)
+    const bgImage = this._options.backgroundOptions?.image
+    const renderOptions: QrStylingOptions = bgImage
+      ? {
+          ...this._options,
+          backgroundOptions: { ...this._options.backgroundOptions, color: 'transparent' },
+        }
+      : this._options
 
     let baseCanvas: HTMLCanvasElement | null = null
 
-    if (isToolkitRenderingNeeded(this._options)) {
+    if (isToolkitRenderingNeeded(renderOptions)) {
       const tkCanvas = document.createElement('canvas')
       await renderToolkitQRCode(tkCanvas, this._data, {
-        ...this._options,
+        ...renderOptions,
         width,
         height,
       })
       baseCanvas = tkCanvas
     } else {
-      const cells = resolveQuietZoneCells(this._options.margin)
-      const modules = getQrModuleCount(this._data, this._options.errorCorrectionLevel || 'Q')
+      const cells = resolveQuietZoneCells(renderOptions.margin)
+      const modules = getQrModuleCount(this._data, renderOptions.errorCorrectionLevel || 'Q')
       // Pick the module size first so the padded result is still the requested output size.
       const modulePx = Math.max(1, Math.floor(Math.min(width, height) / (modules + cells * 2)))
       const stylingOpts = buildQrCodeStylingOptions(
-        this._options,
+        renderOptions,
         this._data,
         modulePx * modules,
         modulePx * modules,
@@ -517,9 +569,9 @@ export class QrEngine {
 
       try {
         if (typeof qrInternals(qr)._getElement === 'function') {
-          const elem = await qrInternals(qr)._getElement?.('canvas')
-          if (elem && elem.getContext) {
-            baseCanvas = elem as HTMLCanvasElement
+          const elem = (await qrInternals(qr)._getElement?.('canvas')) as HTMLCanvasElement | null
+          if (elem) {
+            baseCanvas = elem
           }
         }
       } catch (error) {
@@ -548,14 +600,14 @@ export class QrEngine {
 
     const bgColor = this._options.backgroundOptions?.color || '#ffffff'
 
-    const quietCells = resolveQuietZoneCells(this._options.margin)
+    const quietCells = resolveQuietZoneCells(renderOptions.margin)
     const padded =
-      !isToolkitRenderingNeeded(this._options) && baseCanvas
+      !isToolkitRenderingNeeded(renderOptions) && baseCanvas
         ? padCanvasQuietZone(
             baseCanvas,
             quietCells,
-            Math.max(1, Math.round(baseCanvas.width / getQrModuleCount(this._data, this._options.errorCorrectionLevel || 'Q'))),
-            bgColor
+            Math.max(1, Math.round(baseCanvas.width / getQrModuleCount(this._data, renderOptions.errorCorrectionLevel || 'Q'))),
+            bgImage ? 'transparent' : bgColor
           )
         : baseCanvas
 
@@ -567,6 +619,21 @@ export class QrEngine {
     const textOpts = this._options.textOptions || this._options.caption
     if (textOpts?.enabled && textOpts.content?.trim()) {
       composited = applyTextCaption(composited, textOpts, bgColor)
+    }
+
+    if (bgImage) {
+      try {
+        composited = await composeBackgroundImage(
+          composited,
+          bgImage,
+          bgColor,
+          this._options.backgroundOptions?.imageOpacity ?? 0.35,
+          this._options.backgroundOptions?.imageFit ?? 'cover'
+        )
+      } catch (error) {
+        // A broken embedded background should not prevent exporting a scannable code.
+        console.warn('[qrcode/engine] failed to compose background image', error)
+      }
     }
 
     return composited
@@ -630,12 +697,15 @@ export class QrEngine {
     const bgColor = this._options.backgroundOptions?.color || '#ffffff'
     svgString = wrapSvgQuietZone(svgString, svgCells, svgModulePx, bgColor)
 
-    // Frames are painted on canvas (they include raster decorations), so a framed SVG has to embed
-    // that bitmap rather than being vector paths. The UI warns readers that framed exports are raster.
-    if (this._options.frameOptions && this._options.frameOptions.type !== 'none') {
+    // Frames and bitmap backgrounds are painted on canvas (they include raster decorations), so the
+    // SVG has to embed that bitmap rather than only vector paths.
+    const bgImage = this._options.backgroundOptions?.image
+    if (
+      bgImage ||
+      (this._options.frameOptions && this._options.frameOptions.type !== 'none')
+    ) {
       const canvas = await this.renderCanvas(width, height)
-      const dataUrl = canvas.toDataURL('image/png')
-      return `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${dataUrl}" width="${canvas.width}" height="${canvas.height}"/></svg>`
+      return rasterSvgFromCanvas(canvas)
     }
 
     const textOpts = this._options.textOptions || this._options.caption

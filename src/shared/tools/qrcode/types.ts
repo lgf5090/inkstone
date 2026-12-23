@@ -185,6 +185,10 @@ export interface QrCornersDotOptions {
 export interface QrBackgroundOptions {
   color?: string
   gradient?: QrGradient
+  /** Embedded or same-origin background image drawn behind the QR modules. */
+  image?: string
+  imageOpacity?: number
+  imageFit?: 'cover' | 'contain'
 }
 
 export type QrToolkitPixelStyle =
