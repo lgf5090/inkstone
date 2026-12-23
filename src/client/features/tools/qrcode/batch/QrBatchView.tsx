@@ -25,6 +25,7 @@ import {
   type BatchItemConfig,
   type ParsedCsv,
 } from './batch-engine'
+import { runLabelSheetPdf } from './label-sheet'
 
 export const QrBatchView: React.FC = () => {
   const [inputMode, setInputMode] = useState<'text' | 'random' | 'csv'>('text')
@@ -45,6 +46,9 @@ export const QrBatchView: React.FC = () => {
   const [randomizeStyle, setRandomizeStyle] = useState<boolean>(false)
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false)
+  const [exportingLabels, setExportingLabels] = useState<boolean>(false)
+  const [labelColumns, setLabelColumns] = useState<number>(3)
+  const [labelRows, setLabelRows] = useState<number>(8)
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null)
   const [downloadReady, setDownloadReady] = useState<boolean>(false)
   const cancelRef = useRef<boolean>(false)
@@ -87,38 +91,68 @@ export const QrBatchView: React.FC = () => {
     }
   }
 
-  const handleStartBatch = async () => {
-    let items: BatchItemConfig[] = []
-
+  const collectItems = (): BatchItemConfig[] | null => {
     if (inputMode === 'text') {
       const lines = linesText
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean)
-      if (lines.length === 0) return
-
-      items = lines.map((text, idx) => ({
+      if (lines.length === 0) return null
+      return lines.map((text, idx) => ({
         text,
         filename: `${filenamePrefix}${idx + 1}-${text.slice(0, 16).replace(/[^\w-]/g, '_')}`,
       }))
-    } else if (inputMode === 'csv') {
-      if (csvData.headers.length === 0 || csvData.rows.length === 0) return
-      items = csvData.rows
+    }
+    if (inputMode === 'csv') {
+      if (csvData.headers.length === 0 || csvData.rows.length === 0) return null
+      const items = csvData.rows
         .map((row) => ({
           text: resolveCsvTemplate(csvContentTemplate, csvData.headers, row).trim(),
           filename: `${filenamePrefix}${resolveCsvTemplate(csvFilenameTemplate, csvData.headers, row).trim() || 'qr'}`,
         }))
         .filter((item) => item.text.length > 0)
-      if (items.length === 0) return
-    } else {
-      for (let i = 0; i < randomCount; i++) {
-        const text = generateRandomString(randomLength)
-        items.push({
-          text,
-          filename: `${filenamePrefix}${i + 1}-${text}`,
-        })
-      }
+      return items.length > 0 ? items : null
     }
+    const items: BatchItemConfig[] = []
+    for (let i = 0; i < randomCount; i++) {
+      const text = generateRandomString(randomLength)
+      items.push({ text, filename: `${filenamePrefix}${i + 1}-${text}` })
+    }
+    return items
+  }
+
+  const handleExportLabels = async () => {
+    const items = collectItems()
+    if (!items) return
+    if (items.length > MAX_BATCH_ITEMS) {
+      useUi.getState().toast({ title: t('tools.qrcode.batch.limit', { max: MAX_BATCH_ITEMS }), tone: 'danger' })
+      return
+    }
+    cancelRef.current = false
+    setExportingLabels(true)
+    setProgress({ current: 0, total: items.length })
+    try {
+      const pdf = await runLabelSheetPdf({
+        items,
+        baseOptions: options,
+        columns: labelColumns,
+        rows: labelRows,
+        onProgress: (current, total) => setProgress({ current, total }),
+        isCancelled: () => cancelRef.current,
+      })
+      saveBlobAsFile(pdf, `qr-labels-${Date.now()}.pdf`)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.label_success'), tone: 'success' })
+    } catch (error) {
+      console.warn('[qrcode/batch] label sheet export failed', error)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.error'), tone: 'danger' })
+    } finally {
+      setExportingLabels(false)
+    }
+  }
+
+  const handleStartBatch = async () => {
+    const items = collectItems()
+    if (!items) return
 
     if (items.length > MAX_BATCH_ITEMS) {
       useUi.getState().toast({ title: t('tools.qrcode.batch.limit', { max: MAX_BATCH_ITEMS }), tone: 'danger' })
@@ -388,6 +422,40 @@ export const QrBatchView: React.FC = () => {
                     })
                   : t('tools.qrcode.batch.generate_zip')}
               </Button>
+
+              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-3">
+                <Slider
+                  label={t('tools.qrcode.batch.label_columns')}
+                  min={1}
+                  max={6}
+                  step={1}
+                  value={labelColumns}
+                  onChange={setLabelColumns}
+                />
+                <Slider
+                  label={t('tools.qrcode.batch.label_rows')}
+                  min={1}
+                  max={12}
+                  step={1}
+                  value={labelRows}
+                  onChange={setLabelRows}
+                />
+                <Button
+                  variant="secondary"
+                  block
+                  disabled={isGenerating || exportingLabels}
+                  loading={exportingLabels}
+                  onClick={handleExportLabels}
+                  icon={<Archive size={15} />}
+                >
+                  {exportingLabels
+                    ? t('tools.qrcode.batch.label_progress', {
+                        current: progress?.current ?? 0,
+                        total: progress?.total ?? 0,
+                      })
+                    : t('tools.qrcode.batch.label_export')}
+                </Button>
+              </div>
 
               {downloadReady && (
                 <div className="flex items-center gap-1.5 text-[length:var(--text-12)] text-success">

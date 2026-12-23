@@ -1,5 +1,8 @@
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import type { QrEngine } from './qr-engine'
+import { buildPdfFromJpeg } from './pdf-builder'
+
+export { buildPdfFromJpeg, buildPdfFromJpegPages, type PdfJpegPage } from './pdf-builder'
 
 export interface ExportOptions {
   width?: number
@@ -262,66 +265,6 @@ export function saveBlobAsFile(blob: Blob, filename: string): void {
   anchor.click()
   document.body.removeChild(anchor)
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
-}
-
-function asciiBytes(text: string): Uint8Array {
-  const bytes = new Uint8Array(text.length)
-  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff
-  return bytes
-}
-
-function concatBytes(parts: Uint8Array[]): Uint8Array {
-  const total = parts.reduce((sum, part) => sum + part.length, 0)
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const part of parts) {
-    out.set(part, offset)
-    offset += part.length
-  }
-  return out
-}
-
-/** Builds a single-page PDF embedding the rendered JPEG through DCTDecode. */
-export function buildPdfFromJpeg(jpeg: Uint8Array, width: number, height: number): Uint8Array {
-  const pageW = Math.max(1, Math.round(width))
-  const pageH = Math.max(1, Math.round(height))
-  const header = asciiBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n')
-  const objects: Uint8Array[] = []
-  const addObject = (body: string, binary?: Uint8Array): number => {
-    const id = objects.length + 1
-    const prefix = asciiBytes(`${id} 0 obj\n`)
-    const suffix = asciiBytes('\nendobj\n')
-    objects.push(binary ? concatBytes([prefix, asciiBytes(body), binary, suffix]) : concatBytes([prefix, asciiBytes(body), suffix]))
-    return id
-  }
-  addObject('<< /Type /Catalog /Pages 2 0 R >>')
-  addObject('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')
-  addObject(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`,
-  )
-  const imageHeader = `<< /Type /XObject /Subtype /Image /Width ${pageW} /Height ${pageH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`
-  const imageTrailer = `\nendstream`
-  const imagePrefix = asciiBytes(imageHeader)
-  const imageSuffix = asciiBytes(imageTrailer)
-  objects.push(
-    concatBytes([asciiBytes(`4 0 obj\n`), imagePrefix, jpeg, imageSuffix, asciiBytes('\nendobj\n')]),
-  )
-  const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`
-  addObject(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)
-
-  const offsets: number[] = []
-  let cursor = header.length
-  for (const obj of objects) {
-    offsets.push(cursor)
-    cursor += obj.length
-  }
-  const xrefOffset = cursor
-  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
-  for (const offset of offsets) {
-    xref += `${String(offset).padStart(10, '0')} 00000 n \n`
-  }
-  xref += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
-  return concatBytes([header, ...objects, asciiBytes(xref)])
 }
 
 /** Converts RGBA pixels into a Level 2 EPS colorimage document. */
