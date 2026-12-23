@@ -24,6 +24,7 @@ import type { MusicUploadPartResult, MusicUploadInit } from '@shared/music/api'
 import type { MusicTrack, MusicUpload, MusicUploadStatus } from '@shared/music/model'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
+import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
 import { truncateText } from '@shared/text-utils'
 import {
@@ -43,7 +44,7 @@ import {
   MUSIC_COVER_CACHE_CONTROL,
   discardMusicObjects,
   headMusicObject,
-  musicCoverKeyFor,
+  musicCoverContentKeyFor,
   musicObjectKeyFor,
   putMusicObject,
   readMusicObjectRange,
@@ -453,6 +454,13 @@ export async function uploadMusicPart(
   return { partNumber: uploaded.partNumber, etag: uploaded.etag }
 }
 
+async function releaseUnreferencedCover(env: Env, musicStore: MusicStore, key: string): Promise<void> {
+  if (await musicStore.objectReferenceCount(key) > 0) return
+  if (await discardMusicObjects(env, musicStore, [key])) {
+    await musicStore.unregisterObject(key)
+  }
+}
+
 /** Store the extracted cover under its own immutable key and remember it on the task row. */
 export async function storeMusicCover(
   env: Env,
@@ -472,32 +480,34 @@ export async function storeMusicCover(
   }
 
   const cover = inspectMusicCover(bytes, reportedMime)
-  const key = musicCoverKeyFor({ userId, trackId: id, extension: cover.extension })
-  await putMusicObject(env, key, bytes, {
-    contentType: cover.mime,
-    cacheControl: MUSIC_COVER_CACHE_CONTROL,
-    userId,
-    trackId: id,
-    kind: 'cover',
-  })
-  // Covers occupy R2 bytes like audio; without a ledger row the quota would silently exclude them.
-  await musicStore.registerObject({
-    r2Key: key,
-    trackId: id,
-    format: 'cover',
-    quality: 'original',
-    size: bytes.byteLength,
-  })
+  const sha256 = await sha256Hex(bytes)
+  const key = musicCoverContentKeyFor({ userId, sha256, extension: cover.extension })
+  const existing = await musicStore.getObject(key)
+  if (!existing) {
+    await putMusicObject(env, key, bytes, {
+      contentType: cover.mime,
+      cacheControl: MUSIC_COVER_CACHE_CONTROL,
+      userId,
+      trackId: id,
+      kind: 'cover',
+    })
+    // Covers occupy R2 bytes like audio; without a ledger row the quota would silently exclude them.
+    await musicStore.registerObject({
+      r2Key: key,
+      trackId: id,
+      format: 'cover',
+      quality: 'original',
+      size: bytes.byteLength,
+    })
+  }
 
   if (!(await uploads.setCoverKey(id, key))) {
-    if (await discardMusicObjects(env, musicStore, [key])) await musicStore.unregisterObject(key)
+    await releaseUnreferencedCover(env, musicStore, key)
     throw uploadClosed()
   }
   const previous = snapshot.upload.coverKey
   if (previous && previous !== key) {
-    if (await discardMusicObjects(env, musicStore, [previous])) {
-      await musicStore.unregisterObject(previous)
-    }
+    await releaseUnreferencedCover(env, musicStore, previous)
   }
   return { key }
 }
@@ -632,9 +642,7 @@ export async function completeMusicUpload(
       }
       if (snapshot.upload.coverKey) {
         await uploads.clearCover(id)
-        if (await discardMusicObjects(env, musicStore, [snapshot.upload.coverKey])) {
-          await musicStore.unregisterObject(snapshot.upload.coverKey)
-        }
+        await releaseUnreferencedCover(env, musicStore, snapshot.upload.coverKey)
       }
       await uploads.markFailed(id, failureMessage(error))
       if (error instanceof ApiError) throw error
@@ -657,9 +665,7 @@ export async function abortMusicUpload(env: Env, userId: string, id: string): Pr
     await abortMultipart(env, snapshot.upload.r2Key, snapshot.r2UploadId)
   }
   if (snapshot.upload.coverKey) {
-    if (await discardMusicObjects(env, musicStore, [snapshot.upload.coverKey])) {
-      await musicStore.unregisterObject(snapshot.upload.coverKey)
-    }
+    await releaseUnreferencedCover(env, musicStore, snapshot.upload.coverKey)
   }
   await uploads.markAborted(id)
 }

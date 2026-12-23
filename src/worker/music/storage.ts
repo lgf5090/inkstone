@@ -12,6 +12,7 @@
  */
 import {
   MUSIC_LIMITS,
+  musicCoverContentKey,
   musicCoverKey,
   musicObjectKey,
   type MusicFormat,
@@ -116,6 +117,13 @@ export function musicCoverKeyFor(input: { userId: string; trackId: string; exten
     throw new Error('invalid music cover identity')
   }
   return musicCoverKey(input)
+}
+
+export function musicCoverContentKeyFor(input: { userId: string; sha256: string; extension: string }): string {
+  if (!isValidId(input.userId) || !/^[0-9a-f]{64}$/.test(input.sha256)) {
+    throw new Error('invalid music cover identity')
+  }
+  return musicCoverContentKey(input)
 }
 
 /** Write one small object (a cover, or a test fixture) with the metadata the stream route reads back. */
