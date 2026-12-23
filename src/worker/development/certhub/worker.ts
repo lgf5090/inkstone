@@ -24,6 +24,7 @@ import {
   type OrderRow,
 } from './store'
 import { notifyCerthub, retryPendingNotifications } from './notify'
+import { certhubMetric } from './metrics'
 import { assertCerthubTestOverridesAllowed } from './environment-guard'
 
 async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
@@ -186,16 +187,30 @@ async function cleanup(db: D1Database): Promise<void> {
 
 export async function runCerthubTick(env: Env, scheduledTime: number): Promise<void> {
   void scheduledTime
-  assertCerthubTestOverridesAllowed(env)
-  const config = await readConfig(env.DB)
-  await reapExpiredJobs(env.DB)
-  const owner = `cron:${newId()}`
-  const startedAt = Date.now()
-  const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
-  await runClaimedJobs(env, env.DB, jobs, startedAt)
-  await expireCertificates(env, env.DB)
-  await recoverRevokingOrders(env, env.DB)
-  await renewCertificates(env, env.DB)
-  await retryPendingNotifications(env, env.DB)
-  await cleanup(env.DB)
+  const tickStartedAt = Date.now()
+  let claimedCount = 0
+  try {
+    assertCerthubTestOverridesAllowed(env)
+    const config = await readConfig(env.DB)
+    await reapExpiredJobs(env.DB)
+    const owner = `cron:${newId()}`
+    const startedAt = Date.now()
+    const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
+    claimedCount = jobs.length
+    await runClaimedJobs(env, env.DB, jobs, startedAt)
+    await expireCertificates(env, env.DB)
+    await recoverRevokingOrders(env, env.DB)
+    await renewCertificates(env, env.DB)
+    await retryPendingNotifications(env, env.DB)
+    await cleanup(env.DB)
+    certhubMetric('info', 'tick', { ok: true, jobs: claimedCount, durationMs: Date.now() - tickStartedAt })
+  } catch (reason) {
+    certhubMetric('error', 'tick', {
+      ok: false,
+      jobs: claimedCount,
+      durationMs: Date.now() - tickStartedAt,
+      errorName: reason instanceof Error ? reason.name : 'unknown',
+    })
+    throw reason
+  }
 }

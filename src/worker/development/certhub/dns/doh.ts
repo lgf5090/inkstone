@@ -1,4 +1,5 @@
 import { ApiError } from '../../../lib/errors'
+import { certhubMetric } from '../metrics'
 
 const DOH_ENDPOINTS = [
   'https://dns.google/resolve',
@@ -27,18 +28,32 @@ function parseAnswers(text: string, type: 'TXT' | 'CNAME'): string[] | null {
 }
 
 async function queryEndpoint(endpoint: string, name: string, type: 'TXT' | 'CNAME'): Promise<string[]> {
+  const startedAt = Date.now()
   const url = new URL(endpoint)
   url.searchParams.set('name', name)
   url.searchParams.set('type', type)
-  const response = await fetch(url, {
-    headers: { Accept: 'application/dns-json' },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`DoH HTTP ${response.status}`)
-  const text = await response.text()
-  if (text.length > DOH_MAX_BYTES) throw new Error('DoH response too large')
-  return parseAnswers(text, type) ?? []
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/dns-json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+    })
+    if (!response.ok) throw new Error(`DoH HTTP ${response.status}`)
+    const text = await response.text()
+    if (text.length > DOH_MAX_BYTES) throw new Error('DoH response too large')
+    const answers = parseAnswers(text, type) ?? []
+    certhubMetric('info', 'doh_call', { host: url.host, type, ok: true, status: response.status, durationMs: Date.now() - startedAt })
+    return answers
+  } catch (reason) {
+    certhubMetric('warn', 'doh_call', {
+      host: url.host,
+      type,
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      errorName: reason instanceof Error ? reason.name : 'unknown',
+    })
+    throw reason
+  }
 }
 
 export async function queryDns(name: string, type: 'TXT' | 'CNAME', override?: string): Promise<string[]> {
