@@ -44769,11 +44769,7 @@ const allowed = new Map([
   ["src/worker/imgbed/imgbed-store-support.ts", [
     "/** Shared image bed rows, settings and lookup helpers. */",
   ]],
-  ["src/worker/imgbed/serve.ts", [
-    "// Standalone Hono requests have no Worker lifecycle context. The write is already observed by",
-    "// the catch above; production always registers it with waitUntil.",
-  ]],
-  ["src/worker/imgbed/store.ts", [
+    ["src/worker/imgbed/store.ts", [
     "/**\n * Public D1 entry for the image bed.\n *\n * The store is split by domain into support, file mutations, listing queries, statistics and admin\n * summaries; routes and assistant tools keep importing from this single stable module boundary.\n */",
   ]],
   ["src/worker/imgbed/trash.ts", [

@@ -63,7 +63,7 @@ describe('imgbed album add files UI', () => {
     await settle(() => document.body.textContent?.includes('f49.png') ?? false)
     expect(listRequests.some((request) => request.searchParams.get('start') === '50')).toBe(true)
 
-    const select = document.querySelector<HTMLSelectElement>('select')!
+    const select = document.querySelector('select') as unknown as HTMLSelectElement
     await act(async () => {
       select.value = '/photos'
       select.dispatchEvent(new Event('change', { bubbles: true }))

@@ -174,7 +174,7 @@ describe('imgbed upload guard', () => {
         }),
       }),
     }
-    const envWithImages = { ...env, IMAGES: images } as unknown as Env
+    const envWithImages = { ...env, IMAGES: images } as unknown as typeof env
     const bearer = await token(db)
     await saveSettingsGroup(db, 'upload', { ...IMGBED_SETTINGS_DEFAULTS.upload, partSizeMB: 5 })
     const headers = { authorization: `Bearer ${bearer}`, 'x-forwarded-for': '198.51.100.205' }

@@ -96,7 +96,7 @@ function StatusTab(): ReactElement {
       if (result.failures.length) toast({ title: t('imgbed.settings.backup_failed', { count: result.failures.length }), tone: 'warning' })
       else toast({ title: t('imgbed.settings.backup_done'), tone: 'success' })
     } catch (reason) {
-      if (reason instanceof Error && reason.name === 'AbortError') toast({ title: t('imgbed.settings.backup_cancelled'), tone: 'info' })
+      if (reason instanceof Error && reason.name === 'AbortError') toast({ title: t('imgbed.settings.backup_cancelled'), tone: 'default' })
       else toast({ title: reason instanceof Error ? reason.message : t('imgbed.common.error'), tone: 'danger' })
     } finally {
       setExporting(false)
@@ -118,7 +118,6 @@ function StatusTab(): ReactElement {
         const metadataOnly = await confirm({
           title: t('imgbed.settings.backup_too_large', { size: formatBytes(backupArchiveBytes(archive)) }),
           description: t('imgbed.settings.backup_too_large_desc'),
-          tone: 'warning',
           confirmLabel: t('imgbed.settings.backup_metadata_only'),
         })
         if (controller.signal.aborted) {

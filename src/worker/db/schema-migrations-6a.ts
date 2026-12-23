@@ -5,7 +5,6 @@ import { NAV_ICON_DELETION_STATEMENTS } from '../nav/schema'
 import { WEBSSH_SECRET_LIFECYCLE_STATEMENTS } from '../webssh/schema'
 import type { SchemaMigration } from './schema-types'
 
-// Frozen 6a migration shape; current album tables are created by IMGBED_ALBUM_SCHEMA_STATEMENTS.
 const IMGBED_ALBUM_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS imgbed_albums (
     id TEXT PRIMARY KEY,

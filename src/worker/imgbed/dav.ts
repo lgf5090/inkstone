@@ -163,7 +163,7 @@ async function davSettings(c: { env: AppBindings['Bindings']; req: { header: (na
   }
   let decoded = ''
   try {
-    decoded = new TextDecoder('utf-8', { fatal: true }).decode(fromBase64(match[1]!))
+    decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(fromBase64(match[1]!))
   } catch { return { settings: others, response: new Response('Malformed authorization', { status: 400 }) } }
   const separator = decoded.indexOf(':')
   const username = separator < 0 ? decoded : decoded.slice(0, separator)

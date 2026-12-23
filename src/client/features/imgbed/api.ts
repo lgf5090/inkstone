@@ -392,7 +392,7 @@ async function imgbedChunkedUpload(
 }
 
 
-export async function imgbedExternalUpload(url: string, folder: string, nameType: string): Promise<{ src: string; url?: string; id?: string }[]> {
+export async function imgbedExternalUpload(url: string, folder: string, nameType: string): Promise<{ src: string; url?: string; publicUrl?: string; id?: string }[]> {
   const form = new FormData()
   form.append('url', url)
   const query = imgbedQuery({ uploadChannel: 'external', uploadFolder: folder, uploadNameType: nameType })

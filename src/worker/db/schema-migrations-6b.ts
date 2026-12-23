@@ -479,8 +479,6 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    // File listings filter by category; file_type has no query path of its own, so the index only
-    // added write amplification to every upload.
     version: 580,
     statements: [`DROP INDEX IF EXISTS idx_imgbed_files_type`],
   }

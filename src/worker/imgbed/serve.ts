@@ -282,8 +282,6 @@ async function handleFile(c: Context<AppBindings>): Promise<Response> {
         try {
           c.executionCtx.waitUntil(task)
         } catch (error) {
-          // Standalone Hono requests have no Worker lifecycle context. The write is already observed by
-          // the catch above; production always registers it with waitUntil.
           imgbedMetric('warn', 'access_stats.failure', { stage: 'waitUntil', error: error instanceof Error ? error.message : 'missing_context' })
         }
       }

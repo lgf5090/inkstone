@@ -53,7 +53,6 @@ export function FileDetail({ file, onClose, onChanged, busyFlags, tagColors, onT
   }, [file?.id])
   if (!file) return <Modal open={false} onClose={onClose} title="">{null}</Modal>
   const libraryFile = file as LibraryFile
-  const url = fileUrl(file)
   const adminUrl = fileUrl(file, true)
   const publicCopyUrl = linkFor(file, 'originUrl', fileBaseUrl(urlPrefix, location.origin))
   const channelLabel = imgbedChannelLabel(file.channel)
