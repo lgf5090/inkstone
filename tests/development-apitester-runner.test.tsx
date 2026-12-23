@@ -221,7 +221,10 @@ describe('the collection runner', () => {
     const run = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes(t('development.apitester.run_selected', { count: 2 })))
     if (!run) throw new Error('no run button')
     await act(async () => { run.click() })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+    for (let poll = 0; poll < 40; poll += 1) {
+      if (useApiTesterStore.getState().state.environments[0]?.variables.find((variable) => variable.key === 'token')?.value === 't-123') break
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    }
 
     const env = useApiTesterStore.getState().state.environments[0]
     expect(env?.variables.find((variable) => variable.key === 'token')?.value).toBe('t-123')
@@ -262,6 +265,40 @@ describe('the collection runner', () => {
     expect(apiMock.exchangeOAuthToken).toHaveBeenCalledTimes(1)
     const sent = relayMock.executeRequest.mock.calls[0]?.[0] as { auth: { oauth2?: { accessToken?: string } } }
     expect(sent.auth.oauth2?.accessToken).toBe('fresh')
+  })
+
+  it('retries a failing request up to the configured retries and stops on first failure when asked', async () => {
+    const secondId = '01m99dahkt0sam38qx3kvew1n2'
+    relayMock.executeRequest.mockReset().mockResolvedValue({
+      status: 500, statusText: 'Server Error', headers: [], contentType: 'text/plain', sizeBytes: 0, durationMs: 3,
+      body: '', redirected: false, url: 'https://api.example.com/runner', cookies: [],
+    })
+    seed(requestNode())
+    useApiTesterStore.setState((current) => ({
+      ...current,
+      state: {
+        ...current.state,
+        nodes: [...current.state.nodes, requestNode({ id: secondId, name: 'second probe', order: 2 })],
+      },
+    }))
+    const view = renderElement(
+      <CollectionRunner open folder={{ id: FOLDER_ID, type: 'folder', name: 'runner folder', parentId: null, order: 1, tags: [], updatedAt: 0 }} onClose={() => undefined} />,
+    )
+    views.push(view)
+    await act(async () => { await Promise.resolve() })
+    setField(t('development.apitester.runner_retries'), '1')
+    const stopBox = [...document.querySelectorAll<HTMLElement>('[role="checkbox"]')].find((node) => node.getAttribute('aria-label') === t('development.apitester.runner_stop_on_error'))
+    if (!stopBox) throw new Error('no stop checkbox')
+    act(() => { stopBox.click() })
+    const run = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes(t('development.apitester.run_selected', { count: 2 })))
+    if (!run) throw new Error('no run button')
+    await act(async () => { run.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)) })
+
+    // First request is tried twice (initial + 1 retry), then the run stops before the second request.
+    expect(relayMock.executeRequest).toHaveBeenCalledTimes(2)
+    const attempts = [...document.querySelectorAll('span')].map((node) => node.textContent ?? '').join(' ')
+    expect(attempts).toContain(t('development.apitester.runner_attempts', { count: 2 }))
   })
 
   it('stops when every request is cancelled, the way a workspace switch cancels a tab', async () => {
