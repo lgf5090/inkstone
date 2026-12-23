@@ -1,9 +1,50 @@
 // Derived from Xget (AGPL-3.0-only) src/protocols/docker.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.
-import { xgetPathPrefix, xgetRegistryPlatformForAuthPath } from '@shared/development/xget/catalog'
+import {
+  XGET_PLATFORM_BY_KEY,
+  xgetPathPrefix,
+  xgetRegistryPlatformForAuthPath,
+} from '@shared/development/xget/catalog'
 import type { XgetConfig } from '../config'
 import { SORTED_PLATFORMS } from '../routing/platform-index'
 import { assertSafeOutboundUrl, fetchWithSafeRedirects } from '../upstream/outbound'
 import { createErrorResponse } from '../utils/security'
+
+// Token realms are third-party hosts that receive the caller's Authorization header. Each registry
+// platform has an explicit allow-list so a forged WWW-Authenticate challenge cannot forward
+// credentials to an arbitrary public host.
+const REGISTRY_AUTH_REALM_HOSTS: Readonly<Record<string, readonly string[]>> = {
+  'cr-docker': ['auth.docker.io', 'index.docker.io', 'registry-1.docker.io'],
+  'cr-quay': ['quay.io'],
+  'cr-gcr': ['gcr.io', 'oauth2.googleapis.com'],
+  'cr-mcr': ['mcr.microsoft.com'],
+  'cr-ecr': ['public.ecr.aws'],
+  'cr-ghcr': ['ghcr.io'],
+  'cr-gitlab': ['gitlab.com', 'registry.gitlab.com'],
+  'cr-redhat': ['access.redhat.com', 'registry.redhat.io', 'sso.redhat.com'],
+  'cr-oracle': ['container-registry.oracle.com', 'auth.container-registry.oracle.com'],
+  'cr-cloudsmith': ['api.cloudsmith.io', 'docker.cloudsmith.io'],
+  'cr-digitalocean': ['registry.digitalocean.com'],
+  'cr-vmware': ['projects.registry.vmware.com'],
+  'cr-k8s': ['registry.k8s.io'],
+  'cr-heroku': ['registry.heroku.com'],
+  'cr-suse': ['registry.suse.com'],
+  'cr-opensuse': ['registry.opensuse.org'],
+  'cr-gitpod': ['registry.gitpod.io'],
+}
+
+export function isAllowedRegistryRealm(platformKey: string, realm: URL): boolean {
+  const hostname = realm.hostname.toLowerCase()
+  const allowed = new Set(REGISTRY_AUTH_REALM_HOSTS[platformKey] ?? [])
+  const platform = XGET_PLATFORM_BY_KEY[platformKey]
+  if (platform) {
+    try {
+      allowed.add(new URL(platform.upstreamBase).hostname.toLowerCase())
+    } catch {
+      // Invalid catalog entries are ignored; the explicit allow-list still applies.
+    }
+  }
+  return allowed.has(hostname)
+}
 
 export interface WwwAuthenticate {
   realm: string
@@ -46,8 +87,12 @@ export async function fetchToken(
   scope: string,
   authorization: string,
   timeoutSeconds: number,
+  platformKey: string,
 ): Promise<Response> {
   const url = parseSecureUrl(wwwAuthenticate.realm, 'registry token realm')
+  if (!isAllowedRegistryRealm(platformKey, url)) {
+    throw new Error('registry token realm is not trusted for this platform')
+  }
   if (wwwAuthenticate.service.length) url.searchParams.set('service', wwwAuthenticate.service)
   if (scope) url.searchParams.set('scope', scope)
 
@@ -234,6 +279,7 @@ export async function handleDockerAuth(
       target.upstreamScope,
       request.headers.get('Authorization') || '',
       config.TIMEOUT_SECONDS,
+      target.platformKey,
     )
   } catch (error) {
     logError('Registry token request failed', error)

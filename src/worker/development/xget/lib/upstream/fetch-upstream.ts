@@ -413,7 +413,7 @@ async function retryDockerWithAnonymousToken({
   if (authenticateStr) {
     try {
       const wwwAuthenticate = parseAuthenticate(authenticateStr)
-      const tokenResponse = await fetchToken(wwwAuthenticate, scope || '', '', timeoutSeconds)
+      const tokenResponse = await fetchToken(wwwAuthenticate, scope || '', '', timeoutSeconds, platform)
 
       if (tokenResponse.ok) {
         const token = await readRegistryTokenResponse(tokenResponse)

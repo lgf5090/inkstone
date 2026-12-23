@@ -8,7 +8,10 @@ import {
   resolveResponseCachePolicy,
 } from '../src/worker/development/xget/lib/upstream/cache-policy'
 import type { RequestTraits } from '../src/worker/development/xget/lib/utils/validation'
-import { fetchWithSafeRedirects } from '../src/worker/development/xget/lib/upstream/outbound'
+import {
+  assertSafeOutboundUrl,
+  fetchWithSafeRedirects,
+} from '../src/worker/development/xget/lib/upstream/outbound'
 
 const PROXY_BASE = 'https://proxy.example/api/development/xget'
 
@@ -330,6 +333,39 @@ describe('the Xget HEAD handling', () => {
     expect(response.headers.get('content-length')).toBe('4242')
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(calls[1]).toEqual({ method: 'GET', range: 'bytes=0-0' })
+  })
+})
+
+describe('the Xget outbound URL guard', () => {
+  it('rejects private, reserved and embedded-private addresses', () => {
+    const blocked = [
+      'https://localhost/',
+      'https://service.internal/',
+      'https://100.64.0.1/',
+      'https://169.254.169.254/latest/meta-data',
+      'https://224.0.0.1/',
+      'https://240.0.0.1/',
+      'https://192.0.2.1/',
+      'https://[::1]/',
+      'https://[::ffff:7f00:1]/',
+      'https://[::ffff:127.0.0.1]/',
+      'https://[fc00::1]/',
+      'https://[fe80::1]/',
+      'https://[fec0::1]/',
+      'https://[ff02::1]/',
+      'https://[2001:db8::1]/',
+      'https://[64:ff9b::7f00:1]/',
+      'https://[2002:7f00:1::]/',
+    ]
+    for (const url of blocked) {
+      expect(() => assertSafeOutboundUrl(url), url).toThrow(/public host/)
+    }
+  })
+
+  it('allows public IPv4 and IPv6 hosts', () => {
+    expect(assertSafeOutboundUrl('https://8.8.8.8/').hostname).toBe('8.8.8.8')
+    expect(assertSafeOutboundUrl('https://[2606:4700:4700::1111]/').hostname).toContain('2606')
+    expect(assertSafeOutboundUrl('https://registry.npmjs.org/').hostname).toBe('registry.npmjs.org')
   })
 })
 
