@@ -30,6 +30,7 @@ import { useStudioDiscardConfirm } from './useStudioDiscardConfirm'
 import { quoteIdent } from '@shared/development/database/sql-utils'
 import { downloadTextFile, toSchemaSql } from './export-utils'
 import { schemaToMarkdown } from './export-doc'
+import { schemaToHtml } from './export-doc-html'
 import { documentLabels } from './export-doc-labels'
 import { loadStudioLayout, saveStudioLayout, STUDIO_SIDEBAR_WIDTH } from './layout'
 import { clearStudioSession, loadStudioSession } from './session'
@@ -438,6 +439,11 @@ export function StudioApp() {
       `${base}.md`,
       schemaToMarkdown(schema, documentLabels(), { title: base }),
       'text/markdown',
+    )
+    downloadTextFile(
+      `${base}.html`,
+      schemaToHtml(schema, base),
+      'text/html',
     )
     notify(t('development.database.doc.export_done'), undefined, 'success')
   }
