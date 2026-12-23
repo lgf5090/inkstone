@@ -2340,6 +2340,7 @@ export const ZH_CN_TOOLS = {
   "tools.address.generator.field_groups": "字段",
   "tools.address.generator.select_all": "全选",
   "tools.address.generator.reset_default": "恢复默认",
+  "tools.address.generator.copy_link": "复制配置链接",
   "tools.address.generator.generate": "生成地址",
     "tools.address.generator.regenerate": "重新生成",
   "tools.address.generator.copy_all": "复制全部",

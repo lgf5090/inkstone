@@ -2340,6 +2340,7 @@ export const EN_US_TOOLS = {
   "tools.address.generator.field_groups": "Fields",
   "tools.address.generator.select_all": "Select all",
   "tools.address.generator.reset_default": "Reset",
+  "tools.address.generator.copy_link": "Copy config link",
   "tools.address.generator.generate": "Generate address",
     "tools.address.generator.regenerate": "Regenerate",
   "tools.address.generator.copy_all": "Copy all",

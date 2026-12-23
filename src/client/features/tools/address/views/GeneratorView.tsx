@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { RefreshCw, WandSparkles } from 'lucide-react'
+import { Copy, RefreshCw, WandSparkles } from 'lucide-react'
 import type { AddressExportFormat } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
 import { Tooltip } from '../../../../components/overlay'
+import { useSearch } from '../../../../lib/app-history'
 import { useMediaQuery } from '../../../../lib/hooks'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
@@ -13,6 +14,8 @@ import { addressApi } from '../api'
 import { randomSeed, useAddressStore } from '../store'
 import { formatDisplayName } from '@shared/tools/address/engine/format'
 import { downloadAddress } from '../lib'
+import { copyText } from '../../../../lib/clipboard'
+import { addressConfigPath, parseAddressConfig } from '../deep-link'
 import { countryHasDistricts } from '@shared/tools/address/data'
 import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
@@ -38,6 +41,10 @@ export function GeneratorView() {
   const generate = useAddressStore((s) => s.generate)
   const markSaved = useAddressStore((s) => s.markSaved)
   const retryHistory = useAddressStore((s) => s.retryHistory)
+  const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
+  const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
+  const search = useSearch()
+  const deepLinkRef = useRef<string | null>(null)
 
   const [seedInput, setSeedInput] = useState(options.seed)
   const [saving, setSaving] = useState(false)
@@ -61,6 +68,57 @@ export function GeneratorView() {
       if (scrollTimerRef.current !== null) window.clearTimeout(scrollTimerRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!settingsLoaded && !settingsLoadFailed) return
+    if (deepLinkRef.current === search) return
+    deepLinkRef.current = search
+    const config = parseAddressConfig(search)
+    const hasConfig = Boolean(
+      config.country ||
+        config.regionCode ||
+        config.districtCode ||
+        config.displayMode ||
+        config.seed ||
+        config.fieldKeys,
+    )
+    if (!hasConfig) return
+    if (config.country) setCountry(config.country)
+    if (config.regionCode) setRegion(config.regionCode)
+    if (config.districtCode) setDistrict(config.districtCode)
+    if (config.displayMode) setDisplayMode(config.displayMode)
+    if (config.fieldKeys && config.fieldKeys.length > 0) setFieldKeys(config.fieldKeys)
+    const seed = config.seed ?? ''
+    if (seed) setSeed(seed)
+    generate(seed || undefined)
+  }, [
+    search,
+    settingsLoaded,
+    settingsLoadFailed,
+    setCountry,
+    setRegion,
+    setDistrict,
+    setDisplayMode,
+    setFieldKeys,
+    setSeed,
+    generate,
+  ])
+
+  const copyConfigLink = async () => {
+    const path = addressConfigPath('generator', {
+      country: options.country,
+      regionCode: options.regionCode || undefined,
+      districtCode: options.districtCode || undefined,
+      displayMode: options.displayMode,
+      seed: (seedInput.trim() || options.seed).trim() || undefined,
+      fieldKeys: options.fieldKeys,
+    })
+    const ok = await copyText(`${window.location.origin}${path}`)
+    useUi.getState().toast({
+      title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
+      tone: ok ? 'success' : 'danger',
+    })
+  }
 
   const runGenerate = () => {
     setSeed(seedInput)
@@ -249,6 +307,10 @@ export function GeneratorView() {
                 label={t('tools.address.batch.format')}
               />
             </div>
+            <Button variant="ghost" onClick={() => void copyConfigLink()}>
+              <Copy size={14} aria-hidden="true" />
+              {t('tools.address.generator.copy_link')}
+            </Button>
           </div>
 
           {error && (

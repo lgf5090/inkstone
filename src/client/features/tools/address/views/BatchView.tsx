@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, Trash2 } from 'lucide-react'
+import { Copy, Download, Trash2 } from 'lucide-react'
 import type {
   AddressCountryCode,
+  AddressDisplayMode,
   AddressExportFormat,
   AddressExportJob,
   AddressFieldKey,
   GeneratedAddress,
 } from '@shared/tools/address/types'
-import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
+import { ADDRESS_EXPORT_FORMATS, ADDRESS_LIMITS } from '@shared/tools/address/constants'
 import { resolveFieldKeys } from '@shared/tools/address/fields'
 import { generateAddress } from '@shared/tools/address/engine/generate'
 import { deriveAddressSeed } from '@shared/tools/address/engine/random'
@@ -15,13 +16,19 @@ import { Button, buttonClass, Badge } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
 import { Empty, LoadingBlock } from '../../../../components/feedback'
 import { confirm, Tooltip } from '../../../../components/overlay'
+import { useSearch } from '../../../../lib/app-history'
 import { getLocale, t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { addressApi, addressExportDownloadUrl } from '../api'
+import { copyText } from '../../../../lib/clipboard'
 import { formatBytes, formatDateTime } from '../lib'
+import { addressConfigPath, parseAddressConfig } from '../deep-link'
 import { countryHasDistricts } from '@shared/tools/address/data'
 import { CountrySelect, DistrictSelect, RegionSelect } from '../components/CountrySelect'
-import { ExportFormatSelect } from '../components/ExportFormatSelect'
+import {
+  ADDRESS_EXPORT_FORMAT_LABELS,
+  ExportFormatSelect,
+} from '../components/ExportFormatSelect'
 import { FieldGroupPicker } from '../components/FieldGroupPicker'
 import { randomSeed, useAddressStore } from '../store'
 
@@ -44,6 +51,10 @@ export function BatchView() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState(false)
   const offsetRef = useRef(0)
+  const settingsLoaded = useAddressStore((s) => s.settingsLoaded)
+  const settingsLoadFailed = useAddressStore((s) => s.settingsLoadFailed)
+  const search = useSearch()
+  const deepLinkRef = useRef<string | null>(null)
 
   useEffect(() => {
     setFormat(settings.defaultExportFormat)
@@ -80,6 +91,25 @@ export function BatchView() {
   const countValid =
     Number.isInteger(parsedCount) && parsedCount >= 1 && parsedCount <= ADDRESS_LIMITS.maxBatchCount
 
+  const buildPreview = (
+    nextCountry: AddressCountryCode,
+    nextRegion: string,
+    nextDistrict: string,
+    nextMode: AddressDisplayMode,
+    baseSeed: string,
+    size: number,
+  ) =>
+    Array.from({ length: Math.min(3, size) }, (_, index) =>
+      generateAddress({
+        country: nextCountry,
+        regionCode: nextRegion || null,
+        districtCode: nextDistrict || null,
+        displayMode: nextMode,
+        seed: deriveAddressSeed(baseSeed, index),
+        locale: getLocale(),
+      }),
+    )
+
   const runPreview = () => {
     if (!countValid) {
       useUi.getState().toast({ title: t('tools.address.batch.count_invalid'), tone: 'danger' })
@@ -87,18 +117,72 @@ export function BatchView() {
     }
     const baseSeed = seed.trim() || randomSeed()
     if (!seed.trim()) setSeed(baseSeed)
-    setPreview(
-      Array.from({ length: Math.min(3, parsedCount) }, (_, index) =>
-        generateAddress({
-          country,
-          regionCode: regionCode || null,
-          districtCode: districtCode || null,
-          displayMode,
-          seed: deriveAddressSeed(baseSeed, index),
-          locale: getLocale(),
-        }),
-      ),
+    setPreview(buildPreview(country, regionCode, districtCode, displayMode, baseSeed, parsedCount))
+  }
+
+  useEffect(() => {
+    if (!settingsLoaded && !settingsLoadFailed) return
+    if (deepLinkRef.current === search) return
+    deepLinkRef.current = search
+    const config = parseAddressConfig(search)
+    const hasConfig = Boolean(
+      config.country ||
+        config.regionCode ||
+        config.districtCode ||
+        config.displayMode ||
+        config.seed ||
+        config.count ||
+        config.format ||
+        config.fieldKeys,
     )
+    if (!hasConfig) return
+    const nextCountry = config.country ?? country
+    const nextRegion = config.regionCode ?? (config.country ? '' : regionCode)
+    const nextDistrict = config.districtCode ?? ''
+    const nextMode = config.displayMode ?? displayMode
+    const nextCount = config.count ?? (countValid ? parsedCount : 10)
+    const nextFormat = config.format ?? format
+    const baseSeed = config.seed ?? (seed.trim() || randomSeed())
+    setCountry(nextCountry)
+    setRegionCode(nextRegion)
+    setDistrictCode(nextDistrict)
+    setDisplayMode(nextMode)
+    setCount(String(nextCount))
+    setFormat(nextFormat)
+    if (config.fieldKeys && config.fieldKeys.length > 0) setFieldKeys(config.fieldKeys)
+    setSeed(baseSeed)
+    setPreview(buildPreview(nextCountry, nextRegion, nextDistrict, nextMode, baseSeed, nextCount))
+  }, [
+    search,
+    settingsLoaded,
+    settingsLoadFailed,
+    country,
+    regionCode,
+    districtCode,
+    displayMode,
+    count,
+    countValid,
+    parsedCount,
+    format,
+    seed,
+  ])
+
+  const copyConfigLink = async () => {
+    const path = addressConfigPath('batch', {
+      country,
+      regionCode: regionCode || undefined,
+      districtCode: districtCode || undefined,
+      displayMode,
+      seed: seed.trim() || undefined,
+      fieldKeys,
+      count: countValid ? parsedCount : undefined,
+      format,
+    })
+    const ok = await copyText(`${window.location.origin}${path}`)
+    useUi.getState().toast({
+      title: ok ? t('tools.address.toast.copied') : t('tools.address.toast.copy_failed'),
+      tone: ok ? 'success' : 'danger',
+    })
   }
 
   const createExport = async () => {
@@ -280,6 +364,10 @@ export function BatchView() {
               <Button variant="primary" onClick={() => void createExport()} loading={creating} disabled={!countValid}>
                 {t('tools.address.batch.create_export')}
               </Button>
+              <Button variant="ghost" onClick={() => void copyConfigLink()}>
+                <Copy size={14} aria-hidden="true" />
+                {t('tools.address.generator.copy_link')}
+              </Button>
             </div>
             {!countValid && (
               <p role="alert" className="mt-2 text-[length:var(--text-12)] text-[var(--danger)]">
@@ -324,8 +412,7 @@ export function BatchView() {
         <section className="mt-4 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]/40">
           <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5">
             <h2 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
-              {t('tools.address.export.format_csv')} / {t('tools.address.export.format_json')} /{' '}
-              {t('tools.address.export.format_txt')}
+              {ADDRESS_EXPORT_FORMATS.map((item) => t(ADDRESS_EXPORT_FORMAT_LABELS[item])).join(' / ')}
             </h2>
             <Badge tone="neutral">{total}</Badge>
           </header>
