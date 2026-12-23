@@ -6,7 +6,6 @@ import type { StudioTabState } from './studio-app-support'
 import type { StudioSelection } from './types'
 
 interface StudioDiscardConfirmParams {
-  diagramDirty: boolean
   tabs: StudioTabState[]
   dirtyTabs: Record<string, boolean>
   queryDraftsRef: { current: Record<string, QueryDraftState> }
@@ -15,23 +14,12 @@ interface StudioDiscardConfirmParams {
 }
 
 export function useStudioDiscardConfirm({
-  diagramDirty,
   tabs,
   dirtyTabs,
   queryDraftsRef,
   selection,
   localDirty,
 }: StudioDiscardConfirmParams) {
-  const confirmDiagramDiscard = async (): Promise<boolean> => {
-    if (!diagramDirty) return true
-    return await confirm({
-      title: t('development.database.diagram.discard_title'),
-      description: t('development.database.diagram.discard_description'),
-      confirmLabel: t('development.database.diagram.exit'),
-      tone: 'danger',
-    })
-  }
-
   const confirmDiscardTab = async (id?: string): Promise<boolean> => {
     const pending = tabs.filter((tab) => (
       (dirtyTabs[tab.id] || (tab.kind === 'query' && queryDraftsRef.current[tab.id]?.dirty))
@@ -56,7 +44,6 @@ export function useStudioDiscardConfirm({
 
   const confirmDiscardLocal = async (): Promise<boolean> => {
     if (!(await confirmDiscardTab())) return false
-    if (!(await confirmDiagramDiscard())) return false
     if (selection?.kind !== 'local' || !localDirty) return true
     return await confirm({
       title: t('development.database.app.local_discard_title'),
@@ -66,5 +53,5 @@ export function useStudioDiscardConfirm({
     })
   }
 
-  return { confirmDiagramDiscard, confirmDiscardTab, confirmDiscardLocal }
+  return { confirmDiscardTab, confirmDiscardLocal }
 }

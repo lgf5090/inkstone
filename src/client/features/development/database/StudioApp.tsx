@@ -52,7 +52,6 @@ export function StudioApp() {
   const [schema, setSchema] = useState<SchemaModel | null>(null)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   const [schemaLoading, setSchemaLoading] = useState(false)
-  const [diagramDirty, setDiagramDirty] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -358,8 +357,7 @@ export function StudioApp() {
   }, [selectionKey, activeSaved?.type, notifyError, reloadSchema, initialLayout, cancelPendingDraft, cancelSchemaRequest])
 
 
-  const { confirmDiagramDiscard, confirmDiscardTab, confirmDiscardLocal } = useStudioDiscardConfirm({
-    diagramDirty,
+  const { confirmDiscardTab, confirmDiscardLocal } = useStudioDiscardConfirm({
     tabs,
     dirtyTabs,
     queryDraftsRef,
@@ -551,7 +549,6 @@ export function StudioApp() {
     cancelPendingDraft,
     clearQueryDraft,
     setTabDirty,
-    confirmDiagramDiscard,
     confirmDiscardTab,
   })
 
@@ -652,10 +649,7 @@ export function StudioApp() {
             connectionKey={connectionId}
             ensureWritable={ensureWritable}
             onApplyDdl={applyDiagramDdl}
-            onDirtyChange={(dirty) => {
-              setDiagramDirty(dirty)
-              setTabDirty(tab.id, dirty)
-            }}
+            onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
             remote={driver?.type !== 'sqlite'}
             onOpenData={openDataTab}
             onOpenSchema={openSchemaTab}

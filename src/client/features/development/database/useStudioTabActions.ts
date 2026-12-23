@@ -15,7 +15,6 @@ interface StudioTabActionsParams {
   cancelPendingDraft: (tabId?: string) => void
   clearQueryDraft: (id: string) => void
   setTabDirty: (id: string, dirty: boolean) => void
-  confirmDiagramDiscard: () => Promise<boolean>
   confirmDiscardTab: (id?: string) => Promise<boolean>
 }
 
@@ -30,7 +29,6 @@ export function useStudioTabActions({
   cancelPendingDraft,
   clearQueryDraft,
   setTabDirty,
-  confirmDiagramDiscard,
   confirmDiscardTab,
 }: StudioTabActionsParams) {
   const openTab = (tab: StudioTabState) => {
@@ -80,8 +78,7 @@ export function useStudioTabActions({
     void (async () => {
       const target = tabs.find((tab) => tab.id === id)
       if (!target) return
-      if (target.kind === 'erd' && !(await confirmDiagramDiscard())) return
-      if (target && !(await confirmDiscardTab(id))) return
+      if (!(await confirmDiscardTab(id))) return
       const index = tabs.findIndex((tab) => tab.id === id)
       if (index < 0) return
       cancelPendingDraft(id)
