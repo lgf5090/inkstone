@@ -15,6 +15,7 @@ export const XgetSettingsPatchSchema = z.object({
   rate_limit_per_minute: boundedInteger(XGET_CONFIG_LIMITS.rateLimitPerMinute).optional(),
   proxy_access_mode: z.enum(['members', 'strict']).optional(),
   protocol_override_methods: z.boolean().optional(),
+  root_index_enabled: z.boolean().optional(),
   allowed_methods: z.array(z.string()).max(16).optional(),
   allowed_origins: z.array(z.string()).max(64).optional(),
   max_path_length: boundedInteger(XGET_CONFIG_LIMITS.maxPathLength).optional(),

@@ -52,10 +52,21 @@ export function ConverterBar({
   const inputRef = useRef(input)
   inputRef.current = input
   const debounceRef = useRef<number | null>(null)
+  const historyTimerRef = useRef<number | null>(null)
+  const onHistoryRef = useRef(onHistory)
+  onHistoryRef.current = onHistory
   const copyTimerRef = useRef<number | null>(null)
   const testRequestRef = useRef(0)
 
+  function clearHistoryTimer(): void {
+    if (historyTimerRef.current !== null) {
+      window.clearTimeout(historyTimerRef.current)
+      historyTimerRef.current = null
+    }
+  }
+
   function perform(value: string): void {
+    clearHistoryTimer()
     testRequestRef.current += 1
     setTesting(false)
     const result = convertUrl(value, proxyBase)
@@ -64,7 +75,7 @@ export function ConverterBar({
     setConverted(result.converted)
     setTestResult(null)
     if (result.detected && result.converted) {
-      onHistory({
+      onHistoryRef.current({
         url: value.trim(),
         result: result.converted,
         key: result.detected.platform.key,
@@ -75,6 +86,7 @@ export function ConverterBar({
 
   useEffect(() => {
     if (debounceRef.current !== null) window.clearTimeout(debounceRef.current)
+    clearHistoryTimer()
     testRequestRef.current += 1
     setTesting(false)
     setTestResult(null)
@@ -91,10 +103,26 @@ export function ConverterBar({
       setDetected(result.detected)
       setReversed(result.reversed)
       setConverted(result.converted)
+      if (result.detected && result.converted) {
+        // Typing pauses are recorded only after a longer idle window so partial URLs do not
+        // flood history; prependXgetHistory deduplicates repeated conversions of the same URL.
+        clearHistoryTimer()
+        const detectedPlatform = result.detected
+        const convertedUrl = result.converted
+        historyTimerRef.current = window.setTimeout(() => {
+          onHistoryRef.current({
+            url: value,
+            result: convertedUrl,
+            key: detectedPlatform.platform.key,
+            time: Date.now(),
+          })
+        }, 1200)
+      }
     }, 250)
     return () => {
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current)
       debounceRef.current = null
+      clearHistoryTimer()
     }
   }, [input, proxyBase])
 
@@ -105,6 +133,7 @@ export function ConverterBar({
 
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+    if (historyTimerRef.current !== null) window.clearTimeout(historyTimerRef.current)
   }, [])
 
   async function copy(value: string, key: string): Promise<void> {

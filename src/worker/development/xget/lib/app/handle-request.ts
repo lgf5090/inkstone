@@ -82,10 +82,14 @@ export async function handleXgetRequest(
         response = new Response('{}', { status: 200, headers })
       }
     } else if (url.pathname === '/' || url.pathname === '') {
-      response =
-        request.method === 'GET' || request.method === 'HEAD'
-          ? createPlatformIndexResponse(proxyBaseUrl)
-          : createErrorResponse('Method not allowed', 405)
+      if (!config.ROOT_INDEX_ENABLED) {
+        response = createErrorResponse('Not found', 404)
+      } else {
+        response =
+          request.method === 'GET' || request.method === 'HEAD'
+            ? createPlatformIndexResponse(proxyBaseUrl)
+            : createErrorResponse('Method not allowed', 405)
+      }
     } else {
       const validation = validateRequest(request, url, config, requestContext)
       if (!validation.valid) {

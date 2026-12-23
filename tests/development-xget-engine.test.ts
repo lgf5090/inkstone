@@ -1202,3 +1202,9 @@ describe('the Xget compressed rewrite path', () => {
     )
   })
 })
+
+  it('hides the platform index when the public index setting is disabled', async () => {
+    const response = await call('/', { method: 'GET' }, { ROOT_INDEX_ENABLED: false })
+    expect(response.status).toBe(404)
+    expect(await response.text()).not.toContain('platformCount')
+  })

@@ -81,6 +81,7 @@ function overridesFromConfig(config: XgetConfig): XgetConfigOverrides {
     RATE_LIMIT_PER_MINUTE: config.RATE_LIMIT_PER_MINUTE,
     PROXY_ACCESS_MODE: config.PROXY_ACCESS_MODE,
     PROTOCOL_OVERRIDE_METHODS: config.PROTOCOL_OVERRIDE_METHODS,
+    ROOT_INDEX_ENABLED: config.ROOT_INDEX_ENABLED,
     SECURITY: {
       ALLOWED_METHODS: config.SECURITY.ALLOWED_METHODS,
       ALLOWED_ORIGINS: config.SECURITY.ALLOWED_ORIGINS,
@@ -100,6 +101,7 @@ function configView(config: XgetConfig): XgetSettingsConfig {
     rate_limit_per_minute: config.RATE_LIMIT_PER_MINUTE,
     proxy_access_mode: config.PROXY_ACCESS_MODE,
     protocol_override_methods: config.PROTOCOL_OVERRIDE_METHODS,
+    root_index_enabled: config.ROOT_INDEX_ENABLED,
     allowed_methods: config.SECURITY.ALLOWED_METHODS,
     allowed_origins: config.SECURITY.ALLOWED_ORIGINS,
     max_path_length: config.SECURITY.MAX_PATH_LENGTH,
@@ -117,6 +119,7 @@ function patchToOverrides(
     rate_limit_per_minute?: number
     proxy_access_mode?: 'members' | 'strict'
     protocol_override_methods?: boolean
+    root_index_enabled?: boolean
     allowed_methods?: string[]
     allowed_origins?: string[]
     max_path_length?: number
@@ -143,6 +146,9 @@ function patchToOverrides(
   }
   if (body.protocol_override_methods !== undefined) {
     next.PROTOCOL_OVERRIDE_METHODS = body.protocol_override_methods
+  }
+  if (body.root_index_enabled !== undefined) {
+    next.ROOT_INDEX_ENABLED = body.root_index_enabled
   }
   if (body.max_path_length !== undefined) next.SECURITY!.MAX_PATH_LENGTH = body.max_path_length
   if (body.allowed_methods !== undefined) {

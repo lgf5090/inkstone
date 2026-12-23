@@ -34,6 +34,7 @@ interface EngineForm {
   allowAnonymous: boolean
   proxyAccessMode: 'members' | 'strict'
   protocolOverrideMethods: boolean
+  rootIndexEnabled: boolean
   methodsText: string
   originsText: string
 }
@@ -50,6 +51,7 @@ function formFrom(settings: XgetSettings): EngineForm {
     allowAnonymous: settings.config.allow_anonymous,
     proxyAccessMode: settings.config.proxy_access_mode,
     protocolOverrideMethods: settings.config.protocol_override_methods,
+    rootIndexEnabled: settings.config.root_index_enabled,
     methodsText: settings.config.allowed_methods.join(', '),
     originsText: settings.config.allowed_origins.join(', '),
   }
@@ -278,6 +280,7 @@ export function SettingsPanel({
         allow_anonymous: config.allowAnonymous,
         proxy_access_mode: config.proxyAccessMode,
         protocol_override_methods: config.protocolOverrideMethods,
+        root_index_enabled: config.rootIndexEnabled,
         allowed_methods: methods,
         allowed_origins: origins,
       }
@@ -310,6 +313,7 @@ export function SettingsPanel({
       allowAnonymous: XGET_CONFIG_DEFAULTS.allow_anonymous,
       proxyAccessMode: XGET_CONFIG_DEFAULTS.proxy_access_mode,
       protocolOverrideMethods: XGET_CONFIG_DEFAULTS.protocol_override_methods,
+      rootIndexEnabled: XGET_CONFIG_DEFAULTS.root_index_enabled,
       methodsText: XGET_CONFIG_DEFAULTS.allowed_methods.join(', '),
       originsText: XGET_CONFIG_DEFAULTS.allowed_origins.join(', '),
     }
@@ -564,6 +568,18 @@ export function SettingsPanel({
               <option value="strict">{t('development.xget.settings.proxy_access_mode_strict')}</option>
             </Select>
           </Field>
+          <div className="flex items-start justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('development.xget.settings.root_index_enabled')}</p>
+              <p className="mt-0.5 text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.xget.settings.root_index_enabled_desc')}</p>
+            </div>
+            <Switch
+              checked={form.rootIndexEnabled}
+              disabled={disabled}
+              onChange={(next) => setForm({ ...form, rootIndexEnabled: next })}
+              label={t('development.xget.settings.root_index_enabled')}
+            />
+          </div>
           <div className="flex items-start justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2.5">
             <div className="min-w-0">
               <p className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">{t('development.xget.settings.protocol_override_methods')}</p>

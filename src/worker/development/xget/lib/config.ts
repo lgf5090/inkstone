@@ -25,6 +25,7 @@ export interface XgetConfig {
   RATE_LIMIT_PER_MINUTE: number
   PROXY_ACCESS_MODE: XgetProxyAccessMode
   PROTOCOL_OVERRIDE_METHODS: boolean
+  ROOT_INDEX_ENABLED: boolean
   SECURITY: SecurityConfig
   PLATFORMS: Record<string, string>
 }
@@ -111,6 +112,10 @@ export function createConfig(overrides: XgetConfigOverrides = {}): XgetConfig {
       typeof overrides.PROTOCOL_OVERRIDE_METHODS === 'boolean'
         ? overrides.PROTOCOL_OVERRIDE_METHODS
         : defaults.protocol_override_methods,
+    ROOT_INDEX_ENABLED:
+      typeof overrides.ROOT_INDEX_ENABLED === 'boolean'
+        ? overrides.ROOT_INDEX_ENABLED
+        : defaults.root_index_enabled,
     SECURITY: {
       ALLOWED_METHODS: normalizeMethods(overrides.SECURITY?.ALLOWED_METHODS),
       ALLOWED_ORIGINS: normalizeOrigins(overrides.SECURITY?.ALLOWED_ORIGINS),

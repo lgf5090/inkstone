@@ -27,6 +27,7 @@ export interface XgetConfigOverrides {
   RATE_LIMIT_PER_MINUTE?: number
   PROXY_ACCESS_MODE?: XgetProxyAccessMode
   PROTOCOL_OVERRIDE_METHODS?: boolean
+  ROOT_INDEX_ENABLED?: boolean
   SECURITY?: XgetSecurityOverrides
 }
 
@@ -40,6 +41,7 @@ export interface XgetSettingsConfig {
   rate_limit_per_minute: number
   proxy_access_mode: XgetProxyAccessMode
   protocol_override_methods: boolean
+  root_index_enabled: boolean
   allowed_methods: string[]
   allowed_origins: string[]
   max_path_length: number

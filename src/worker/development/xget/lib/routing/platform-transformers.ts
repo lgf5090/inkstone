@@ -7,14 +7,17 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function stripPlatformPrefix(path: string, platformKey: string): string {
-  const prefix = getPlatformPathPrefix(platformKey)
-  if (path === prefix.slice(0, -1)) return '/'
-  return path.replace(new RegExp(`^${escapeRegex(prefix)}`), '/')
-}
+const PLATFORM_PREFIX_MATCHERS = new Map(
+  XGET_PLATFORM_KEYS.map((key) => {
+    const prefix = getPlatformPathPrefix(key)
+    return [key, { bare: prefix.slice(0, -1), pattern: new RegExp(`^${escapeRegex(prefix)}`) }] as const
+  }),
+)
 
 export function transformPath(path: string, platformKey: string): string {
-  if (!XGET_PLATFORM_KEYS.includes(platformKey)) return path
-  const transformedPath = stripPlatformPrefix(path, platformKey)
+  const matcher = PLATFORM_PREFIX_MATCHERS.get(platformKey)
+  if (!matcher) return path
+  const transformedPath =
+    path === matcher.bare ? '/' : path.replace(matcher.pattern, '/')
   return applyXgetPathTransform(transformedPath, platformKey)
 }

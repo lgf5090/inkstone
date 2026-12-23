@@ -53,6 +53,7 @@ const SETTINGS: XgetSettings = {
     allow_anonymous: true,
     proxy_access_mode: 'members',
     protocol_override_methods: true,
+    root_index_enabled: true,
     rate_limit_per_minute: 600,
     allowed_methods: ['GET', 'HEAD'],
     allowed_origins: ['*'],

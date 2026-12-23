@@ -24,6 +24,8 @@ import {
   clearXgetHistory,
   loadXgetHistory,
   prependXgetHistory,
+  removeXgetHistoryItem,
+  toggleXgetHistoryPin,
   type XgetHistoryItem,
 } from './lib/history'
 import { CategoryBar, CategoryRail } from './components/CategoryRail'
@@ -277,6 +279,18 @@ export function XgetApp() {
     setHistory(next)
   }
 
+  function toggleHistoryPin(item: XgetHistoryItem): void {
+    setHistory(toggleXgetHistoryPin(userId, history, item.result, () => {
+      useUiStore.getState().toast(t('development.xget.converter.history_save_failed'), 'error')
+    }))
+  }
+
+  function removeHistory(item: XgetHistoryItem): void {
+    setHistory(removeXgetHistoryItem(userId, history, item.result, () => {
+      useUiStore.getState().toast(t('development.xget.converter.history_save_failed'), 'error')
+    }))
+  }
+
   function clearHistory(): void {
     const cleared = clearXgetHistory(userId, () => {
       useUiStore.getState().toast(t('development.xget.converter.history_clear_failed'), 'error')
@@ -411,7 +425,7 @@ export function XgetApp() {
                   <Empty compact art="search" title={t('development.xget.platforms.empty')} />
                 )}
 
-                <HistoryCard history={history} onReuse={reuseHistory} onClear={clearHistory} />
+                <HistoryCard history={history} onReuse={reuseHistory} onTogglePin={toggleHistoryPin} onRemove={removeHistory} onClear={clearHistory} />
               </div>
             )}
 

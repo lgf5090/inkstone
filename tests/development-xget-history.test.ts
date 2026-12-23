@@ -4,7 +4,9 @@ import {
   clearXgetHistory,
   loadXgetHistory,
   prependXgetHistory,
+  removeXgetHistoryItem,
   saveXgetHistory,
+  toggleXgetHistoryPin,
   type XgetHistoryItem,
 } from '../src/client/features/development/xget/lib/history'
 
@@ -102,6 +104,38 @@ describe('the Xget conversion history', () => {
     expect(loaded[0]?.url).toBe('https://github.com/a/b.zip')
     expect(loaded[0]?.result).toBe('https://inkstone.test/api/development/xget/gh/a/b.zip')
     expect(loaded[0]?.redacted).toBe(true)
+  })
+
+  it('redacts CloudFront, Azure SAS and GitHub token parameters', () => {
+    const saved = prependXgetHistory(USER_A, [], item(1, {
+      url: 'https://dl.example/cf.zip?Policy=encoded-policy&Signature=cf-signature&Key-Pair-Id=K123&keep=1',
+      result: 'https://blob.example/azure.zip?sv=2022&sp=r&sig=azure-signature&keep=1',
+    }))
+    expect(saved[0]?.url).not.toContain('Policy')
+    expect(saved[0]?.url).not.toContain('Signature')
+    expect(saved[0]?.url).not.toContain('Key-Pair-Id')
+    expect(saved[0]?.result).not.toContain('sig=')
+    expect(saved[0]?.url).toContain('keep=1')
+    expect(saved[0]?.redacted).toBe(true)
+
+    const github = prependXgetHistory(USER_A, [], item(2, {
+      url: 'https://github.com/a/b/archive/main.zip?token=gh-secret&ref=main',
+    }))
+    expect(github[0]?.url).not.toContain('gh-secret')
+    expect(github[0]?.url).toContain('ref=main')
+  })
+
+  it('pins entries at the top and removes a single entry', () => {
+    const first = prependXgetHistory(USER_A, [], item(1))
+    const second = prependXgetHistory(USER_A, first, item(2))
+    const pinned = toggleXgetHistoryPin(USER_A, second, item(1).result)
+    expect(pinned[0]?.result).toBe(item(1).result)
+    expect(pinned[0]?.pinned).toBe(true)
+    expect(loadXgetHistory(USER_A)[0]?.pinned).toBe(true)
+
+    const removed = removeXgetHistoryItem(USER_A, pinned, item(2).result)
+    expect(removed).toHaveLength(1)
+    expect(removed[0]?.result).toBe(item(1).result)
   })
 
   it('clears only the current account', () => {
