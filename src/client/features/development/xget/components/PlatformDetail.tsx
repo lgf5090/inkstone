@@ -7,6 +7,7 @@ import { Button, Divider, IconButton } from '../../../../components/primitives'
 import { Drawer } from '../../../../components/overlay'
 import { useUiStore } from '../../../../lib/ui-store'
 import { buildProxyUrl, upstreamUrlForPlatformPath } from '../utils/commands'
+import { buildPlatformSnippets } from '../utils/platform-extras'
 import { getPlatformGuide, renderGuideCommand } from '../utils/platform-guides'
 import { PlatformBadge } from './PlatformBadge'
 import { PlatformIcon } from './PlatformIcon'
@@ -37,6 +38,7 @@ export function PlatformDetail({
   const originalExample = upstreamUrlForPlatformPath(platform, platform.example)
   const acceleratedExample = buildProxyUrl(proxyBase, platform.key, platform.example)
   const renderCmd = (value: string) => renderGuideCommand(value, proxyBase)
+  const snippets = buildPlatformSnippets(platform, proxyBase)
 
   async function copy(value: string, key: string): Promise<void> {
     const ok = await copyText(value)
@@ -115,6 +117,38 @@ export function PlatformDetail({
       </div>
 
       <div className="flex-1 px-4 py-3">
+        {snippets.length > 0 && (
+          <section className="mb-3">
+            <h3 className="mb-1.5 flex items-center gap-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              <SquareTerminal size={14} />
+              {t('development.xget.platforms.detail_snippets')}
+            </h3>
+            <div className="space-y-1.5">
+              {snippets.map((snippet) => (
+                <div key={snippet.id} className="group relative rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)]">
+                  <div className="px-2.5 pt-1.5 text-[length:var(--text-10)] font-medium text-[var(--text-tertiary)]">
+                    {t(snippet.labelKey)}
+                  </div>
+                  <pre className="overflow-x-auto px-2.5 py-2 pr-12 font-mono text-[length:var(--text-11)] leading-relaxed whitespace-pre-wrap break-words text-[var(--text-primary)]">
+                    {snippet.command}
+                  </pre>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`${t('development.xget.common.copy')}: ${t(snippet.labelKey)}`}
+                    onClick={() => void copy(snippet.command, `snippet-${snippet.id}`)}
+                    className="absolute top-1/2 right-1 -translate-y-1/2 px-1.5 text-[var(--text-tertiary)]"
+                  >
+                    {copiedKey === `snippet-${snippet.id}` ? <Check size={13} className="text-[var(--success)]" /> : <Copy size={13} />}
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <p className="mt-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('development.xget.platforms.snippet_hint')}
+            </p>
+          </section>
+        )}
         <p className="mb-2 flex items-center gap-1.5 text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           <SquareTerminal size={14} />
           {t('development.xget.platforms.detail_guide')}
