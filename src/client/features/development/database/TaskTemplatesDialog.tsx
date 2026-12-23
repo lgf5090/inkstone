@@ -1,26 +1,40 @@
 import { useState } from 'react'
-import { Play, Trash2 } from 'lucide-react'
+import { Clock, Play, Trash2 } from 'lucide-react'
 import { t } from '../../../lib/i18n'
 import { Button, IconButton } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { readTaskTemplates, removeTaskTemplate, saveTaskTemplate, type TaskTemplate } from './task-templates'
+import { ScheduledTasksDialog } from './ScheduledTasksDialog'
 
-export function TaskTemplatesDialog({ open, onClose, sql, connectionId, onLoad, onRun }: {
+export function TaskTemplatesDialog({ open, onClose, sql, connectionId, canSchedule = false, onLoad, onRun }: {
   open: boolean
   onClose: () => void
   sql: string
   connectionId: string
+  canSchedule?: boolean
   onLoad: (sql: string) => void
   onRun: (sql: string) => Promise<void>
 }) {
   const [templates, setTemplates] = useState<TaskTemplate[]>(() => readTaskTemplates())
   const [name, setName] = useState('')
+  const [scheduledOpen, setScheduledOpen] = useState(false)
 
   const save = () => {
     if (!name.trim() || !sql.trim()) return
     setTemplates(saveTaskTemplate(name, sql, connectionId))
     setName('')
+  }
+
+  if (scheduledOpen) {
+    return (
+      <ScheduledTasksDialog
+        open={open}
+        onClose={() => { setScheduledOpen(false); onClose() }}
+        connectionId={connectionId}
+        sql={sql}
+      />
+    )
   }
 
   return (
@@ -30,7 +44,17 @@ export function TaskTemplatesDialog({ open, onClose, sql, connectionId, onLoad, 
       title={t('development.database.tasks.title')}
       description={t('development.database.tasks.description')}
       width={560}
-      footer={<Button variant="ghost" size="sm" onClick={onClose}>{t('development.database.common.close')}</Button>}
+      footer={
+        <>
+          {canSchedule && (
+            <Button variant="secondary" size="sm" onClick={() => setScheduledOpen(true)}>
+              <Clock size={13} />
+              {t('development.database.tasks.scheduled_open')}
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={onClose}>{t('development.database.common.close')}</Button>
+        </>
+      }
     >
       <form className="mb-3 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); save() }}>
         <Field label={t('development.database.tasks.name')}>

@@ -689,6 +689,7 @@ export function QueryTabView({
         onClose={() => setTemplatesOpen(false)}
         sql={sql}
         connectionId={connectionId}
+        canSchedule={!isLocal}
         onLoad={setSql}
         onRun={async (nextSql) => { setSql(nextSql); await execute(nextSql) }}
       />
