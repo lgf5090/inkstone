@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useId, useEffect, useMemo, useState } from 'react'
 import { Download, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { stateDataOf } from '@shared/development/api-tester/state'
 import type { ApiTesterFile } from '@shared/development/api-tester/types'
@@ -32,6 +32,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
   const [reviewed, setReviewed] = useState(false)
   const [files, setFiles] = useState<ApiTesterFile[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
+  const errorId = useId()
 
   // The dialog stays mounted, so this used to serialise the whole workspace on every keystroke in the
   // request editor. It is only worth building while the dialog is open.
@@ -145,7 +146,7 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
         </div>
         <div className="space-y-1">
           <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{t('development.apitester.import_data')}</span>
-          <p role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">
+          <p className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">
             {t('development.apitester.export_secrets_warning')}
           </p>
           <Textarea
@@ -153,12 +154,14 @@ export function ImportExportDialog({ open, onClose }: { open: boolean; onClose: 
             onChange={(event) => { setText(event.target.value); setError(''); setScriptWarning(false); setWarnings([]); setReviewed(false) }}
             placeholder={t('development.apitester.import_data_placeholder')}
             aria-label={t('development.apitester.import_data')}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
             className="min-h-[140px] resize-y font-mono text-[length:var(--text-11)]"
             spellCheck={false}
           />
-          {warnings.length > 0 && <div className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.import_ignored_fields', { fields: warnings.join(', ') })}</div>}
-          {scriptWarning && <div className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.script_warning')}</div>}
-          {error && <p className="text-[length:var(--text-10-5)] text-[var(--danger)]">{error}</p>}
+          {warnings.length > 0 && <div role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.import_ignored_fields', { fields: warnings.join(', ') })}</div>}
+          {scriptWarning && <div role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] p-2 text-[length:var(--text-10-5)] text-[var(--warning)]">{t('development.apitester.script_warning')}</div>}
+          {error && <p id={errorId} role="alert" className="text-[length:var(--text-10-5)] text-[var(--danger)]">{error}</p>}
           <Button size="sm" disabled={!text.trim()} onClick={() => void importText(text)}>{scriptWarning ? t('development.apitester.import_with_scripts') : t('development.apitester.import')}</Button>
         </div>
         <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
