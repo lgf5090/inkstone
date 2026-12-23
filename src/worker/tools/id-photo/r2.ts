@@ -80,7 +80,7 @@ export async function deleteIdPhotoFromR2(
     throw new ApiError(503, 'storage_unavailable', 'R2 storage is not configured')
   }
   if (!key) {
-    throw new ApiError(400, 'invalid_storage_key', 'Storage key is required')
+    throw ApiError.badRequest('Storage key is required')
   }
   await r2.delete(key)
 }

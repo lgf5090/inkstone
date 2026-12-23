@@ -7,7 +7,7 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { cn } from '../../../../lib/cn'
-import { t } from '../../../../lib/i18n'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
@@ -20,7 +20,7 @@ import {
   type IdPhotoFileRejection,
 } from '../image-file'
 
-const REJECTION_KEYS: Record<IdPhotoFileRejection, string> = {
+const REJECTION_KEYS: Record<IdPhotoFileRejection, MessageKey> = {
   unsupported_type: 'tools.id_photo.content.unsupported_type',
   too_large: 'tools.id_photo.content.file_too_large',
 }
@@ -37,7 +37,7 @@ export function IdPhotoUploadCard() {
   const rotation = useIdPhotoStore((s) => s.adjustOptions.rotation ?? 0)
   const renderMode = useIdPhotoStore((s) => s.renderMode)
 
-  const showError = (key: string) => {
+  const showError = (key: MessageKey) => {
     useUi.getState().toast({ title: t(key), tone: 'danger' })
   }
 

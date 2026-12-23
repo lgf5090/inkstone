@@ -167,7 +167,7 @@ export function IdPhotoBatchView() {
 
       if (unmountedRef.current) return
       if (cancelRef.current) {
-        useUi.getState().toast({ title: t('tools.id_photo.batch.cancelled'), tone: 'info' })
+        useUi.getState().toast({ title: t('tools.id_photo.batch.cancelled'), tone: 'default' })
         return
       }
 
