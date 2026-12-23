@@ -119,6 +119,20 @@ export function isVerifierTierCost(cost: number): boolean {
   return VERIFIER_COSTS.includes(cost)
 }
 
+/** A newly uploaded verifier digest must be bcrypt and at least as strong as the standard tier. */
+export const MIN_NEW_VERIFIER_COST = VERIFIER_TIERS.standard
+
+/**
+ * Init and reset accept only a complete bcrypt digest at or above the minimum cost. A malformed or
+ * deliberately cheap digest would either lock the vault forever (verification can never pass) or
+ * make offline guessing trivial.
+ */
+export function isValidNewMasterHash(hash: string): boolean {
+  const cost = verifierCostFromHash(hash)
+  if (cost === null || cost < MIN_NEW_VERIFIER_COST) return false
+  return /^\$2[abxy]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash)
+}
+
 /**
  * bcrypt digests name their cost (`$2a$10$…`). Reading it back is what lets a deployment keep
  * verifying with whatever cost a vault was sealed at, instead of asking the reader to switch first.

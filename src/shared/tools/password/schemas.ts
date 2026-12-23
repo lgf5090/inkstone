@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isValidNewMasterHash } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
@@ -7,8 +8,14 @@ const MAX_IMPORT = 500
 /** Reset must accept the same vault size the restore path allows, not the import batch cap. */
 export const MAX_RESET_ACCOUNTS = 20000
 
+const MasterHashSchema = z
+  .string()
+  .min(10)
+  .max(200)
+  .refine(isValidNewMasterHash, { message: 'masterHash must be a bcrypt digest with cost 10 or higher' })
+
 export const InitVaultSchema = z.object({
-  masterHash: z.string().min(10).max(200),
+  masterHash: MasterHashSchema,
   kdfSalt: z.string().min(16).max(128),
 })
 
@@ -26,7 +33,7 @@ export const WipeVaultSchema = z.object({
 
 export const ResetMasterPasswordSchema = z.object({
   oldPassword: z.string().min(1).max(200),
-  newMasterHash: z.string().min(10).max(200),
+  newMasterHash: MasterHashSchema,
   newKdfSalt: z.string().min(16).max(128),
   accounts: z
     .array(

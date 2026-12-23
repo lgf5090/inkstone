@@ -22,10 +22,10 @@ import { verifierCostFromHash } from '../src/shared/tools/password/types'
 const USER_A = 'user-alice'
 const USER_B = 'user-bob'
 
-// Rounds 4 keeps the fixture fast; the routes only compare, they never re-hash at cost 10.
+// Cost 10 is the minimum accepted for a new verifier; existing vaults at lower cost still verify.
 const OLD_PASSWORD = 'old-pass'
 const KDF_SALT = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
-const OLD_HASH = hashSync(OLD_PASSWORD, 4)
+const OLD_HASH = hashSync(OLD_PASSWORD, 10)
 
 interface CallOptions {
   user?: string | null
@@ -279,7 +279,7 @@ describe('Password Manager D1 Schema & Tenant Isolation', () => {
     // 1. User A inits vault
     const initRes = await call('POST', '/api/tools/password/vault/init', {
       user: USER_A,
-      body: { masterHash: 'hash-alice-1234567890', kdfSalt: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' },
+      body: { masterHash: hashSync('alice-pass', 10), kdfSalt: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' },
     })
     expect(initRes.status).toBe(200)
 
@@ -362,7 +362,7 @@ describe('Password Manager D1 Schema & Tenant Isolation', () => {
     expect(bBackups.data).toEqual([])
 
     // User B cannot restore User A's backup, even with a fresh token of their own.
-    const bMasterHash = hashSync('bob-pass', 4)
+    const bMasterHash = hashSync('bob-pass', 10)
     await call('POST', '/api/tools/password/vault/init', {
       user: USER_B,
       body: { masterHash: bMasterHash, kdfSalt: KDF_SALT },
@@ -391,6 +391,16 @@ describe('Password Manager Vault Routes', () => {
     })
     expect(shortHash.status).toBe(400)
 
+    const malformedHash = await call('POST', '/api/tools/password/vault/init', {
+      body: { masterHash: 'hash-alice-1234567890', kdfSalt: KDF_SALT },
+    })
+    expect(malformedHash.status).toBe(400)
+
+    const cheapHash = await call('POST', '/api/tools/password/vault/init', {
+      body: { masterHash: hashSync('cheap-pass', 4), kdfSalt: KDF_SALT },
+    })
+    expect(cheapHash.status).toBe(400)
+
     const initRes = await call('POST', '/api/tools/password/vault/init', {
       body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT },
     })
@@ -400,7 +410,7 @@ describe('Password Manager Vault Routes', () => {
     expect(initData.data).not.toHaveProperty('recoveryHint')
 
     const reinitRes = await call('POST', '/api/tools/password/vault/init', {
-      body: { masterHash: hashSync('other', 4), kdfSalt: KDF_SALT },
+      body: { masterHash: hashSync('other', 10), kdfSalt: KDF_SALT },
     })
     expect(reinitRes.status).toBe(400)
   })
@@ -441,7 +451,7 @@ describe('Password Manager Vault Routes', () => {
     const stolen = await call('POST', '/api/tools/password/vault/reset', {
       body: {
         oldPassword: 'guessing',
-        newMasterHash: hashSync('attacker-key', 4),
+        newMasterHash: hashSync('attacker-key', 10),
         newKdfSalt: KDF_SALT,
         accounts: [{ id: account.id, title: 'mine', username: '', password: '' }],
       },
@@ -456,10 +466,20 @@ describe('Password Manager Vault Routes', () => {
     ).data
     expect(untouched[0]!.title).toBe('old-title')
 
+    const cheapReset = await call('POST', '/api/tools/password/vault/reset', {
+      body: {
+        oldPassword: OLD_PASSWORD,
+        newMasterHash: hashSync('cheap-new-key', 4),
+        newKdfSalt: KDF_SALT,
+        accounts: [{ id: account.id, title: 'cheap', username: '', password: '' }],
+      },
+    })
+    expect(cheapReset.status).toBe(400)
+
     const accepted = await call('POST', '/api/tools/password/vault/reset', {
       body: {
         oldPassword: OLD_PASSWORD,
-        newMasterHash: hashSync('new-key', 4),
+        newMasterHash: hashSync('new-key', 10),
         newKdfSalt: KDF_SALT,
         accounts: [{ id: account.id, title: 'new-title', username: '', password: 'new-pass' }],
       },
@@ -577,7 +597,7 @@ describe('Password Manager Vault Routes', () => {
     const reset = await call('POST', '/api/tools/password/vault/reset', {
       body: {
         oldPassword: OLD_PASSWORD,
-        newMasterHash: hashSync('unused-new', 4),
+        newMasterHash: hashSync('unused-new', 10),
         newKdfSalt: KDF_SALT,
         accounts: ids.map((id, index) => ({
           id,
@@ -962,7 +982,7 @@ describe('Password Manager Accounts Routes', () => {
     const reset = await call('POST', '/api/tools/password/vault/reset', {
       body: {
         oldPassword: OLD_PASSWORD,
-        newMasterHash: hashSync('next-key', 4),
+        newMasterHash: hashSync('next-key', 10),
         newKdfSalt: KDF_SALT,
         accounts: [
           {
@@ -1750,7 +1770,7 @@ describe('Password Manager Verifier Cost Tiers', () => {
 
     // The response goes out while the row still holds the old digest: a killed isolate can only lose
     // the upgrade, never the ability to unlock.
-    expect(verifierCostFromHash(storedHash())).toBe(4)
+    expect(verifierCostFromHash(storedHash())).toBe(10)
     expect(storedTarget()).toBe(12)
 
     await flushBackground()
@@ -1799,7 +1819,7 @@ describe('Password Manager Verifier Cost Tiers', () => {
     expect((await json<{ error: { code: string } }>(wrong)).error.code).toBe('wrong_password')
 
     // Nothing changed, and the attempt is in the log next to the other refused password checks.
-    expect(verifierCostFromHash(storedHash())).toBe(4)
+    expect(verifierCostFromHash(storedHash())).toBe(10)
     expect(storedTarget()).toBeNull()
     expect(auditActions()).toContain('verifier_switch_failed')
   })
@@ -1819,7 +1839,7 @@ describe('Password Manager Verifier Cost Tiers', () => {
       body: { password: OLD_PASSWORD },
     })
     expect(unlock.status).toBe(200)
-    expect(verifierCostFromHash(storedHash())).toBe(4)
+    expect(verifierCostFromHash(storedHash())).toBe(10)
 
     await flushBackground()
     expect(verifierCostFromHash(storedHash())).toBe(12)
@@ -1844,8 +1864,8 @@ describe('Password Manager Verifier Cost Tiers', () => {
       expect(res.status).toBe(200)
       await flushBackground()
 
-      expect(verifierCostFromHash(storedHash())).toBe(4)
-      expect(storedTarget()).toBe(4)
+      expect(verifierCostFromHash(storedHash())).toBe(10)
+      expect(storedTarget()).toBe(10)
       expect(auditActions()).toContain('verifier_retarget_failed')
     } finally {
       spy.mockRestore()
