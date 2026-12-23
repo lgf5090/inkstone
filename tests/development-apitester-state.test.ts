@@ -82,7 +82,7 @@ describe('API tester state normalization', () => {
     expect(state.nodes).toHaveLength(2)
     expect(state.nodes[0]?.request?.method).toBe('GET')
     expect(state.nodes[0]?.request?.params).toEqual([])
-    expect(state.nodes[0]?.request?.auth.type).toBe('none')
+    expect(state.nodes[0]?.request?.auth.type).toBe('inherit')
     expect(state.nodes.some((node) => node.parentId === node.id)).toBe(false)
     expect(state.tags.some((tag) => tag.parentId === tag.id)).toBe(false)
   })

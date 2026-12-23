@@ -4,6 +4,7 @@ import {
   MAX_DESCRIPTION_CHARS,
   MAX_ENVIRONMENTS,
   MAX_GLOBAL_VARIABLES,
+  MAX_COLLECTION_VARIABLES,
   MAX_KV_ITEMS,
   MAX_KV_KEY_CHARS,
   MAX_KV_VALUE_CHARS,
@@ -19,6 +20,7 @@ import {
   MAX_TREE_DEPTH,
   MAX_URL_CHARS,
   MAX_VARIABLES_PER_ENV,
+  MAX_WS_PROTOCOL_LIST_CHARS,
   MIN_TIMEOUT_MS,
 } from './limits'
 import { DEFAULT_TAG_COLOR, DEFAULT_WORKSPACE_COLOR } from './keywords'
@@ -28,6 +30,9 @@ import type {
   ApiTesterState,
   ApiTesterStateData,
   AuthConfig,
+  AwsSigV4Config,
+  DigestAuthConfig,
+  JwtConfig,
   AuthType,
   BodyType,
   CollectionNode,
@@ -87,7 +92,7 @@ export function defaultRequest(): HttpRequestConfig {
     bodyType: 'none',
     body: '',
     formFields: [],
-    auth: emptyAuth(),
+    auth: { ...emptyAuth(), type: 'inherit' },
     graphqlQuery: '',
     graphqlVariables: '{\n  \n}',
   }
@@ -104,6 +109,7 @@ export function defaultState(workspaceId: string): ApiTesterState {
     nodes: [],
     environments: [],
     globalVariables: [],
+    collectionVariables: [],
     tags: [],
     cookies: [],
     history: [],
@@ -128,7 +134,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 }
 
 const BODY_TYPES: readonly BodyType[] = ['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary']
-const AUTH_TYPES: readonly AuthType[] = ['none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2']
+const AUTH_TYPES: readonly AuthType[] = ['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2', 'jwt', 'aws-sigv4', 'digest']
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -172,13 +178,17 @@ function normalizeKeyValue(raw: unknown, maxKey = MAX_KV_KEY_CHARS): KeyValue | 
     key,
     value,
     enabled: source.enabled !== false,
-    ...(source.isFile === true && fileId
+    ...(source.isFile === true
       ? {
           isFile: true,
-          fileId,
+          ...(fileId ? { fileId } : {}),
           fileName: asOptionalString(source.fileName, 200),
-          fileSize: typeof source.fileSize === 'number' && Number.isFinite(source.fileSize) ? source.fileSize : undefined,
-          fileType: asOptionalString(source.fileType, 200),
+          ...(fileId
+            ? {
+                fileSize: typeof source.fileSize === 'number' && Number.isFinite(source.fileSize) ? source.fileSize : undefined,
+                fileType: asOptionalString(source.fileType, 200),
+              }
+            : {}),
         }
       : {}),
   }
@@ -204,11 +214,11 @@ function normalizeOAuth2(raw: unknown): OAuth2Config {
   }
 }
 
-function normalizeAuth(raw: unknown): AuthConfig {
+function normalizeAuth(raw: unknown, fallback: AuthType = 'inherit'): AuthConfig {
   const source = asRecord(raw)
   const type = typeof source.type === 'string' && AUTH_TYPES.includes(source.type as AuthType)
     ? source.type as AuthType
-    : 'none'
+    : fallback
   return {
     type,
     token: asString(source.token, '', 16_384),
@@ -217,6 +227,44 @@ function normalizeAuth(raw: unknown): AuthConfig {
     keyName: asString(source.keyName, '', 200),
     keyValue: asString(source.keyValue, '', 8_192),
     oauth2: normalizeOAuth2(source.oauth2),
+    jwt: normalizeJwt(source.jwt),
+    awsSigV4: normalizeAwsSigV4(source.awsSigV4),
+    digest: normalizeDigest(source.digest),
+  }
+}
+
+function normalizeJwt(raw: unknown): JwtConfig {
+  const source = asRecord(raw)
+  const algorithm = source.algorithm === 'HS384' || source.algorithm === 'HS512' || source.algorithm === 'HS256'
+    ? source.algorithm
+    : 'HS256'
+  return {
+    algorithm,
+    secret: asString(source.secret, '', 16_384),
+    issuer: asString(source.issuer, '', 2_048),
+    audience: asString(source.audience, '', 2_048),
+    subject: asString(source.subject, '', 2_048),
+    expiresInSec: clampInt(source.expiresInSec, 0, 86_400 * 365, 3600),
+  }
+}
+
+function normalizeAwsSigV4(raw: unknown): AwsSigV4Config {
+  const source = asRecord(raw)
+  return {
+    accessKeyId: asString(source.accessKeyId, '', 2_048),
+    secretAccessKey: asString(source.secretAccessKey, '', 8_192),
+    region: asString(source.region, 'us-east-1', 128),
+    service: asString(source.service, 's3', 128),
+    sessionToken: asString(source.sessionToken, '', 16_384),
+  }
+}
+
+function normalizeDigest(raw: unknown): DigestAuthConfig {
+  const source = asRecord(raw)
+  return {
+    username: asString(source.username, '', 4_096),
+    password: asString(source.password, '', 4_096),
+    algorithm: source.algorithm === 'SHA-256' ? 'SHA-256' : 'MD5',
   }
 }
 
@@ -246,6 +294,7 @@ export function normalizeRequest(raw: unknown): HttpRequestConfig {
     timeoutMs: typeof source.timeoutMs === 'number' && Number.isFinite(source.timeoutMs)
       ? clampInt(source.timeoutMs, MIN_TIMEOUT_MS, MAX_TIMEOUT_MS, 30_000)
       : undefined,
+    stream: source.stream === true ? true : undefined,
   }
 }
 
@@ -254,6 +303,7 @@ function normalizeWs(raw: unknown): WebSocketConfig {
   return {
     url: asString(source.url, '', MAX_URL_CHARS),
     headers: normalizeKeyValueList(source.headers),
+    protocols: asOptionalString(source.protocols, MAX_WS_PROTOCOL_LIST_CHARS),
     autoReconnect: source.autoReconnect === true,
   }
 }
@@ -336,7 +386,7 @@ function normalizeNode(raw: unknown): CollectionNode | null {
     description: asOptionalString(source.description, MAX_DESCRIPTION_CHARS),
     preScript: asOptionalString(source.preScript, MAX_SCRIPT_CHARS),
     tests: asOptionalString(source.tests, MAX_SCRIPT_CHARS),
-    auth: type === 'folder' && source.auth !== undefined ? normalizeAuth(source.auth) : undefined,
+    auth: type === 'folder' && source.auth !== undefined ? normalizeAuth(source.auth, 'none') : undefined,
     variables: type === 'folder' && Array.isArray(source.variables) ? normalizeKeyValueList(source.variables) : undefined,
     lastStatus: typeof source.lastStatus === 'number' ? source.lastStatus : undefined,
     updatedAt: typeof source.updatedAt === 'number' ? source.updatedAt : Date.now(),
@@ -441,11 +491,27 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
 /**
  * How a stored state is brought up to `API_TESTER_STATE_VERSION`.
  *
- * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table
- * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a
- * gap in the chain is something a reader can see instead of guess at.
+ * Keyed by the version being replaced, applied in order. Version 2 split `none` into `inherit`
+ * (follow the parent folder) and `none` (explicitly send no auth); before that every `none` on a
+ * request meant "inherit", so version 1 requests are converted accordingly.
  */
-export const STATE_MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {}
+export const STATE_MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<string, unknown>> = {
+  1: (data) => {
+    if (!Array.isArray(data.nodes)) return data
+    const nodes = data.nodes.map((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+      const node = raw as Record<string, unknown>
+      if (node.type !== 'request' || !node.request || typeof node.request !== 'object' || Array.isArray(node.request)) return raw
+      const request = node.request as Record<string, unknown>
+      const auth = request.auth && typeof request.auth === 'object' && !Array.isArray(request.auth)
+        ? request.auth as Record<string, unknown>
+        : null
+      if (!auth || auth.type !== 'none') return raw
+      return { ...node, request: { ...request, auth: { ...auth, type: 'inherit' } } }
+    })
+    return { ...data, nodes }
+  },
+}
 
 /** The `version` a raw payload declares. A payload without one is taken to be current. */
 export function stateVersionOf(raw: unknown): number {
@@ -510,6 +576,9 @@ export function normalizeState(raw: unknown, workspaceId: string): ApiTesterStat
     globalVariables: Array.isArray(source.globalVariables)
       ? dedupeById(source.globalVariables.slice(0, MAX_GLOBAL_VARIABLES).map((variable) => normalizeVariable(variable)))
       : [],
+    collectionVariables: Array.isArray(source.collectionVariables)
+      ? dedupeById(source.collectionVariables.slice(0, MAX_COLLECTION_VARIABLES).map((variable) => normalizeVariable(variable)))
+      : [],
     tags,
     cookies: Array.isArray(source.cookies)
       ? dedupeById(
@@ -536,6 +605,7 @@ export function stateDataOf(state: ApiTesterState): ApiTesterStateData {
     nodes: state.nodes,
     environments: state.environments,
     globalVariables: state.globalVariables,
+    collectionVariables: state.collectionVariables,
     tags: state.tags,
     cookies: state.cookies,
     settings: state.settings,

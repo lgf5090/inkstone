@@ -6,6 +6,7 @@ import { JsonTree } from '../../../../components/json-tree'
 import { Button, IconButton } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import { readJsonPath } from '../lib/json-path'
+import { tryParseJson } from '../lib/relay-client'
 import { ResponseBody, type BodyMode, type ResponseBodyShape } from './ResponseBody'
 
 const BODY_MODE_KEY = {
@@ -42,18 +43,56 @@ export function ResponseBodyView({
   onModeChange: (mode: BodyMode) => void
 }) {
   const [filter, setFilter] = useState('')
+  const [deferred, setDeferred] = useState<{ result: ResponseResult; value: unknown; valid: boolean } | null>(null)
   // A path belongs to the response it was written against; the next response starts from the body.
   useEffect(() => {
     setFilter('')
   }, [result])
 
+  const deferredActive = shape.jsonDeferred && mode === 'pretty'
+  useEffect(() => {
+    if (!deferredActive) return
+    let cancelled = false
+    // Let the Raw view and the mode switch paint before parsing a megabyte-class JSON body.
+    const timer = setTimeout(() => {
+      if (cancelled) return
+      const value = tryParseJson(result.body)
+      setDeferred({ result, value, valid: value !== null })
+    }, 0)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [deferredActive, result])
+
+  const deferredReady = deferred?.result === result
+  const deferredLoading = deferredActive && !deferredReady
+  const jsonValue = shape.jsonDeferred ? (deferredReady ? deferred.value : null) : shape.json
+  const isJson = shape.jsonDeferred ? deferredReady && deferred.valid : shape.isJson
+  const effectiveShape = useMemo<ResponseBodyShape>(
+    () => ({ ...shape, isJson, json: jsonValue }),
+    [shape, isJson, jsonValue],
+  )
+
+  // The filter only applies to the pretty JSON view; leaving it must drop the query and its stale
+  // syntax/no-match message instead of letting them show again the next time Pretty is picked.
+  useEffect(() => {
+    if (mode !== 'pretty' || !isJson) setFilter('')
+  }, [mode, isJson])
+
   const query = useMemo(
-    () => (mode === 'pretty' && shape.isJson ? readQuery(shape.json, filter.trim()) : null),
-    [filter, mode, shape.isJson, shape.json],
+    () => (mode === 'pretty' && isJson ? readQuery(jsonValue, filter.trim()) : null),
+    [filter, mode, isJson, jsonValue],
   )
 
   let content: ReactNode
-  if (query?.syntax) {
+  if (deferredLoading) {
+    content = (
+      <p role="status" className="p-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+        {t('development.apitester.json_parsing')}
+      </p>
+    )
+  } else if (query?.syntax) {
     content = (
       <p role="alert" className="p-3 text-[length:var(--text-11)] text-[var(--danger)]">
         {t('development.apitester.json_filter_invalid')}
@@ -68,7 +107,7 @@ export function ResponseBodyView({
   } else if (query) {
     content = <JsonTree data={query.value} defaultExpandedDepth={2} className="h-full" />
   } else {
-    content = <ResponseBody result={result} mode={mode} shape={shape} />
+    content = <ResponseBody result={result} mode={mode} shape={effectiveShape} />
   }
 
   return (
@@ -97,7 +136,7 @@ export function ResponseBodyView({
           {result.contentType}
         </span>
       </div>
-      {mode === 'pretty' && shape.isJson && (
+      {mode === 'pretty' && isJson && (
         <div className="flex shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1">
           {/* The clear button sits beside the field rather than in its `trailing` slot: that slot
               changes the field's element tree, so the first keystroke would remount the input and

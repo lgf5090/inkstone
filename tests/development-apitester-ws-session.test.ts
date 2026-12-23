@@ -28,7 +28,7 @@ class FakeSocket {
   onerror: (() => void) | null = null
   onclose: ((event: { code: number; reason: string }) => void) | null = null
 
-  constructor(readonly url: string) {
+  constructor(readonly url: string, readonly protocols?: string[]) {
     FakeSocket.instances.push(this)
   }
 
@@ -73,6 +73,13 @@ describe('API Tester WebSocket sessions', () => {
 
     expect(wsSessionOf('node-1').status).toBe('open')
     expect(wsSessionOf('node-1').messages.some((message) => message.data === 'hello')).toBe(true)
+  })
+
+  it('requests subprotocols with the ticket and offers them to the browser socket', async () => {
+    await connectWs('node-protocols', 'wss://example.com/socket', [], { protocols: ['chat', 'json'] })
+
+    expect(apiMock.createWsTicket).toHaveBeenCalledWith('wss://example.com/socket', [], ['chat', 'json'])
+    expect(FakeSocket.instances[0]?.protocols).toEqual(['chat', 'json'])
   })
 
   it('sends through the retained socket and records the outgoing frame', async () => {
@@ -189,6 +196,29 @@ describe('API Tester WebSocket sessions', () => {
 
     expect(apiMock.createWsTicket).not.toHaveBeenCalled()
     expect(wsSessionOf('node-10').status).toBe('closed')
+  })
+
+  it('records close code and reason and distinguishes a local disconnect', async () => {
+    await connectWs('node-12', 'wss://example.com/socket', [])
+    const socket = FakeSocket.instances[0]!
+    socket.open()
+    socket.onclose?.({ code: 1001, reason: 'going away' })
+    expect(wsSessionOf('node-12')).toMatchObject({
+      status: 'closed',
+      closeCode: 1001,
+      closeReason: 'going away',
+      closedByUser: false,
+    })
+
+    await connectWs('node-12', 'wss://example.com/socket', [])
+    FakeSocket.instances[1]!.open()
+    expect(wsSessionOf('node-12').closeCode).toBeUndefined()
+    disconnectWs('node-12')
+    expect(wsSessionOf('node-12')).toMatchObject({
+      status: 'closed',
+      closedByUser: true,
+    })
+    expect(wsSessionOf('node-12').closeCode).toBeUndefined()
   })
 
   it('sends a binary frame and records only its size', async () => {

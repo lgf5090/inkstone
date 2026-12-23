@@ -54,6 +54,7 @@ const HOP_BY_HOP_HEADERS = new Set([
 interface WsTicketPayload {
   url: string
   headers: Array<{ key: string; value: string }>
+  protocols: string[]
 }
 
 function parseTicketRequest(raw: unknown): WsTicketPayload {
@@ -63,7 +64,7 @@ function parseTicketRequest(raw: unknown): WsTicketPayload {
     const path = issue?.path.join('.') || 'body'
     throw ApiError.badRequest(`${path}: ${issue?.message ?? 'Invalid value'}`)
   }
-  return { url: result.data.url, headers: result.data.headers }
+  return { url: result.data.url, headers: result.data.headers, protocols: result.data.protocols ?? [] }
 }
 
 /**
@@ -343,6 +344,7 @@ wsRoutes.get('/ws', async (c) => {
     input.headers.map((header) => [header.key, header.value]),
   )
   headers.Upgrade = 'websocket'
+  if (input.protocols.length > 0) headers['Sec-WebSocket-Protocol'] = input.protocols.join(', ')
 
   const sessionId = await insertSession(c.env.DB, userId, now)
   if (!sessionId) {
@@ -395,5 +397,14 @@ wsRoutes.get('/ws', async (c) => {
       })
     },
   )
-  return new Response(null, { status: 101, webSocket: client })
+  const negotiated = upstreamResponse.headers
+    .get('sec-websocket-protocol')
+    ?.split(',')
+    .map((protocol) => protocol.trim())
+    .find((protocol) => input.protocols.includes(protocol))
+  return new Response(null, {
+    status: 101,
+    webSocket: client,
+    ...(negotiated ? { headers: { 'Sec-WebSocket-Protocol': negotiated } } : {}),
+  })
 })

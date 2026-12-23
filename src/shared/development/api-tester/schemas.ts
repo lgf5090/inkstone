@@ -5,9 +5,13 @@ import {
   MAX_ENVIRONMENTS,
   MAX_FILE_BYTES,
   MAX_GLOBAL_VARIABLES,
+  MAX_COLLECTION_VARIABLES,
   MAX_KV_KEY_CHARS,
   MAX_KV_VALUE_CHARS,
   MAX_DESCRIPTION_CHARS,
+  MAX_MOCK_BODY_BYTES,
+  MAX_MOCK_DELAY_MS,
+  MAX_MOCK_HEADERS,
   MAX_MULTIPART_FIELDS,
   MAX_NAME_CHARS,
   MAX_NODES,
@@ -21,6 +25,9 @@ import {
   MAX_URL_CHARS,
   MAX_VARIABLES_PER_ENV,
   MAX_WS_HEADERS,
+  MAX_WS_PROTOCOLS,
+  MAX_WS_PROTOCOL_CHARS,
+  MAX_WS_PROTOCOL_LIST_CHARS,
   MIN_TIMEOUT_MS,
 } from './limits'
 import { isApiTesterId } from './ids'
@@ -101,9 +108,12 @@ export const OAuthTokenRequestSchema = z.object({
   codeVerifier: z.string().regex(/^[A-Za-z0-9-._~]{43,128}$/).optional(),
 })
 
+const WsProtocolSchema = z.string().min(1).max(MAX_WS_PROTOCOL_CHARS).regex(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/, 'Invalid WebSocket subprotocol')
+
 export const WsTicketRequestSchema = z.object({
   url: z.string().trim().min(1).max(4_096),
   headers: z.array(z.object({ key: HeaderNameSchema, value: HeaderValueSchema })).max(MAX_WS_HEADERS),
+  protocols: z.array(WsProtocolSchema).max(MAX_WS_PROTOCOLS).optional(),
 })
 
 const SettingsSchema = z.object({
@@ -116,7 +126,30 @@ const SettingsSchema = z.object({
 
 const HttpMethodSchema = z.enum(HTTP_METHODS)
 const BodyTypeSchema = z.enum(['none', 'json', 'form-urlencoded', 'form-data', 'raw', 'binary'])
-const AuthTypeSchema = z.enum(['none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2'])
+const AuthTypeSchema = z.enum(['inherit', 'none', 'bearer', 'basic', 'apikey-header', 'apikey-query', 'oauth2', 'jwt', 'aws-sigv4', 'digest'])
+
+const JwtConfigSchema = z.object({
+  algorithm: z.enum(['HS256', 'HS384', 'HS512']).optional(),
+  secret: z.string().max(16_384).optional(),
+  issuer: z.string().max(2_048).optional(),
+  audience: z.string().max(2_048).optional(),
+  subject: z.string().max(2_048).optional(),
+  expiresInSec: z.number().int().min(0).max(86_400 * 365).optional(),
+}).partial().passthrough()
+
+const AwsSigV4ConfigSchema = z.object({
+  accessKeyId: z.string().max(2_048).optional(),
+  secretAccessKey: z.string().max(8_192).optional(),
+  region: z.string().max(128).optional(),
+  service: z.string().max(128).optional(),
+  sessionToken: z.string().max(16_384).optional(),
+}).partial().passthrough()
+
+const DigestAuthConfigSchema = z.object({
+  username: z.string().max(4_096).optional(),
+  password: z.string().max(4_096).optional(),
+  algorithm: z.enum(['MD5', 'SHA-256']).optional(),
+}).partial().passthrough()
 
 const OAuth2ConfigSchema = z.object({
   authUrl: z.string().max(MAX_URL_CHARS).optional(),
@@ -138,6 +171,9 @@ const AuthConfigSchema = z.object({
   keyName: z.string().max(200).optional(),
   keyValue: z.string().max(8_192).optional(),
   oauth2: OAuth2ConfigSchema.optional(),
+  jwt: JwtConfigSchema.optional(),
+  awsSigV4: AwsSigV4ConfigSchema.optional(),
+  digest: DigestAuthConfigSchema.optional(),
 }).partial().passthrough()
 
 const HttpRequestConfigSchema = z.object({
@@ -154,11 +190,15 @@ const HttpRequestConfigSchema = z.object({
   auth: AuthConfigSchema.optional(),
   graphqlQuery: z.string().max(MAX_SCRIPT_CHARS).optional(),
   graphqlVariables: z.string().max(MAX_SCRIPT_CHARS).optional(),
+  timeoutMs: z.number().int().min(MIN_TIMEOUT_MS).max(MAX_TIMEOUT_MS).optional(),
+  stream: z.boolean().optional(),
 }).partial().passthrough()
 
 const WebSocketConfigSchema = z.object({
   url: z.string().max(MAX_URL_CHARS).optional(),
   headers: z.array(KeyValueSchema).max(100).optional(),
+  protocols: z.string().max(MAX_WS_PROTOCOL_LIST_CHARS).optional(),
+  autoReconnect: z.boolean().optional(),
 }).partial().passthrough()
 
 const CollectionNodeSchema = z.object({
@@ -223,12 +263,32 @@ export const StateDataSchema = z
     nodes: z.array(CollectionNodeSchema).max(MAX_NODES),
     environments: z.array(EnvironmentSchema).max(MAX_ENVIRONMENTS),
     globalVariables: z.array(EnvVariableSchema).max(MAX_GLOBAL_VARIABLES),
+    collectionVariables: z.array(EnvVariableSchema).max(MAX_COLLECTION_VARIABLES).optional(),
     tags: z.array(TagSchema).max(MAX_TAGS),
     cookies: z.array(CookieRecordSchema).max(500).optional(),
     settings: SettingsSchema,
     activeEnvId: z.string().max(64).nullable(),
   })
   .passthrough()
+
+const MockHeaderSchema = z.object({
+  key: HeaderNameSchema,
+  value: HeaderValueSchema,
+})
+
+export const MockRouteInputSchema = z.object({
+  workspaceId: ApiTesterIdSchema,
+  name: z.string().trim().min(1).max(MAX_NAME_CHARS),
+  method: z.enum([...HTTP_METHODS, 'ANY']),
+  path: z.string().trim().min(1).max(MAX_URL_CHARS).regex(/^\/[^\s?#]*$/, 'Path must start with / and cannot contain spaces, ? or #'),
+  status: z.number().int().min(200).max(599),
+  delayMs: z.number().int().min(0).max(MAX_MOCK_DELAY_MS),
+  headers: z.array(MockHeaderSchema).max(MAX_MOCK_HEADERS),
+  body: z.string().max(MAX_MOCK_BODY_BYTES),
+  enabled: z.boolean(),
+})
+
+export const MockRouteUpdateSchema = MockRouteInputSchema.omit({ workspaceId: true })
 
 export const StatePutSchema = z.object({
   workspaceId: ApiTesterIdSchema,
@@ -245,6 +305,11 @@ export const HistoryEntrySchema = z.object({
 export const HistoryAppendSchema = z.object({
   workspaceId: ApiTesterIdSchema,
   entry: HistoryEntrySchema,
+})
+
+export const HistoryPinSchema = z.object({
+  workspaceId: ApiTesterIdSchema,
+  pinned: z.boolean(),
 })
 
 export const WorkspaceIdQuerySchema = z.object({

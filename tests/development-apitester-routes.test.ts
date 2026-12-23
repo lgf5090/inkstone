@@ -152,6 +152,7 @@ function stateWith(nodeCount: number): ApiTesterStateData {
     nodes,
     environments: [],
     globalVariables: [],
+    collectionVariables: [],
     tags: [],
     cookies: [],
     settings: {
@@ -320,6 +321,54 @@ describe('history routes', () => {
     expect(history[0]?.body).toBe(entry.data.body)
   })
 
+  it('deletes one history entry without touching its sibling', async () => {
+    const [workspace] = await workspacesOf()
+    const firstId = newApiTesterId()
+    const secondId = newApiTesterId()
+    const first = { id: firstId, ts: 1, data: { id: firstId, url: 'https://a.example.com' } }
+    const second = { id: secondId, ts: 2, data: { id: secondId, url: 'https://b.example.com' } }
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: first })
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: second })
+
+    const removed = await call('DELETE', `/history/${first.id}?workspaceId=${workspace!.id}`)
+    expect(removed.status).toBe(200)
+    const remaining = (await (await call('GET', `/history?workspaceId=${workspace!.id}`)).json()) as Array<{ id: string }>
+    expect(remaining.map((entry) => entry.id)).toEqual([second.id])
+    expect((await call('DELETE', `/history/${first.id}?workspaceId=${workspace!.id}`)).status).toBe(404)
+  })
+
+  it('pins a history entry and caps pinned entries at twenty', async () => {
+    const [workspace] = await workspacesOf()
+    const entry = { id: newApiTesterId(), ts: 1, data: { id: '', url: 'https://a.example.com' } }
+    entry.data.id = entry.id
+    await call('POST', '/history', { workspaceId: workspace!.id, entry })
+
+    const pinned = await call('PUT', `/history/${entry.id}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(pinned.status).toBe(200)
+    const history = (await (await call('GET', `/history?workspaceId=${workspace!.id}`)).json()) as Array<{ id: string; pinned?: boolean }>
+    expect(history.find((item) => item.id === entry.id)?.pinned).toBe(true)
+
+    const extraIds = Array.from({ length: 20 }, () => newApiTesterId())
+    for (const [index, id] of extraIds.entries()) {
+      sqlite
+        .prepare(
+          'INSERT INTO development_apitester_history (id, user_id, workspace_id, data, ts, pinned) VALUES (?, ?, ?, ?, ?, 1)',
+        )
+        .run(id, USER, workspace!.id, 'cipher', 10 + index)
+    }
+    const other = { id: newApiTesterId(), ts: 2, data: { id: '', url: 'https://b.example.com' } }
+    other.data.id = other.id
+    await call('POST', '/history', { workspaceId: workspace!.id, entry: other })
+    const rejected = await call('PUT', `/history/${other.id}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(rejected.status).toBe(400)
+    expect((await rejected.json()) as { error: { code: string } }).toMatchObject({
+      error: { code: 'apitester_history_pin_limit' },
+    })
+
+    const missing = await call('PUT', `/history/${newApiTesterId()}/pin`, { workspaceId: workspace!.id, pinned: true })
+    expect(missing.status).toBe(404)
+  })
+
   it('clears the history of one workspace only', async () => {
     const [first] = await workspacesOf()
     const created = await call('POST', '/workspaces', { name: 'Staging' })
@@ -332,6 +381,67 @@ describe('history routes', () => {
     expect((await call('DELETE', `/history?workspaceId=${first!.id}`)).status).toBe(200)
     const remaining = (await (await call('GET', `/history?workspaceId=${second.id}`)).json()) as unknown[]
     expect(remaining).toHaveLength(1)
+  })
+})
+
+describe('mock routes', () => {
+  const mockInput = (workspaceId: string) => ({
+    workspaceId,
+    name: 'Get user',
+    method: 'GET' as const,
+    path: '/users/:id',
+    status: 200,
+    delayMs: 0,
+    headers: [{ key: 'X-Test', value: '1' }],
+    body: '{"ok":true}',
+    enabled: true,
+  })
+
+  it('creates, lists, updates and deletes mock routes', async () => {
+    const [workspace] = await workspacesOf()
+    const initial = await call('GET', `/mocks?workspaceId=${workspace!.id}`)
+    expect(initial.status).toBe(200)
+    const empty = (await initial.json()) as { token: string; routes: unknown[] }
+    expect(empty.routes).toEqual([])
+    expect(empty.token).toBeTruthy()
+
+    const created = await call('POST', '/mocks', mockInput(workspace!.id))
+    expect(created.status).toBe(200)
+    const routes = (await created.json()) as Array<{ id: string; name: string; path: string }>
+    expect(routes).toHaveLength(1)
+    expect(routes[0]).toMatchObject({ name: 'Get user', path: '/users/:id' })
+
+    const listed = (await (await call('GET', `/mocks?workspaceId=${workspace!.id}`)).json()) as { token: string; routes: unknown[] }
+    expect(listed.token).toBe(empty.token)
+    expect(listed.routes).toHaveLength(1)
+
+    const update = {
+      name: 'Renamed',
+      method: 'GET' as const,
+      path: '/users/:id',
+      status: 200,
+      delayMs: 0,
+      headers: [{ key: 'X-Test', value: '1' }],
+      body: '{"ok":true}',
+      enabled: true,
+    }
+    const updated = await call('PUT', `/mocks/${routes[0]!.id}?workspaceId=${workspace!.id}`, update)
+    expect(updated.status).toBe(200)
+    expect(((await updated.json()) as Array<{ name: string }>)[0]?.name).toBe('Renamed')
+
+    const removed = await call('DELETE', `/mocks/${routes[0]!.id}?workspaceId=${workspace!.id}`)
+    expect(removed.status).toBe(200)
+    expect(await removed.json()).toEqual([])
+  })
+
+  it('validates mock input and isolates workspaces by account', async () => {
+    const [workspace] = await workspacesOf()
+    const invalid = await call('POST', '/mocks', { ...mockInput(workspace!.id), path: 'users' })
+    expect(invalid.status).toBe(400)
+
+    mocks.userId = OTHER_USER
+    expect((await call('GET', `/mocks?workspaceId=${workspace!.id}`)).status).toBe(404)
+    expect((await call('POST', '/mocks', mockInput(workspace!.id))).status).toBe(404)
   })
 })
 
@@ -381,6 +491,14 @@ describe('read route throttles', () => {
 
     const created = await call('POST', '/workspaces', { name: 'Burst' })
     expect(created.status).toBe(429)
+  })
+
+  it('throttles PUT /workspaces/:id through the same write budget', async () => {
+    const [workspace] = await workspacesOf()
+    lockBudget(`apitester-workspaces:${USER}`, WORKSPACE_WRITE_RATE_LIMIT.maxAttempts)
+
+    const renamed = await call('PUT', `/workspaces/${workspace!.id}`, { name: 'Burst' })
+    expect(renamed.status).toBe(429)
   })
 
   it('keeps the throttle per account', async () => {

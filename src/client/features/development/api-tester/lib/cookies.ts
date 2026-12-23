@@ -1,4 +1,5 @@
 import { newApiTesterId } from '@shared/development/api-tester/ids'
+import { isValidCookieName, isValidCookieValue } from '@shared/development/api-tester/cookies'
 import type { CookieRecord, ResponseResult } from '@shared/development/api-tester/types'
 
 const MAX_COOKIES = 500
@@ -95,7 +96,7 @@ function pruneJar(cookies: readonly CookieRecord[], now: number): CookieRecord[]
 /** The `Cookie` header value for a request, longest path first as browsers do. */
 export function cookieHeaderFor(url: URL, cookies: readonly CookieRecord[], now = Date.now()): string {
   const matching = cookies
-    .filter((cookie) => cookieMatches(cookie, url, now))
+    .filter((cookie) => cookieMatches(cookie, url, now) && isValidCookieName(cookie.name) && isValidCookieValue(cookie.value))
     .sort((left, right) => right.path.length - left.path.length)
   return matching.map((cookie) => `${cookie.name}=${cookie.value}`).join('; ')
 }
@@ -120,6 +121,9 @@ export function mergeResponseCookies(
   }
   const host = hostOf(url)
   for (const cookie of result.cookies) {
+    // The relay already drops pairs outside the RFC 6265 grammar; checking again keeps an older
+    // relay response or a hand-edited one from putting control characters into the Cookie header.
+    if (!isValidCookieName(cookie.name) || !isValidCookieValue(cookie.value)) continue
     const attribute = cookie.domain?.replace(/^\./, '').toLowerCase()
     // RFC 6265 §5.3: a Domain that does not domain-match the host that set it, or that names a public
     // suffix, makes the cookie one the jar refuses outright. Re-homing it on the response host would

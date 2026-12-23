@@ -1,8 +1,11 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import {
+  MockRouteInputSchema,
+  MockRouteUpdateSchema,
   CreateWorkspaceSchema,
   HistoryAppendSchema,
+  HistoryPinSchema,
   StatePutSchema,
   UpdateWorkspaceSchema,
   WorkspaceIdQuerySchema,
@@ -34,15 +37,23 @@ import { oauthRoutes } from '../development/api-tester/oauth'
 import { wsRoutes } from '../development/api-tester/ws'
 import { deleteOwnedFiles, fileRoutes } from '../development/api-tester/files'
 import {
+  createMockRoute,
+  deleteMockRoute,
+  listMockWorkspace,
+  updateMockRoute,
+} from '../development/api-tester/mock-store'
+import {
   assertWorkspace,
   clearHistory,
   createWorkspace,
+  deleteHistoryEntry,
   deleteWorkspace,
   ensureDefaultWorkspace,
   getStateRow,
   insertHistory,
   listHistoryRows,
   saveState,
+  setHistoryPinned,
   updateWorkspace,
 } from '../development/api-tester/store'
 
@@ -90,8 +101,13 @@ developmentApiTesterRoutes.post('/workspaces', async (c) => {
 })
 
 developmentApiTesterRoutes.put('/workspaces/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many workspace changes',
+  )
   const input = await parseBody(c, UpdateWorkspaceSchema, 4 * 1024)
-  return c.json(await updateWorkspace(c.env.DB, userIdOf(c), c.req.param('id'), input))
+  return c.json(await updateWorkspace(c.env.DB, userId, c.req.param('id'), input))
 })
 
 developmentApiTesterRoutes.delete('/workspaces/:id', async (c) => {
@@ -167,9 +183,34 @@ developmentApiTesterRoutes.get('/history', async (c) => {
   const history: HistoryEntry[] = []
   // Decrypt in small batches: opening a hundred rows at once would burst the credential vault.
   for (let index = 0; index < rows.length; index += 10) {
-    history.push(...await Promise.all(rows.slice(index, index + 10).map((entry) => openHistory<HistoryEntry>(c.env, entry.id, entry.data))))
+    const batch = await Promise.all(
+      rows.slice(index, index + 10).map((entry) => openHistory<HistoryEntry>(c.env, entry.id, entry.data)),
+    )
+    history.push(...batch.map((entry, offset) => ({ ...entry, pinned: Boolean(rows[index + offset]?.pinned) })))
   }
   return c.json(history)
+})
+
+developmentApiTesterRoutes.put('/history/:id/pin', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history:${userId}`, ...HISTORY_RATE_LIMIT }]),
+    'Too many history changes',
+  )
+  const input = await parseBody(c, HistoryPinSchema, 4 * 1024)
+  await assertWorkspace(c.env.DB, userId, input.workspaceId)
+  const result = await setHistoryPinned(
+    c.env.DB,
+    userId,
+    input.workspaceId,
+    c.req.param('id'),
+    input.pinned,
+  )
+  if (result === 'not_found') throw ApiError.notFound('History entry not found')
+  if (result === 'limit') {
+    throw new ApiError(400, 'apitester_history_pin_limit', 'Too many pinned history entries')
+  }
+  return c.json({ ok: true })
 })
 
 developmentApiTesterRoutes.post('/history', async (c) => {
@@ -189,6 +230,19 @@ developmentApiTesterRoutes.post('/history', async (c) => {
   return c.json({ ok: true })
 })
 
+developmentApiTesterRoutes.delete('/history/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-history:${userId}`, ...HISTORY_RATE_LIMIT }]),
+    'Too many history changes',
+  )
+  const workspaceId = workspaceIdOf(c)
+  await assertWorkspace(c.env.DB, userId, workspaceId)
+  const removed = await deleteHistoryEntry(c.env.DB, userId, workspaceId, c.req.param('id'))
+  if (!removed) throw ApiError.notFound('History entry not found')
+  return c.json({ ok: true })
+})
+
 developmentApiTesterRoutes.delete('/history', async (c) => {
   const userId = userIdOf(c)
   await assertAttemptBudget(
@@ -199,4 +253,44 @@ developmentApiTesterRoutes.delete('/history', async (c) => {
   await assertWorkspace(c.env.DB, userId, workspaceId)
   await clearHistory(c.env.DB, userId, workspaceId)
   return c.json({ ok: true })
+})
+
+developmentApiTesterRoutes.get('/mocks', async (c) => {
+  const workspaceId = workspaceIdOf(c)
+  await assertWorkspace(c.env.DB, userIdOf(c), workspaceId)
+  return c.json(await listMockWorkspace(c.env.DB, workspaceId))
+})
+
+developmentApiTesterRoutes.post('/mocks', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many mock changes',
+  )
+  const input = await parseBody(c, MockRouteInputSchema, 128 * 1024)
+  await assertWorkspace(c.env.DB, userId, input.workspaceId)
+  return c.json(await createMockRoute(c.env.DB, input))
+})
+
+developmentApiTesterRoutes.put('/mocks/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many mock changes',
+  )
+  const workspaceId = workspaceIdOf(c)
+  await assertWorkspace(c.env.DB, userId, workspaceId)
+  const input = await parseBody(c, MockRouteUpdateSchema, 128 * 1024)
+  return c.json(await updateMockRoute(c.env.DB, workspaceId, c.req.param('id'), input))
+})
+
+developmentApiTesterRoutes.delete('/mocks/:id', async (c) => {
+  const userId = userIdOf(c)
+  await assertAttemptBudget(
+    () => consumeAttemptBudget(c.env.DB, [{ key: `apitester-workspaces:${userId}`, ...WORKSPACE_WRITE_RATE_LIMIT }]),
+    'Too many mock changes',
+  )
+  const workspaceId = workspaceIdOf(c)
+  await assertWorkspace(c.env.DB, userId, workspaceId)
+  return c.json(await deleteMockRoute(c.env.DB, workspaceId, c.req.param('id')))
 })

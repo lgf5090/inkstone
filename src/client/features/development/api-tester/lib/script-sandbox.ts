@@ -82,11 +82,19 @@ async function runForCaller(mode: 'pre' | 'tests', script: string, context: Scri
     return {
       variables: context.variables,
       env: context.environment,
+      globals: context.globals ?? {},
+      collectionVariables: context.collectionVariables ?? {},
       tests: [],
       logs: [],
       logsTruncated: false,
       envSetKeys: [],
       envUnsetKeys: [],
+      globalSetKeys: [],
+      globalUnsetKeys: [],
+      collectionSetKeys: [],
+      collectionUnsetKeys: [],
+      variableSetKeys: [],
+      variableUnsetKeys: [],
       error: error instanceof Error ? error.message : String(error),
     }
   }
@@ -95,55 +103,122 @@ async function runForCaller(mode: 'pre' | 'tests', script: string, context: Scri
 export interface PreScriptResult {
   headers?: ScriptContext['request']['headers']
   params?: ScriptContext['request']['params']
+  body?: string
   variables: Record<string, string>
   env: Record<string, string>
+  globals: Record<string, string>
+  collectionVariables: Record<string, string>
   logs: ScriptLog[]
   logsTruncated: boolean
   envSetKeys: string[]
   envUnsetKeys: string[]
+  globalSetKeys: string[]
+  globalUnsetKeys: string[]
+  collectionSetKeys: string[]
+  collectionUnsetKeys: string[]
+  variableSetKeys: string[]
+  variableUnsetKeys: string[]
   error?: string
 }
 
 export interface TestsResult {
   results: TestResult[]
+  variables: Record<string, string>
   env: Record<string, string>
+  globals: Record<string, string>
+  collectionVariables: Record<string, string>
   logs: ScriptLog[]
   logsTruncated: boolean
   envSetKeys: string[]
   envUnsetKeys: string[]
+  globalSetKeys: string[]
+  globalUnsetKeys: string[]
+  collectionSetKeys: string[]
+  collectionUnsetKeys: string[]
+  variableSetKeys: string[]
+  variableUnsetKeys: string[]
   error?: string
 }
 
 export async function runPreScript(script: string, context: ScriptContext): Promise<PreScriptResult> {
   if (!script.trim()) {
-    return { variables: context.variables, env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
+    return {
+      variables: context.variables,
+      env: context.environment,
+      globals: context.globals ?? {},
+      collectionVariables: context.collectionVariables ?? {},
+      logs: [],
+      logsTruncated: false,
+      envSetKeys: [],
+      envUnsetKeys: [],
+      globalSetKeys: [],
+      globalUnsetKeys: [],
+      collectionSetKeys: [],
+      collectionUnsetKeys: [],
+      variableSetKeys: [],
+      variableUnsetKeys: [],
+    }
   }
   const result = await runForCaller('pre', script, context)
   return {
     headers: result.headers,
     params: result.params,
+    body: result.body,
     variables: result.variables,
     env: result.env,
+    globals: result.globals,
+    collectionVariables: result.collectionVariables,
     logs: result.logs,
     logsTruncated: result.logsTruncated,
     envSetKeys: result.envSetKeys,
     envUnsetKeys: result.envUnsetKeys,
+    globalSetKeys: result.globalSetKeys,
+    globalUnsetKeys: result.globalUnsetKeys,
+    collectionSetKeys: result.collectionSetKeys,
+    collectionUnsetKeys: result.collectionUnsetKeys,
+    variableSetKeys: result.variableSetKeys,
+    variableUnsetKeys: result.variableUnsetKeys,
     error: result.error,
   }
 }
 
 export async function runTests(script: string, context: ScriptContext): Promise<TestsResult> {
   if (!script.trim()) {
-    return { results: [], env: context.environment, logs: [], logsTruncated: false, envSetKeys: [], envUnsetKeys: [] }
+    return {
+      results: [],
+      variables: context.variables,
+      env: context.environment,
+      globals: context.globals ?? {},
+      collectionVariables: context.collectionVariables ?? {},
+      logs: [],
+      logsTruncated: false,
+      envSetKeys: [],
+      envUnsetKeys: [],
+      globalSetKeys: [],
+      globalUnsetKeys: [],
+      collectionSetKeys: [],
+      collectionUnsetKeys: [],
+      variableSetKeys: [],
+      variableUnsetKeys: [],
+    }
   }
   const result = await runForCaller('tests', script, context)
   return {
     results: result.tests,
+    variables: result.variables,
     env: result.env,
+    globals: result.globals,
+    collectionVariables: result.collectionVariables,
     logs: result.logs,
     logsTruncated: result.logsTruncated,
     envSetKeys: result.envSetKeys,
     envUnsetKeys: result.envUnsetKeys,
+    globalSetKeys: result.globalSetKeys,
+    globalUnsetKeys: result.globalUnsetKeys,
+    collectionSetKeys: result.collectionSetKeys,
+    collectionUnsetKeys: result.collectionUnsetKeys,
+    variableSetKeys: result.variableSetKeys,
+    variableUnsetKeys: result.variableUnsetKeys,
     error: result.error,
   }
 }

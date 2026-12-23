@@ -84,6 +84,7 @@ describe('API Tester state saver', () => {
 
     await vi.advanceTimersByTimeAsync(SAVE_RETRY_DELAYS_MS[0]!)
     expect(put).toHaveBeenCalledTimes(2)
+    expect(put.mock.calls[0]?.[2]).toBe(put.mock.calls[1]?.[2])
     expect(events.saved).toEqual([2])
   })
 

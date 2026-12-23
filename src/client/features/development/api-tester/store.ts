@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { API_TESTER_STATE_VERSION, HISTORY_LIMIT } from '@shared/development/api-tester/limits'
+import { API_TESTER_STATE_VERSION, HISTORY_LIMIT, HISTORY_PINNED_LIMIT, MAX_RETAINED_RESPONSE_RESULTS } from '@shared/development/api-tester/limits'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultState, normalizeState, stateVersionOf } from '@shared/development/api-tester/state'
 import type {
@@ -100,7 +100,7 @@ export interface ApiTesterStore {
   /** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */
   replaceState: (next: ApiTesterState) => void
   updateNode: (id: string, patch: Partial<CollectionNode>) => void
-  addNode: (node: CollectionNode) => void
+  addNode: (node: Omit<CollectionNode, 'order'>) => void
   deleteNode: (id: string) => void
   duplicateNode: (id: string, suffix: string) => void
   moveNode: (id: string, parentId: string | null) => void
@@ -117,6 +117,8 @@ export interface ApiTesterStore {
   setTestResults: (id: string, results: { results: TestResult[]; error?: string; logs: ScriptLog[]; logsTruncated: boolean } | null) => void
   loadHistory: () => Promise<void>
   appendHistoryLocal: (entry: HistoryEntry) => void
+  removeHistoryEntry: (id: string) => void
+  setHistoryPinnedLocal: (id: string, pinned: boolean) => void
   clearHistoryLocal: () => void
 
   addTag: (name: string, color: string, parentId: string | null) => void
@@ -127,6 +129,7 @@ export interface ApiTesterStore {
   deleteEnvironment: (id: string) => void
   setActiveEnvironment: (id: string | null) => void
   setGlobalVariables: (variables: EnvVariable[]) => void
+  setCollectionVariables: (variables: EnvVariable[]) => void
   patchSettings: (patch: Partial<ToolsSettings>) => void
 
   dismissConflict: () => void
@@ -175,18 +178,6 @@ async function resyncRevision(): Promise<void> {
 
 export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
   const markDirty = () => saver?.markDirty()
-
-  /**
-   * Rewrites one parent's children to a dense `1..n`.
-   *
-   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so
-   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps
-   * the invariant instead of repairing it on every load.
-   */
-  const renumberSiblings = (parentId: string | null) => {
-    const ids = childrenOf(get().state.nodes, parentId).map((node) => node.id)
-    get().reorderNodes(parentId, ids)
-  }
 
   /** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */
   const rememberTabs = () => {
@@ -332,7 +323,7 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         const remembered = readLastWorkspace()
         const active = workspaces.find((workspace) => workspace.id === remembered) ?? workspaces[0]
         if (!active) {
-          set({ loading: false, loaded: true, loadError: 'No workspace could be created' })
+          set({ loading: false, loaded: true, loadError: t('development.apitester.error.no_workspace') })
           return
         }
         set({ workspaces })
@@ -444,7 +435,15 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         closeWsSession(removedId)
         discardRequest(removedId)
       }
-      get().patchState((state) => ({ ...state, nodes: state.nodes.filter((node) => !removed.has(node.id)) }))
+      get().patchState((state) => {
+        const remaining = state.nodes.filter((node) => !removed.has(node.id))
+        const siblings = childrenOf(remaining, removedParentId)
+        const dense = siblings.every((node, index) => node.order === index + 1)
+        return {
+          ...state,
+          nodes: dense ? remaining : reordered(remaining, removedParentId, siblings.map((node) => node.id)),
+        }
+      })
       const snapshot = get()
       set({
         openTabs: snapshot.openTabs.filter((tab) => !removed.has(tab)),
@@ -460,7 +459,6 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
           })
         }
       }
-      renumberSiblings(removedParentId)
       rememberTabs()
     },
 
@@ -477,9 +475,18 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
       if (!canMove(nodes, id, parentId)) return
       const sourceParentId = nodes.find((node) => node.id === id)?.parentId ?? null
       const order = nodes.filter((node) => node.parentId === parentId).reduce((max, node) => Math.max(max, node.order), 0) + 1
-      get().updateNode(id, { parentId, order })
-      if (sourceParentId !== parentId) renumberSiblings(sourceParentId)
-      renumberSiblings(parentId)
+      get().patchState((state) => {
+        let next = state.nodes.map((node) =>
+          node.id === id ? { ...node, parentId, order, updatedAt: Date.now() } : node,
+        )
+        const touched = sourceParentId !== parentId ? [sourceParentId, parentId] : [parentId]
+        for (const parent of touched) {
+          const siblings = childrenOf(next, parent)
+          if (siblings.every((node, index) => node.order === index + 1)) continue
+          next = reordered(next, parent, siblings.map((node) => node.id))
+        }
+        return { ...state, nodes: next }
+      })
     },
 
     reorderNodes: (parentId, orderedIds) => {
@@ -555,8 +562,19 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     setResult: (id, result) => {
       set((snapshot) => {
         const results = { ...snapshot.results }
-        if (result) results[id] = result
-        else delete results[id]
+        if (!result) {
+          delete results[id]
+          return { results }
+        }
+        delete results[id]
+        results[id] = result
+        const keys = Object.keys(results)
+        if (keys.length > MAX_RETAINED_RESPONSE_RESULTS) {
+          const protectedIds = new Set([id, snapshot.activeId].filter((key): key is string => Boolean(key)))
+          const evictable = keys.filter((key) => !protectedIds.has(key))
+          const excess = keys.length - MAX_RETAINED_RESPONSE_RESULTS
+          for (const key of evictable.slice(0, excess)) delete results[key]
+        }
         return { results }
       })
     },
@@ -590,7 +608,14 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
         set((snapshot) => {
           const byId = new Map(snapshot.state.history.map((entry) => [entry.id, entry]))
           for (const entry of rows) byId.set(entry.id, entry)
-          const history = [...byId.values()].sort((left, right) => right.ts - left.ts).slice(0, HISTORY_LIMIT)
+          const entries = [...byId.values()]
+          const history = [
+            ...entries.filter((entry) => entry.pinned).slice(0, HISTORY_PINNED_LIMIT),
+            ...entries
+              .filter((entry) => !entry.pinned)
+              .sort((left, right) => right.ts - left.ts)
+              .slice(0, HISTORY_LIMIT),
+          ]
           return { state: { ...snapshot.state, history }, historyLoading: false, historyError: null }
         })
       } catch (error) {
@@ -599,7 +624,29 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
     },
 
     appendHistoryLocal: (entry) => {
-      set((snapshot) => ({ state: { ...snapshot.state, history: [entry, ...snapshot.state.history].slice(0, HISTORY_LIMIT) } }))
+      set((snapshot) => {
+        const merged = [entry, ...snapshot.state.history]
+        const pinned = merged.filter((item) => item.pinned)
+        const recent = merged.filter((item) => !item.pinned).slice(0, HISTORY_LIMIT)
+        return { state: { ...snapshot.state, history: [...pinned, ...recent] } }
+      })
+    },
+
+    removeHistoryEntry: (id) => {
+      set((snapshot) => ({
+        state: { ...snapshot.state, history: snapshot.state.history.filter((entry) => entry.id !== id) },
+      }))
+    },
+
+    setHistoryPinnedLocal: (id, pinned) => {
+      set((snapshot) => ({
+        state: {
+          ...snapshot.state,
+          history: snapshot.state.history
+            .map((entry) => (entry.id === id ? { ...entry, pinned } : entry))
+            .sort((left, right) => Number(Boolean(right.pinned)) - Number(Boolean(left.pinned)) || right.ts - left.ts),
+        },
+      }))
     },
 
     clearHistoryLocal: () => {
@@ -679,6 +726,10 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
 
     setGlobalVariables: (variables) => {
       get().patchState((state) => ({ ...state, globalVariables: variables }))
+    },
+
+    setCollectionVariables: (variables) => {
+      get().patchState((state) => ({ ...state, collectionVariables: variables }))
     },
 
     patchSettings: (patch) => {

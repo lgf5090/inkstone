@@ -13,6 +13,8 @@ import { RequestBuilder } from './RequestBuilder'
 import { ResponsePanel } from './ResponsePanel'
 import { WebSocketPanel } from './WebSocketPanel'
 
+const SPLIT_RATIO_KEY = 'inkstone.development.api-tester.split-ratio'
+
 export function WorkspaceView({
   node,
   result,
@@ -31,7 +33,22 @@ export function WorkspaceView({
   const state = useApiTesterStore((s) => s.state)
   const updateNode = useApiTesterStore((s) => s.updateNode)
   const [mode, setMode] = useState<'request' | 'response'>('request')
-  const [ratio, setRatio] = useState(0.5)
+  const [ratio, setRatio] = useState(() => {
+    try {
+      const stored = Number(localStorage.getItem(SPLIT_RATIO_KEY))
+      return Number.isFinite(stored) && stored >= 0.2 && stored <= 0.8 ? stored : 0.5
+    } catch {
+      return 0.5
+    }
+  })
+  const changeRatio = (next: number) => {
+    setRatio(next)
+    try {
+      localStorage.setItem(SPLIT_RATIO_KEY, String(next))
+    } catch {
+      // storage may be unavailable; the ratio still applies for this session
+    }
+  }
   const variables = useMemo(() => variablesForNode(state, node), [state, node])
   const inheritedAuthFrom = useMemo(() => inheritedAuthFolder(state.nodes, node)?.name, [state.nodes, node])
   const kind = node.kind ?? 'rest'
@@ -90,7 +107,10 @@ export function WorkspaceView({
             ]}
           />
         </div>
-        <div className="min-h-0 flex-1">{mode === 'request' ? request : response}</div>
+        <div className="relative min-h-0 flex-1">
+          <div hidden={mode !== 'request'} className="h-full min-h-0">{request}</div>
+          <div hidden={mode !== 'response'} className="h-full min-h-0">{response}</div>
+        </div>
       </div>
     )
   }
@@ -99,7 +119,7 @@ export function WorkspaceView({
     <SplitPane
       orientation={state.settings.splitDirection === 'horizontal' ? 'horizontal' : 'vertical'}
       ratio={ratio}
-      onChange={setRatio}
+      onChange={changeRatio}
       label={t('development.apitester.workspace_split')}
       first={request}
       second={response}

@@ -16,6 +16,7 @@ import { paramsFromUrl, urlFromParams } from '../lib/url-params'
 import { collectVarNames, type Variable } from '../lib/variables'
 import { AuthEditor } from './AuthEditor'
 import { DescriptionPanel } from './DescriptionPanel'
+import { GraphqlSchemaPanel } from './GraphqlSchemaPanel'
 import { KvEditor } from './KvEditor'
 import { RequestBodyEditor } from './RequestBodyEditor'
 import { RequestMetaBar } from './RequestMetaBar'
@@ -221,6 +222,7 @@ export function RequestBuilder({
           <AuthEditor
             auth={request.auth}
             variables={variables}
+            headers={request.headers}
             inheritedAuthFrom={inheritedAuthFrom}
             onChange={(auth) => update({ auth })}
           />
@@ -244,6 +246,16 @@ export function RequestBuilder({
               density="sm"
               className="font-mono text-[length:var(--text-12)]"
               onChange={(event) => update({ graphqlOperationName: event.target.value })}
+            />
+            <GraphqlSchemaPanel
+              request={request}
+              variables={variables}
+              onInsert={(field) => {
+                const args = field.args.length > 0 ? `(${field.args.map((arg) => `${arg.name}: $${arg.name}`).join(', ')})` : ''
+                const insertion = `  ${field.name}${args}`
+                const query = request.graphqlQuery.trim()
+                update({ graphqlQuery: query ? `${query}\n${insertion}` : `{\n${insertion}\n}` })
+              }}
             />
           </div>
         )}
@@ -281,6 +293,7 @@ export function RequestBuilder({
         {activeTab === 'preScript' && (
           <ScriptField
             value={node.preScript ?? ''}
+            kind="pre"
             placeholder={t('development.apitester.pre_script_placeholder')}
             label={t('development.apitester.pre_script')}
             hint={t('development.apitester.pre_script_hint')}
@@ -291,6 +304,7 @@ export function RequestBuilder({
         {activeTab === 'tests' && (
           <ScriptField
             value={node.tests ?? ''}
+            kind="tests"
             placeholder={t('development.apitester.tests_placeholder')}
             label={t('development.apitester.tests')}
             hint={t('development.apitester.tests_hint')}

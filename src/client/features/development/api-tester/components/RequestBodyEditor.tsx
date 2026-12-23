@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { File as FileIcon, Upload, X } from 'lucide-react'
 import { MAX_FILE_BYTES } from '@shared/development/api-tester/limits'
 import type { BodyType, HttpRequestConfig } from '@shared/development/api-tester/types'
@@ -51,9 +51,23 @@ export function RequestBodyEditor({
 
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const jsonStatusId = useId()
 
   const hasFile = Boolean(request.bodyFileId || request.bodyFileName)
   const bodyIgnored = request.method === 'GET' || request.method === 'HEAD'
+  const jsonCheck = useMemo(() => {
+    if (request.bodyType !== 'json' || !request.body.trim()) return null
+    try {
+      const parsed: unknown = JSON.parse(request.body)
+      return { error: null as string | null, formatted: JSON.stringify(parsed, null, 2) }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error), formatted: null }
+    }
+  }, [request.body, request.bodyType])
+
+  const formatJson = () => {
+    if (jsonCheck?.formatted) onRequestChange({ body: jsonCheck.formatted })
+  }
 
   const removeFile = () => {
     const previousId = request.bodyFileId
@@ -101,7 +115,7 @@ export function RequestBodyEditor({
   return (
     <div className="space-y-2">
       {bodyIgnored && request.bodyType !== 'none' && (
-        <p role="alert" className="text-[length:var(--text-11)] text-[var(--warning)]">
+        <p className="text-[length:var(--text-11)] text-[var(--warning)]">
           {t('development.apitester.body_ignored_get')}
         </p>
       )}
@@ -126,23 +140,57 @@ export function RequestBodyEditor({
       )}
 
       {(request.bodyType === 'json' || request.bodyType === 'raw') && (
-        <VariableAutocomplete
-          multiline
-          value={request.body}
-          variables={variables}
-          placeholder={t(
-            request.bodyType === 'json'
-              ? 'development.apitester.json_body_placeholder'
-              : 'development.apitester.raw_body_placeholder',
+        <div className="space-y-1.5">
+          {request.bodyType === 'json' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {jsonCheck && (
+                <span
+                  id={jsonStatusId}
+                  role={jsonCheck.error ? 'alert' : undefined}
+                  className={jsonCheck.error
+                    ? 'min-w-0 flex-1 text-[length:var(--text-11)] text-[var(--danger)]'
+                    : 'min-w-0 flex-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]'}
+                >
+                  {jsonCheck.error
+                    ? t('development.apitester.json_invalid', { msg: jsonCheck.error })
+                    : t('development.apitester.json_valid')}
+                </span>
+              )}
+              {request.bodyType === 'json' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0"
+                  disabled={!jsonCheck?.formatted}
+                  onClick={formatJson}
+                >
+                  {t('development.apitester.json_format')}
+                </Button>
+              )}
+            </div>
           )}
-          ariaLabel={t(
-            request.bodyType === 'json'
-              ? 'development.apitester.body_json'
-              : 'development.apitester.body_raw',
-          )}
-          className="min-h-[220px] resize-y font-mono text-[length:var(--text-12)]"
-          onValueChange={(body) => onRequestChange({ body })}
-        />
+          <VariableAutocomplete
+            multiline
+            value={request.body}
+            variables={variables}
+            placeholder={t(
+              request.bodyType === 'json'
+                ? 'development.apitester.json_body_placeholder'
+                : 'development.apitester.raw_body_placeholder',
+            )}
+            ariaLabel={t(
+              request.bodyType === 'json'
+                ? 'development.apitester.body_json'
+                : 'development.apitester.body_raw',
+            )}
+            highlightLanguage={request.bodyType === 'json' ? 'json' : undefined}
+            invalid={Boolean(jsonCheck?.error)}
+            describedBy={jsonCheck ? jsonStatusId : undefined}
+            className="min-h-[220px] resize-y font-mono text-[length:var(--text-12)]"
+            onValueChange={(body) => onRequestChange({ body })}
+          />
+        </div>
       )}
 
       {(request.bodyType === 'form-urlencoded' || request.bodyType === 'form-data') && (

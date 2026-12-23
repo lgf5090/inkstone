@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
@@ -32,6 +32,8 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const listId = useId()
+  const optionId = (id: string) => `${listId}-option-${id}`
 
   useEffect(() => {
     if (!open) return
@@ -54,6 +56,8 @@ export function CommandPalette({
     action.run()
   }
 
+  const current = matches[active]
+
   return (
     <Modal
       open={open}
@@ -66,6 +70,12 @@ export function CommandPalette({
         <Input
           data-autofocus
           value={query}
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          aria-controls={listId}
+          aria-activedescendant={current ? optionId(current.id) : undefined}
           aria-label={t('development.apitester.app.command_palette_search')}
           placeholder={t('development.apitester.app.command_palette_search')}
           density="sm"
@@ -89,12 +99,16 @@ export function CommandPalette({
             }
           }}
         />
-        <ul className="max-h-80 overflow-y-auto overscroll-contain" aria-label={t('development.apitester.app.command_palette')}>
+        <ul id={listId} role="listbox" className="max-h-80 overflow-y-auto overscroll-contain" aria-label={t('development.apitester.app.command_palette')}>
           {matches.map((action, index) => (
-            <li key={action.id}>
+            <li key={action.id} role="presentation">
               <button
                 type="button"
+                id={optionId(action.id)}
+                role="option"
+                aria-selected={index === active}
                 disabled={action.disabled}
+                tabIndex={-1}
                 data-palette-action={action.id}
                 className={cn(
                   'flex w-full items-center gap-2 rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-12)] text-[var(--text-secondary)]',
@@ -114,7 +128,7 @@ export function CommandPalette({
             </li>
           ))}
           {matches.length === 0 && (
-            <li className="px-2 py-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <li role="presentation" className="px-2 py-3 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
               {t('development.apitester.app.command_palette_empty')}
             </li>
           )}

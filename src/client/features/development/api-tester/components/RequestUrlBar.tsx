@@ -126,6 +126,21 @@ export function RequestUrlBar({
           <option key={ms} value={ms}>{t('development.apitester.timeout_seconds', { sec: ms / 1000 })}</option>
         ))}
       </Select>
+      <button
+        type="button"
+        aria-pressed={request.stream === true}
+        aria-label={t('development.apitester.stream_toggle')}
+        title={t('development.apitester.stream_hint')}
+        onClick={() => onRequestChange({ stream: request.stream === true ? undefined : true })}
+        className={cn(
+          'inline-flex h-11 shrink-0 items-center rounded-[var(--r-sm)] border px-2 font-mono text-[length:var(--text-10-5)] md:h-8',
+          request.stream === true
+            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+            : 'border-[var(--border-default)] bg-[var(--bg-inset)] text-[var(--text-tertiary)] hover:border-[var(--border-strong)]',
+        )}
+      >
+        {t('development.apitester.stream_badge')}
+      </button>
       {loading ? (
         <Button
           variant="danger"

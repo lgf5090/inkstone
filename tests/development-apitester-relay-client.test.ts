@@ -50,6 +50,23 @@ describe('API Tester relay request builder', () => {
     expect(resolved.url).toBe('https://api.example.com/users')
   })
 
+  it('adds Accept: text/event-stream for the stream toggle and replaces a non-SSE Accept', () => {
+    const auto = buildResolvedRequest(config({ stream: true }), [], 'rest')
+    expect(auto.headers.filter((header) => header.key.toLowerCase() === 'accept')).toEqual([
+      { key: 'Accept', value: 'text/event-stream' },
+    ])
+
+    const manual = buildResolvedRequest(config({ stream: true, headers: [{ id: '1', key: 'Accept', value: 'application/json', enabled: true }] }), [], 'rest')
+    expect(manual.headers.filter((header) => header.key.toLowerCase() === 'accept')).toEqual([
+      { key: 'Accept', value: 'text/event-stream' },
+    ])
+
+    const existing = buildResolvedRequest(config({ stream: true, headers: [{ id: '1', key: 'accept', value: 'text/event-stream', enabled: true }] }), [], 'rest')
+    expect(existing.headers.filter((header) => header.key.toLowerCase() === 'accept')).toEqual([
+      { key: 'accept', value: 'text/event-stream' },
+    ])
+  })
+
   it('leaves a query the reader typed byte for byte', () => {
     const resolved = buildResolvedRequest(
       config({ url: 'https://api.example.com/users?a=1,2&b=c+d&e=%2F' }),

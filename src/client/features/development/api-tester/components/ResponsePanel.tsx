@@ -101,10 +101,12 @@ export function ResponsePanel({
       return
     }
     if (lastResult.current === result) return
+    const streamingUpdate = lastResult.current?.streaming === true && result.streaming === true
     lastResult.current = result
-    setBodyMode(autoPrettify && bodyShape.isJson ? 'pretty' : 'raw')
+    if (streamingUpdate) return
+    setBodyMode(autoPrettify && bodyShape.isJson && !bodyShape.jsonDeferred ? 'pretty' : 'raw')
     setTab('body')
-  }, [autoPrettify, bodyShape.isJson, result])
+  }, [autoPrettify, bodyShape.isJson, bodyShape.jsonDeferred, result])
 
   const canDownload = Boolean(result && (result.body || result.bodyB64))
   const redirectLocation = result?.error === 'cross_origin_redirect'
@@ -112,12 +114,12 @@ export function ResponsePanel({
     : undefined
   const headerCount = result?.headers.length ?? 0
   const cookieCount = result?.cookies?.length ?? 0
-  const passedCount = testResults?.results.filter((entry) => entry.passed).length ?? 0
+  const passedCount = testResults?.results.filter((entry) => entry.passed && !entry.skipped).length ?? 0
   // Several response panels can be mounted at once while tabs switch; a fixed id would point every
   // tab's `aria-controls` at the first one.
   const panelId = `response-panel-${useId()}`
 
-  const tabs: Array<{ id: ResponseTab; label: string }> = [
+  const tabs: Array<{ id: ResponseTab; label: string; title?: string }> = [
     { id: 'body', label: t('development.apitester.body') },
     {
       id: 'headers',
@@ -136,9 +138,14 @@ export function ResponsePanel({
     ...(testResults
       ? [{
           id: 'tests' as const,
-          label: testResults.results.length > 0
-            ? `${t('development.apitester.tests')} (${passedCount}/${testResults.results.length})`
-            : t('development.apitester.tests'),
+          label: testResults.error
+            ? `${t('development.apitester.tests')} (!)`
+            : testResults.results.length > 0
+              ? `${t('development.apitester.tests')} (${passedCount}/${testResults.results.length})`
+              : t('development.apitester.tests'),
+          title: testResults.error
+            ? t('development.apitester.script_execution_error', { msg: testResults.error })
+            : undefined,
         }]
       : []),
     ...(testResults && testResults.logs.length > 0
@@ -191,7 +198,7 @@ export function ResponsePanel({
     }
   }
 
-  if (loading) {
+  if (loading && !result) {
     return <LoadingBlock label={t('development.apitester.waiting_response')} />
   }
 

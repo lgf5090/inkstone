@@ -59,13 +59,15 @@ export function FolderSettingsDialog({
               {t('development.apitester.auth')}
             </h3>
             <AuthEditor
-              auth={folder.auth ?? defaultRequest().auth}
+              auth={folder.auth ?? { ...defaultRequest().auth, type: 'none' }}
               variables={variables}
+              context="folder"
               onChange={(auth) => update({ auth })}
             />
           </section>
           <ScriptField
             value={folder.preScript ?? ''}
+            kind="pre"
             placeholder={t('development.apitester.pre_script_placeholder')}
             label={t('development.apitester.pre_script')}
             hint={t('development.apitester.pre_script_hint')}
@@ -73,6 +75,7 @@ export function FolderSettingsDialog({
           />
           <ScriptField
             value={folder.tests ?? ''}
+            kind="tests"
             placeholder={t('development.apitester.tests_placeholder')}
             label={t('development.apitester.tests')}
             hint={t('development.apitester.tests_hint')}

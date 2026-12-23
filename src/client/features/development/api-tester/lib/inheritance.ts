@@ -48,17 +48,18 @@ export function inheritedAuthFolder(
   nodes: readonly CollectionNode[],
   node: CollectionNode,
 ): CollectionNode | null {
-  if (node.request && node.request.auth.type !== 'none') return null
+  if (node.request && node.request.auth.type !== 'inherit') return null
   const chain = folderChain(nodes, node.id)
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const auth = chain[index]?.auth
-    if (auth && auth.type !== 'none') return chain[index]!
+    if (auth && auth.type !== 'none' && auth.type !== 'inherit') return chain[index]!
   }
   return null
 }
 
 /** The auth a request is sent with: its own when set, otherwise the nearest parent folder's. */
 export function effectiveAuth(nodes: readonly CollectionNode[], node: CollectionNode): AuthConfig {
+  if (node.request && node.request.auth.type !== 'inherit') return node.request.auth
   return inheritedAuthFolder(nodes, node)?.auth ?? node.request?.auth ?? defaultRequest().auth
 }
 

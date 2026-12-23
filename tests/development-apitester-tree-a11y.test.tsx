@@ -74,6 +74,7 @@ function mount(): HTMLElement {
       nodes: NODES,
       environments: [],
       globalVariables: [],
+      collectionVariables: [],
       tags: TAGS,
       cookies: [],
       settings: { followRedirects: true, autoPrettify: true, timeoutMs: 30_000, splitDirection: 'vertical', sidebarCollapsed: false },
@@ -157,6 +158,15 @@ describe('the collection tree semantics', () => {
     const list = container.querySelector<HTMLElement>('[data-node-id="req-list"]')!
     press(list, 'ArrowLeft')
     expect(document.activeElement).toBe(products)
+  })
+
+  it('starts renaming the focused row with F2 and marks the focus ring', () => {
+    const container = mount()
+    const health = container.querySelector<HTMLElement>('[data-node-id="req-health"]')!
+    expect(health.getAttribute('aria-keyshortcuts')).toBe('F2')
+    expect(health.className).toContain('focus-visible:outline')
+    press(health, 'F2')
+    expect(container.querySelector('[data-action="rename-input"]')).not.toBeNull()
   })
 
   it('does not answer the tree keys on a control inside a row', () => {

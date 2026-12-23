@@ -1,6 +1,6 @@
 /** Multi-language HTTP request code generator aggregator. */
 import type { CodegenRequest, CodegenLanguage } from './codegen-types'
-import { binaryNotice } from './codegen-helpers'
+import { authGenerationNotice, binaryNotice, multipartNotice } from './codegen-helpers'
 import { SHELL_JS_LANGUAGES } from './codegen-languages-shell-js'
 import { PYTHON_GO_LANGUAGES } from './codegen-languages-python-go'
 import { JAVA_LANGUAGES } from './codegen-languages-java'
@@ -29,5 +29,15 @@ export function generateCode(langId: string, req: CodegenRequest): string {
   if (!code) {
     return "";
   }
-  return req.bodyType === "binary" ? code + "\n" + binaryNotice(lang.id) : code;
+  let result = code;
+  // cURL, HTTPie and the Python generators emit real file uploads from `formFields`; every other
+  // target keeps the multipart text body and gets a comment naming the files the reader still has
+  // to attach.
+  if (lang.id !== "curl" && lang.id !== "httpie" && lang.id !== "python-requests" && lang.id !== "python-httpx") {
+    const notice = multipartNotice(req, lang.id);
+    if (notice) result += "\n" + notice;
+  }
+  const authNote = authGenerationNotice(req, lang.id);
+  if (authNote) result += "\n" + authNote;
+  return req.bodyType === "binary" ? result + "\n" + binaryNotice(lang.id) : result;
 }

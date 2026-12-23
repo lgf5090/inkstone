@@ -13,7 +13,12 @@ export interface ResponseBodyShape {
   isHtml: boolean
   isImage: boolean
   json: unknown
+  /** Large JSON stays unparsed until the reader switches to Pretty, so opening a response stays cheap. */
+  jsonDeferred: boolean
 }
+
+/** JSON above this many UTF-16 code units is parsed lazily in the Pretty view. */
+export const JSON_DEFERRED_PARSE_CHARS = 512 * 1024
 
 /**
  * The response body's own CSP, injected at the front of `srcdoc`. `sandbox=""` already gives the
@@ -29,7 +34,9 @@ function previewDocument(html: string): string {
 }
 
 export function readResponseBodyShape(result: ResponseResult | null): ResponseBodyShape {
-  if (!result) return { isJson: false, isXml: false, isHtml: false, isImage: false, json: null }
+  if (!result) {
+    return { isJson: false, isXml: false, isHtml: false, isImage: false, json: null, jsonDeferred: false }
+  }
   const mediaType = result.contentType.split(';')[0]?.trim().toLowerCase() ?? ''
   const isImage = mediaType.startsWith('image/')
   const isHtml = mediaType === 'text/html' || mediaType === 'application/xhtml+xml' || mediaType.endsWith('+html')
@@ -38,13 +45,15 @@ export function readResponseBodyShape(result: ResponseResult | null): ResponseBo
     mediaType === 'application/json' ||
     mediaType.endsWith('+json') ||
     /^\s*[{[]/.test(result.body)
-  const json = looksJson ? tryParseJson(result.body) : null
+  const jsonDeferred = looksJson && result.body.length > JSON_DEFERRED_PARSE_CHARS
+  const json = looksJson && !jsonDeferred ? tryParseJson(result.body) : null
   return {
-    isJson: looksJson && json !== null,
+    isJson: jsonDeferred || (looksJson && json !== null),
     isXml,
     isHtml,
     isImage,
     json,
+    jsonDeferred,
   }
 }
 

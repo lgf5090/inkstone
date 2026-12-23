@@ -152,4 +152,27 @@ describe('API Tester cookie jar', () => {
     })
     expect(cookieHeaderFor(new URL('https://bank.com/'), jar)).toBe('')
   })
+
+  it('drops cookies whose name or value falls outside the RFC 6265 grammar', () => {
+    const merged = mergeResponseCookies([], {
+      url: 'https://api.example.com/login',
+      cookies: [
+        { name: 'sid', value: 'bad; value', path: '/' },
+        { name: 'bad name', value: 'x', path: '/' },
+        { name: 'inj', value: 'x\r\nX-Evil: 1', path: '/' },
+        { name: 'good', value: 'abc123', path: '/' },
+        { name: 'quoted', value: '"hello"', path: '/' },
+      ],
+    })
+    expect(merged.map((entry) => entry.name).sort()).toEqual(['good', 'quoted'])
+  })
+
+  it('never builds a Cookie header from a malformed jar row', () => {
+    const jar = [
+      cookie({ id: 'a', name: 'good', value: '1', domain: 'api.example.com' }),
+      cookie({ id: 'b', name: 'bad', value: 'x\r\nX-Evil: 1', domain: 'api.example.com' }),
+      cookie({ id: 'c', name: 'bad name', value: '1', domain: 'api.example.com' }),
+    ]
+    expect(cookieHeaderFor(new URL('https://api.example.com/'), jar)).toBe('good=1')
+  })
 })

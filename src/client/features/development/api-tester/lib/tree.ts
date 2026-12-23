@@ -2,6 +2,24 @@ import type { CollectionNode, TagNode } from '@shared/development/api-tester/typ
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { MAX_TREE_DEPTH } from '@shared/development/api-tester/limits'
 
+export type ChildrenIndex = Map<string | null, CollectionNode[]>
+
+/** Groups and sorts every sibling list once so a rendered tree never rescans the whole node array per row. */
+export function childrenIndex(nodes: readonly CollectionNode[]): ChildrenIndex {
+  const index: ChildrenIndex = new Map()
+  for (const node of nodes) {
+    const list = index.get(node.parentId)
+    if (list) list.push(node)
+    else index.set(node.parentId, [node])
+  }
+  for (const list of index.values()) list.sort((left, right) => left.order - right.order)
+  return index
+}
+
+export function indexedChildren(index: ChildrenIndex, parentId: string | null): CollectionNode[] {
+  return index.get(parentId) ?? []
+}
+
 export function childrenOf(nodes: readonly CollectionNode[], parentId: string | null): CollectionNode[] {
   return nodes.filter((node) => node.parentId === parentId).sort((left, right) => left.order - right.order)
 }

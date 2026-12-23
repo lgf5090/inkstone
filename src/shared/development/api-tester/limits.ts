@@ -1,6 +1,8 @@
-export const API_TESTER_STATE_VERSION = 1
+export const API_TESTER_STATE_VERSION = 2
 
 export const HISTORY_LIMIT = 100
+/** Pinned entries are never trimmed by the rolling limit, but their own count stays bounded. */
+export const HISTORY_PINNED_LIMIT = 20
 export const HISTORY_ENTRY_MAX_BYTES = 64_000
 
 export const STATE_JSON_MAX_BYTES = 4_000_000
@@ -21,6 +23,7 @@ export const MAX_TAG_NAME_CHARS = 80
 export const MAX_ENVIRONMENTS = 20
 export const MAX_VARIABLES_PER_ENV = 200
 export const MAX_GLOBAL_VARIABLES = 200
+export const MAX_COLLECTION_VARIABLES = 200
 export const MAX_KV_ITEMS = 100
 export const MAX_KV_KEY_CHARS = 200
 export const MAX_KV_VALUE_CHARS = 8 * 1024
@@ -37,6 +40,8 @@ export const MAX_RESPONSE_HEADER_BYTES = 64 * 1024
 export const MAX_RESPONSE_COOKIES = 100
 export const MAX_PROXY_REDIRECTS = 5
 export const MAX_PROXY_RESPONSE_BYTES = 5 * 1024 * 1024
+/** Only the most recent tab results stay in memory; older tabs re-run on demand. */
+export const MAX_RETAINED_RESPONSE_RESULTS = 5
 export const MIN_TIMEOUT_MS = 1_000
 export const MAX_TIMEOUT_MS = 120_000
 export const TIMEOUT_OPTIONS = [5_000, 10_000, 30_000, 60_000, 120_000] as const
@@ -72,11 +77,16 @@ export const FILE_LIST_LIMIT = 50
 
 export const WS_TICKET_TTL_MS = 60_000
 export const MAX_WS_HEADERS = 50
+export const MAX_WS_PROTOCOLS = 10
+export const MAX_WS_PROTOCOL_CHARS = 64
+export const MAX_WS_PROTOCOL_LIST_CHARS = 640
 export const MAX_WS_FRAME_BYTES = 1024 * 1024
 export const WS_IDLE_TIMEOUT_MS = 10 * 60 * 1_000
 export const MAX_WS_CONNECTIONS_PER_USER = 8
 
 export const PROXY_RATE_LIMIT = { maxAttempts: 120, windowMs: 60_000, lockMs: 60_000 } as const
+/** Cross-account ceiling per target host so one relayed service cannot be flooded by many callers. */
+export const PROXY_HOST_RATE_LIMIT = { maxAttempts: 600, windowMs: 60_000, lockMs: 60_000 } as const
 export const OAUTH_RATE_LIMIT = { maxAttempts: 20, windowMs: 60_000, lockMs: 60_000 } as const
 export const WS_TICKET_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
 export const FILE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
@@ -86,6 +96,12 @@ export const HISTORY_RATE_LIMIT = { maxAttempts: 120, windowMs: 60_000, lockMs: 
 /** Reading a workspace history decrypts up to a hundred rows, and clearing it deletes them. */
 export const HISTORY_BULK_RATE_LIMIT = { maxAttempts: 60, windowMs: 60_000, lockMs: 60_000 } as const
 export const WORKSPACE_WRITE_RATE_LIMIT = { maxAttempts: 30, windowMs: 60_000, lockMs: 60_000 } as const
+
+export const MAX_MOCKS_PER_WORKSPACE = 50
+export const MAX_MOCK_BODY_BYTES = 64 * 1024
+export const MAX_MOCK_DELAY_MS = 10_000
+export const MAX_MOCK_HEADERS = 20
+export const MOCK_RATE_LIMIT = { maxAttempts: 600, windowMs: 60_000, lockMs: 60_000 } as const
 
 export const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/png': 'png',

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronDown, ChevronRight, Sparkles, Wand2 } from 'lucide-react'
 import type { MockLanguage } from '@shared/development/api-tester/keywords'
 import { Modal } from '../../../../components/overlay'
@@ -14,6 +14,7 @@ export function MockGeneratorDialog({ open, onClose }: { open: boolean; onClose:
   const [template, setTemplate] = useState(() => exampleTemplate('zh'))
   const [result, setResult] = useState('')
   const [showTypes, setShowTypes] = useState(false)
+  const typesId = useId()
 
   const generate = () => {
     try {
@@ -59,12 +60,12 @@ export function MockGeneratorDialog({ open, onClose }: { open: boolean; onClose:
             spellCheck={false}
           />
           <div className="pt-1">
-            <button type="button" className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" onClick={() => setShowTypes((value) => !value)}>
+            <button type="button" aria-expanded={showTypes} aria-controls={typesId} className="flex items-center gap-1 text-[length:var(--text-11)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]" onClick={() => setShowTypes((value) => !value)}>
               {showTypes ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               {t('development.apitester.supported_types', { count: TYPE_DOCS.length })}
             </button>
             {showTypes && (
-              <div className="mt-1 max-h-32 overflow-y-auto overscroll-contain rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-1">
+              <div id={typesId} className="mt-1 max-h-32 overflow-y-auto overscroll-contain rounded-[var(--r-sm)] border border-[var(--border-subtle)] p-1">
                 {TYPE_DOCS.map((doc) => (
                   <div key={doc.type} className="flex items-baseline gap-2 px-1 py-0.5 text-[length:var(--text-10)]">
                     <code className="shrink-0 rounded bg-[var(--bg-inset)] px-1 font-mono text-[var(--accent)]">{doc.type}</code>

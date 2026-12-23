@@ -17,6 +17,8 @@ function warningText(warning: CurlWarning): string {
       return t('development.apitester.curl_warn.invalid_method', values)
     case 'file_field_unsupported':
       return t('development.apitester.curl_warn.file_field_unsupported', values)
+    case 'proxy_unsupported':
+      return t('development.apitester.curl_warn.proxy_unsupported', values)
     default:
       return t('development.apitester.curl_warn.unknown_flag', values)
   }

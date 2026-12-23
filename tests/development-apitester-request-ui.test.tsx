@@ -1,7 +1,7 @@
 import { act, createElement, useState, type ComponentProps } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VARIABLE_CLOSERS, VARIABLE_TRIGGERS } from '@shared/development/api-tester/keywords'
-import { defaultRequest } from '@shared/development/api-tester/state'
+import { defaultRequest, normalizeRequest } from '@shared/development/api-tester/state'
 import type {
   CollectionNode,
   HttpRequestConfig,
@@ -212,6 +212,28 @@ describe('API Tester request builder', () => {
     // list is where the result shows.
     expect(name.className).toContain('focus:border-[var(--accent)]')
     expect(name.className).toContain('focus:shadow-[var(--shadow-ring-focus)]')
+  })
+
+  it('toggles the per-request SSE stream flag from the URL bar', () => {
+    const { view, state } = renderBuilder(nodeWith())
+    const toggle = [...view.container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.getAttribute('aria-label') === t('development.apitester.stream_toggle'),
+    )
+    if (!toggle) throw new Error('no SSE toggle')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(state().request?.stream).toBe(true)
+
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(state().request?.stream).toBeUndefined()
+  })
+
+  it('normalizes a non-boolean stream flag away', () => {
+    expect(normalizeRequest({ stream: true }).stream).toBe(true)
+    expect(normalizeRequest({ stream: 'yes' }).stream).toBeUndefined()
   })
 
   it('edits the request name', () => {
@@ -508,5 +530,20 @@ describe('API Tester request builder', () => {
     expect(state().request?.bodyType).toBe('json')
     expect(state().request?.body).toBe('{"a":1}')
     expect(view.container.textContent).toContain('--bogus')
+  })
+
+  it('validates and formats JSON request bodies', () => {
+    const { view, state } = renderBuilder(nodeWith({ method: 'POST', bodyType: 'json', body: '{"a":1}' }))
+    click(byTab(view.container, t('development.apitester.body')))
+    expect(view.container.textContent).toContain(t('development.apitester.json_valid'))
+    click(byButtonText(view.container, t('development.apitester.json_format')))
+    expect(state().request?.body).toBe('{\n  "a": 1\n}')
+
+    const editor = byPlaceholder<HTMLTextAreaElement>(view.container, t('development.apitester.json_body_placeholder'))
+    setText(editor, '{"a":')
+    expect(editor.getAttribute('aria-invalid')).toBe('true')
+    expect(view.container.querySelector('[role="alert"]')?.textContent).toContain(
+      t('development.apitester.json_invalid', { msg: '' }).split('{')[0],
+    )
   })
 })

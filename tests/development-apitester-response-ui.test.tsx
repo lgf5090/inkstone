@@ -187,6 +187,39 @@ describe('ResponsePanel', () => {
 
     setInput(input, '$.data..')
     expect(container.textContent).toContain(t('development.apitester.json_filter_invalid'))
+
+    click(buttonByText(container, t('development.apitester.raw')))
+    expect(container.textContent).not.toContain(t('development.apitester.json_filter_invalid'))
+    expect(container.querySelector(`input[aria-label="${t('development.apitester.json_filter')}"]`)).toBeNull()
+
+    click(buttonByText(container, t('development.apitester.pretty')))
+    const resetInput = container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('development.apitester.json_filter')}"]`,
+    )
+    expect(resetInput?.value).toBe('')
+    expect(container.textContent).not.toContain(t('development.apitester.json_filter_invalid'))
+  })
+
+  it('opens oversized JSON in RAW and parses it only after Pretty is requested', async () => {
+    const body = JSON.stringify({
+      items: Array.from({ length: 20000 }, (_, index) => ({ id: index, note: 'large-response-entry' })),
+    })
+    expect(body.length).toBeGreaterThan(512 * 1024)
+    const container = renderPanel(response({ body, contentType: 'application/json', sizeBytes: body.length }))
+
+    expect(container.querySelector('[data-mode="raw"]')).not.toBeNull()
+    expect(container.querySelector('[data-mode="pretty"]')).toBeNull()
+
+    click(buttonByText(container, t('development.apitester.pretty')))
+    expect(container.textContent).toContain(t('development.apitester.json_parsing'))
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(container.querySelector('[data-mode="pretty"]')).not.toBeNull()
+    expect(container.textContent).toContain('$')
+    expect(container.textContent).toContain('items')
+    expect(container.textContent).not.toContain(t('development.apitester.json_parsing'))
   })
 
   it('falls back to RAW for JSON when autoPrettify is off', () => {
@@ -434,6 +467,39 @@ describe('ResponsePanel', () => {
     expect(container.textContent).toContain('expected X-Trace')
   })
 
+  it('shows skipped tests separately and flags a script error on the Tests tab', () => {
+    const container = renderPanel(response(), {
+      testResults: {
+        results: [
+          { name: 'status is 200', passed: true, skipped: false },
+          { name: 'optional check', passed: true, skipped: true },
+        ],
+        logs: [],
+        logsTruncated: false,
+      },
+    })
+    click(tab(container, 5))
+    expect(container.textContent).toContain(
+      t('development.apitester.tests_passed_count', { passed: 1, total: 1 }),
+    )
+    expect(container.textContent).toContain(
+      t('development.apitester.skipped_count', { count: 1 }),
+    )
+    expect(container.textContent).toContain(`(${t('development.apitester.skipped')})`)
+
+    const errored = renderPanel(response(), {
+      testResults: {
+        results: [],
+        error: 'boom',
+        logs: [],
+        logsTruncated: false,
+      },
+    })
+    const testsTab = tab(errored, 5)
+    expect(testsTab.textContent).toContain('(!)')
+    expect(testsTab.getAttribute('title')).toContain('boom')
+  })
+
   it('renders HTML preview in a fully sandboxed iframe with a CSP prefix', () => {
     const html = '<!doctype html><html><head><title>x</title></head><body><script>alert(1)</script>ok</body></html>'
     const container = renderPanel(response({ contentType: 'text/html; charset=utf-8', body: html }))
@@ -521,6 +587,15 @@ describe('CodeBlock', () => {
     expect(code.innerHTML).toContain('&lt;script&gt;')
     expect(code.innerHTML).toContain('&lt;img')
     expect(prismMock.highlightWithPrism).toHaveBeenCalledWith(expect.any(String), 'markup')
+    view.unmount()
+  })
+
+  it('skips syntax highlighting for oversized code blocks', () => {
+    prismMock.highlightWithPrism.mockClear()
+    const code = `<root>${'a'.repeat(256 * 1024)}</root>`
+    const view = renderElement(<CodeBlock code={code} lang="xml" />)
+    expect(prismMock.highlightWithPrism).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-slot="api-tester-code-block"] code')?.textContent).toBe(code)
     view.unmount()
   })
 })

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Code2, Radio, Send, Webhook } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import { defaultRequest, defaultWs, kv } from '@shared/development/api-tester/state'
@@ -21,10 +21,12 @@ import { Resizer } from '../../shell/Resizer'
 import { EnvironmentDialog } from './components/EnvironmentDialog'
 import { WorkspaceManagerDialog } from './components/WorkspaceManagerDialog'
 import { HistoryDialog } from './components/HistoryDialog'
+import { ApiDocsDialog } from './components/ApiDocsDialog'
 import { CookieJarDialog } from './components/CookieJarDialog'
 import { CurlImportDialog } from './components/CurlImportDialog'
 import { ImportExportDialog } from './components/ImportExportDialog'
 import { MockGeneratorDialog } from './components/MockGeneratorDialog'
+import { MockServerDialog } from './components/MockServerDialog'
 import { TagManagerHost } from './components/TagManagerHost'
 import { CollectionRunner } from './components/CollectionRunner'
 import { CommandPalette, type PaletteAction } from './components/CommandPalette'
@@ -43,6 +45,7 @@ export function ApiTesterApp() {
   const [dialog, setDialog] = useState<ToolbarDialog | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [collectionsOpen, setCollectionsOpen] = useState(false)
+  const workspacePanelId = `api-tester-workspace-${useId()}`
   const [runnerFolder, setRunnerFolder] = useState<CollectionNode | null>(null)
   const [collectionWidth, setCollectionWidth] = useState(() => {
     try {
@@ -59,15 +62,15 @@ export function ApiTesterApp() {
   const saveError = useApiTesterStore((s) => s.saveError)
   const activeId = useApiTesterStore((s) => s.activeId)
   const openTabs = useApiTesterStore((s) => s.openTabs)
-  const state = useApiTesterStore((s) => s.state)
+  const nodes = useApiTesterStore((s) => s.state.nodes)
+  const sidebarCollapsed = useApiTesterStore((s) => s.state.settings.sidebarCollapsed)
   const results = useApiTesterStore((s) => s.results)
   const loadingTabs = useApiTesterStore((s) => s.loadingTabs)
   const testResults = useApiTesterStore((s) => s.testResults)
-  const activeNode = state.nodes.find((node) => node.id === activeId) ?? null
-  const sidebarCollapsed = state.settings.sidebarCollapsed
+  const activeNode = useMemo(() => nodes.find((node) => node.id === activeId) ?? null, [nodes, activeId])
   const tabs = useMemo(
-    () => openTabs.map((id) => state.nodes.find((node) => node.id === id)).filter((node): node is NonNullable<typeof node> => Boolean(node)),
-    [openTabs, state.nodes],
+    () => openTabs.map((id) => nodes.find((node) => node.id === id)).filter((node): node is NonNullable<typeof node> => Boolean(node)),
+    [openTabs, nodes],
   )
 
   useEffect(() => {
@@ -145,7 +148,6 @@ export function ApiTesterApp() {
       kind: 'rest' as const,
       name: t('development.apitester.new_request_name'),
       parentId: null,
-      order: Date.now(),
       tags: [],
       request: defaultRequest(),
       updatedAt: Date.now(),
@@ -161,7 +163,6 @@ export function ApiTesterApp() {
       kind,
       name: t(kind === 'graphql' ? 'development.apitester.new_graphql' : 'development.apitester.new_websocket'),
       parentId: null,
-      order: Date.now(),
       tags: [],
       updatedAt: Date.now(),
     }
@@ -188,10 +189,12 @@ export function ApiTesterApp() {
       run: () => useApiTesterStore.getState().patchSettings({ sidebarCollapsed: !sidebarCollapsed }),
     },
     { id: 'history', label: t('development.apitester.toolbar.history'), run: () => setDialog('history') },
+    { id: 'docs', label: t('development.apitester.toolbar.docs'), run: () => setDialog('docs') },
     { id: 'env', label: t('development.apitester.toolbar.environments'), run: () => setDialog('env') },
     { id: 'tags', label: t('development.apitester.toolbar.tags'), run: () => setDialog('tags') },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), run: () => setDialog('cookies') },
     { id: 'mock', label: t('development.apitester.toolbar.mock'), run: () => setDialog('mock') },
+    { id: 'mocks', label: t('development.apitester.toolbar.mock_server'), run: () => setDialog('mocks') },
     { id: 'import-export', label: t('development.apitester.toolbar.io'), run: () => setDialog('io') },
     { id: 'workspaces', label: t('development.apitester.toolbar.manage_workspaces'), run: () => setDialog('workspaces') },
   ]
@@ -205,6 +208,7 @@ export function ApiTesterApp() {
         results={results}
         loading={loadingTabs}
         saveError={saveError}
+        panelId={workspacePanelId}
         onSelect={(id) => useApiTesterStore.getState().setActiveTab(id)}
         onClose={(id) => useApiTesterStore.getState().closeTab(id)}
         onCloseOthers={(id) => useApiTesterStore.getState().closeOtherTabs(id)}
@@ -240,6 +244,7 @@ export function ApiTesterApp() {
           />
         )}
         <div
+          id={workspacePanelId}
           role="region"
           aria-label={t('development.apitester.request_workspace')}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
@@ -310,6 +315,7 @@ export function ApiTesterApp() {
       <EnvironmentDialog open={dialog === 'env'} onClose={() => setDialog(null)} />
       <WorkspaceManagerDialog open={dialog === 'workspaces'} onClose={() => setDialog(null)} />
       <HistoryDialog open={dialog === 'history'} onClose={() => setDialog(null)} />
+      <ApiDocsDialog open={dialog === 'docs'} onClose={() => setDialog(null)} />
       <CookieJarDialog open={dialog === 'cookies'} onClose={() => setDialog(null)} />
       <CurlImportDialog
         open={dialog === 'curl'}
@@ -321,7 +327,6 @@ export function ApiTesterApp() {
             kind: 'rest',
             name,
             parentId: null,
-            order: Date.now(),
             tags: [],
             request,
             updatedAt: Date.now(),
@@ -331,6 +336,7 @@ export function ApiTesterApp() {
       />
       <ImportExportDialog open={dialog === 'io'} onClose={() => setDialog(null)} />
       <MockGeneratorDialog open={dialog === 'mock'} onClose={() => setDialog(null)} />
+      <MockServerDialog open={dialog === 'mocks'} onClose={() => setDialog(null)} />
       <TagManagerHost open={dialog === 'tags'} onClose={() => setDialog(null)} />
       <CollectionRunner open={runnerFolder !== null} folder={runnerFolder} onClose={() => setRunnerFolder(null)} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />

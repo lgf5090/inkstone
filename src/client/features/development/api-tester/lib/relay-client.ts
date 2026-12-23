@@ -7,10 +7,19 @@ import type {
   RequestKind,
   ResponseResult,
 } from '@shared/development/api-tester/types'
-import { sendProxy } from '../api'
+import { sendProxy, sendProxyStream } from '../api'
 import { cookieHeaderFor } from './cookies'
 import { appendQueryPair, encodeResolvedQuery } from './url-params'
 import { resolveVariable, type Variable } from './variables'
+import {
+  buildDigestAuthorization,
+  defaultAwsSigV4Config,
+  defaultDigestConfig,
+  defaultJwtConfig,
+  parseDigestChallenge,
+  signAwsV4,
+  signJwt,
+} from './auth-signing'
 
 export interface ExecuteOptions {
   variables: Variable[]
@@ -19,6 +28,8 @@ export interface ExecuteOptions {
   kind: RequestKind
   cookies?: CookieRecord[]
   signal?: AbortSignal
+  /** Receives snapshots while an event-stream response is still growing. */
+  onStream?: (partial: ResponseResult) => void
 }
 
 export interface ResolvedRequest {
@@ -32,7 +43,7 @@ export interface ResolvedRequest {
 
 export class RelayClientError extends Error {
   constructor(
-    readonly code: 'url_required' | 'url_protocol' | 'cancelled' | 'graphql_variables',
+    readonly code: 'url_required' | 'url_protocol' | 'cancelled' | 'graphql_variables' | 'auth_config',
     message: string,
   ) {
     super(message)
@@ -47,7 +58,7 @@ function utf8Base64(text: string): string {
   return btoa(binary)
 }
 
-function resolveAuth(auth: AuthConfig, variables: readonly Variable[]): AuthConfig {
+export function resolveAuth(auth: AuthConfig, variables: readonly Variable[]): AuthConfig {
   return {
     ...auth,
     token: resolveVariable(auth.token, variables),
@@ -57,6 +68,32 @@ function resolveAuth(auth: AuthConfig, variables: readonly Variable[]): AuthConf
     keyValue: resolveVariable(auth.keyValue, variables),
     oauth2: auth.oauth2
       ? { ...auth.oauth2, accessToken: resolveVariable(auth.oauth2.accessToken, variables) }
+      : undefined,
+    jwt: auth.jwt
+      ? {
+          ...auth.jwt,
+          secret: resolveVariable(auth.jwt.secret, variables),
+          issuer: resolveVariable(auth.jwt.issuer, variables),
+          audience: resolveVariable(auth.jwt.audience, variables),
+          subject: resolveVariable(auth.jwt.subject, variables),
+        }
+      : undefined,
+    awsSigV4: auth.awsSigV4
+      ? {
+          ...auth.awsSigV4,
+          accessKeyId: resolveVariable(auth.awsSigV4.accessKeyId, variables),
+          secretAccessKey: resolveVariable(auth.awsSigV4.secretAccessKey, variables),
+          region: resolveVariable(auth.awsSigV4.region, variables),
+          service: resolveVariable(auth.awsSigV4.service, variables),
+          sessionToken: resolveVariable(auth.awsSigV4.sessionToken, variables),
+        }
+      : undefined,
+    digest: auth.digest
+      ? {
+          ...auth.digest,
+          username: resolveVariable(auth.digest.username, variables),
+          password: resolveVariable(auth.digest.password, variables),
+        }
       : undefined,
   }
 }
@@ -85,6 +122,8 @@ export function buildResolvedRequest(
     }
   }
 
+  // Auth headers take precedence over a manually written header of the same name (the Auth editor
+  // warns about that); a manual Cookie header suppresses cookies injected from the jar.
   const auth = resolveAuth(config.auth, variables)
   if (auth.type === 'bearer' && auth.token) {
     pushHeader('Authorization', `Bearer ${auth.token}`)
@@ -197,6 +236,15 @@ export function buildResolvedRequest(
     }
   }
 
+  // The stream toggle promises an event-stream response even when the caller did not type the
+  // header by hand. It must land before JWT/SigV4 signing so the signature covers the real headers.
+  if (
+    config.stream === true &&
+    !headers.some((header) => header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
+  ) {
+    pushHeader('Accept', 'text/event-stream')
+  }
+
   // The relay refuses a body on GET or HEAD, and the request builder already says the body will not
   // be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.
   if (method === 'GET' || method === 'HEAD') {
@@ -227,25 +275,87 @@ function toResponse(data: ProxyResponse): ResponseResult {
   }
 }
 
+function withHeader(
+  headers: Array<{ key: string; value: string }>,
+  key: string,
+  value: string,
+): Array<{ key: string; value: string }> {
+  const lower = key.toLowerCase()
+  const next = headers.filter((header) => header.key.toLowerCase() !== lower)
+  next.push({ key, value })
+  return next
+}
+
 export async function executeRequest(config: HttpRequestConfig, options: ExecuteOptions): Promise<ResponseResult> {
   const resolved = buildResolvedRequest(config, options.variables, options.kind, options.cookies)
   if (!resolved.url) throw new RelayClientError('url_required', 'The request URL is empty')
   if (!/^https?:\/\//i.test(resolved.url)) throw new RelayClientError('url_protocol', 'The request URL must start with http:// or https://')
-  try {
-    const response = await sendProxy(
+  const auth = resolveAuth(config.auth, options.variables)
+  let headers = resolved.headers
+  if (auth.type === 'jwt') {
+    const jwt = { ...defaultJwtConfig(), ...auth.jwt }
+    if (!jwt.secret) throw new RelayClientError('auth_config', 'JWT signing needs a secret')
+    headers = withHeader(headers, 'Authorization', `Bearer ${await signJwt(jwt)}`)
+  } else if (auth.type === 'aws-sigv4') {
+    const aws = { ...defaultAwsSigV4Config(), ...auth.awsSigV4 }
+    if (!aws.accessKeyId || !aws.secretAccessKey) {
+      throw new RelayClientError('auth_config', 'AWS Signature v4 needs an access key id and secret access key')
+    }
+    headers = await signAwsV4(
       {
-        method: resolved.method as HttpRequestConfig['method'],
+        method: resolved.method,
         url: resolved.url,
-        headers: resolved.headers,
-        body: resolved.body ?? undefined,
-        bodyFileId: resolved.bodyFileId,
-        multipart: resolved.multipart,
-        redirect: options.followRedirects ? 'follow' : 'manual',
-        timeoutMs: options.timeoutMs,
+        headers,
+        body: resolved.body,
+        unsignedPayload: Boolean(resolved.bodyFileId || resolved.multipart),
       },
-      options.signal,
+      aws,
     )
-    return toResponse(response)
+  }
+  const wantsStream = resolved.headers.some((header) =>
+    header.key.toLowerCase() === 'accept' && header.value.toLowerCase().includes('text/event-stream'))
+  const send = (requestHeaders: Array<{ key: string; value: string }>, allowStream: boolean) => {
+    const payload = {
+      method: resolved.method as HttpRequestConfig['method'],
+      url: resolved.url,
+      headers: requestHeaders,
+      body: resolved.body ?? undefined,
+      bodyFileId: resolved.bodyFileId,
+      multipart: resolved.multipart,
+      redirect: options.followRedirects ? 'follow' as const : 'manual' as const,
+      timeoutMs: options.timeoutMs,
+    }
+    if (wantsStream && allowStream && options.onStream) {
+      return sendProxyStream(payload, (partial) => {
+        options.onStream?.({ ...toResponse(partial), streaming: true })
+      }, options.signal)
+    }
+    return sendProxy(payload, options.signal)
+  }
+  try {
+    if (auth.type === 'digest') {
+      const digest = { ...defaultDigestConfig(), ...auth.digest }
+      if (!digest.username) throw new RelayClientError('auth_config', 'Digest authentication needs a username')
+      // The unauthenticated probe is a plain request; only the signed retry may open a stream.
+      const first = await send(headers, false)
+      const challengeHeader = first.headers.find((header) => header.key.toLowerCase() === 'www-authenticate')?.value
+      const challenge = challengeHeader ? parseDigestChallenge(challengeHeader) : null
+      if (first.status === 401 && challenge) {
+        const parsed = new URL(resolved.url)
+        const uri = `${parsed.pathname}${parsed.search}`
+        const authorization = await buildDigestAuthorization({
+          challenge,
+          username: digest.username,
+          password: digest.password,
+          method: resolved.method,
+          uri,
+        })
+        const second = await send(withHeader(headers, 'Authorization', authorization), true)
+        return toResponse(second)
+      }
+      return toResponse(first)
+    }
+    return toResponse(await send(headers, true))
   } catch (error) {
     if (options.signal?.aborted) throw new RelayClientError('cancelled', 'The request was cancelled')
     throw error

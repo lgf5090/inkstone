@@ -52,6 +52,7 @@ function seed(nodeCount: number): void {
       nodes,
       environments: [],
       globalVariables: [],
+      collectionVariables: [],
       tags: [],
       cookies: [],
       settings: { followRedirects: true, autoPrettify: true, timeoutMs: 30_000, splitDirection: 'vertical', sidebarCollapsed: false },

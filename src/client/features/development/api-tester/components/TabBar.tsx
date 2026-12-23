@@ -21,6 +21,7 @@ export function TabBar({
   onCloseOthers,
   onCloseAll,
   onReorder,
+  panelId,
 }: {
   tabs: CollectionNode[]
   activeId: string | null
@@ -33,6 +34,8 @@ export function TabBar({
   onCloseOthers?: (id: string) => void
   onCloseAll?: () => void
   onReorder?: (fromId: string, toId: string) => void
+  /** The workspace region the active request renders into. */
+  panelId?: string
 }) {
   const moreRef = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -100,6 +103,7 @@ export function TabBar({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={panelId}
                 tabIndex={active ? 0 : -1}
                 onClick={() => onSelect(node.id)}
                 aria-keyshortcuts="Delete Backspace"

@@ -8,6 +8,7 @@ import {
   MAX_RESPONSE_COOKIES,
   MAX_RESPONSE_HEADER_BYTES,
   MAX_RESPONSE_HEADERS,
+  PROXY_HOST_RATE_LIMIT,
   PROXY_RATE_LIMIT,
 } from '../src/shared/development/api-tester/limits'
 import { newApiTesterId } from '../src/shared/development/api-tester/ids'
@@ -186,6 +187,27 @@ describe('relay target validation', () => {
     expect(response.status).toBe(429)
     const body = (await response.json()) as { error: { code: string } }
     expect(body.error.code).toBe('too_many_attempts')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('answers 429 once the target host budget is locked', async () => {
+    const now = Date.now()
+    db.prepare(
+      'INSERT INTO login_attempts (key, fails, last_fail_at, locked_until) VALUES (?, ?, ?, ?)',
+    )
+      .bind(
+        'apitester-proxy-host:api.example.com',
+        PROXY_HOST_RATE_LIMIT.maxAttempts,
+        now,
+        now + 60_000,
+      )
+      .run()
+
+    const response = await postProxy()
+    expect(response.status).toBe(429)
+    const body = (await response.json()) as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('too_many_attempts')
+    expect(body.error.message).toContain('this host')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
@@ -519,6 +541,22 @@ describe('relay response handling', () => {
     ])
   })
 
+  it('drops Set-Cookie pairs outside the RFC 6265 name and value grammar', async () => {
+    const headers = new Headers()
+    headers.append('set-cookie', 'ok=1; Path=/')
+    headers.append('set-cookie', 'bad name=1; Path=/')
+    headers.append('set-cookie', 'semi="a;b"; Path=/')
+    headers.append('set-cookie', 'quoted="fine"; Path=/')
+    headers.append('set-cookie', 'spl=va lue; Path=/')
+    fetchMock.mockResolvedValue(new Response('ok', { headers }))
+
+    const body = await proxyJson(await postProxy())
+    expect(body.cookies).toEqual([
+      { name: 'ok', value: '1', path: '/' },
+      { name: 'quoted', value: '"fine"', path: '/' },
+    ])
+  })
+
   it('caps the number of response headers', async () => {
     const headers = new Headers({ 'content-type': 'text/plain' })
     for (let index = 0; index < MAX_RESPONSE_HEADERS + 50; index += 1) {
@@ -588,5 +626,63 @@ describe('relay response handling', () => {
     const body = await proxyJson(await postProxy())
     expect(body.error).toBe('upstream_unreachable')
     expect(body.status).toBe(0)
+  })
+})
+
+async function postStream(patch: Partial<ProxyRequest> = {}): Promise<Response> {
+  return app.request(
+    '/proxy/stream',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: requestBody(patch),
+    },
+    env,
+  )
+}
+
+async function readFrames(response: Response): Promise<Array<Record<string, unknown>>> {
+  return (await response.text())
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+}
+
+describe('relay event-stream pass-through', () => {
+  it('streams upstream chunks as meta, chunk and end NDJSON frames', async () => {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: one\n\n'))
+        controller.enqueue(encoder.encode('data: two\n\n'))
+        controller.close()
+      },
+    })
+    fetchMock.mockResolvedValue(new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream', 'set-cookie': 'sid=abc; Path=/' },
+    }))
+
+    const response = await postStream({ headers: [{ key: 'Accept', value: 'text/event-stream' }] })
+    expect(response.headers.get('content-type')).toContain('application/x-ndjson')
+    const frames = await readFrames(response)
+    expect(frames[0]).toMatchObject({
+      type: 'meta',
+      response: { status: 200, contentType: 'text/event-stream', cookies: [{ name: 'sid', value: 'abc', path: '/' }] },
+    })
+    const text = frames.filter((frame) => frame.type === 'chunk').map((frame) => frame.text).join('')
+    expect(text).toBe('data: one\n\ndata: two\n\n')
+    expect(frames.at(-1)).toMatchObject({ type: 'end', sizeBytes: text.length })
+  })
+
+  it('keeps target validation and reports failures as a meta frame', async () => {
+    const blocked = await postStream({ url: 'http://127.0.0.1/internal' })
+    expect(blocked.status).toBe(403)
+
+    fetchMock.mockResolvedValue(textResponse('plain'))
+    const frames = await readFrames(await postStream())
+    expect(frames[0]).toMatchObject({ type: 'meta', response: { status: 200 } })
+    expect(frames.filter((frame) => frame.type === 'chunk').map((frame) => frame.text).join('')).toBe('plain')
+    expect(frames.at(-1)).toMatchObject({ type: 'end', sizeBytes: 5 })
   })
 })

@@ -8,10 +8,11 @@ import type { HttpMethod, HttpRequestConfig } from '@shared/development/api-test
  * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.
  * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.
  * - `invalid_method`: `-X` named something that is not an HTTP method, so the default was kept.
- * - `file_field_unsupported`: `-F name=@path` names a local file that has to be picked in the app.
+ * - `file_field_unsupported`: `-F name=@path` or `-T path` names a local file that has to be picked in the app.
+ * - `proxy_unsupported`: `-x/--proxy` is not supported by the relay and was ignored.
  */
 export interface CurlWarning {
-  code: 'missing_flag_arg' | 'unknown_flag' | 'invalid_method' | 'file_field_unsupported'
+  code: 'missing_flag_arg' | 'unknown_flag' | 'invalid_method' | 'file_field_unsupported' | 'proxy_unsupported'
   flag?: string
 }
 
@@ -104,7 +105,8 @@ export function parseCurl(raw: string): CurlParseResult {
     bodyType: 'none',
   }
 
-  let methodSet = false
+  let explicitMethod = false
+  let getMode = false
   let index = 0
   const takeNext = (flag: string): string | null => {
     index++
@@ -113,6 +115,26 @@ export function parseCurl(raw: string): CurlParseResult {
       return null
     }
     return tokens[index]
+  }
+  const putHeader = (key: string, value: string) => {
+    const lowerKey = key.toLowerCase()
+    request.headers = request.headers.filter((item) => item.key.toLowerCase() !== lowerKey)
+    request.headers.push(kv(key, value, true))
+  }
+  const appendQuery = (query: string) => {
+    if (!query) return
+    const hashIndex = request.url.indexOf('#')
+    const hash = hashIndex >= 0 ? request.url.slice(hashIndex) : ''
+    const base = hashIndex >= 0 ? request.url.slice(0, hashIndex) : request.url
+    const separator = base.includes('?') ? (base.endsWith('?') || base.endsWith('&') ? '' : '&') : '?'
+    request.url = `${base}${separator}${query}${hash}`
+  }
+  const appendBody = (chunk: string, type?: 'json' | 'form-urlencoded') => {
+    request.body = request.body ? `${request.body}&${chunk}` : chunk
+    if (type === 'json' || (!type && /^\s*[{[]/.test(request.body))) request.bodyType = 'json'
+    else if (type === 'form-urlencoded' || /^[^=]+=[^&]*(&[^=]+=[^&]*)*$/.test(request.body)) request.bodyType = 'form-urlencoded'
+    else request.bodyType = 'raw'
+    if (!explicitMethod) request.method = getMode ? 'GET' : 'POST'
   }
 
   while (index < tokens.length) {
@@ -135,11 +157,16 @@ export function parseCurl(raw: string): CurlParseResult {
           // store would reject on the next load into the request, where it silently became GET.
           if ((HTTP_METHODS as readonly string[]).includes(upper)) {
             request.method = upper as HttpMethod
-            methodSet = true
+            explicitMethod = true
           } else {
             warnings.push({ code: 'invalid_method', flag: method })
           }
         }
+        break
+      }
+      case '--url': {
+        const url = takeNext(token)
+        if (url) request.url = url
         break
       }
       case '-H':
@@ -166,10 +193,17 @@ export function parseCurl(raw: string): CurlParseResult {
               }
               break
             }
-            // A repeated header replaces the earlier one, case-insensitively.
-            request.headers = request.headers.filter((item) => item.key.toLowerCase() !== lowerKey)
-            request.headers.push(kv(key, value, true))
+            putHeader(key, value)
           }
+        }
+        break
+      }
+      case '-b':
+      case '--cookie': {
+        const cookie = takeNext(token)
+        if (cookie) {
+          if (cookie.includes('=')) putHeader('Cookie', cookie)
+          else warnings.push({ code: 'file_field_unsupported', flag: cookie })
         }
         break
       }
@@ -179,23 +213,48 @@ export function parseCurl(raw: string): CurlParseResult {
       case '--data-binary': {
         const body = takeNext(token)
         if (body !== null) {
-          request.body = (request.body ? request.body + '&' : '') + body
-          request.bodyType = 'raw'
-          if (/^\s*[{[]/.test(body)) request.bodyType = 'json'
-          if (/^[^=]+=[^&]*(&[^=]+=[^&]*)*$/.test(body) && !body.startsWith('{')) {
-            request.bodyType = 'form-urlencoded'
+          appendBody(body)
+        }
+        break
+      }
+      case '--data-urlencode': {
+        const field = takeNext(token)
+        if (field !== null) {
+          const atIndex = field.indexOf('@')
+          const eqIndex = field.indexOf('=')
+          if (atIndex > -1 && (eqIndex === -1 || atIndex < eqIndex)) {
+            warnings.push({ code: 'file_field_unsupported', flag: field })
+            break
           }
-          // `curl -d` is a POST unless `-X` already named another method. Leaving the default GET
-          // produced a GET with a body, which the relay now refuses outright.
-          if (!methodSet) {
-            request.method = 'POST'
-            methodSet = true
+          const encoded = eqIndex > -1
+            ? `${field.slice(0, eqIndex)}=${encodeURIComponent(field.slice(eqIndex + 1))}`
+            : encodeURIComponent(field)
+          appendBody(encoded, 'form-urlencoded')
+        }
+        break
+      }
+      case '-G':
+      case '--get': {
+        getMode = true
+        if (!explicitMethod) request.method = 'GET'
+        break
+      }
+      case '--json': {
+        const body = takeNext(token)
+        if (body !== null) {
+          appendBody(body, 'json')
+          if (!request.headers.some((header) => header.key.toLowerCase() === 'content-type')) {
+            putHeader('Content-Type', 'application/json')
+          }
+          if (!request.headers.some((header) => header.key.toLowerCase() === 'accept')) {
+            putHeader('Accept', 'application/json')
           }
         }
         break
       }
       case '-F':
-      case '--form': {
+      case '--form':
+      case '--form-string': {
         const field = takeNext(token)
         if (field) {
           const separator = field.indexOf('=')
@@ -206,16 +265,32 @@ export function parseCurl(raw: string): CurlParseResult {
             request.formFields.push(kv(key, value, true))
             request.bodyType = 'form-data'
             // A local path cannot be read from the browser, so the field keeps the path and the reader
-            // is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.
-            if (value.startsWith('@') || value.startsWith('<')) {
+            // is told to pick the file. `--form-string` treats the value literally and never warns.
+            if (token !== '--form-string' && (value.startsWith('@') || value.startsWith('<'))) {
               warnings.push({ code: 'file_field_unsupported', flag: key })
             }
-            if (!methodSet) {
+            if (!explicitMethod) {
               request.method = 'POST'
-              methodSet = true
             }
           }
         }
+        break
+      }
+      case '-T':
+      case '--upload-file': {
+        const path = takeNext(token)
+        if (path) {
+          request.bodyType = 'binary'
+          request.body = ''
+          warnings.push({ code: 'file_field_unsupported', flag: path })
+          if (!explicitMethod) request.method = 'PUT'
+        }
+        break
+      }
+      case '-x':
+      case '--proxy': {
+        const proxy = takeNext(token)
+        if (proxy !== null) warnings.push({ code: 'proxy_unsupported', flag: token })
         break
       }
       case '-u':
@@ -280,6 +355,12 @@ export function parseCurl(raw: string): CurlParseResult {
   // Form fields always imply form-data, even if a flag combination skipped the branch above.
   if (request.formFields.length > 0 && request.bodyType === 'none') {
     request.bodyType = 'form-data'
+  }
+  // `-G/--get` turns accumulated data into query parameters instead of a body.
+  if (getMode && request.body) {
+    appendQuery(request.body)
+    request.body = ''
+    request.bodyType = 'none'
   }
   // An empty raw body is not a body.
   if (request.bodyType === 'raw' && !request.body) {

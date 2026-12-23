@@ -8,7 +8,36 @@ export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'DELET
 
 export type BodyType = 'none' | 'json' | 'form-urlencoded' | 'form-data' | 'raw' | 'binary'
 
-export type AuthType = 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2'
+/** `inherit` follows the parent folder; `none` is an explicit "send no auth" override. */
+export type AuthType = 'inherit' | 'none' | 'bearer' | 'basic' | 'apikey-header' | 'apikey-query' | 'oauth2' | 'jwt' | 'aws-sigv4' | 'digest'
+
+export type JwtAlgorithm = 'HS256' | 'HS384' | 'HS512'
+
+export interface JwtConfig {
+  algorithm: JwtAlgorithm
+  secret: string
+  issuer: string
+  audience: string
+  subject: string
+  /** Lifetime in seconds; `0` omits the `exp` claim. */
+  expiresInSec: number
+}
+
+export interface AwsSigV4Config {
+  accessKeyId: string
+  secretAccessKey: string
+  region: string
+  service: string
+  /** Optional STS session token, sent as `x-amz-security-token`. */
+  sessionToken: string
+}
+
+export interface DigestAuthConfig {
+  username: string
+  password: string
+  /** Challenge algorithm family; the server's `WWW-Authenticate` wins when it names one. */
+  algorithm: 'MD5' | 'SHA-256'
+}
 
 export type RequestKind = 'rest' | 'graphql' | 'websocket'
 
@@ -54,6 +83,9 @@ export interface AuthConfig {
   keyName: string
   keyValue: string
   oauth2?: OAuth2Config
+  jwt?: JwtConfig
+  awsSigV4?: AwsSigV4Config
+  digest?: DigestAuthConfig
 }
 
 export interface HttpRequestConfig {
@@ -74,11 +106,15 @@ export interface HttpRequestConfig {
   graphqlOperationName?: string
   /** A per-request timeout; absent means the workspace-wide setting applies. */
   timeoutMs?: number
+  /** Use the streaming relay and auto-add Accept: text/event-stream when no SSE Accept is set. */
+  stream?: boolean
 }
 
 export interface WebSocketConfig {
   url: string
   headers: KeyValue[]
+  /** Comma-separated WebSocket subprotocols offered during the handshake. */
+  protocols?: string
   /** Re-open an unexpected close, with backoff, instead of leaving the reader to press Connect. */
   autoReconnect?: boolean
 }
@@ -109,12 +145,28 @@ export interface CollectionNode {
 export interface TestResult {
   name: string
   passed: boolean
+  /** A test the script skipped with `pm.test.skip`; it counts as neither passed nor failed. */
+  skipped?: boolean
   error?: string
 }
 
 export interface ScriptContext {
   environment: Record<string, string>
   variables: Record<string, string>
+  /** Workspace-wide globals, readable and writable through `pm.globals`. */
+  globals?: Record<string, string>
+  /** Workspace collection variables, readable and writable through `pm.collectionVariables`. */
+  collectionVariables?: Record<string, string>
+  /** One row of a collection run's data file; empty outside a data-driven run. */
+  iterationData?: Record<string, string>
+  /** Run metadata exposed as `pm.info`. */
+  info?: {
+    eventName: 'prerequest' | 'test'
+    iteration?: number
+    iterationCount?: number
+    requestName?: string
+    requestId?: string
+  }
   request: {
     method: string
     url: string
@@ -195,6 +247,8 @@ export interface HistoryEntry {
   sizeBytes: number
   request: HttpRequestConfig
   tags: string[]
+  /** Pinned entries sort first and survive the rolling history limit. */
+  pinned?: boolean
 }
 
 export interface ToolsSettings {
@@ -218,6 +272,7 @@ export interface ApiTesterStateData {
   nodes: CollectionNode[]
   environments: Environment[]
   globalVariables: EnvVariable[]
+  collectionVariables: EnvVariable[]
   tags: TagNode[]
   cookies: CookieRecord[]
   settings: ToolsSettings
@@ -267,6 +322,8 @@ export interface ResponseResult {
     sameSite?: CookieSameSite
   }>
   timing?: ResponseTiming
+  /** True while event-stream chunks are still arriving; the panel keeps its tab instead of resetting. */
+  streaming?: boolean
 }
 
 export interface ApiTesterFile {
@@ -352,4 +409,44 @@ export interface ApiTesterStateResponse {
 
 export interface ApiTesterSaveResponse {
   rev: number
+}
+
+export type MockMethod = HttpMethod | 'ANY'
+
+export interface MockHeader {
+  key: string
+  value: string
+}
+
+export interface MockRoute {
+  id: string
+  name: string
+  method: MockMethod
+  /** Path pattern starting with `/`; `:param` segments and a trailing `*` are supported. */
+  path: string
+  status: number
+  delayMs: number
+  headers: MockHeader[]
+  body: string
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface MockWorkspace {
+  /** Unguessable workspace token used by the public mock URL. */
+  token: string
+  routes: MockRoute[]
+}
+
+export interface MockRouteInput {
+  workspaceId: string
+  name: string
+  method: MockMethod
+  path: string
+  status: number
+  delayMs: number
+  headers: MockHeader[]
+  body: string
+  enabled: boolean
 }

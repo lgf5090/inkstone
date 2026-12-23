@@ -5,6 +5,7 @@ import {
   Briefcase,
   Columns2,
   Command,
+  FileText,
   Globe,
   History,
   Layers,
@@ -28,7 +29,7 @@ import { cn } from '../../../../lib/cn'
 import { TIMEOUT_OPTIONS } from '@shared/development/api-tester/limits'
 import { useApiTesterStore } from '../store'
 
-export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'io' | 'cookies' | 'workspaces'
+export type ToolbarDialog = 'env' | 'tags' | 'curl' | 'history' | 'mock' | 'mocks' | 'io' | 'cookies' | 'workspaces' | 'docs'
 
 export function AppToolbar({
   compact,
@@ -107,8 +108,10 @@ export function AppToolbar({
     { id: 'tags', label: t('development.apitester.toolbar.tags'), icon: <Tag size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('tags') } },
     { id: 'curl', label: t('development.apitester.toolbar.curl'), icon: <Code2 size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('curl') } },
     { id: 'history', label: t('development.apitester.toolbar.history'), icon: <History size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('history') } },
+    { id: 'docs', label: t('development.apitester.toolbar.docs'), icon: <FileText size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('docs') } },
     { id: 'cookies', label: t('development.apitester.toolbar.cookies'), icon: <Cookie size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('cookies') } },
     { id: 'mock', label: t('development.apitester.toolbar.mock'), icon: <Sparkles size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('mock') } },
+    { id: 'mocks', label: t('development.apitester.toolbar.mock_server'), icon: <Globe size={14} />, onSelect: () => { setSettingsOpen(false); onOpen('mocks') } },
     { id: 'io', label: t('development.apitester.toolbar.io'), icon: <Upload size={14} />, separatorBefore: true, onSelect: () => { setSettingsOpen(false); onOpen('io') } },
     { id: 'redirects', label: t('development.apitester.toolbar.follow_redirects'), checked: settings.followRedirects, separatorBefore: true, onSelect: () => patchSettings({ followRedirects: !settings.followRedirects }) },
     { id: 'prettify', label: t('development.apitester.toolbar.auto_prettify'), checked: settings.autoPrettify, onSelect: () => patchSettings({ autoPrettify: !settings.autoPrettify }) },
@@ -140,7 +143,7 @@ export function AppToolbar({
           aria-haspopup="menu"
           aria-expanded={workspaceOpen}
           onClick={() => setWorkspaceOpen((open) => !open)}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:size-8"
         >
           <Briefcase size={16} />
         </button>
@@ -170,7 +173,7 @@ export function AppToolbar({
           aria-expanded={envOpen}
           onClick={() => setEnvOpen((open) => !open)}
           className={cn(
-            'inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)]',
+            'inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] md:size-8',
             activeEnvId ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]',
             'hover:bg-[var(--bg-hover)]',
           )}
@@ -252,7 +255,7 @@ export function AppToolbar({
         aria-haspopup="menu"
         aria-expanded={settingsOpen}
         onClick={() => setSettingsOpen((open) => !open)}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:size-8"
       >
         <Settings2 size={16} />
       </button>

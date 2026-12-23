@@ -1,5 +1,20 @@
 import { cn } from '../../../../lib/cn'
+import { t, type MessageKey } from '../../../../lib/i18n'
 import { tagColorValue } from '../lib/tag-colors'
+
+const COLOR_LABEL_KEYS: Record<string, MessageKey> = {
+  blue: 'development.apitester.color_blue',
+  emerald: 'development.apitester.color_emerald',
+  amber: 'development.apitester.color_amber',
+  red: 'development.apitester.color_red',
+  purple: 'development.apitester.color_purple',
+  cyan: 'development.apitester.color_cyan',
+}
+
+export function colorLabel(color: string): string {
+  const key = COLOR_LABEL_KEYS[color]
+  return key ? t(key) : color
+}
 
 /**
  * The one colour picker the module draws.
@@ -26,9 +41,9 @@ export function ColorSwatches({
         <button
           key={color}
           type="button"
-          aria-label={color}
+          aria-label={colorLabel(color)}
           aria-pressed={value === color}
-          title={color}
+          title={colorLabel(color)}
           data-color={color}
           onClick={() => onChange(color)}
           className={cn(

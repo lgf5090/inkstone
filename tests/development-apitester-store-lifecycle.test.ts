@@ -276,3 +276,15 @@ describe('API Tester schema version guard', () => {  it('opens a state written b
     expect(store.getState().readOnlyVersion).toBeNull()
   })
 })
+
+describe('API Tester response memory policy', () => {
+  it('keeps only the most recent tab results while preserving the active tab', async () => {
+    const store = await freshRegistry()
+    store.setState({ activeId: 'r1', results: {} })
+    for (let index = 1; index <= 7; index += 1) {
+      store.getState().setResult(`r${index}`, { status: 200, statusText: 'OK', headers: [], contentType: '', sizeBytes: 0, durationMs: 1, body: '', redirected: false, url: 'https://example.com' })
+    }
+
+    expect(Object.keys(store.getState().results)).toEqual(['r1', 'r4', 'r5', 'r6', 'r7'])
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultRequest, defaultState } from '../src/shared/development/api-tester/state'
+import { defaultRequest, defaultState, normalizeState } from '../src/shared/development/api-tester/state'
 import type { CollectionNode } from '../src/shared/development/api-tester/types'
 import {
   effectiveAuth,
@@ -69,6 +69,25 @@ describe('API Tester folder inheritance', () => {
     const own = request('own', INNER.id, { request: { ...defaultRequest(), auth: apiKey } })
     expect(effectiveAuth([...NODES, own], own).type).toBe('apikey-header')
     expect(inheritedAuthFolder([...NODES, own], own)).toBeNull()
+
+    const noAuth = request('noauth', INNER.id, {
+      request: { ...defaultRequest(), auth: { ...defaultRequest().auth, type: 'none' } },
+    })
+    expect(effectiveAuth([...NODES, noAuth], noAuth).type).toBe('none')
+    expect(inheritedAuthFolder([...NODES, noAuth], noAuth)).toBeNull()
+  })
+
+  it('migrates legacy request auth none to inherit', () => {
+    const legacy = {
+      version: 1,
+      nodes: [{
+        id: 'n1', type: 'request', name: 'Old', parentId: null, order: 1,
+        request: { ...defaultRequest(), auth: { ...defaultRequest().auth, type: 'none' } },
+      }],
+    }
+    const migrated = normalizeState(legacy, 'ws')
+    expect(migrated.nodes[0]?.request?.auth.type).toBe('inherit')
+    expect(migrated.version).toBe(2)
   })
 
   it('lets the nearest folder override variables, then the environment', () => {

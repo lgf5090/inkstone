@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import { runTests } from '../src/client/features/development/api-tester/lib/script-sandbox'
 import { executeScript, LOG_LIMIT, LOG_MESSAGE_CHARS } from '../src/client/features/development/api-tester/lib/script-vm'
 import type { ScriptContext } from '../src/shared/development/api-tester/types'
 
@@ -217,5 +218,173 @@ describe('API Tester QuickJS sandbox', () => {
       context: context(),
     })
     expect(result.logs[0]?.message).toBe('undefined undefined undefined undefined')
+  })
+
+  it('exposes the current data row through pm.iterationData', async () => {
+    const ctx = { ...context(), iterationData: { id: '7', name: 'Ada' } }
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        pm.variables.set('fromRow', pm.iterationData.get('name'));
+        console.log(pm.iterationData.has('id'), pm.iterationData.has('missing'), JSON.stringify(pm.iterationData.toObject()));
+      `,
+      context: ctx,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.variables.fromRow).toBe('Ada')
+    expect(result.logs[0]?.message).toBe('true false {"id":"7","name":"Ada"}')
+  })
+
+  it('fails an async pm.test callback instead of reporting it as passed', async () => {
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('async', async () => { pm.expect(1).to.equal(2); });
+        pm.test('sync', () => pm.expect(1).to.equal(1));
+        pm.test.skip('skipped', () => pm.expect(1).to.equal(2));
+      `,
+      context: context(),
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.tests.map((test) => [test.name, test.passed, test.skipped === true])).toEqual([
+      ['async', false, false],
+      ['sync', true, false],
+      ['skipped', true, true],
+    ])
+    expect(result.tests[0]?.error).toContain('Async test callbacks are not supported')
+  })
+
+  it('answers a non-JSON response body with a readable error', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'text/html' },
+      body: '<html>not json</html>',
+      durationMs: 1,
+      sizeBytes: 21,
+    }
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('json parse', () => { pm.response.json(); });
+      `,
+      context: ctx,
+    })
+    expect(result.tests[0]?.passed).toBe(false)
+    expect(result.tests[0]?.error).toBe('Response body is not valid JSON')
+  })
+
+  it('supports the expanded chai-style assertions and response status classes', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true,"items":[1,2]}',
+      durationMs: 1,
+      sizeBytes: 26,
+    }
+    const result = await executeScript({
+      mode: 'tests',
+      script: `
+        pm.test('true', () => pm.expect(pm.response.status).to.be.a('number').and.equal(200));
+        pm.test('true flag', () => pm.expect(true).to.be.true);
+        pm.test('false flag', () => pm.expect(false).to.be.false);
+        pm.test('null flag', () => pm.expect(null).to.be.null);
+        pm.test('undefined flag', () => pm.expect(undefined).to.be.undefined);
+        pm.test('exist', () => pm.expect(1).to.exist);
+        pm.test('empty', () => pm.expect([]).to.be.empty);
+        pm.test('lengthOf', () => pm.expect(pm.response.json().items).to.have.lengthOf(2));
+        pm.test('match', () => pm.expect('hello world').to.match(/world/));
+        pm.test('property', () => pm.expect(pm.response.json()).to.have.property('ok', true));
+        pm.test('keys', () => pm.expect(pm.response.json()).to.have.keys(['ok', 'items']));
+        pm.test('oneOf', () => pm.expect('b').to.be.oneOf(['a', 'b']));
+        pm.test('satisfy', () => pm.expect(4).to.satisfy((value) => value % 2 === 0));
+        pm.test('within', () => pm.expect(5).to.be.within(1, 10));
+        pm.test('closeTo', () => pm.expect(1.01).to.be.closeTo(1, 0.05));
+        pm.test('instanceOf', () => pm.expect([]).to.be.instanceOf(Array));
+        pm.test('not true', () => pm.expect(false).to.not.be.true);
+        pm.test('ok class', () => pm.response.to.be.ok());
+        pm.test('success class', () => pm.response.to.be.success());
+        pm.test('redirect class', () => { let threw = false; try { pm.response.to.be.redirect(); } catch (error) { threw = true; } pm.expect(threw).to.be.true; });
+        pm.test('client error class', () => { let threw = false; try { pm.response.to.be.clientError(); } catch (error) { threw = true; } pm.expect(threw).to.be.true; });
+        pm.test('server error class', () => { let threw = false; try { pm.response.to.be.serverError(); } catch (error) { threw = true; } pm.expect(threw).to.be.true; });
+        pm.test('body', () => pm.response.to.have.body('{"ok":true,"items":[1,2]}'));
+        pm.test('json body', () => pm.response.to.have.jsonBody({ ok: true, items: [1, 2] }));
+      `,
+      context: ctx,
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.tests.filter((test) => !test.passed)).toEqual([])
+    expect(result.tests).toHaveLength(24)
+  })
+
+  it('exposes pm.info, writable pm.globals and pm.request.body.update', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        pm.globals.set('tenant', 'acme');
+        pm.globals.unset('stale');
+        pm.request.body.update({ mode: 'urlencoded', urlencoded: [{ key: 'a b', value: '1' }] });
+        pm.request.body.update('{"replaced":true}');
+        pm.variables.set('iter', String(pm.info.iteration) + '/' + String(pm.info.iterationCount) + ':' + pm.info.eventName + ':' + pm.info.requestName);
+      `,
+      context: {
+        ...context(),
+        globals: { stale: 'old', keep: 'yes' },
+        info: { eventName: 'prerequest', iteration: 1, iterationCount: 3, requestName: 'list users', requestId: 'req-1' },
+      },
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.globals).toEqual({ keep: 'yes', tenant: 'acme' })
+    expect(result.globalSetKeys).toEqual(['tenant'])
+    expect(result.globalUnsetKeys).toEqual(['stale'])
+    expect(result.body).toBe('{"replaced":true}')
+    expect(result.variables.iter).toBe('1/3:prerequest:list users')
+  })
+
+  it('reads and writes collection variables and reports local variable writes', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        pm.collectionVariables.set('tenant', 'acme');
+        pm.collectionVariables.unset('stale');
+        pm.variables.set('local', 'yes');
+        pm.variables.unset('gone');
+        console.log(pm.collectionVariables.get('tenant') + ':' + pm.variables.get('collOnly') + ':' + pm.variables.get('gOnly'));
+      `,
+      context: {
+        ...context(),
+        variables: { base: 'https://api.example.com', gone: '1' },
+        collectionVariables: { stale: 'old', collOnly: 'c' },
+        globals: { gOnly: 'g' },
+      },
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.collectionVariables).toEqual({ collOnly: 'c', tenant: 'acme' })
+    expect(result.collectionSetKeys).toEqual(['tenant'])
+    expect(result.collectionUnsetKeys).toEqual(['stale'])
+    expect(result.variables.local).toBe('yes')
+    expect(result.variables.gone).toBeUndefined()
+    expect(result.variableSetKeys).toEqual(['local'])
+    expect(result.variableUnsetKeys).toEqual(['gone'])
+    expect(result.logs.map((entry) => entry.message)).toEqual(['acme:c:g'])
+  })
+
+  it('returns local variable writes made by test scripts', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      body: '',
+      durationMs: 1,
+      sizeBytes: 0,
+    }
+    const result = await runTests(`pm.variables.set('fromTests', 'yes');`, ctx)
+    expect(result.error).toBeUndefined()
+    expect(result.variables.fromTests).toBe('yes')
+    expect(result.variableSetKeys).toEqual(['fromTests'])
   })
 })

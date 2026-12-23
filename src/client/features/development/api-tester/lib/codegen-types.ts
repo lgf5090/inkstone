@@ -11,11 +11,16 @@ export interface CodegenRequest {
   auth?: {
     type: "none" | "bearer" | "basic" | "apikey_header" | "apikey_query";
     token?: string; // bearer token
+    tokenType?: string; // OAuth2 token type prefix; defaults to Bearer
     username?: string; // basic auth
     password?: string; // basic auth
     keyName?: string; // API key header/query name
     keyValue?: string; // API key value
   };
+  /** Structured multipart fields so generators that can upload files natively emit real uploads. */
+  formFields?: Array<{ key: string; value: string; isFile?: boolean; fileName?: string }>;
+  /** A comment the aggregator adds when credentials need a runtime step or are incomplete. */
+  authNotice?: "digest_challenge" | "auth_config";
 }
 
 export interface CodegenLanguage {

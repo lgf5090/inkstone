@@ -13,6 +13,10 @@ export interface WsMessage {
 export interface WsSession {
   status: WsStatus
   messages: WsMessage[]
+  /** The close frame's code, kept so a server-side close is distinguishable from a local disconnect. */
+  closeCode?: number
+  closeReason?: string
+  closedByUser?: boolean
 }
 
 const MAX_MESSAGES = 500
@@ -33,7 +37,7 @@ const sockets = new Map<string, WebSocket>()
 const attempts = new Map<string, number>()
 const listeners = new Set<() => void>()
 /** What a retry needs to re-open: the same resolved URL and headers the reader last connected with. */
-const targets = new Map<string, { url: string; headers: Array<{ key: string; value: string }>; autoReconnect: boolean }>()
+const targets = new Map<string, { url: string; headers: Array<{ key: string; value: string }>; protocols: string[]; autoReconnect: boolean }>()
 const retryCounts = new Map<string, number>()
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let messageSequence = 0
@@ -120,7 +124,7 @@ export async function connectWs(
   nodeId: string,
   url: string,
   headers: Array<{ key: string; value: string }>,
-  options: { autoReconnect?: boolean } = {},
+  options: { autoReconnect?: boolean; protocols?: string[] } = {},
 ): Promise<void> {
   if (!url) return
   if (!/^wss?:\/\//i.test(url)) {
@@ -130,7 +134,12 @@ export async function connectWs(
   // An explicit connect supersedes any retry that was waiting: the reader has taken over.
   cancelRetry(nodeId)
   retryCounts.set(nodeId, 0)
-  targets.set(nodeId, { url, headers, autoReconnect: Boolean(options.autoReconnect) })
+  targets.set(nodeId, {
+    url,
+    headers,
+    protocols: options.protocols ?? [],
+    autoReconnect: Boolean(options.autoReconnect),
+  })
   await openSocket(nodeId)
 }
 
@@ -140,13 +149,15 @@ async function openSocket(nodeId: string): Promise<void> {
   const attempt = (attempts.get(nodeId) ?? 0) + 1
   attempts.set(nodeId, attempt)
   dropSocket(nodeId)
-  patch(nodeId, { status: 'connecting' })
+  patch(nodeId, { status: 'connecting', closeCode: undefined, closeReason: undefined, closedByUser: undefined })
   push(nodeId, 'system', t('development.apitester.ws_connecting_msg', { url: target.url }))
   try {
-    const ticket = await createWsTicket(target.url, target.headers)
+    const ticket = await createWsTicket(target.url, target.headers, target.protocols)
     // A second connect/disconnect while the ticket was in flight owns the session now.
     if (attempts.get(nodeId) !== attempt || sessions.get(nodeId)?.status !== 'connecting') return
-    const socket = new WebSocket(absoluteSocketUrl(ticket.url))
+    const socket = target.protocols.length > 0
+      ? new WebSocket(absoluteSocketUrl(ticket.url), target.protocols)
+      : new WebSocket(absoluteSocketUrl(ticket.url))
     sockets.set(nodeId, socket)
     socket.onopen = () => {
       retryCounts.set(nodeId, 0)
@@ -173,6 +184,11 @@ async function openSocket(nodeId: string): Promise<void> {
       // A failed handshake fires `error` and then `close`; letting `close` win erased the only state
       // that said why the socket never opened.
       if (sessions.get(nodeId)?.status !== 'error') patch(nodeId, { status: 'closed' })
+      patch(nodeId, {
+        closeCode: event.code,
+        closeReason: event.reason,
+        closedByUser: false,
+      })
       push(
         nodeId,
         'system',
@@ -193,7 +209,12 @@ export function disconnectWs(nodeId: string): void {
   targets.delete(nodeId)
   attempts.set(nodeId, (attempts.get(nodeId) ?? 0) + 1)
   dropSocket(nodeId)
-  patch(nodeId, { status: 'closed' })
+  patch(nodeId, {
+    status: 'closed',
+    closeCode: undefined,
+    closeReason: undefined,
+    closedByUser: true,
+  })
 }
 
 export function sendWsMessage(nodeId: string, text: string): boolean {

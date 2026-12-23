@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { defaultRequest } from '../src/shared/development/api-tester/state'
-import { detectImportFormat, importState, toPostmanCollection } from '../src/client/features/development/api-tester/lib/importers'
+import { detectImportFormat, importState, importStateWithReport, parseImportText, toPostmanCollection } from '../src/client/features/development/api-tester/lib/importers'
 
 const WORKSPACE = '01m99dahkt0sam38qx3kvew1w1'
 
@@ -121,7 +121,7 @@ describe('Postman v2.1', () => {
     expect(list?.request?.url).toBe('https://api.example.com/users?page=1')
     expect(list?.request?.headers.find((header) => header.key === 'X-Off')?.enabled).toBe(false)
     expect(health?.parentId).toBeNull()
-    expect(state.globalVariables).toEqual([expect.objectContaining({ key: 'base', value: 'https://api.example.com' })])
+    expect(state.collectionVariables).toEqual([expect.objectContaining({ key: 'base', value: 'https://api.example.com' })])
   })
 
   it('carries the body and the bearer token', () => {
@@ -213,5 +213,243 @@ describe('hostile input', () => {
     }, WORKSPACE)
     expect(state.nodes[0]?.request?.method).toBe('GET')
     expect(defaultRequest().method).toBe('GET')
+  })
+})
+
+describe('Postman scripts, auth and extensions', () => {
+  it('carries folder auth, events, file form fields and graphql variables', () => {
+    const report = importStateWithReport({
+      info: { schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+      variable: [{ key: 'base', value: 'https://api.example.com' }],
+      item: [{
+        name: 'Folder',
+        auth: { type: 'basic', basic: [{ key: 'username', value: 'u' }, { key: 'password', value: 'p' }] },
+        event: [{ listen: 'prerequest', script: { exec: ['pm.environment.set("a", "1")', ''] } }],
+        item: [{
+          name: 'Upload',
+          event: [{ listen: 'test', script: { exec: ['pm.test("ok", () => {})'] } }],
+          request: {
+            method: 'POST',
+            url: { raw: 'https://api.example.com/upload' },
+            body: {
+              mode: 'formdata',
+              formdata: [{ key: 'file', type: 'file', src: '/tmp/a.png' }, { key: 'note', value: 'hi' }],
+            },
+          },
+        }, {
+          name: 'Inherit',
+          request: {
+            method: 'GET',
+            url: { raw: 'https://api.example.com/inherit' },
+            auth: { type: 'inherit' },
+          },
+        }, {
+          name: 'Gql',
+          request: {
+            method: 'POST',
+            url: { raw: 'https://api.example.com/graphql' },
+            body: { mode: 'graphql', graphql: { query: '{ me { id } }', variables: { a: 1 } } },
+          },
+        }],
+      }],
+    }, WORKSPACE)
+    const folder = report.state.nodes.find((node) => node.type === 'folder')
+    const upload = report.state.nodes.find((node) => node.name === 'Upload')
+    const inherit = report.state.nodes.find((node) => node.name === 'Inherit')
+    const gql = report.state.nodes.find((node) => node.name === 'Gql')
+
+    expect(folder?.auth).toMatchObject({ type: 'basic', username: 'u', password: 'p' })
+    expect(folder?.preScript).toContain('pm.environment.set')
+    expect(upload?.tests).toContain('pm.test')
+    expect(upload?.request?.bodyType).toBe('form-data')
+    expect(upload?.request?.formFields.find((field) => field.key === 'file')).toMatchObject({ isFile: true, fileName: 'a.png' })
+    expect(inherit?.request?.auth.type).toBe('inherit')
+    expect(gql?.kind).toBe('graphql')
+    expect(gql?.request?.graphqlQuery).toBe('{ me { id } }')
+    expect(gql?.request?.graphqlVariables).toBe('{"a":1}')
+    expect(report.warnings).not.toContain('collection_variables_as_globals')
+    expect(report.state.collectionVariables).toEqual([
+      expect.objectContaining({ key: 'base', value: 'https://api.example.com', enabled: true }),
+    ])
+  })
+
+  it('round-trips auth, scripts, graphql, binary and websocket exports', () => {
+    const state = importState(POSTMAN, WORKSPACE)
+    state.nodes.push({
+      id: 'ws1', type: 'request', kind: 'websocket', name: 'Socket', parentId: null, order: 99,
+      tags: [], updatedAt: 0, ws: { url: 'wss://api.example.com/ws', headers: [], autoReconnect: true },
+    })
+    state.nodes.push({
+      id: 'digest1', type: 'request', kind: 'rest', name: 'Digest', parentId: null, order: 100,
+      tags: [], updatedAt: 0,
+      request: { ...defaultRequest(), auth: { ...defaultRequest().auth, type: 'digest', digest: { username: 'alice', password: 'pw', algorithm: 'SHA-256' } } },
+    })
+    state.nodes.push({
+      id: 'aws1', type: 'request', kind: 'rest', name: 'AWS', parentId: null, order: 101,
+      tags: [], updatedAt: 0,
+      request: {
+        ...defaultRequest(),
+        auth: {
+          ...defaultRequest().auth,
+          type: 'aws-sigv4',
+          awsSigV4: { accessKeyId: 'AKID', secretAccessKey: 'SECRET', region: 'us-east-1', service: 's3', sessionToken: 'tok' },
+        },
+      },
+    })
+    const exported = toPostmanCollection(state)
+    const again = importState(exported, WORKSPACE)
+    const create = again.nodes.find((node) => node.name === 'Create user')
+    const socket = again.nodes.find((node) => node.name === 'Socket')
+    const digest = again.nodes.find((node) => node.name === 'Digest')
+    const aws = again.nodes.find((node) => node.name === 'AWS')
+    expect(create?.request?.auth).toMatchObject({ type: 'bearer', token: 'secret' })
+    expect(socket?.kind).toBe('websocket')
+    expect(socket?.ws).toMatchObject({ url: 'wss://api.example.com/ws', autoReconnect: true })
+    expect(digest?.request?.auth).toMatchObject({ type: 'digest', digest: { username: 'alice', password: 'pw', algorithm: 'SHA-256' } })
+    expect(aws?.request?.auth).toMatchObject({
+      type: 'aws-sigv4',
+      awsSigV4: { accessKeyId: 'AKID', secretAccessKey: 'SECRET', region: 'us-east-1', service: 's3', sessionToken: 'tok' },
+    })
+  })
+})
+
+describe('OpenAPI and Swagger enhancements', () => {
+  it('parses YAML documents', () => {
+    const parsed = parseImportText('openapi: 3.0.0\ninfo:\n  title: t\npaths: {}\n')
+    expect(detectImportFormat(parsed)).toBe('openapi')
+  })
+
+  it('resolves refs, path parameters, server variables, examples and auth', () => {
+    const state = importState({
+      openapi: '3.0.0',
+      servers: [{ url: 'https://{env}.example.com/{version}', variables: { env: { default: 'api' }, version: { default: 'v2' } } }],
+      components: {
+        securitySchemes: {
+          key: { type: 'apiKey', in: 'header', name: 'X-Key' },
+          bearer: { type: 'http', scheme: 'bearer' },
+        },
+        parameters: { Id: { name: 'id', in: 'path', required: true, example: '42' } },
+        schemas: {
+          Pet: { type: 'object', properties: { name: { type: 'string', example: 'Rex' }, tags: { type: 'array', items: { type: 'string' } } } },
+        },
+      },
+      paths: {
+        '/pets/{id}': {
+          parameters: [{ $ref: '#/components/parameters/Id' }, { name: 'limit', in: 'query', schema: { type: 'integer', default: 10 } }],
+          post: {
+            summary: 'Update pet',
+            security: [{ key: [] }],
+            parameters: [{ name: 'X-Tenant', in: 'header', example: 't1' }],
+            requestBody: {
+              content: {
+                'application/json': {
+                  examples: { first: { value: { wrapped: true } } },
+                },
+              },
+            },
+          },
+        },
+        '/schema': {
+          post: {
+            security: [{ bearer: [] }],
+            requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } } },
+          },
+        },
+      },
+    }, WORKSPACE)
+    const update = state.nodes.find((node) => node.name === 'Update pet')
+    const schema = state.nodes.find((node) => node.request?.url.endsWith('/schema'))
+    expect(update?.request?.url).toBe('https://api.example.com/v2/pets/42?limit=10')
+    expect(update?.request?.headers.map((header) => header.key)).toEqual(['X-Tenant'])
+    expect(update?.request?.body).toContain('"wrapped": true')
+    expect(update?.request?.auth).toMatchObject({ type: 'apikey-header', keyName: 'X-Key' })
+    expect(schema?.request?.body).toContain('Rex')
+    expect(schema?.request?.auth.type).toBe('bearer')
+  })
+
+  it('adapts Swagger 2.0 hosts, body parameters, definitions and security', () => {
+    const state = importState({
+      swagger: '2.0',
+      host: 'petstore.example.com',
+      basePath: '/v1',
+      schemes: ['https'],
+      securityDefinitions: { basic: { type: 'basic' } },
+      definitions: { Pet: { type: 'object', properties: { name: { type: 'string', example: 'Fido' } } } },
+      paths: {
+        '/pets': {
+          post: {
+            summary: 'Add pet',
+            security: [{ basic: [] }],
+            parameters: [
+              { name: 'body', in: 'body', schema: { $ref: '#/definitions/Pet' } },
+              { name: 'trace', in: 'header', type: 'string', default: 'yes' },
+            ],
+          },
+        },
+      },
+    }, WORKSPACE)
+    const add = state.nodes[0]
+    expect(add?.request?.url).toBe('https://petstore.example.com/v1/pets')
+    expect(add?.request?.bodyType).toBe('json')
+    expect(add?.request?.body).toContain('Fido')
+    expect(add?.request?.headers[0]).toMatchObject({ key: 'trace', value: 'yes' })
+    expect(add?.request?.auth.type).toBe('basic')
+  })
+})
+
+describe('Insomnia and HAR extras', () => {
+  it('nests groups, reads graphql/websocket and stringifies object env values', () => {
+    const state = importState({
+      _type: 'export',
+      __export_format: 4,
+      resources: [
+        { _id: 'child', _type: 'request_group', name: 'Child', parentId: 'parent' },
+        { _id: 'parent', _type: 'request_group', name: 'Parent', parentId: null },
+        { _id: 'ws', _type: 'websocket', name: 'Sock', parentId: 'child', url: 'wss://x.test/ws', headers: [] },
+        {
+          _id: 'gql', _type: 'request', name: 'Gql', parentId: 'child', method: 'POST', url: 'https://x.test/graphql',
+          body: { mimeType: 'application/graphql', text: '{"query":"{ a }","variables":{"b":2}}' },
+        },
+        { _id: 'env', _type: 'environment', name: 'Dev', data: { nested: { a: 1 }, count: 2 } },
+      ],
+    }, WORKSPACE)
+    const parent = state.nodes.find((node) => node.name === 'Parent')
+    const child = state.nodes.find((node) => node.name === 'Child')
+    const sock = state.nodes.find((node) => node.name === 'Sock')
+    const gql = state.nodes.find((node) => node.name === 'Gql')
+    expect(child?.parentId).toBe(parent?.id)
+    expect(sock?.parentId).toBe(child?.id)
+    expect(sock?.kind).toBe('websocket')
+    expect(gql?.kind).toBe('graphql')
+    expect(gql?.request?.graphqlQuery).toBe('{ a }')
+    expect(gql?.request?.graphqlVariables).toBe('{"b":2}')
+    expect(state.environments[0]?.variables.find((entry) => entry.key === 'nested')?.value).toBe('{"a":1}')
+    expect(state.environments[0]?.variables.find((entry) => entry.key === 'count')?.value).toBe('2')
+  })
+
+  it('merges HAR query strings, cookies and multipart params', () => {
+    const state = importState({
+      log: {
+        entries: [{
+          request: {
+            method: 'POST',
+            url: 'https://api.example.com/har',
+            httpVersion: 'HTTP/1.1',
+            queryString: [{ name: 'q', value: '1' }],
+            cookies: [{ name: 'sid', value: 'abc' }],
+            headers: [{ name: 'Accept', value: '*/*' }],
+            postData: {
+              mimeType: 'multipart/form-data',
+              params: [{ name: 'file', fileName: 'a.txt', value: '' }, { name: 'note', value: 'hi' }],
+            },
+          },
+        }],
+      },
+    }, WORKSPACE)
+    const entry = state.nodes[0]
+    expect(entry?.request?.url).toBe('https://api.example.com/har?q=1')
+    expect(entry?.request?.headers.find((header) => header.key === 'Cookie')?.value).toBe('sid=abc')
+    expect(entry?.request?.bodyType).toBe('form-data')
+    expect(entry?.request?.formFields.find((field) => field.key === 'file')).toMatchObject({ isFile: true, fileName: 'a.txt' })
   })
 })
