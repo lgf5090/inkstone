@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../src/worker/development/certhub/schema'
-import { notifyCerthub } from '../src/worker/development/certhub/notify'
+import { notifyCerthub, retryPendingNotifications } from '../src/worker/development/certhub/notify'
 import { newId } from '../src/worker/lib/id'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -61,5 +61,19 @@ describe('certificate notifications', () => {
     const failed = sqlite.prepare(`SELECT COUNT(*) AS c FROM development_certhub_events WHERE user_id = ?1 AND kind = 'notify.failed'`).get(USER) as { c: number }
     expect(marker.c).toBe(0)
     expect(failed.c).toBe(2)
+  })
+
+  it('retries the latest failed notification after the cooldown', async () => {
+    await settings(1)
+    const orderId = await order()
+    await db.prepare(`INSERT INTO development_certhub_events (
+      user_id, id, order_id, actor, kind, level, message_code, detail_json, created_at
+    ) VALUES (?1, ?2, ?3, 'system', 'notify.failed', 'error', 'notify.failed', '{"event":"expired"}', ?4)`)
+      .bind(USER, newId(), orderId, now - 2 * 60 * 60_000).run()
+    await retryPendingNotifications({} as never, db)
+    const failed = sqlite.prepare(`SELECT COUNT(*) AS c FROM development_certhub_events WHERE user_id = ?1 AND kind = 'notify.failed'`).get(USER) as { c: number }
+    const marker = sqlite.prepare(`SELECT COUNT(*) AS c FROM development_certhub_events WHERE user_id = ?1 AND kind = 'notify.expired'`).get(USER) as { c: number }
+    expect(failed.c).toBe(2)
+    expect(marker.c).toBe(0)
   })
 })

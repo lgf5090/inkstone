@@ -183,7 +183,7 @@ export async function rotateAccountKey(
   if (!account) throw ApiError.notFound('The ACME account was not found')
   const active = await db.prepare(`SELECT COUNT(*) AS c FROM development_certhub_orders
     WHERE user_id = ?1 AND account_id = ?2 AND deleted_at IS NULL
-      AND status IN ('queued','creating_order','awaiting_dns','awaiting_http','validating','ready','finalizing','issued','expired')`)
+      AND status IN ('queued','creating_order','awaiting_dns','awaiting_http','validating','ready','finalizing','issued','revoking','expired')`)
     .bind(userId, accountId).first<{ c: number }>()
   if (Number(active?.c ?? 0) > 0) {
     throw new ApiError(409, 'conflict', 'Rotate the account only after its orders and certificates are finished')

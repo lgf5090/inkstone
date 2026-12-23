@@ -4,7 +4,7 @@ import { AssistantStore } from '../../assistant/store'
 import type { CerthubCa } from '@shared/development/certhub/types'
 import { EN_US_CERTHUB_NOTIFY } from '../../../shared/locales/en-US-certhub-notify'
 import { ZH_CN_CERTHUB_NOTIFY } from '../../../shared/locales/zh-CN-certhub-notify'
-import { appendEvent, readSettings } from './store'
+import { appendEvent, findOrder, listDomains, readSettings } from './store'
 
 export type CerthubNotifyEvent = 'issued' | 'renewed' | 'renew_failed' | 'failed' | 'expiring' | 'expired' | 'revoked'
 
@@ -116,6 +116,54 @@ export async function notifyCerthub(env: Env, db: D1Database, input: NotifyInput
     detail: { event: input.event },
   })
   return true
+}
+
+const NOTIFY_EVENTS: ReadonlySet<string> = new Set(['issued', 'renewed', 'renew_failed', 'failed', 'expiring', 'expired', 'revoked'])
+
+function parseNotifyEvent(raw: string): CerthubNotifyEvent | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const event = (parsed as { event?: unknown }).event
+    return typeof event === 'string' && NOTIFY_EVENTS.has(event) ? event as CerthubNotifyEvent : null
+  } catch (error) {
+    console.warn('[certhub] invalid notification failure detail:', error instanceof Error ? error.name : 'unknown')
+    return null
+  }
+}
+
+export async function retryPendingNotifications(env: Env, db: D1Database, limit = 10): Promise<void> {
+  const now = Date.now()
+  const { results } = await db.prepare(`SELECT e.user_id, e.order_id, e.detail_json
+    FROM development_certhub_events e
+    WHERE e.kind = 'notify.failed' AND e.created_at <= ?1
+      AND e.id = (
+        SELECT e2.id FROM development_certhub_events e2
+        WHERE e2.user_id = e.user_id AND e2.order_id = e.order_id AND e2.kind = 'notify.failed'
+        ORDER BY e2.created_at DESC, e2.id DESC LIMIT 1
+      )
+    ORDER BY e.created_at ASC LIMIT ?2`)
+    .bind(now - FAILURE_COOLDOWN_MS, limit)
+    .all<{ user_id: string; order_id: string; detail_json: string }>()
+  for (const row of results) {
+    const event = parseNotifyEvent(row.detail_json)
+    if (!event) continue
+    const order = await findOrder(db, row.user_id, row.order_id)
+    if (!order) continue
+    const domains = await listDomains(db, row.user_id, row.order_id)
+    try {
+      await notifyCerthub(env, db, {
+        userId: row.user_id,
+        orderId: row.order_id,
+        event,
+        ca: order.ca,
+        domains: domains.map((domain) => (domain.wildcard === 1 ? `*.${domain.name}` : domain.name)),
+        notAfter: order.cert_not_after,
+      })
+    } catch (error) {
+      console.warn('[certhub] notification retry failed:', error instanceof Error ? error.name : 'unknown')
+    }
+  }
 }
 
 export function notifyFromOrder(

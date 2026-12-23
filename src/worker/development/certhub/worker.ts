@@ -1,7 +1,7 @@
 import type { Env } from '../../env'
 import { newId } from '../../lib/id'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
-import { advanceOrder, recordRenewalFailure, renewOrder } from './state-machine'
+import { advanceOrder, recordRenewalFailure, renewOrder, revokeOrder } from './state-machine'
 import { cleanupOrderDnsRecords } from './state-machine-providers'
 import {
   appendEvent,
@@ -13,6 +13,7 @@ import {
   listDomains,
   listDueRenewals,
   listExpiring,
+  listRevokingOrders,
   pruneEvents,
   readConfig,
   reapExpiredJobs,
@@ -20,7 +21,7 @@ import {
   type JobRow,
   type OrderRow,
 } from './store'
-import { notifyCerthub } from './notify'
+import { notifyCerthub, retryPendingNotifications } from './notify'
 
 async function runJob(env: Env, db: D1Database, job: JobRow): Promise<void> {
   const heartbeat = setInterval(() => {
@@ -133,6 +134,16 @@ async function renewCertificates(env: Env, db: D1Database): Promise<void> {
   }
 }
 
+async function recoverRevokingOrders(env: Env, db: D1Database): Promise<void> {
+  for (const order of await listRevokingOrders(db, 10)) {
+    try {
+      await revokeOrder(env, db, order.user_id, order.id, order.revoke_reason ?? 0, 'system')
+    } catch (error) {
+      console.warn('[certhub] revoke recovery failed:', error instanceof Error ? error.name : 'unknown')
+    }
+  }
+}
+
 async function cleanup(db: D1Database): Promise<void> {
   const before = Date.now() - CERTHUB_LIMITS.eventRetentionDays * 86_400_000
   await pruneEvents(db, before, CERTHUB_LIMITS.cleanupPerTick)
@@ -153,6 +164,8 @@ export async function runCerthubTick(env: Env, scheduledTime: number): Promise<v
   const jobs = await claimJobs(env.DB, owner, config.jobBatchSize)
   for (const job of jobs) await runJob(env, env.DB, job)
   await expireCertificates(env, env.DB)
+  await recoverRevokingOrders(env, env.DB)
   await renewCertificates(env, env.DB)
+  await retryPendingNotifications(env, env.DB)
   await cleanup(env.DB)
 }

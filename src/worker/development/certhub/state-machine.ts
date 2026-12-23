@@ -5,7 +5,7 @@ import { newId } from '../../lib/id'
 import { sha256Hex } from '../../lib/encoding'
 import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
 import { certificateName, normalizeDomain, type ValidatedDomain } from '@shared/development/certhub/validation'
-import type { CerthubAction, CerthubActor, CerthubSubject } from '@shared/development/certhub/types'
+import type { CerthubAction, CerthubActor, CerthubOrderStatus, CerthubSubject } from '@shared/development/certhub/types'
 import {
   createAcmeOrder,
   downloadCertificate,
@@ -53,8 +53,25 @@ export interface AdvanceResult {
   blocked?: 'dns_provider_missing'
 }
 
-const TERMINAL = new Set(['issued', 'revoked', 'expired', 'canceled', 'deleting'])
-const ACTIVE_STATUSES = new Set(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready', 'finalizing'])
+const TERMINAL = new Set<CerthubOrderStatus>(['issued', 'revoking', 'revoked', 'expired', 'canceled', 'deleting'])
+const ACTIVE_STATUSES = new Set<CerthubOrderStatus>(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready', 'finalizing'])
+const WAITING_ACTIONS = new Set<CerthubOrderStatus>([...ACTIVE_STATUSES, 'failed'])
+
+export const ACTION_TRANSITIONS: Record<CerthubAction, ReadonlySet<CerthubOrderStatus>> = {
+  advance: WAITING_ACTIONS,
+  verify: WAITING_ACTIONS,
+  verify_domain: WAITING_ACTIONS,
+  regenerate: new Set(['queued', 'creating_order', 'awaiting_dns', 'awaiting_http', 'validating', 'ready']),
+  renew: new Set(['issued', 'expired']),
+  revoke: new Set(['issued', 'expired', 'revoking']),
+  purge_key: new Set(['issued', 'expired', 'revoked', 'failed', 'canceled']),
+  cancel: new Set(ACTIVE_STATUSES),
+  delete: new Set(['failed', 'canceled', 'revoked', 'expired']),
+}
+
+export function canRunAction(action: CerthubAction, status: CerthubOrderStatus): boolean {
+  return ACTION_TRANSITIONS[action].has(status)
+}
 
 /** Slows challenge polling as an order ages instead of hammering the CA every few minutes forever. */
 function pollingDelay(order: OrderRow, baseMs: number): number {
@@ -69,7 +86,7 @@ function pollingDelay(order: OrderRow, baseMs: number): number {
 /** A retryable failure is reported at most this slowly; retries themselves are unaffected. */
 
 export function isTerminal(status: string): boolean {
-  return TERMINAL.has(status)
+  return TERMINAL.has(status as CerthubOrderStatus)
 }
 
 function identifierFor(domain: ValidatedDomain): { type: 'dns' | 'ip'; value: string } {
@@ -648,28 +665,56 @@ export async function revokeOrder(
 ): Promise<OrderRow> {
   let order = await findOrder(db, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
-  if (order.status !== 'issued' && order.status !== 'expired') {
-    throw new ApiError(409, 'order_state_conflict', 'Only an issued or expired certificate can be revoked')
+  if (!canRunAction('revoke', order.status)) {
+    throw new ApiError(409, 'order_state_conflict', 'Only an issued, expired, or revoking certificate can be revoked')
+  }
+  const pem = await readCerthubText(env, order.cert_object_key)
+  if (!pem) throw ApiError.notFound('The certificate content is missing')
+  const reasonCode = order.revoke_reason ?? reason
+  if (order.status !== 'revoking') {
+    const claimed = await updateOrder(db, userId, order.id, {
+      status: 'revoking',
+      revoke_reason: reasonCode,
+      failure_code: null,
+      failure_message: null,
+      updated_at: now(),
+      version: order.version + 1,
+    }, order.version)
+    if (!claimed) throw ApiError.conflict('The order changed while it was being revoked')
+    order = (await findOrder(db, userId, orderId))!
   }
   const resolved = await resolveOrderAccount(env, db, userId, order)
   order = resolved.order
-  const pem = await readCerthubText(env, order.cert_object_key)
-  if (!pem) throw ApiError.notFound('The certificate content is missing')
   const bundle = await accountBundle(env, resolved.account, order.key_algorithm, resolved.timeoutMs)
-  await revokeAcmeCertificate(bundle, pem, reason)
+  try {
+    await revokeAcmeCertificate(bundle, pem, reasonCode)
+  } catch (error) {
+    const failure = parseAcmeFailure(error)
+    if (failure.kind !== 'already_revoked') {
+      await updateOrder(db, userId, order.id, {
+        failure_code: 'revoke_failed',
+        failure_message: failure.detail.slice(0, 160),
+        updated_at: now(),
+        version: order.version + 1,
+      }, order.version)
+      throw new ApiError(502, 'ca_unavailable', 'The certificate authority could not revoke the certificate')
+    }
+  }
   if (order.key_object_key) await deleteCerthubObjects(env, [order.key_object_key])
   const changed = await updateOrder(db, userId, order.id, {
     status: 'revoked',
     revoked_at: now(),
-    revoke_reason: reason,
+    revoke_reason: reasonCode,
     key_object_key: '',
     key_purged_at: now(),
+    failure_code: null,
+    failure_message: null,
     updated_at: now(),
     version: order.version + 1,
   }, order.version)
   if (!changed) throw ApiError.conflict('The order changed while it was being revoked')
   await cleanupOrderDnsRecords(env, db, userId, order.id)
-  await record(db, userId, order.id, actor, 'cert.revoked', 'cert.revoked', 'warn', undefined, { reason })
+  await record(db, userId, order.id, actor, 'cert.revoked', 'cert.revoked', 'warn', undefined, { reason: reasonCode })
   const domains = await listDomains(db, userId, order.id)
   await notifyFromOrder(
     env,
@@ -711,7 +756,9 @@ export async function cancelOrder(
 ): Promise<OrderRow> {
   const order = await findOrder(db, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
-  if (order.status === 'issued') throw new ApiError(409, 'order_state_conflict', 'An issued order cannot be canceled')
+  if (!ACTION_TRANSITIONS.cancel.has(order.status)) {
+    throw new ApiError(409, 'order_state_conflict', 'Only an active order can be canceled')
+  }
   await cancelJobsForOrder(db, userId, orderId)
   const changed = await updateOrder(db, userId, orderId, {
     status: 'canceled',
@@ -744,6 +791,11 @@ export async function handleOrderAction(
   options: { domainId?: string; revokeReason?: number } = {},
 ): Promise<AdvanceResult> {
   if (action === 'advance' || action === 'verify' || action === 'verify_domain') {
+    const existing = await findOrder(db, userId, orderId)
+    if (!existing) throw ApiError.notFound('The certificate order was not found')
+    if (!canRunAction(action, existing.status)) {
+      throw new ApiError(409, 'order_state_conflict', `Action ${action} is not allowed while the order is ${existing.status}`)
+    }
     if (action === 'verify_domain') {
       if (!options.domainId) throw ApiError.badRequest('A domain id is required')
       const domain = await findDomain(db, userId, orderId, options.domainId)
@@ -766,20 +818,24 @@ export async function handleOrderAction(
     const order = await renewOrder(env, db, userId, orderId)
     return { order, retryAfterMs: 0 }
   }
+  if (action === 'delete') {
+    throw ApiError.badRequest('Deletion is handled by the delete endpoint')
+  }
+  if (!(action in ACTION_TRANSITIONS)) throw ApiError.badRequest('Unknown certificate action')
+  if (action !== 'revoke' && action !== 'cancel') {
+    const existing = await findOrder(db, userId, orderId)
+    if (!existing) throw ApiError.notFound('The certificate order was not found')
+    if (!canRunAction(action, existing.status)) {
+      throw new ApiError(409, 'order_state_conflict', `Action ${action} is not allowed while the order is ${existing.status}`)
+    }
+  }
   if (action === 'revoke') {
     const order = await revokeOrder(env, db, userId, orderId, options.revokeReason ?? 0, actor)
-    return { order, retryAfterMs: 0 }
-  }
-  if (action === 'purge_key') {
-    const order = await purgeOrderKey(env, db, userId, orderId, actor)
     return { order, retryAfterMs: 0 }
   }
   if (action === 'cancel') {
     const order = await cancelOrder(env, db, userId, orderId, actor)
     return { order, retryAfterMs: 0 }
-  }
-  if (action === 'delete') {
-    throw ApiError.badRequest('Deletion is handled by the delete endpoint')
   }
   if (action === 'regenerate') {
     const order = await findOrder(db, userId, orderId)

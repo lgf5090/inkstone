@@ -6,6 +6,7 @@ export type AcmeFailureKind =
   | 'unauthorized'
   | 'rejected_identifier'
   | 'order_not_ready'
+  | 'already_revoked'
   | 'dns'
   | 'dns_auth'
   | 'connection'
@@ -109,6 +110,9 @@ export function parseAcmeFailure(error: unknown): AcmeFailure {
     return new AcmeFailure('rejected_identifier', false, retryAfter, base.detail, status)
   }
   if (suffix === 'orderNotReady') return new AcmeFailure('order_not_ready', true, retryAfter, base.detail, status)
+  if (suffix === 'alreadyRevoked' || /already revoked/i.test(base.detail)) {
+    return new AcmeFailure('already_revoked', false, 0, base.detail, status)
+  }
   if (suffix === 'dns' || suffix === 'connection') return new AcmeFailure('dns', true, retryAfter, base.detail, status)
   if (/forbidden by policy|rejected|not permitted|not allowed/.test(detail.toLowerCase())) {
     return new AcmeFailure('rejected_identifier', false, retryAfter, base.detail, status)
@@ -125,6 +129,9 @@ export function acmeFailureToApi(error: unknown): ApiError {
   }
   if (failure.kind === 'rejected_identifier') {
     return new ApiError(422, 'acme_error', 'The certificate authority rejected one of the domains')
+  }
+  if (failure.kind === 'already_revoked') {
+    return new ApiError(409, 'acme_error', 'The certificate was already revoked by the authority')
   }
   return new ApiError(502, 'ca_unavailable', 'The certificate authority request failed')
 }

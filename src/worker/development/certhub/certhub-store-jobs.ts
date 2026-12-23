@@ -243,6 +243,13 @@ export async function listDueRenewals(db: D1Database, limit: number): Promise<Or
   return results
 }
 
+export async function listRevokingOrders(db: D1Database, limit: number): Promise<OrderRow[]> {
+  const { results } = await db.prepare(`SELECT ${ORDER_SELECT} FROM development_certhub_orders o
+    WHERE o.deleted_at IS NULL AND o.status = 'revoking' AND o.updated_at <= ?2
+    ORDER BY o.updated_at ASC LIMIT ?1`).bind(limit, Date.now() - 120_000).all<OrderRow>()
+  return results
+}
+
 export async function listAccountsForUser(db: D1Database, userId: string): Promise<CerthubAccountView[]> {
   const rows = await listAccounts(db, userId)
   return rows.map((row) => ({

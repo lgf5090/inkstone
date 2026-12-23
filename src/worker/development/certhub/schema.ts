@@ -68,7 +68,7 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     CHECK (key_algorithm IN ('rsa2048','eccp256','eccp384')),
     CHECK (status IN ('queued','creating_order','awaiting_dns','awaiting_http',
                       'validating','ready','finalizing','issued','failed',
-                      'revoked','expired','canceled','deleting')),
+                      'revoking','revoked','expired','canceled','deleting')),
     CHECK (auto_renew IN (0,1))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_certhub_orders_user_status_updated

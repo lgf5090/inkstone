@@ -17,6 +17,7 @@ export const CERTHUB_ORDER_STATUSES = [
   'finalizing',
   'issued',
   'failed',
+  'revoking',
   'revoked',
   'expired',
   'canceled',
