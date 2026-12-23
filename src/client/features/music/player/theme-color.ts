@@ -51,25 +51,46 @@ export function isSameOriginCover(url: string): boolean {
   }
 }
 
-/** The average of the opaque pixels, or null when the sample holds none. */
+/** Pixels close to paper-white are usually cover borders and say nothing about the artwork's mood. */
+function isNearWhite(red: number, green: number, blue: number): boolean {
+  return red >= 236 && green >= 236 && blue >= 236 && Math.max(red, green, blue) - Math.min(red, green, blue) <= 18
+}
+
+/** The average of the opaque pixels, preferring non-white artwork pixels over the border. */
 export function averageColorOfPixels(pixels: ArrayLike<number>): MusicThemeRgb | null {
   let red = 0
   let green = 0
   let blue = 0
   let count = 0
+  let fallbackRed = 0
+  let fallbackGreen = 0
+  let fallbackBlue = 0
+  let fallbackCount = 0
   for (let index = 0; index + 3 < pixels.length; index += 4) {
     const alpha = pixels[index + 3]!
     if (alpha < 32) continue
-    red += pixels[index]!
-    green += pixels[index + 1]!
-    blue += pixels[index + 2]!
+    const r = pixels[index]!
+    const g = pixels[index + 1]!
+    const b = pixels[index + 2]!
+    fallbackRed += r
+    fallbackGreen += g
+    fallbackBlue += b
+    fallbackCount++
+    if (isNearWhite(r, g, b)) continue
+    red += r
+    green += g
+    blue += b
     count++
   }
-  if (count === 0) return null
+  if (count === 0 && fallbackCount === 0) return null
+  const divisor = count > 0 ? count : fallbackCount
+  const sumRed = count > 0 ? red : fallbackRed
+  const sumGreen = count > 0 ? green : fallbackGreen
+  const sumBlue = count > 0 ? blue : fallbackBlue
   return {
-    r: Math.round(red / count),
-    g: Math.round(green / count),
-    b: Math.round(blue / count),
+    r: Math.round(sumRed / divisor),
+    g: Math.round(sumGreen / divisor),
+    b: Math.round(sumBlue / divisor),
   }
 }
 
