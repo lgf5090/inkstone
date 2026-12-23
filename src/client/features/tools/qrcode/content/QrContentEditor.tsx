@@ -31,6 +31,7 @@ import { GeoContentForm } from './GeoContentForm'
 import { VEventContentForm } from './VEventContentForm'
 import { MeCardContentForm } from './MeCardContentForm'
 import { detectQrContentType } from '../../../../../shared/tools/qrcode/payload'
+import { writeRecentContentType } from '../preferences'
 
 const CONTENT_TABS = [
   { id: 'url', labelKey: 'tools.qrcode.content.tab_url', icon: Globe },
@@ -67,9 +68,11 @@ export function QrContentEditor() {
       if (text) {
         if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(text.trim())) {
           setContentType('url')
+          writeRecentContentType('url')
           setUrlContent(text.trim())
         } else {
           setContentType('text')
+          writeRecentContentType('text')
           setTextContent(text)
         }
       }
@@ -114,7 +117,10 @@ export function QrContentEditor() {
               panelId="qr-content-panel"
               label={t('tools.qrcode.content.accordion_title')}
               value={contentType}
-              onChange={(next) => setContentType(next)}
+              onChange={(next) => {
+                setContentType(next)
+                writeRecentContentType(next)
+              }}
               items={CONTENT_TABS.map((tab) => {
                 const Icon = tab.icon
                 return {
@@ -178,7 +184,10 @@ export function QrContentEditor() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => restoreContent({ contentType: detectedType, contentRaw: rawEditable })}
+                onClick={() => {
+                  restoreContent({ contentType: detectedType, contentRaw: rawEditable })
+                  writeRecentContentType(useQrCodeStore.getState().contentType)
+                }}
               >
                 {`${t('tools.qrcode.content.auto_detect_switch')} ${t(`tools.qrcode.content.tab_${detectedType}` as Parameters<typeof t>[0])}`}
               </Button>

@@ -16,6 +16,7 @@ import {
   useQrPayload,
 } from '../store'
 import { saveQrRecord } from '../api'
+import { readRecentExport, writeRecentExport } from '../preferences'
 import { Checkbox, Field, Input, Slider } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { useUi } from '../../../../store/ui'
@@ -26,12 +27,13 @@ export function QrExportControls() {
   const [copying, setCopying] = useState(false)
   const [savingCloud, setSavingCloud] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [transparent, setTransparent] = useState(false)
+  const [transparent, setTransparent] = useState(() => readRecentExport()?.transparent ?? false)
   const [recordTitle, setRecordTitle] = useState('')
 
   const exportSize = useQrCodeStore((s) => s.exportSize)
   const setExportSize = useQrCodeStore((s) => s.setExportSize)
   const exportFormat = useQrCodeStore((s) => s.exportFormat)
+  const setExportFormat = useQrCodeStore((s) => s.setExportFormat)
   const autoSaveHistory = useQrCodeStore((s) => s.autoSaveHistory)
   const options = useQrCodeStore((s) => s.options)
   const contentType = useQrCodeStore((s) => s.contentType)
@@ -64,6 +66,8 @@ export function QrExportControls() {
   const handleDownload = async (format: QrExportFormat) => {
     if (!hasContent) return
     setDownloading(true)
+    setExportFormat(format)
+    writeRecentExport({ format, size: exportSize, transparent })
     try {
       const engine = getEngine(transparent && (format === 'png' || format === 'svg'))
       await downloadQrCode(engine, {
@@ -150,7 +154,10 @@ export function QrExportControls() {
           min={EXPORT_SIZE_MIN}
           max={EXPORT_SIZE_MAX}
           step={EXPORT_SIZE_STEP}
-          onChange={(val) => setExportSize(val)}
+          onChange={(val) => {
+            setExportSize(val)
+            writeRecentExport({ format: exportFormat, size: val, transparent })
+          }}
         />
         <div className="flex justify-between text-[length:var(--text-10)] text-[var(--text-tertiary)] px-1 mt-1">
           <span>{`${EXPORT_SIZE_MIN}px`}</span>
@@ -160,7 +167,10 @@ export function QrExportControls() {
 
       <Checkbox
         checked={transparent}
-        onChange={(checked) => setTransparent(checked)}
+        onChange={(checked) => {
+          setTransparent(checked)
+          writeRecentExport({ format: exportFormat, size: exportSize, transparent: checked })
+        }}
         label={t('tools.qrcode.export.transparent_bg')}
       />
 

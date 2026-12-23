@@ -1,9 +1,33 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest'
 import { parseCsv, resolveCsvTemplate } from '../src/client/features/tools/qrcode/batch/batch-engine'
 import { buildEpsFromRgba, buildPdfFromJpeg, withPngDpi } from '../src/client/features/tools/qrcode/engine/export-pipeline'
 import { batchScanToCsv } from '../src/client/features/tools/qrcode/scanner/batch-scan'
+import {
+  readRecentContentType,
+  readRecentExport,
+  writeRecentContentType,
+  writeRecentExport,
+} from '../src/client/features/tools/qrcode/preferences'
 
 describe('qrcode roadmap helpers', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('persists and validates recent content and export preferences', () => {
+    expect(readRecentContentType()).toBeNull()
+    expect(readRecentExport()).toBeNull()
+    writeRecentContentType('wifi')
+    writeRecentExport({ format: 'svg', size: 1800, transparent: true })
+    expect(readRecentContentType()).toBe('wifi')
+    expect(readRecentExport()).toEqual({ format: 'svg', size: 1800, transparent: true })
+
+    window.localStorage.setItem('inkstone.qr.recentContentType', 'unknown')
+    window.localStorage.setItem('inkstone.qr.recentExport', JSON.stringify({ format: 'bmp', size: 1800 }))
+    expect(readRecentContentType()).toBeNull()
+    expect(readRecentExport()).toBeNull()
+  })
   it('parses CSV with quoted commas, quotes and newlines', () => {
     const parsed = parseCsv('name,content\n"Ada, L",https://a.test\n"quote ""x""",https://b.test\n"multi\nline",https://c.test\n')
     expect(parsed.headers).toEqual(['name', 'content'])

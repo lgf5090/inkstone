@@ -4,7 +4,11 @@ import { useMediaQuery } from '../../../lib/hooks'
 import { fetchQrSettings } from './api'
 import { useQrCodeStore } from './store'
 import { QR_PRESETS } from '../../../../shared/tools/qrcode/presets'
-import { readDefaultPresetId } from './preferences'
+import {
+  readDefaultPresetId,
+  readRecentContentType,
+  readRecentExport,
+} from './preferences'
 import { QrContentEditor } from './content/QrContentEditor'
 import { QrBeautifyPanel } from './options/QrBeautifyPanel'
 import { QrPreviewPanel } from './preview/QrPreviewPanel'
@@ -33,6 +37,13 @@ export function QrCodeApp() {
         const presetId = readDefaultPresetId()
         const preset = presetId ? QR_PRESETS.find((item) => item.id === presetId) : undefined
         if (preset) state.applyPreset(preset)
+        const recentContentType = readRecentContentType()
+        if (recentContentType) state.setContentType(recentContentType)
+        const recentExport = readRecentExport()
+        if (recentExport) {
+          state.setExportSize(recentExport.size)
+          state.setExportFormat(recentExport.format)
+        }
       })
       .catch(() => {
         // Unreachable preferences leave the workbench on its built-in starting values, and the flag
