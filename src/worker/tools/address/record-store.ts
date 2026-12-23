@@ -2,13 +2,11 @@ import type {
   AddressBatchUpdateResult,
   AddressCountryCode,
   AddressDisplayMode,
-  AddressFieldKey,
   AddressRecord,
   AddressRecordFacets,
   GeneratedAddress,
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS } from '@shared/tools/address/constants'
-import { resolveFieldKeys } from '@shared/tools/address/fields'
 import {
   normalizeAddressCategory,
   normalizeAddressTag,

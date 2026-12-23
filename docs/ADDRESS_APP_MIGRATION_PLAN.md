@@ -1895,3 +1895,65 @@ npm run gates:full
 本轮发现的本地化问题已修复并提交 `d607b7b63`，修复后引擎测试 26 用例、typecheck、build 均通过。
 
 375px 验收方式：启动有头 Chrome（`--remote-debugging-port=9333`），通过 CDP `Emulation.setDeviceMetricsOverride` 设置 `375×812`、`mobile=true`，实际生成地址并截图；截图位于 `docs/verification/address-mobile-375.png` 与 `docs/verification/address-mobile-375-drawer.png`。移动端返回入口已提交 `10f85f17f`。
+
+---
+
+## 15. 审查整改与扩展交付记录（2026-12-23）
+
+本章对应 `docs/ADDRESS_APP_REVIEW_REPORT_2026-12-23.md` 中 ADDR-001~037 与 Roadmap ①~⑩ 的整改结果。源码注释门禁仍按全仓存量规则处理，本章承担架构约束与运维边界的文档职责。
+
+### 15.1 国家覆盖（32 国）
+
+- 原 22 国：`us ca gb au de fr cn hk jp sg tr ru tw kr it es nl my th ph ar vn`。
+- 新增 10 国：`br in id mx za nz ie ch se no`。
+- 分组：`americas`（us ca ar br mx）、`europe`（gb de fr it es nl ru ie ch se no）、`asia-pacific`（cn hk tw jp kr sg my th ph vn au in id nz）、`middle-east`（tr）、`africa`（za）。
+- 新国家覆盖电话区号与号码规则、邮编规则、证件/护照生成算法、街道与完整地址格式、币种与职业档案，并在 `src/shared/tools/address/data/*.test` / `contract.test.ts` 中执行全国家生成矩阵验证。
+
+### 15.2 合成数据安全边界
+
+- 邮箱统一使用 RFC 2606 保留域 `example.com` / `example.net` / `example.org`，不会投递至真实主体。
+- 电话使用各地公开保留/测试号段：US/CA `555-01xx`、GB `7700 900xxx`、AU `5550-xxxx` 等；其余国家使用固定合成前缀并仅做格式模拟。
+- 支付字段使用公开测试卡号（如 `4242 4242 4242 4242` 一类沙箱卡号）与固定合成 CVV/有效期，不具备真实支付能力。
+- 证件号、护照号、CPF、PAN、NIK、CURP、PPSN、Personnummer 等均为按公开格式模拟生成的合成值，不保证通过任何官方校验，也不对应真实个人。
+- 导出默认剔除敏感字段（`ADDRESS_SHARE_EXCLUDED_FIELDS` 8 项）；设置中的“导出包含敏感字段”需用户显式开启。所有生成结果与公开分享页均提示“仅用于测试，切勿用于真实身份、支付或收件”。
+- 历史/收藏/分享/导出是个人测试数据，不代表任何真实主体；公开分享页输出 CSP、`X-Robots-Tag: noindex` 与 HTML 转义，并支持 zh / zh-Hant / en 标签。
+
+### 15.3 新增国家或字段检查清单
+
+新增国家：
+
+1. `src/shared/tools/address/types.ts`：扩展 `AddressCountryCode` 联合类型。
+2. `src/shared/tools/address/data/<cc>.ts` + `data/index.ts`：提供区域、城市、区县、姓名、街道与邮编池。
+3. `constants.ts`：登记 `ADDRESS_COUNTRY_CODES`、分组、国旗/名称与 locale key。
+4. `phone.ts` / `postal.ts` / `identity.ts` / `validation.ts`：补充区号、号码/邮编正则、证件生成分支与校验规则。
+5. `format.ts` / `profile-data.ts`：补充街道与完整地址格式、币种、职业/公司/教育档案。
+6. `locales/en-US.ts` / `locales/zh-CN.ts`：同步国家名称、分组文案与占位符。
+7. 测试：更新 `data.test.ts` 期望国家数，并跑通 `contract.test.ts` 的全国家生成矩阵与种子稳定性。
+
+新增字段：
+
+1. `types.ts` 中 `GeneratedAddress`、`AddressFieldKey`。
+2. `fields.ts` 字段定义、敏感标记、字段组归属与默认勾选。
+3. `engine/generate.ts` 生成逻辑，`engine/format.ts` 文本格式化与 `engine/export.ts` 导出序列化。
+4. `constants.ts` 敏感字段清单与导出/分享剔除策略。
+5. en/zh locale 字段标签与必要提示，随后运行 `i18n:check`。
+
+### 15.4 批量导出容量与压测记录
+
+- 批量上限 `ADDRESS_LIMITS.maxBatchCount` 为 500；单文件导出上限 `maxExportBytes` 为 8 MB；导出历史最多保留 30 条。
+- 桌面 Node/jsdom 环境对 500 条地址生成与序列化的本地基准：CSV 生成 140 ms / 序列化 26 ms / 354,889 B；JSON 54 ms / 35 ms / 770,643 B；SQL 62 ms / 23 ms / 666,090 B；vCard 55 ms / 274 ms / 173,866 B，均远低于 8 MB。
+- 说明：以上为桌面 Node 环境测量值，不等同于 Cloudflare Workers 隔离实例的 CPU 实测；线上仍受路由限流（导出 10 次/分钟）与 isolate CPU 预算约束，后续如调高批量上限需在 Workers 环境复测。
+
+### 15.5 限流与运行边界
+
+- 路由写操作 60 次/分钟、读操作 120 次/分钟、导出 10 次/分钟，由 `ADDRESS_LIMITS` 统一常量配置。
+- 当前限流为 per-isolate 内存滑动窗口近似，属于单实例维度的防滥用近似而非全局限流；多 isolate 之间存在短暂窗口与独立计数，后续若需严格全局配额应迁移至 Durable Object 或集中存储。该说明替代源码内注释，源码不新增注释以符合 `comments:check` 存量约束。
+
+### 15.6 ADDR / Roadmap 整改对照
+
+- P1（ADDR-001~010）：已修复，覆盖输入校验、合成数据保留号段/域名、路由侧校验、默认敏感字段剔除、生成状态与竞态保护等。
+- P2（ADDR-011~030）：已修复，覆盖批量/预览/导出种子与字段组一致、收藏选择与导出、组件可访问性与弹窗交互、日本/法国格式化、缓存优化、记录裁剪批量查询、schema 标签上限与公开页多语言标签；ADDR-030 限流边界见 §15.5。
+- P3（ADDR-031~037）：ADDR-031~035 已修复/加固；ADDR-036 由客户端视图测试与 axe 断言覆盖；ADDR-037 由本章 §15.1~15.6 完成。ADDR-032 中 `FavoritesView`（614 行）与 `BatchView`（604 行）已低于 800 行软预算，进一步按域拆分列为后续可选优化。
+- Roadmap ①~⑦、⑨、⑩ 已实施：单元号字段、SQL/vCard 导出、配置深链与复制链接、批量上限 500、批量预览卡片/表格/纯文本多视图与一键存收藏、新增 10 国、分享二维码与公开页合成数据提示、文档更新。
+- Roadmap ⑧（经纬度）：审查报告明示本阶段不建议实施，保留为后续评估项。
+- 验证：共享地址引擎/契约测试、Worker 记录与路由/公开页/导出服务测试、客户端视图测试均通过；`i18n:check`、`a11y:check`、`file-size:check`、类型检查与 ESLint 通过。

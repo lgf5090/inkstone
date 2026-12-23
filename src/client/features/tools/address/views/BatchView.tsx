@@ -224,6 +224,8 @@ export function BatchView() {
         })
         return {
           label: formatDisplayName(data),
+          note: '',
+          category: '',
           displayMode,
           data,
           tags: ['batch'],

@@ -2555,6 +2555,8 @@ export const ZH_CN_TOOLS = {
   "tools.address.export.format_csv": "CSV",
   "tools.address.export.format_json": "JSON",
   "tools.address.export.format_txt": "TXT",
+  "tools.address.export.format_sql": "SQL",
+  "tools.address.export.format_vcf": "vCard",
   "tools.address.export.count": "{count} 条地址",
   "tools.address.record.label": "标签",
   "tools.address.record.note": "备注",

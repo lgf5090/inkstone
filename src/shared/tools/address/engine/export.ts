@@ -158,7 +158,7 @@ function toVCard(addresses: readonly GeneratedAddress[], keys: readonly AddressF
     }
     if (has('phone') && address.phone) lines.push(`TEL;TYPE=cell:${vcardEscape(address.phone)}`)
     if (has('email') && address.email) lines.push(`EMAIL:${vcardEscape(address.email)}`)
-    if (has('street') || has('city') || has('regionName') || has('zip')) {
+    if (has('street') || has('city') || has('zip')) {
       const street = [address.street, address.unit].filter(Boolean).join(' ')
       const adr = [
         '',

@@ -65,7 +65,7 @@ function makeRecord(seed = 'ui-test-seed'): AddressRecord {
     isPinned: false,
     country: data.country,
     regionCode: data.regionCode,
-    displayMode: data.displayMode,
+    displayMode: 'ui',
     data,
     createdAt: 1,
     updatedAt: 1,
@@ -80,7 +80,7 @@ function resetApi(): void {
   ui.listShares.mockResolvedValue([])
   ui.listHistory.mockResolvedValue({ items: [], total: 0 })
   ui.appendHistory.mockResolvedValue({ inserted: 1 })
-  ui.importRecords.mockResolvedValue({ imported: 10, skipped: 0 })
+  ui.importRecords.mockResolvedValue({ imported: 10 })
   ui.saveSettings.mockImplementation(async (settings) => ({ ...settings, updatedAt: 2 }))
   ui.deleteExport.mockResolvedValue(undefined)
   ui.deleteHistory.mockResolvedValue(undefined)
@@ -233,7 +233,7 @@ describe('address views', () => {
   it('history view lists entries and passes axe', async () => {
     const data = makeAddress('history-seed')
     ui.listHistory.mockResolvedValue({
-      items: [{ id: 'h-1', country: data.country, regionCode: data.regionCode, displayMode: data.displayMode, data, createdAt: Date.now() }],
+      items: [{ id: 'h-1', country: data.country, regionCode: data.regionCode, displayMode: 'ui', data, createdAt: Date.now() }],
       total: 1,
     })
     rendered = renderElement(createElement(HistoryView))

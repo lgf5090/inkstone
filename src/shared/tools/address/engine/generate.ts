@@ -1,4 +1,4 @@
-import type { AddressGenerationOptions, GeneratedAddress } from '../types'
+import type { AddressCountryCode, AddressGenerationOptions, GeneratedAddress } from '../types'
 import { getCountryData } from '../data'
 import type { CityData, CountryData, DistrictData, RegionData } from '../data/types'
 import { createRng, pad2, randomSeed, type Rng } from './random'

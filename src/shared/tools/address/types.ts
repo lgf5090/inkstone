@@ -23,6 +23,16 @@ export type AddressCountryCode =
   | 'ph'
   | 'ar'
   | 'vn'
+  | 'br'
+  | 'in'
+  | 'id'
+  | 'mx'
+  | 'za'
+  | 'nz'
+  | 'ie'
+  | 'ch'
+  | 'se'
+  | 'no'
 
 export type AddressDisplayMode = 'ui' | 'native'
 

@@ -1,7 +1,9 @@
 import type {
   AddressCountryCode,
+  AddressDisplayMode,
   AddressHistoryEntry,
   AddressHistoryInput,
+  GeneratedAddress,
 } from '@shared/tools/address/types'
 import { ADDRESS_LIMITS, DEFAULT_ADDRESS_SETTINGS } from '@shared/tools/address/constants'
 import { escapeLike, searchTextOf } from './record-store'

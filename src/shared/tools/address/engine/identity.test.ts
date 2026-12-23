@@ -176,6 +176,16 @@ describe('passport formats', () => {
     ph: /^[A-Z]{2}\d{7}$/,
     ar: /^[A-Z]{3}\d{6}$/,
     vn: /^B\d{7}$/,
+    br: /^[A-Z]\d{8}$/,
+    in: /^[A-Z]\d{8}$/,
+    id: /^[A-Z]\d{8}$/,
+    mx: /^[A-Z]\d{8}$/,
+    za: /^[A-Z]\d{8}$/,
+    nz: /^[A-Z]\d{8}$/,
+    ie: /^[A-Z]\d{8}$/,
+    ch: /^[A-Z]\d{8}$/,
+    se: /^[A-Z]\d{8}$/,
+    no: /^[A-Z]\d{8}$/,
   }
 
   it('matches every country passport shape', () => {
