@@ -200,6 +200,23 @@ describe('the email access switch', () => {
  * Each arrives under its own number and carries its own guard, so a database whose ledger already
  * spent one number still gets the other column, and a fresh install replays neither twice.
  */
+describe('the navigation API token columns spend a number each', () => {
+  function migrationAt(version: number) {
+    return SCHEMA_MIGRATIONS.find((entry) => entry.version === version)
+  }
+
+  it('adds scope and expiry under guarded numbers without replaying either column', () => {
+    expect(migrationAt(579)).toMatchObject({
+      skipIfColumnExists: { table: 'nav_api_tokens', column: 'scope' },
+      statements: [`ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`],
+    })
+    expect(migrationAt(584)).toMatchObject({
+      skipIfColumnExists: { table: 'nav_api_tokens', column: 'expires_at' },
+      statements: [`ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`],
+    })
+  })
+})
+
 describe('the list organizer columns spend a number each', () => {
   function migrationAt(version: number) {
     return SCHEMA_MIGRATIONS.find((entry) => entry.version === version)

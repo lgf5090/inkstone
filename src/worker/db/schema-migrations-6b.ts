@@ -475,7 +475,6 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     skipIfColumnExists: { table: 'nav_api_tokens', column: 'scope' },
     statements: [
       `ALTER TABLE nav_api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read_write'`,
-      `ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`,
     ],
   },
   {
@@ -520,5 +519,10 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
   {
     version: 583,
     statements: [`DROP INDEX IF EXISTS idx_youtube_videos_user_channel`],
+  },
+  {
+    version: 584,
+    skipIfColumnExists: { table: 'nav_api_tokens', column: 'expires_at' },
+    statements: [`ALTER TABLE nav_api_tokens ADD COLUMN expires_at INTEGER`],
   },
 ]
