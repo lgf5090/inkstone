@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
+import { runTests } from '../src/client/features/development/api-tester/lib/script-sandbox'
 import { executeScript, LOG_LIMIT, LOG_MESSAGE_CHARS } from '../src/client/features/development/api-tester/lib/script-vm'
 import type { ScriptContext } from '../src/shared/development/api-tester/types'
 
@@ -369,5 +370,21 @@ describe('API Tester QuickJS sandbox', () => {
     expect(result.variableSetKeys).toEqual(['local'])
     expect(result.variableUnsetKeys).toEqual(['gone'])
     expect(result.logs.map((entry) => entry.message)).toEqual(['acme:c:g'])
+  })
+
+  it('returns local variable writes made by test scripts', async () => {
+    const ctx = context()
+    ctx.response = {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      body: '',
+      durationMs: 1,
+      sizeBytes: 0,
+    }
+    const result = await runTests(`pm.variables.set('fromTests', 'yes');`, ctx)
+    expect(result.error).toBeUndefined()
+    expect(result.variables.fromTests).toBe('yes')
+    expect(result.variableSetKeys).toEqual(['fromTests'])
   })
 })

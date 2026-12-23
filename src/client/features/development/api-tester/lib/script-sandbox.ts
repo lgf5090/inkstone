@@ -123,6 +123,7 @@ export interface PreScriptResult {
 
 export interface TestsResult {
   results: TestResult[]
+  variables: Record<string, string>
   env: Record<string, string>
   globals: Record<string, string>
   collectionVariables: Record<string, string>
@@ -185,6 +186,7 @@ export async function runTests(script: string, context: ScriptContext): Promise<
   if (!script.trim()) {
     return {
       results: [],
+      variables: context.variables,
       env: context.environment,
       globals: context.globals ?? {},
       collectionVariables: context.collectionVariables ?? {},
@@ -203,6 +205,7 @@ export async function runTests(script: string, context: ScriptContext): Promise<
   const result = await runForCaller('tests', script, context)
   return {
     results: result.tests,
+    variables: result.variables,
     env: result.env,
     globals: result.globals,
     collectionVariables: result.collectionVariables,
