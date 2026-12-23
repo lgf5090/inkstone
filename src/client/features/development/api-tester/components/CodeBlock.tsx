@@ -35,6 +35,8 @@ const PRISM_LANGUAGE: Record<string, string> = {
   plaintext: 'plaintext',
 }
 
+const MAX_HIGHLIGHT_CHARS = 256 * 1024
+
 function escapeHtml(source: string): string {
   return source
     .replace(/&/g, '&amp;')
@@ -68,7 +70,9 @@ export function CodeBlock({
     // already HTML-escaped, so nothing from the response can become markup while highlighting loads.
     setHtml(escapeHtml(code))
     const language = PRISM_LANGUAGE[lang] ?? lang
-    if (!language || language === 'plaintext') return () => {
+    // Very large responses would freeze the main thread inside Prism; the escaped source is already
+    // readable, so highlighting is the part worth dropping.
+    if (!language || language === 'plaintext' || code.length > MAX_HIGHLIGHT_CHARS) return () => {
       cancelled = true
     }
     void highlightWithPrism(code, language)

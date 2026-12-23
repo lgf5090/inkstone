@@ -567,4 +567,13 @@ describe('CodeBlock', () => {
     expect(prismMock.highlightWithPrism).toHaveBeenCalledWith(expect.any(String), 'markup')
     view.unmount()
   })
+
+  it('skips syntax highlighting for oversized code blocks', () => {
+    prismMock.highlightWithPrism.mockClear()
+    const code = `<root>${'a'.repeat(256 * 1024)}</root>`
+    const view = renderElement(<CodeBlock code={code} lang="xml" />)
+    expect(prismMock.highlightWithPrism).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-slot="api-tester-code-block"] code')?.textContent).toBe(code)
+    view.unmount()
+  })
 })
