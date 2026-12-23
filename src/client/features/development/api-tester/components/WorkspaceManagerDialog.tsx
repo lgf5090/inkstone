@@ -10,7 +10,7 @@ import { cn } from '../../../../lib/cn'
 import { useUi } from '../../../../store/ui'
 import { isImeComposing, isEnterKey } from '../../../../lib/ime'
 import { tagColorValue } from '../lib/tag-colors'
-import { ColorSwatches } from './ColorSwatches'
+import { ColorSwatches, colorLabel } from './ColorSwatches'
 import { useApiTesterStore } from '../store'
 
 export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -89,7 +89,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
         <div className="space-y-1">
           {workspaces.map((workspace) => (
             <div key={workspace.id} className={cn('flex items-center gap-2 rounded-[var(--r-md)] border px-2 py-1.5', workspace.id === activeId ? 'border-[var(--accent)]/40 bg-[var(--accent-softer)]' : 'border-[var(--border-subtle)]')}>
-              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: tagColorValue(workspace.color) ?? undefined }} />
+              <span className="size-2.5 shrink-0 rounded-full" aria-hidden="true" style={{ backgroundColor: tagColorValue(workspace.color) ?? undefined }} />
               {editingId === workspace.id ? (
                 <Input
                   value={editName}
@@ -124,7 +124,7 @@ export function WorkspaceManagerDialog({ open, onClose }: { open: boolean; onClo
                 density="sm"
                 className="text-[length:var(--text-10)] text-[var(--text-secondary)]"
               >
-                {WORKSPACE_COLORS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {WORKSPACE_COLORS.map((value) => <option key={value} value={value}>{colorLabel(value)}</option>)}
               </Select>
               <IconButton
                 label={t('development.apitester.rename')}
