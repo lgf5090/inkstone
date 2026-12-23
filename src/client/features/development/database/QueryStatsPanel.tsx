@@ -1,7 +1,7 @@
 import { BarChart3 } from 'lucide-react'
 import type { QueryHistoryEntry } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
-import { summarizeQueryHistory } from './query-stats'
+import { formatByteSize, summarizeQueryHistory } from './query-stats'
 
 export function QueryStatsPanel({ history }: { history: QueryHistoryEntry[] }) {
   const stats = summarizeQueryHistory(history)
@@ -24,6 +24,14 @@ export function QueryStatsPanel({ history }: { history: QueryHistoryEntry[] }) {
           <div>
             <dt className="text-[var(--text-tertiary)]">{t('development.database.stats.average_ms')}</dt>
             <dd className="font-semibold text-[var(--text-primary)]">{stats.averageMs}{t('development.database.query.ms')}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('development.database.stats.total_rows')}</dt>
+            <dd className="font-semibold text-[var(--text-primary)]">{stats.totalRows}</dd>
+          </div>
+          <div>
+            <dt className="text-[var(--text-tertiary)]">{t('development.database.stats.total_bytes')}</dt>
+            <dd className="font-semibold text-[var(--text-primary)]">{formatByteSize(stats.totalBytes)}</dd>
           </div>
         </dl>
         <div className="border-t border-[var(--border-subtle)] pt-2">

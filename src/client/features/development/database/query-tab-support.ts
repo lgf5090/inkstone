@@ -153,6 +153,8 @@ export function historyEntry(value: unknown): QueryHistoryEntry {
     query: entry.query ?? '',
     executedAt: entry.executedAt ?? 0,
     durationMs: entry.durationMs ?? 0,
+    rows: typeof entry.rows === 'number' && Number.isFinite(entry.rows) ? entry.rows : null,
+    bytes: typeof entry.bytes === 'number' && Number.isFinite(entry.bytes) ? entry.bytes : null,
     error: entry.error ?? null,
   }
 }

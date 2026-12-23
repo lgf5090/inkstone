@@ -21,6 +21,7 @@ import { getDatabaseCapabilities, isAbortError } from './drivers'
 import { databaseCapabilityReason } from './capability-text'
 import { useQueryExecution } from './use-query-execution'
 import { buildQueryInsights } from './query-insights'
+import { measureQueryResults } from './query-stats'
 import { readJsonPreference, writeJsonPreference } from './preferences'
 import { bindPlaceholders, bindSqlStatements, findPlaceholders, type PlaceholderValues } from './placeholders'
 import { formatSql } from './format-sql'
@@ -228,13 +229,15 @@ export function QueryTab({
     onSqlChange?.(sql)
   }, [sql, tabActive, onDraftChange, onSqlChange])
 
-  const pushHistory = useCallback((text: string, durationMs: number, failure: string | null) => {
+  const pushHistory = useCallback((text: string, durationMs: number, failure: string | null, metrics?: { rows: number; bytes: number }) => {
     const entry: QueryHistoryEntry = {
       id: `local-${Date.now()}`,
       connectionId,
       query: text,
       executedAt: Date.now(),
       durationMs,
+      rows: metrics?.rows ?? null,
+      bytes: metrics?.bytes ?? null,
       error: failure,
     }
     setHistory((current) => {
@@ -341,7 +344,7 @@ export function QueryTab({
       }
       controller.signal.throwIfAborted()
       showResults(next, target)
-      pushHistory(target, Date.now() - startedAt, null)
+      pushHistory(target, Date.now() - startedAt, null, measureQueryResults(next))
       if (statements.some((statement) => isSchemaChangeSql(statement.sql))) onSchemaChanged?.()
       if (!isLocal) {
         void listHistory(connectionId).then(setHistory).catch((cause) => console.warn('[inkstone] Development database history could not be re-read:', cause))
