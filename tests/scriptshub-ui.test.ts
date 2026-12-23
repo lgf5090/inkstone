@@ -9,6 +9,7 @@ import { SnippetList } from '../src/client/features/scriptshub/snippet-list'
 import { SnippetRow } from '../src/client/features/scriptshub/snippet-list-rows'
 import { SnippetEditor } from '../src/client/features/scriptshub/snippet-editor'
 import { PublishPanel } from '../src/client/features/scriptshub/publish-panel'
+import { PublicationsPage } from '../src/client/features/scriptshub/publications-page'
 import { TagPickerDialog } from '../src/client/features/scriptshub/tag-picker'
 import { localDateInput, parseLocalDayEnd } from '../src/client/features/scriptshub/snippet-list-support'
 import { useScriptsHub } from '../src/client/features/scriptshub/store'
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   setRevisionProtected: vi.fn(),
   importEntries: vi.fn(),
   assets: vi.fn(),
+  publications: vi.fn(),
 }))
 
 vi.mock('../src/client/components/overlay', async (importOriginal) => {
@@ -38,6 +40,7 @@ vi.mock('../src/client/features/scriptshub/api', () => ({
     setRevisionProtected: mocks.setRevisionProtected,
     importEntries: mocks.importEntries,
     assets: mocks.assets,
+    publications: mocks.publications,
   },
 }))
 
@@ -60,6 +63,7 @@ beforeEach(() => {
   mocks.setRevisionProtected.mockResolvedValue({ version: 1, isProtected: false })
   mocks.importEntries.mockResolvedValue({ created: 0, overwritten: 0, skipped: 0, renamed: 0, tags: 0 })
   mocks.assets.mockResolvedValue({ assets: [] })
+  mocks.publications.mockResolvedValue({ publications: [] })
 })
 
 afterEach(() => {
@@ -282,6 +286,47 @@ describe('ScriptsHub revision restore', () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     await waitFor(() => expect(revisionButtons()[0]?.getAttribute('aria-pressed')).toBe('true'))
+  })
+})
+
+describe('ScriptsHub publications page', () => {
+  it('paginates long distribution lists and resets to page one when searching', async () => {
+    const publications = Array.from({ length: 21 }, (_, index) => ({
+      id: `publication-${index + 1}`,
+      snippetId: 'snippet',
+      snippetTitle: index === 20 ? 'Special snippet' : `Snippet ${index + 1}`,
+      fileId: 'file',
+      fileName: `file-${index + 1}.sh`,
+      path: `tools/file-${index + 1}.sh`,
+      isEnabled: true,
+      visibility: 'public' as const,
+      allowVersions: false,
+      hasToken: false,
+      shortSlug: null,
+      shortlinkActive: false,
+      expiresAt: null,
+      downloadCount: 0,
+      uniqueVisitors: 0,
+      createdAt: index + 1,
+      updatedAt: index + 1,
+      lastServedAt: null,
+    }))
+    mocks.publications.mockResolvedValue({ publications })
+    view = renderElement(createElement(PublicationsPage, { onBack: vi.fn() }))
+    await waitFor(() => expect(document.body.textContent).toContain(t('scriptshub.publications.page', { page: 1, total: 2 })))
+    expect(document.body.textContent).not.toContain('/tools/file-21.sh')
+    await act(async () => { button(t('scriptshub.publications.next')).click() })
+    expect(document.body.textContent).toContain('/tools/file-21.sh')
+
+    const search = document.querySelector<HTMLInputElement>(`input[aria-label="${t('scriptshub.publications.search_label')}"]`)!
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(search, 'special')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await waitFor(() => expect(document.body.textContent).toContain('Special snippet'))
+    expect(document.body.textContent).toContain(t('scriptshub.publications.page', { page: 1, total: 1 }))
+    expect(document.body.textContent).not.toContain('/tools/file-1.sh')
   })
 })
 

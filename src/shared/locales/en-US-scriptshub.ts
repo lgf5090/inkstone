@@ -296,6 +296,12 @@ export const EN_US_SCRIPTSHUB = {
   "scriptshub.publications.empty_hint": "Publish a file from a snippet and it will appear here.",
   "scriptshub.publications.no_file": "Missing file",
   "scriptshub.publications.stats": "{downloads} downloads · {visitors} unique visitors",
+  "scriptshub.publications.search_label": "Search distributions",
+  "scriptshub.publications.search_placeholder": "Search path, snippet or file name…",
+  "scriptshub.publications.no_match": "No matching distributions.",
+  "scriptshub.publications.page": "Page {page} of {total}",
+  "scriptshub.publications.prev": "Previous",
+  "scriptshub.publications.next": "Next",
 
   "scriptshub.revisions.title": "Version history",
   "scriptshub.revisions.open": "Version history ({count})",

@@ -6,20 +6,22 @@
  * only available from this session's memory; a token-gated row without one says so instead of
  * silently copying an address that cannot be downloaded.
  */
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Copy, ExternalLink, Link2, Radio, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Copy, ExternalLink, Link2, Radio, Search, Trash2, X } from 'lucide-react'
 import { publicationDetailPath, publicationUrlPath } from '@shared/scriptshub/path'
 import type { ScriptPublication } from '@shared/scriptshub/types'
 import { t } from '../../lib/i18n'
 import { copyText } from '../../lib/clipboard'
 import { formatNumber } from '../../lib/time'
 import { Badge, Button, IconButton, Spinner } from '../../components/primitives'
-import { Switch } from '../../components/form'
+import { Input, Switch } from '../../components/form'
 import { confirm } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import { scriptshubApi } from './api'
 import { useScriptsHub } from './store'
 import { publicationLive, publicationUrl, tokenCopyBlocked } from './snippet-list-support'
+
+const PAGE_SIZE = 20
 
 export function PublicationsPage({ onBack }: { onBack: () => void }) {
   const toast = useUi((state) => state.toast)
@@ -29,6 +31,21 @@ export function PublicationsPage({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    if (!needle) return items
+    return items.filter((entry) =>
+      entry.path.toLowerCase().includes(needle)
+      || entry.snippetTitle.toLowerCase().includes(needle)
+      || (entry.fileName ?? '').toLowerCase().includes(needle),
+    )
+  }, [items, search])
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount - 1)
+  const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
 
   useEffect(() => {
     let alive = true
@@ -116,15 +133,61 @@ export function PublicationsPage({ onBack }: { onBack: () => void }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-4">
+        {items.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="min-w-[180px] flex-1">
+              <Input
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                  setPage(0)
+                }}
+                leading={<Search size={13} aria-hidden="true" />}
+                trailing={search ? (
+                  <IconButton label={t('scriptshub.list.clear_search')} size="xs" onClick={() => { setSearch(''); setPage(0) }}>
+                    <X size={11} aria-hidden="true" />
+                  </IconButton>
+                ) : undefined}
+                aria-label={t('scriptshub.publications.search_label')}
+                placeholder={t('scriptshub.publications.search_placeholder')}
+              />
+            </div>
+            <span className="shrink-0 tabular text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {t('scriptshub.publications.page', { page: currentPage + 1, total: pageCount })}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ChevronLeft size={12} aria-hidden="true" />}
+              disabled={currentPage <= 0}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              {t('scriptshub.publications.prev')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ChevronRight size={12} aria-hidden="true" />}
+              disabled={currentPage >= pageCount - 1}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              {t('scriptshub.publications.next')}
+            </Button>
+          </div>
+        )}
         {items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-8 text-center">
             <Radio size={18} className="text-[var(--text-quaternary)]" aria-hidden="true" />
             <p className="text-[length:var(--text-12-5)] text-[var(--text-secondary)]">{t('scriptshub.publications.empty')}</p>
             <p className="text-[length:var(--text-11)] text-[var(--text-quaternary)]">{t('scriptshub.publications.empty_hint')}</p>
           </div>
+        ) : filtered.length === 0 ? (
+          <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] p-8 text-center text-[length:var(--text-12)] text-[var(--text-quaternary)]">
+            {t('scriptshub.publications.no_match')}
+          </p>
         ) : (
           <ul className="space-y-2">
-            {items.map((publication) => {
+            {visible.map((publication) => {
               const live = publicationLive(publication)
               const busy = busyId === publication.id
               return (

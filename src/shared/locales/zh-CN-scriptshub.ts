@@ -296,6 +296,12 @@ export const ZH_CN_SCRIPTSHUB = {
   "scriptshub.publications.empty_hint": "在片段里发布文件后，会集中显示在这里。",
   "scriptshub.publications.no_file": "未找到文件",
   "scriptshub.publications.stats": "下载 {downloads} 次 · 独立访客 {visitors}",
+  "scriptshub.publications.search_label": "搜索分发",
+  "scriptshub.publications.search_placeholder": "搜索路径、片段或文件名…",
+  "scriptshub.publications.no_match": "没有匹配的分发。",
+  "scriptshub.publications.page": "第 {page} / {total} 页",
+  "scriptshub.publications.prev": "上一页",
+  "scriptshub.publications.next": "下一页",
 
   "scriptshub.revisions.title": "版本历史",
   "scriptshub.revisions.open": "版本历史（{count}）",
