@@ -54,6 +54,7 @@ export function ApplyPage({ compact }: { compact: boolean }) {
   const [captcha, setCaptcha] = useState({ enabled: false, siteKey: '' })
   const [captchaToken, setCaptchaToken] = useState('')
   const captchaRef = useRef<HTMLDivElement>(null)
+  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null)
   useEffect(() => { api<{ items: CerthubDnsProviderView[] }>('/dns-providers').then((data) => setProviders(data.items)).catch(() => setProviders([])) }, [])
   useEffect(() => { api<CerthubOverview>('/overview').then((data) => setQuota(data.quota)).catch(() => setQuota(null)) }, [])
   // A provider that covers the typed domain is the one the automatic path can actually write to.
@@ -125,24 +126,30 @@ export function ApplyPage({ compact }: { compact: boolean }) {
     }
     setBusy(true)
     try {
+      const body = {
+        domains: rows.map((row) => ({ name: row.name, wildcard: row.wildcard, primary: row.primary, challengeMode: row.challengeMode, dnsProviderId: row.dnsProviderId || undefined })),
+        ca,
+        keyAlgorithm: algorithm,
+        autoRenew,
+        captchaToken: captcha.enabled ? captchaToken : undefined,
+        subject: {
+          country: subject.country || undefined,
+          state: subject.state || undefined,
+          locality: subject.locality || undefined,
+          organization: subject.organization || undefined,
+          organizationUnit: subject.organizationUnit || undefined,
+        },
+      }
+      const signature = JSON.stringify({ ...body, captchaToken: undefined })
+      if (!idempotencyRef.current || idempotencyRef.current.signature !== signature) {
+        idempotencyRef.current = { signature, key: crypto.randomUUID() }
+      }
       const result = await api<{ order: CerthubOrderView }>('/orders', {
         method: 'POST',
-        idempotencyKey: crypto.randomUUID(),
-        body: {
-          domains: rows.map((row) => ({ name: row.name, wildcard: row.wildcard, primary: row.primary, challengeMode: row.challengeMode, dnsProviderId: row.dnsProviderId || undefined })),
-          ca,
-          keyAlgorithm: algorithm,
-          autoRenew,
-          captchaToken: captcha.enabled ? captchaToken : undefined,
-          subject: {
-            country: subject.country || undefined,
-            state: subject.state || undefined,
-            locality: subject.locality || undefined,
-            organization: subject.organization || undefined,
-            organizationUnit: subject.organizationUnit || undefined,
-          },
-        },
+        idempotencyKey: idempotencyRef.current.key,
+        body,
       })
+      idempotencyRef.current = null
       navigateToPath(`/development/certhub/certificates/${result.order.id}`)
     } catch (reason) {
       toastError(reason)

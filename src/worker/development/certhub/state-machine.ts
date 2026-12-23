@@ -573,6 +573,7 @@ export async function renewOrder(
     locked_until: null,
     renew_from_order_id: source.id,
     idempotency_key: '',
+    request_hash: '',
     deleted_at: null,
     version: 1,
     created_at: nowMs,

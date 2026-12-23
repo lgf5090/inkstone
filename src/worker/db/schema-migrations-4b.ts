@@ -454,6 +454,13 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     statements: ['ALTER TABLE development_certhub_orders ADD COLUMN renew_attempts INTEGER NOT NULL DEFAULT 0'],
   },
   {
+    // An idempotency key may only replay the same request; storing its digest lets a conflicting
+    // payload be rejected instead of silently returning the old order.
+    version: 611,
+    skipIfColumnExists: { table: 'development_certhub_orders', column: 'request_hash' },
+    statements: ["ALTER TABLE development_certhub_orders ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''"],
+  },
+  {
     // Dedupe keys previously lowercased the whole URL, merging paths and queries that servers may
     // treat as distinct. Recompute existing keys with only the scheme and authority lowercased.
     version: 596,

@@ -59,6 +59,7 @@ export const DEVELOPMENT_CERTHUB_CORE_SCHEMA_STATEMENTS: readonly string[] = [
     locked_until INTEGER,
     renew_from_order_id TEXT,
     idempotency_key TEXT NOT NULL DEFAULT '',
+    request_hash TEXT NOT NULL DEFAULT '',
     deleted_at INTEGER,
     version INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL,
@@ -323,7 +324,7 @@ export const DEVELOPMENT_CERTHUB_REQUIRED_COLUMNS: Readonly<Record<string, reado
     'cert_object_key', 'chain_object_key', 'key_object_key', 'key_fingerprint', 'serial_number',
     'issuer', 'cert_not_before', 'cert_not_after', 'issued_at', 'revoked_at', 'revoke_reason',
     'key_purged_at', 'failure_code', 'failure_message', 'attempts', 'last_attempt_at', 'lock_owner',
-    'locked_until', 'renew_from_order_id', 'idempotency_key', 'deleted_at', 'version', 'created_at',
+    'locked_until', 'renew_from_order_id', 'idempotency_key', 'request_hash', 'deleted_at', 'version', 'created_at',
     'updated_at',
   ],
   development_certhub_order_domains: [

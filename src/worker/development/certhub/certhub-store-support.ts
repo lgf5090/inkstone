@@ -57,6 +57,7 @@ export interface OrderRow {
   locked_until: number | null
   renew_from_order_id: string | null
   idempotency_key: string
+  request_hash: string
   deleted_at: number | null
   version: number
   created_at: number
@@ -124,7 +125,7 @@ export const ORDER_SELECT = `o.user_id, o.id, o.account_id, o.ca, o.environment,
   o.csr_object_key, o.cert_object_key, o.chain_object_key, o.key_object_key, o.key_fingerprint,
   o.serial_number, o.issuer, o.cert_not_before, o.cert_not_after, o.issued_at, o.revoked_at,
   o.revoke_reason, o.key_purged_at, o.failure_code, o.failure_message, o.attempts, o.last_attempt_at,
-  o.lock_owner, o.locked_until, o.renew_from_order_id, o.idempotency_key, o.deleted_at, o.version,
+  o.lock_owner, o.locked_until, o.renew_from_order_id, o.idempotency_key, o.request_hash, o.deleted_at, o.version,
   o.created_at, o.updated_at`
 
 export const DOMAIN_SELECT = `d.user_id, d.id, d.order_id, d.name, d.wildcard, d.is_primary, d.challenge_mode,

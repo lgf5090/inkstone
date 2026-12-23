@@ -24,6 +24,7 @@ import {
   usageDay,
   usageMonth,
 } from './store'
+import { sha256Hex } from '../../lib/encoding'
 import type { CerthubKeyAlgorithm, CerthubCa, CerthubSubject } from '@shared/development/certhub/types'
 
 export interface CreateOrderInput {
@@ -54,13 +55,32 @@ export async function createOrderForUser(
   const settings = await readSettings(db, userId)
   const ca = body.ca ?? settings.defaultCa
   const keyAlgorithm = body.keyAlgorithm ?? settings.defaultKeyAlgorithm
-  const context = await assertCanCreateOrder(db, userId, ca, domains.length)
+  const subjectInput = subjectFromInput(body.subject)
+  const autoRenew = body.autoRenew !== false
+  const requestHash = await sha256Hex(JSON.stringify({
+    domains: domains.map((domain) => ({
+      name: domain.name,
+      wildcard: domain.wildcard,
+      primary: domain.primary,
+      challengeMode: domain.challengeMode,
+      dnsProviderId: domain.dnsProviderId,
+    })),
+    ca,
+    keyAlgorithm,
+    autoRenew,
+    subject: subjectInput,
+    environment,
+  }))
   if (idempotencyKey) {
     const existing = await findOrderByIdempotency(db, userId, idempotencyKey)
     if (existing) {
+      if (existing.request_hash && existing.request_hash !== requestHash) {
+        throw new ApiError(409, 'conflict', 'The idempotency key was already used for a different request')
+      }
       return { order: orderWithDomains(existing, await listDomains(db, userId, existing.id)), jobId: '', reused: true }
     }
   }
+  const context = await assertCanCreateOrder(db, userId, ca, domains.length)
   for (const domain of domains) {
     if (domain.dnsProviderId && !(await findProvider(db, userId, domain.dnsProviderId))) {
       throw ApiError.badRequest('The selected DNS provider was not found')
@@ -90,8 +110,8 @@ export async function createOrderForUser(
     environment,
     key_algorithm: keyAlgorithm,
     status: 'queued' as const,
-    subject_json: JSON.stringify(subjectFromInput(body.subject)),
-    auto_renew: body.autoRenew === false ? 0 : 1,
+    subject_json: JSON.stringify(subjectInput),
+    auto_renew: autoRenew ? 1 : 0,
     renew_at: null,
     renew_attempts: 0,
     order_expires_at: null,
@@ -118,6 +138,7 @@ export async function createOrderForUser(
     locked_until: null,
     renew_from_order_id: null,
     idempotency_key: idempotencyKey,
+    request_hash: requestHash,
     deleted_at: null,
     version: 1,
     created_at: now,
