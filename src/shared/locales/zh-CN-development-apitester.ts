@@ -65,6 +65,7 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.console_truncated": "日志过多或单条过长，仅保留前一部分。",
   "development.apitester.code_extract_failed": "无法从回调 URL 中提取 code，请粘贴完整的回调地址",
   "development.apitester.codegen_failed": "// 代码生成失败",
+  "development.apitester.codegen_filter_languages": "筛选语言…",
   "development.apitester.codegen_oauth_missing": "OAuth2 尚未获取访问令牌，生成的代码不含认证信息。",
   "development.apitester.codegen_select_lang": "语言",
   "development.apitester.collections": "集合",

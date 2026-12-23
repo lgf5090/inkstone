@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Select } from '../../../../components/form'
+import { Select, Input } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { t } from '../../../../lib/i18n'
 import type { HttpRequestConfig, RequestKind } from '@shared/development/api-tester/types'
@@ -30,10 +30,23 @@ export function CodegenPanel({
   kind: RequestKind
 }) {
   const [langId, setLangId] = useState('curl')
+  const [query, setQuery] = useState('')
   const selected = CODEGEN_LANGUAGES.find((language) => language.id === langId)
   const activeState = useApiTesterStore((s) => s.state)
   const variables = useMemo(() => activeVariables(activeState), [activeState])
   const oauthMissing = request?.auth.type === 'oauth2' && !request.auth.oauth2?.accessToken
+  const quickLanguages = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (needle) {
+      return CODEGEN_LANGUAGES.filter((language) =>
+        language.label.toLowerCase().includes(needle) || language.id.toLowerCase().includes(needle))
+    }
+    const defaults = CODEGEN_LANGUAGES.slice(0, 10)
+    if (selected && !defaults.some((language) => language.id === selected.id)) {
+      return [...defaults, selected]
+    }
+    return defaults
+  }, [query, selected])
 
   const code = useMemo(() => {
     if (!request) return ''
@@ -48,22 +61,32 @@ export function CodegenPanel({
   return (
     <div className="h-full overflow-y-auto overscroll-contain p-2" data-slot="api-tester-codegen">
       <div className="space-y-2">
-        <Select
-          value={langId}
-          onChange={(event) => setLangId(event.target.value)}
-          aria-label={t('development.apitester.codegen_select_lang')}
-          className="w-60"
-        >
-          {LANG_GROUPS.map(([category, languages]) => (
-            <optgroup key={category} label={category}>
-              {languages.map((language) => (
-                <option key={language.id} value={language.id}>
-                  {language.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={langId}
+            onChange={(event) => setLangId(event.target.value)}
+            aria-label={t('development.apitester.codegen_select_lang')}
+            className="w-60"
+          >
+            {LANG_GROUPS.map(([category, languages]) => (
+              <optgroup key={category} label={category}>
+                {languages.map((language) => (
+                  <option key={language.id} value={language.id}>
+                    {language.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </Select>
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('development.apitester.codegen_filter_languages')}
+            aria-label={t('development.apitester.codegen_filter_languages')}
+            density="sm"
+            className="w-44 text-[length:var(--text-11)]"
+          />
+        </div>
         {oauthMissing && (
           <p role="status" className="rounded-[var(--r-sm)] border border-[var(--warning)]/40 bg-[var(--warning-softer)] px-2 py-1 text-[length:var(--text-10-5)] text-[var(--warning)]">
             {t('development.apitester.codegen_oauth_missing')}
@@ -71,7 +94,7 @@ export function CodegenPanel({
         )}
         <CodeBlock code={code} lang={langId} label={selected?.label} />
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('development.apitester.codegen_select_lang')}>
-          {CODEGEN_LANGUAGES.slice(0, 10).map((language) => (
+          {quickLanguages.map((language) => (
             <Button
               key={language.id}
               size="sm"

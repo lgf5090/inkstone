@@ -65,6 +65,7 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.console_truncated": "Too much was logged, or a line was too long, so only the first part is kept.",
   "development.apitester.code_extract_failed": "Cannot extract code from the callback URL — paste the full callback URL",
   "development.apitester.codegen_failed": "// code generation failed",
+  "development.apitester.codegen_filter_languages": "Filter languages…",
   "development.apitester.codegen_oauth_missing": "OAuth2 has no access token yet, so the generated code carries no credentials.",
   "development.apitester.codegen_select_lang": "Language",
   "development.apitester.collections": "Collections",
