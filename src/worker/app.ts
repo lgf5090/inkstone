@@ -92,8 +92,8 @@ import { toolsAddressRoutes } from './routes/tools-address'
 import { toolsAddressExportRoutes } from './routes/tools-address-exports'
 import { toolsAddressPublicPageRoutes } from './routes/tools-address-public'
 import { developmentDatabaseRoutes } from './routes/development-database'
-import { developmentXgetRoutes } from './routes/development-xget'
-import { isXgetProxyPath } from './development/xget/paths'
+import { developmentXgetRoutes, handleXgetRootDockerRequest } from './routes/development-xget'
+import { isXgetProxyPath, isXgetRootDockerPath } from './development/xget/paths'
 import { developmentApiTesterRoutes } from './routes/development-api-tester'
 import { developmentGithubRoutes } from './routes/development-github'
 import { developmentCerthubRoutes } from './routes/development-certhub'
@@ -208,7 +208,7 @@ export function createApp() {
     if (c.res.status < 200) return
     // The proxy answers with upstream bytes and its own CORS/cache/security headers. Rewriting
     // them here would replace the engine's policy (and wrap every large download a second time).
-    if (isXgetProxyPath(c.req.path)) return
+    if (isXgetProxyPath(c.req.path) || isXgetRootDockerPath(c.req.path)) return
     const contentType = c.res.headers.get('content-type') ?? ''
     const devDocument = import.meta.env?.DEV === true && contentType.includes('text/html')
     const headers = securityHeaders(c.req.url, {
@@ -268,6 +268,16 @@ export function createApp() {
   })
 
   app.use('/api/*', loadSession)
+  app.use('/v2', async (c, next) => {
+    c.set('database', await initializeDatabase(c.env))
+    await next()
+  })
+  app.use('/v2/*', async (c, next) => {
+    c.set('database', await initializeDatabase(c.env))
+    await next()
+  })
+  app.use('/v2', loadSession)
+  app.use('/v2/*', loadSession)
   app.use('/authorize', loadSession)
   app.use('/share-target', loadSession)
 
@@ -486,6 +496,9 @@ export function createApp() {
 
 
   app.route('/blog-runtime', blogRuntimeRoutes)
+
+  app.all('/v2', handleXgetRootDockerRequest)
+  app.all('/v2/*', handleXgetRootDockerRequest)
 
   app.all('*', async (c) => {
     const request = c.req.raw

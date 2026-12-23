@@ -206,6 +206,7 @@ function executionWaitUntil(
 }
 
 function platformFromPath(pathname: string): string | null {
+  if (pathname === '/v2' || pathname === '/v2/') return 'cr-docker'
   const candidate = pathname.startsWith('/v2/cr/') ? pathname.slice(3) : pathname
   for (const platform of XGET_PLATFORMS_BY_LONGEST_PREFIX) {
     if (candidate.startsWith(`/${xgetPathPrefix(platform.key)}/`)) return platform.key
@@ -470,14 +471,11 @@ statsRoutes.delete('/', async (c) => {
 developmentXgetRoutes.route('/settings', settingsRoutes)
 developmentXgetRoutes.route('/stats', statsRoutes)
 
-developmentXgetRoutes.use('*', async (c, next) => {
-  if (!isXgetProxyPath(c.req.path)) return next()
-
+async function serveXgetProxy(c: Context<AppBindings>, pathname: string): Promise<Response> {
   const settings = await readXgetSettingsRow(c.env.DB)
   const config = createConfig(settings.overrides)
   const storedHash = settings.tokenHash
   const url = new URL(c.req.url)
-  const pathname = url.pathname.slice(XGET_PROXY_PREFIX.length) || '/'
   const waitUntil = executionWaitUntil(c)
   const userId = c.get('userId')
   const actorKey = userId ? `user:${userId}` : await anonymousActorKey(requestClientIp(c))
@@ -593,4 +591,31 @@ developmentXgetRoutes.use('*', async (c, next) => {
     await prune
   }
   return response
+}
+
+developmentXgetRoutes.use('*', async (c, next) => {
+  if (!isXgetProxyPath(c.req.path)) return next()
+  const pathname = new URL(c.req.url).pathname.slice(XGET_PROXY_PREFIX.length) || '/'
+  return serveXgetProxy(c, pathname)
 })
+
+/**
+ * Root-level Docker Registry entry: `docker pull <host>/library/nginx` reaches `/v2/...` without the
+ * `/api/development/xget` prefix. Docker Hub is the default platform; `/v2/cr/<platform>/...` keeps
+ * the explicit registry selection and `/v2/auth` maps onto the Docker Hub token endpoint. The request
+ * still goes through the same token gate, limiter, audit and statistics as the prefixed route.
+ */
+export async function handleXgetRootDockerRequest(c: Context<AppBindings>): Promise<Response> {
+  const pathname = new URL(c.req.url).pathname
+  let enginePath: string
+  if (pathname === '/v2' || pathname === '/v2/') {
+    enginePath = '/v2/'
+  } else if (pathname === '/v2/auth' || pathname === '/v2/auth/') {
+    enginePath = '/cr/docker/v2/auth'
+  } else if (pathname.startsWith('/v2/cr/')) {
+    enginePath = pathname
+  } else {
+    enginePath = `/v2/cr/docker${pathname.slice(3)}`
+  }
+  return serveXgetProxy(c, enginePath)
+}

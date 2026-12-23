@@ -13,7 +13,10 @@ import {
   DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS,
   DEVELOPMENT_XGET_SCHEMA_STATEMENTS,
 } from '../src/worker/development/xget/schema'
-import { developmentXgetRoutes } from '../src/worker/routes/development-xget'
+import {
+  developmentXgetRoutes,
+  handleXgetRootDockerRequest,
+} from '../src/worker/routes/development-xget'
 import { flushXgetStats } from '../src/worker/development/xget/stats'
 import { makeD1 } from './doubles/d1-sqlite'
 import { testBindings, testDurableObjectNamespace } from './doubles/bindings'
@@ -50,6 +53,52 @@ function buildApp(): Hono<AppBindings> {
   instance.route('/api/development/xget', developmentXgetRoutes)
   return instance
 }
+
+function buildRootDockerApp(): Hono<AppBindings> {
+  const instance = new Hono<AppBindings>()
+  instance.onError((error, c) => errorResponse(c, error))
+  instance.all('/v2', handleXgetRootDockerRequest)
+  instance.all('/v2/*', handleXgetRootDockerRequest)
+  return instance
+}
+
+describe('Xget root Docker registry entry', () => {
+  it('answers the version probe and maps repository paths to Docker Hub', async () => {
+    await call('PUT', '/settings', { body: { allow_anonymous: true } })
+    const fetched: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        fetched.push(input instanceof Request ? input.url : String(input))
+        return new Response('{"schemaVersion":2}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/vnd.docker.distribution.manifest.v2+json' },
+        })
+      }),
+    )
+    const root = buildRootDockerApp()
+    const probe = await root.fetch(
+      new Request('https://inkstone.test/v2/', { headers: { 'x-test-user': OWNER } }),
+      env,
+    )
+    expect(probe.status).toBe(200)
+    expect(probe.headers.get('docker-distribution-api-version')).toBe('registry/2.0')
+
+    const manifest = await root.fetch(
+      new Request('https://inkstone.test/v2/library/nginx/manifests/latest', {
+        headers: { 'x-test-user': OWNER },
+      }),
+      env,
+    )
+    expect(manifest.status).toBe(200)
+    expect(fetched).toContain('https://registry-1.docker.io/v2/library/nginx/manifests/latest')
+    await flushXgetStats(env.DB)
+    const stat = sqlite
+      .prepare('SELECT platform, ok, count FROM development_xget_stats ORDER BY platform')
+      .all() as { platform: string; ok: number; count: number }[]
+    expect(stat.find((row) => row.platform === 'cr-docker')).toMatchObject({ ok: 1, count: 2 })
+  })
+})
 
 interface CallOptions {
   user?: string | null
