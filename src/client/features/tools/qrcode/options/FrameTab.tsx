@@ -42,6 +42,9 @@ export function FrameTab() {
 
       {frame.type && frame.type !== 'none' && (
         <>
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('tools.qrcode.frame.svg_raster_hint')}
+          </p>
           <Field label={t('tools.qrcode.frame.label')} hint={t('tools.qrcode.frame.label_hint')}>
             <Input
               value={frame.label ?? frame.text ?? ''}

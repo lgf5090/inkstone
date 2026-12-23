@@ -14,7 +14,7 @@ import { useUi } from '../../../../store/ui'
 import { QrEngine } from '../engine/qr-engine'
 import { ImageDropZone } from '../ImageDropZone'
 import { Button } from '../../../../components/primitives'
-import { Select } from '../../../../components/form'
+import { Select, Slider, Switch } from '../../../../components/form'
 import { GridAlignModal } from './GridAlignModal'
 import {
   compareSegments,
@@ -37,6 +37,7 @@ export const QrCompareView: React.FC = () => {
   const [diffResult, setDiffResult] = useState<DiffResult | null>(null)
   const [isProcessing, setIsProcessing] = useState<boolean>(false)
   const [alignModalOpen, setAlignModalOpen] = useState<boolean>(false)
+  const [compareError, setCompareError] = useState<string | null>(null)
 
   const displayCanvasRef = useRef<HTMLCanvasElement>(null)
   const aiUrlRef = useRef<string | null>(null)
@@ -83,11 +84,13 @@ export const QrCompareView: React.FC = () => {
   useEffect(() => {
     if (!aiImageUrl || !refImageUrl) {
       setDiffResult(null)
+      setCompareError(null)
       return
     }
 
     let isMounted = true
     setIsProcessing(true)
+    setCompareError(null)
 
     async function runDiff() {
       try {
@@ -100,8 +103,16 @@ export const QrCompareView: React.FC = () => {
 
         const diff = compareSegments(aiSegs, refSegs, gridSize, marginSize, diffThreshold)
         setDiffResult(diff)
-      } catch {
-        // error handling
+      } catch (error) {
+        if (!isMounted) return
+        setDiffResult(null)
+        setCompareError(t('tools.qrcode.compare.load_error'))
+        useUi.getState().toast({
+          title: t('tools.qrcode.compare.load_error'),
+          tone: 'danger',
+        })
+        // Kept for debugging in the console only; the reader sees the toast and inline alert above.
+        console.warn('[qrcode/compare] diff failed', error)
       } finally {
         if (isMounted) setIsProcessing(false)
       }
@@ -127,6 +138,10 @@ export const QrCompareView: React.FC = () => {
     const imgAi = new Image()
     imgAi.crossOrigin = 'anonymous'
     imgAi.src = aiImageUrl
+    imgAi.onerror = () => {
+      setCompareError(t('tools.qrcode.compare.load_error'))
+      useUi.getState().toast({ title: t('tools.qrcode.compare.load_error'), tone: 'danger' })
+    }
     imgAi.onload = () => {
       ctx.clearRect(0, 0, size, size)
       ctx.drawImage(imgAi, 0, 0, size, size)
@@ -135,6 +150,9 @@ export const QrCompareView: React.FC = () => {
         const imgRef = new Image()
         imgRef.crossOrigin = 'anonymous'
         imgRef.src = refImageUrl
+        imgRef.onerror = () => {
+          setCompareError(t('tools.qrcode.compare.load_error'))
+        }
         imgRef.onload = () => {
           ctx.save()
           ctx.globalAlpha = overlayOpacity
@@ -168,7 +186,10 @@ export const QrCompareView: React.FC = () => {
     const a = document.createElement('a')
     a.href = maskCanvas.toDataURL('image/png')
     a.download = `controlnet-${type}-${Date.now()}.png`
+    // Firefox only starts a download for anchors attached to the document.
+    document.body.appendChild(a)
     a.click()
+    document.body.removeChild(a)
   }
 
   return (
@@ -267,30 +288,29 @@ export const QrCompareView: React.FC = () => {
               <div className="flex flex-col items-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
                 <canvas
                   ref={displayCanvasRef}
-                  className="max-h-[420px] w-auto max-w-full rounded-lg object-contain shadow-xs bg-neutral-900"
+                  role="img"
+                  aria-label={t('tools.qrcode.compare.canvas_label')}
+                  className="max-h-[420px] w-auto max-w-full rounded-lg object-contain shadow-xs bg-[var(--media-stage)]"
                 />
 
                 <div className="mt-4 flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3 text-xs">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setAlignModalOpen(true)}
-                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1.5 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    icon={<Grid size={14} className="text-[var(--accent)]" />}
                   >
-                    <Grid size={14} className="text-[var(--accent)]" />
-                    <span>{t('tools.qrcode.compare.align_grid')}</span>
-                  </button>
+                    {t('tools.qrcode.compare.align_grid')}
+                  </Button>
 
-                  <div className="flex items-center gap-4">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
-                      <input
-                        type="checkbox"
+                  <div className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+                      <Switch
                         checked={highlightMismatches}
-                        onChange={(e) => setHighlightMismatches(e.target.checked)}
-                        className="rounded accent-[var(--accent)]"
+                        onChange={setHighlightMismatches}
+                        label={t('tools.qrcode.compare.highlight_mismatches')}
                       />
                       <span>{t('tools.qrcode.compare.highlight_mismatches')}</span>
-                    </label>
-                  </div>
+                    </div>
                 </div>
               </div>
 
@@ -329,14 +349,13 @@ export const QrCompareView: React.FC = () => {
                       <span>{t('tools.qrcode.compare.opacity')}</span>
                       <span>{Math.round(overlayOpacity * 100)}%</span>
                     </div>
-                    <input
-                      type="range"
+                    <Slider
+                      label={t('tools.qrcode.compare.opacity')}
                       min={0}
                       max={1}
                       step={0.05}
                       value={overlayOpacity}
-                      onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
+                      onChange={(value) => setOverlayOpacity(value)}
                     />
                   </div>
                 </div>
@@ -354,6 +373,11 @@ export const QrCompareView: React.FC = () => {
                   <div className="flex items-center justify-center py-8 text-xs text-[var(--text-tertiary)]">
                     <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent mr-2" />
                     <span>{t('common.loading')}</span>
+                  </div>
+                ) : compareError ? (
+                  <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--danger)]/30 bg-[var(--bg-inset)] p-3 text-xs text-[var(--danger)]">
+                    <AlertCircle size={16} />
+                    <span>{compareError}</span>
                   </div>
                 ) : diffResult ? (
                   <div className="space-y-4">
@@ -397,7 +421,7 @@ export const QrCompareView: React.FC = () => {
                         <span className="text-[var(--text-tertiary)]">
                           {t('tools.qrcode.compare.mismatch_light')}
                         </span>
-                        <p className="font-mono font-medium text-blue-400 mt-0.5">
+                        <p className="font-mono font-medium text-[var(--accent)] mt-0.5">
                           {diffResult.mismatchLight.length}
                         </p>
                       </div>
@@ -409,23 +433,25 @@ export const QrCompareView: React.FC = () => {
                         {t('tools.qrcode.compare.export_sd_masks')}
                       </span>
 
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        block
                         onClick={() => downloadControlNetMask('mask')}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        icon={<Download size={14} />}
                       >
-                        <Download size={14} />
-                        <span>{t('tools.qrcode.compare.export_inpaint_mask')}</span>
-                      </button>
+                        {t('tools.qrcode.compare.export_inpaint_mask')}
+                      </Button>
 
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        block
                         onClick={() => downloadControlNetMask('correction')}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        icon={<Download size={14} />}
                       >
-                        <Download size={14} />
-                        <span>{t('tools.qrcode.compare.export_correction_map')}</span>
-                      </button>
+                        {t('tools.qrcode.compare.export_correction_map')}
+                      </Button>
                     </div>
                   </div>
                 ) : (

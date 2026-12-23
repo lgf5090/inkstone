@@ -77,8 +77,66 @@ export function isToolkitRenderingNeeded(options: QrStylingOptions): boolean {
  * reports it and a reader choosing "4 modules of white" needs the number before drawing.
  */
 export function getQrModuleCount(text: string, ecc: QrErrorCorrectionLevel): number {
+  const key = `${ecc}\u0000${text}`
+  const cached = moduleCountCache.get(key)
+  if (cached !== undefined) return cached
   // border 0: uqr adds a module of its own by default, and the quiet zone here is counted separately.
-  return encode(text || ' ', { ecc, minVersion: 1, maxVersion: 40, border: 0 }).size
+  const size = encode(text || ' ', { ecc, minVersion: 1, maxVersion: 40, border: 0 }).size
+  if (moduleCountCache.size > 128) moduleCountCache.clear()
+  moduleCountCache.set(key, size)
+  return size
+}
+
+const moduleCountCache = new Map<string, number>()
+
+const CORNER_POSITIONS = [
+  [0, 0, 0, 1, 1, 0],
+  [0, 2, 0, 1, 1, 2],
+  [2, 0, 2, 1, 1, 0],
+  [2, 2, 2, 1, 1, 2],
+] as const
+
+function drawSquarePixel(ctx: CanvasRenderingContext2D, x: number, y: number, cell: number, color: string) {
+  ctx.fillStyle = color
+  ctx.fillRect(x * cell, y * cell, cell, cell)
+}
+
+function drawDotPixel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  cell: number,
+  halfcell: number,
+  color: string,
+) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(x * cell + halfcell, y * cell + halfcell, halfcell, 0, Math.PI * 2)
+  ctx.fill()
+}
+
+function drawCornerPixel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  cell: number,
+  halfcell: number,
+  index: number,
+  color: string,
+) {
+  const pos = CORNER_POSITIONS[index]
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.moveTo(x * cell + halfcell * pos[0], y * cell + halfcell * pos[1])
+  ctx.lineTo(x * cell + halfcell * pos[2], y * cell + halfcell * pos[3])
+  ctx.arcTo(
+    x * cell + halfcell * pos[0],
+    y * cell + halfcell * pos[1],
+    x * cell + halfcell * pos[4],
+    y * cell + halfcell * pos[5],
+    halfcell + 2,
+  )
+  ctx.fill()
 }
 
 export async function renderToolkitQRCode(
@@ -492,46 +550,13 @@ export async function renderToolkitQRCode(
       }
     }
 
-    function drawSquare(c = isDark ? drawDarkColor : drawLightColor) {
-      ctx.fillStyle = c
-      ctx.fillRect(x * cell, y * cell, cell, cell)
-    }
-
-    function drawDot(c = isDark ? drawDarkColor : drawLightColor) {
-      ctx.fillStyle = c
-      ctx.beginPath()
-      ctx.arc(x * cell + halfcell, y * cell + halfcell, halfcell, 0, Math.PI * 2)
-      ctx.fill()
-    }
-
-    function drawCorner(index: number, c?: string) {
-      const pos = [
-        [0, 0, 0, 1, 1, 0],
-        [0, 2, 0, 1, 1, 2],
-        [2, 0, 2, 1, 1, 0],
-        [2, 2, 2, 1, 1, 2],
-      ][index]
-      if (c) ctx.fillStyle = c
-      ctx.beginPath()
-      ctx.moveTo(x * cell + halfcell * pos[0], y * cell + halfcell * pos[1])
-      ctx.lineTo(x * cell + halfcell * pos[2], y * cell + halfcell * pos[3])
-      ctx.arcTo(
-        x * cell + halfcell * pos[0],
-        y * cell + halfcell * pos[1],
-        x * cell + halfcell * pos[4],
-        y * cell + halfcell * pos[5],
-        halfcell + 2,
-      )
-      ctx.fill()
-    }
-
     if (curPixelStyle === 'dot') {
-      drawDot()
+      drawDotPixel(ctx, x, y, cell, halfcell, isDark ? drawDarkColor : drawLightColor)
     } else if (curPixelStyle === 'squircle') {
-      drawDot()
+      drawDotPixel(ctx, x, y, cell, halfcell, isDark ? drawDarkColor : drawLightColor)
       for (let i = 0; i < 4; i++) {
         if (rng(x, y, `squircle-${i}`) < 0.5) {
-          drawCorner(i)
+          drawCornerPixel(ctx, x, y, cell, halfcell, i, isDark ? drawDarkColor : drawLightColor)
         }
       }
     } else if (curPixelStyle === 'rounded' || curPixelStyle === 'row' || curPixelStyle === 'column') {
@@ -562,32 +587,34 @@ export async function renderToolkitQRCode(
           corners[3] ||= right
         }
         corners.forEach((c, idx) => {
-          if (c != null) drawCorner(idx, c ? drawDarkColor : drawLightColor)
+          if (c != null) {
+            drawCornerPixel(ctx, x, y, cell, halfcell, idx, c ? drawDarkColor : drawLightColor)
+          }
         })
       } else {
         if (curPixelStyle === 'row') {
           if (left != null) {
-            drawCorner(0, drawLightColor)
-            drawCorner(1, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 0, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 1, drawLightColor)
           }
           if (right != null) {
-            drawCorner(2, drawLightColor)
-            drawCorner(3, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 2, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 3, drawLightColor)
           }
         } else if (curPixelStyle === 'column') {
           if (top != null) {
-            drawCorner(0, drawLightColor)
-            drawCorner(2, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 0, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 2, drawLightColor)
           }
           if (bottom != null) {
-            drawCorner(1, drawLightColor)
-            drawCorner(3, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 1, drawLightColor)
+            drawCornerPixel(ctx, x, y, cell, halfcell, 3, drawLightColor)
           }
         }
       }
-      drawDot()
+      drawDotPixel(ctx, x, y, cell, halfcell, isDark ? drawDarkColor : drawLightColor)
     } else {
-      drawSquare()
+      drawSquarePixel(ctx, x, y, cell, isDark ? drawDarkColor : drawLightColor)
     }
   }
 

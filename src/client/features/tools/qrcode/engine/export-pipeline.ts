@@ -1,11 +1,73 @@
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import type { QrEngine } from './qr-engine'
+import { buildPdfFromJpeg } from './pdf-builder'
+
+export { buildPdfFromJpeg, buildPdfFromJpegPages, type PdfJpegPage } from './pdf-builder'
 
 export interface ExportOptions {
   width?: number
   format?: QrExportFormat
   quality?: number
   filename?: string
+  /** Print resolution written into the PNG pHYs chunk. Defaults to 300 DPI. */
+  dpi?: number
+}
+
+const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(bytes: Uint8Array, start: number, end: number): number {
+  let crc = 0xffffffff
+  for (let i = start; i < end; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
+
+function makeChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.length)
+  const view = new DataView(chunk.buffer)
+  view.setUint32(0, data.length)
+  for (let i = 0; i < 4; i++) chunk[4 + i] = type.charCodeAt(i)
+  chunk.set(data, 8)
+  view.setUint32(8 + data.length, crc32(chunk, 4, 8 + data.length))
+  return chunk
+}
+
+/** Inserts a pHYs chunk right after IHDR so print software sees the intended physical size. */
+export function withPngDpi(png: Uint8Array, dpi: number): Uint8Array {
+  if (png.length < 33) return png
+  for (let i = 0; i < PNG_SIGNATURE.length; i++) {
+    if (png[i] !== PNG_SIGNATURE[i]) return png
+  }
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
+  const ihdrLength = view.getUint32(8)
+  const insertAt = 8 + 12 + ihdrLength
+  if (insertAt > png.length) return png
+  for (let offset = 8; offset + 8 <= png.length; ) {
+    const length = view.getUint32(offset)
+    const type = String.fromCharCode(png[offset + 4], png[offset + 5], png[offset + 6], png[offset + 7])
+    if (type === 'pHYs') return png
+    offset += 12 + length
+  }
+  const ppm = Math.max(1, Math.round(dpi / 0.0254))
+  const data = new Uint8Array(9)
+  const dataView = new DataView(data.buffer)
+  dataView.setUint32(0, ppm)
+  dataView.setUint32(4, ppm)
+  data[8] = 1
+  const chunk = makeChunk('pHYs', data)
+  const out = new Uint8Array(png.length + chunk.length)
+  out.set(png.subarray(0, insertAt), 0)
+  out.set(chunk, insertAt)
+  out.set(png.subarray(insertAt), insertAt + chunk.length)
+  return out
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {
@@ -110,7 +172,11 @@ export async function exportQrToBlob(
     return canvasToBlob(canvas, 'image/webp', quality)
   }
 
-  return canvasToBlob(canvas, 'image/png')
+  const png = await canvasToBlob(canvas, 'image/png')
+  if (typeof png.arrayBuffer !== 'function') return png
+  const dpi = Math.max(72, Math.min(1200, options?.dpi ?? 300))
+  const bytes = withPngDpi(new Uint8Array(await png.arrayBuffer()), dpi)
+  return new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' })
 }
 
 export async function exportQrToDataUrl(
@@ -139,6 +205,29 @@ export async function exportQrToDataUrl(
   }
 
   return canvas.toDataURL('image/png')
+}
+
+/**
+ * Base64 data URL variant for the cloud record endpoint, which decodes base64 payloads only.
+ * SVG goes through UTF-8 bytes so non-ASCII text in decorated labels survives the trip.
+ */
+export async function exportQrToBase64DataUrl(
+  engine: QrEngine,
+  options?: ExportOptions
+): Promise<string> {
+  const format = options?.format || 'png'
+  if (format !== 'svg') {
+    return exportQrToDataUrl(engine, { ...options, format })
+  }
+  const width = Math.max(50, Math.min(4000, options?.width || 1000))
+  const svgString = await engine.renderSvg(width, width)
+  const bytes = new TextEncoder().encode(svgString)
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return `data:image/svg+xml;base64,${btoa(binary)}`
 }
 
 export async function downloadQrCode(
@@ -176,6 +265,68 @@ export function saveBlobAsFile(blob: Blob, filename: string): void {
   anchor.click()
   document.body.removeChild(anchor)
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
+}
+
+/** Converts RGBA pixels into a Level 2 EPS colorimage document. */
+export function buildEpsFromRgba(rgba: Uint8ClampedArray, width: number, height: number): string {
+  const lines: string[] = [
+    '%!PS-Adobe-3.0 EPSF-3.0',
+    `%%BoundingBox: 0 0 ${width} ${height}`,
+    '%%EndComments',
+    'gsave',
+    `${width} ${height} scale`,
+    `${width} ${height} 8 [${width} 0 0 -${height} 0 ${height}]`,
+    `{ currentfile ${width * 3} string readhexstring pop } false 3 colorimage`,
+  ]
+  for (let y = 0; y < height; y++) {
+    const row: string[] = []
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      const r = rgba[i] ?? 255
+      const g = rgba[i + 1] ?? 255
+      const b = rgba[i + 2] ?? 255
+      row.push(r.toString(16).padStart(2, '0'), g.toString(16).padStart(2, '0'), b.toString(16).padStart(2, '0'))
+    }
+    lines.push(row.join(''))
+  }
+  lines.push('grestore', 'showpage', '%%EOF', '')
+  return lines.join('\n')
+}
+
+async function renderSolidCanvas(engine: QrEngine, width: number): Promise<HTMLCanvasElement> {
+  return ensureSolidBackground(
+    await engine.renderCanvas(width, width),
+    engine.getOptions().backgroundOptions?.color || '#ffffff',
+  )
+}
+
+export async function exportQrToPdf(engine: QrEngine, width = 1000): Promise<Blob> {
+  const size = Math.max(100, Math.min(4000, width))
+  const canvas = await renderSolidCanvas(engine, size)
+  const jpeg = await canvasToBlob(canvas, 'image/jpeg', 0.95)
+  const bytes = buildPdfFromJpeg(new Uint8Array(await jpeg.arrayBuffer()), size, size)
+  return new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
+}
+
+export async function exportQrToEps(engine: QrEngine, width = 1000): Promise<Blob> {
+  const size = Math.max(100, Math.min(2000, width))
+  const canvas = await renderSolidCanvas(engine, size)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D canvas context is unavailable')
+  const image = ctx.getImageData(0, 0, size, size)
+  const eps = buildEpsFromRgba(image.data, size, size)
+  return new Blob([eps], { type: 'application/postscript;charset=utf-8' })
+}
+
+export async function downloadQrDocument(
+  engine: QrEngine,
+  kind: 'pdf' | 'eps',
+  options?: { width?: number; filename?: string },
+): Promise<void> {
+  const width = options?.width || 1000
+  const blob =
+    kind === 'pdf' ? await exportQrToPdf(engine, width) : await exportQrToEps(engine, width)
+  saveBlobAsFile(blob, options?.filename || `qrcode-${Date.now()}.${kind}`)
 }
 
 export async function copyQrCodeToClipboard(

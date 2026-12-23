@@ -202,7 +202,7 @@ describe('Records API with R2 Storage', () => {
         fileData: `data:image/png;base64,${dummyBase64}`,
         options: {
           errorCorrectionLevel: 'M',
-          dotShape: 'rounded',
+          dotsOptions: { type: 'rounded', color: '#112233' },
         },
       },
     })
@@ -318,7 +318,7 @@ describe('Templates API', () => {
       body: {
         name: 'Alice Neon Template',
         category: 'artistic',
-        options: { dotColor: '#00ffcc' },
+        options: { dotsOptions: { type: 'dots', color: '#00ffcc' } },
       },
     })
     expect(createRes.status).toBe(201)
@@ -330,7 +330,7 @@ describe('Templates API', () => {
       user: USER_A,
       body: {
         name: 'Alice Neon Template v2',
-        options: { dotColor: '#ff0077' },
+        options: { dotsOptions: { type: 'dots', color: '#ff0077' } },
       },
     })
     expect(updateRes.status).toBe(200)
@@ -343,59 +343,84 @@ describe('Templates API', () => {
     const delARes = await call('DELETE', `/api/tools/qrcode/templates/${customId}`, { user: USER_A })
     expect(delARes.status).toBe(200)
   })
-})
 
-describe('Logo Upload API', () => {
-  it('uploads logo via JSON base64 and retrieves it', async () => {
-    const dummyBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
+  it('accepts the custom category the template library saves with', async () => {
+    const createRes = await call('POST', '/api/tools/qrcode/templates', {
       user: USER_A,
       body: {
-        filename: 'my-logo.png',
-        fileData: `data:image/png;base64,${dummyBase64}`,
+        name: 'My Saved Style',
+        category: 'custom',
+        options: {
+          errorCorrectionLevel: 'Q',
+          dotsOptions: { type: 'rounded', color: '#112233' },
+        },
       },
     })
-    expect(uploadRes.status).toBe(201)
-    const uploaded = await json<{ data: { key: string; size: number; logoId: string; url: string } }>(uploadRes)
-    expect(uploaded.data.key).toMatch(/^tools\/qrcode\/logo\/user-alice\/[a-z0-9-]+\.png$/)
-    expect(uploaded.data.size).toBeGreaterThan(0)
-
-    const getLogoRes = await call('GET', `/api/tools/qrcode/logo/${uploaded.data.logoId}?ext=png`, { user: USER_A })
-    expect(getLogoRes.status).toBe(200)
-    expect(getLogoRes.headers.get('Content-Type')).toBe('image/png')
-  })
-
-  it('uploads logo via multipart/form-data', async () => {
-    const formData = new FormData()
-    const pngBytes = Uint8Array.from(atob(PNG_1PX1_BASE64), (ch) => ch.charCodeAt(0))
-    const blob = new Blob([pngBytes], { type: 'image/png' })
-    formData.append('file', blob, 'avatar.png')
-
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
-      user: USER_A,
-      body: formData,
-    })
-    expect(uploadRes.status).toBe(201)
-    const uploaded = await json<{ data: { key: string; size: number; logoId: string } }>(uploadRes)
-    expect(uploaded.data.size).toBe(pngBytes.length)
-  })
-
-  it('fails gracefully with 503 if R2 storage is unavailable', async () => {
-    env = testBindings(makeD1(sqlite), { FILES: undefined })
-
-    const dummyBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    const uploadRes = await call('POST', '/api/tools/qrcode/upload-logo', {
-      user: USER_A,
-      body: {
-        filename: 'my-logo.png',
-        fileData: `data:image/png;base64,${dummyBase64}`,
-      },
-    })
-    expect(uploadRes.status).toBe(503)
-    const err = await json<{ error: { code: string } }>(uploadRes)
-    expect(err.error.code).toBe('storage_unavailable')
+    expect(createRes.status).toBe(201)
+    const created = await json<{ data: { category: string } }>(createRes)
+    expect(created.data.category).toBe('custom')
   })
 })
+
+describe('QR styling guards', () => {
+  it('rejects unknown keys and third-party logos in saved records', async () => {
+    const unknownKey = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { sneaky: true },
+      },
+    })
+    expect(unknownKey.status).toBe(400)
+
+    const remoteLogo = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { logoOptions: { src: 'https://tracker.example/logo.png' } },
+      },
+    })
+    expect(remoteLogo.status).toBe(400)
+  })
+
+  it('validates optionsJson payloads with the same strict schema', async () => {
+    const invalidJson = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Broken',
+        optionsJson: '{not json',
+      },
+    })
+    expect(invalidJson.status).toBe(400)
+
+    const unknownKey = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Broken',
+        optionsJson: JSON.stringify({ dotColor: '#00ffcc' }),
+      },
+    })
+    expect(unknownKey.status).toBe(400)
+
+    const valid = await call('POST', '/api/tools/qrcode/templates', {
+      body: {
+        name: 'Strict OK',
+        optionsJson: JSON.stringify({ dotsOptions: { type: 'dots', color: '#00ffcc' } }),
+      },
+    })
+    expect(valid.status).toBe(201)
+  })
+
+  it('rejects an oversized logo data URL', async () => {
+    const res = await call('POST', '/api/tools/qrcode/records', {
+      body: {
+        contentType: 'text',
+        contentRaw: 'hello',
+        options: { logoOptions: { src: `data:image/png;base64,${'A'.repeat(200_000)}` } },
+      },
+    })
+    expect(res.status).toBe(400)
+  })
+})
+
 describe('QR storage guards', () => {
   it('refuses bytes that do not match the image they claim to be', async () => {
     const res = await call('POST', '/api/tools/qrcode/records', {
@@ -468,6 +493,69 @@ describe('QR storage guards', () => {
     const fileRes = await call('GET', '/api/tools/qrcode/records/' + created.data.id + '/file')
     expect(fileRes.headers.get('Content-Type')).toBe('image/svg+xml')
     expect(fileRes.headers.get('Content-Security-Policy')).toContain('sandbox')
+  })
+
+  it('rejects SVG payloads carrying scripts, handlers, or external references', async () => {
+    const hostile = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect onclick="alert(1)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body/></foreignObject></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://tracker.example/x.png"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/a.css);</style></svg>',
+    ]
+    for (const fileData of hostile) {
+      const res = await call('POST', '/api/tools/qrcode/records', {
+        body: {
+          title: 'Hostile SVG',
+          contentType: 'url',
+          contentRaw: 'https://inkstone.example.com',
+          fileType: 'svg',
+          fileData,
+        },
+      })
+      expect(res.status, fileData).toBe(400)
+    }
+  })
+
+  it('maps a duplicate record id to 409 instead of a server error', async () => {
+    const body = {
+      id: 'dup-record-1',
+      contentType: 'text',
+      contentRaw: 'first',
+    }
+    const first = await call('POST', '/api/tools/qrcode/records', { body })
+    expect(first.status).toBe(201)
+    const second = await call('POST', '/api/tools/qrcode/records', { body })
+    expect(second.status).toBe(409)
+  })
+
+  it('treats LIKE wildcards in search as literal characters', async () => {
+    for (const title of ['100% pure', '100X pure', 'a_b', 'axb']) {
+      await call('POST', '/api/tools/qrcode/records', {
+        body: { title, contentType: 'text', contentRaw: title },
+      })
+    }
+    const percent = await json<{ data: { items: Array<{ title: string }>; total: number } }>(
+      await call('GET', '/api/tools/qrcode/records?search=%25'),
+    )
+    expect(percent.data.total).toBe(1)
+    expect(percent.data.items[0].title).toBe('100% pure')
+
+    const underscore = await json<{ data: { items: Array<{ title: string }>; total: number } }>(
+      await call('GET', '/api/tools/qrcode/records?search=_'),
+    )
+    expect(underscore.data.total).toBe(1)
+    expect(underscore.data.items[0].title).toBe('a_b')
+  })
+
+  it('validates the template category filter and template ids', async () => {
+    const badCategory = await call('GET', '/api/tools/qrcode/templates?category=banana')
+    expect(badCategory.status).toBe(400)
+
+    const badId = await call('PUT', '/api/tools/qrcode/templates/bad%2Fid', {
+      body: { name: 'Nope' },
+    })
+    expect(badId.status).toBe(400)
   })
 
   it('does not hand schema internals back to the caller', async () => {

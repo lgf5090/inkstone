@@ -10,13 +10,13 @@ import {
 import { QrCodeApp } from '../src/client/features/tools/qrcode/QrCodeApp'
 import {
   useQrCodeStore,
-  encodeQrData,
   EXPORT_SIZE_MAX,
   EXPORT_SIZE_MIN,
 } from '../src/client/features/tools/qrcode/store'
 import { useToolsStore } from '../src/client/features/tools/store'
 import { useUi } from '../src/client/store/ui'
 import { QrEngine, DEFAULT_QR_OPTIONS } from '../src/client/features/tools/qrcode/engine/qr-engine'
+import { encodeQrData } from '../src/shared/tools/qrcode/payload'
 
 // A view that fails partway never reaches its unmount call, and a mounted workbench keeps a live
 // subscription on the shared store, so its renders would land inside whichever test runs next.
@@ -56,6 +56,8 @@ describe('QR Code Studio UI Integration Tests', () => {
       beautifyAccordionOpen: true,
       activeBeautifyTab: 'template',
       exportSize: 1000,
+      infoModalOpen: false,
+      fullscreenModalOpen: false,
     })
   })
 
@@ -427,6 +429,9 @@ describe('QR generator preview encodes what is typed, not what was there first',
       contentAccordionOpen: true,
       beautifyAccordionOpen: true,
       activeBeautifyTab: 'template',
+      exportSize: 1000,
+      infoModalOpen: false,
+      fullscreenModalOpen: false,
     })
   })
 
@@ -469,6 +474,7 @@ describe('QR generator preview encodes what is typed, not what was there first',
 
   async function settle() {
     await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
       await Promise.resolve()
       await Promise.resolve()
     })
@@ -568,6 +574,7 @@ describe('QR generator preview encodes what is typed, not what was there first',
       retry?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await Promise.resolve()
     })
+    await settle()
 
     expect(view.container.querySelector('[role="alert"]')).toBeNull()
     expect(
@@ -585,9 +592,11 @@ describe('QR generator preview encodes what is typed, not what was there first',
     })
 
     const view = mount(<QrCodeApp />)
-    act(() => {
+    await settle()
+    await act(async () => {
       useQrCodeStore.getState().setUrlContent('https://newer.example/new')
     })
+    await settle()
 
     const older = pending.find((p) => p.payload === 'https://first.example/base')
     const newer = pending.find((p) => p.payload === 'https://newer.example/new')

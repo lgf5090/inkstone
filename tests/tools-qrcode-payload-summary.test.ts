@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { summarizeQrPayload } from '../src/client/features/tools/qrcode/history/payload-summary'
-import { encodeQrData } from '../src/client/features/tools/qrcode/store'
+import { encodeQrData } from '../src/shared/tools/qrcode/payload'
 
 const blank: Parameters<typeof encodeQrData>[1] = {
   textContent: '',

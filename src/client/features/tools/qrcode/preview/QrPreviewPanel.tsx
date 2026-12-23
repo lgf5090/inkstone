@@ -13,6 +13,8 @@ import { t } from '../../../../lib/i18n'
 const PREVIEW_SIZE = 320
 // Past 2× the extra backing-store pixels are not visible, and a 4K canvas per keystroke is not free.
 const PREVIEW_MAX_DPR = 2
+/** Dragging a slider fires many option updates per second; redraw once the gesture settles. */
+const RENDER_DEBOUNCE_MS = 200
 
 export function QrPreviewPanel() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -78,6 +80,8 @@ export function QrPreviewPanel() {
     if (!hasContent) {
       container?.replaceChildren()
       setRenderError(null)
+      setRendering(false)
+      setDecode('unknown')
       return
     }
     if (!container) return
@@ -85,32 +89,38 @@ export function QrPreviewPanel() {
     // A superseded render must not paint over a newer one: the cleanup below marks every in-flight
     // promise stale, which is what keeps a slow 2000px effect from resurrecting an old payload.
     let stale = false
-    setRendering(true)
-    const dpr = Math.min(window.devicePixelRatio || 1, PREVIEW_MAX_DPR)
-    const engine = new QrEngine(options, payload)
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const start = () => {
+      if (stale) return
+      setRendering(true)
+      const dpr = Math.min(window.devicePixelRatio || 1, PREVIEW_MAX_DPR)
+      const engine = new QrEngine(options, payload)
 
-    engine.renderCanvas(PREVIEW_SIZE * dpr, PREVIEW_SIZE * dpr).then((canvas) => {
-      if (stale) return
-      canvas.style.width = `${PREVIEW_SIZE}px`
-      canvas.style.maxWidth = '100%'
-      canvas.style.height = 'auto'
-      canvas.setAttribute('role', 'img')
-      canvas.setAttribute('aria-label', t('tools.qrcode.preview.canvas_label'))
-      container.replaceChildren(canvas)
-      // The verdict is measured on what was actually drawn; where pixels cannot be read the
-      // helper answers unknown and the strip stays quiet rather than guessing.
-      setDecode(decodeRenderedCode(canvas))
-      setRenderError(null)
-    }).catch((err: unknown) => {
-      if (stale) return
-      container.replaceChildren()
-      setRenderError(err instanceof Error ? err.message : String(err))
-    }).finally(() => {
-      if (!stale) setRendering(false)
-    })
+      engine.renderCanvas(PREVIEW_SIZE * dpr, PREVIEW_SIZE * dpr).then((canvas) => {
+        if (stale) return
+        canvas.style.width = `${PREVIEW_SIZE}px`
+        canvas.style.maxWidth = '100%'
+        canvas.style.height = 'auto'
+        canvas.setAttribute('role', 'img')
+        canvas.setAttribute('aria-label', t('tools.qrcode.preview.canvas_label'))
+        container.replaceChildren(canvas)
+        // The verdict is measured on what was actually drawn; where pixels cannot be read the
+        // helper answers unknown and the strip stays quiet rather than guessing.
+        setDecode(decodeRenderedCode(canvas))
+        setRenderError(null)
+      }).catch((err: unknown) => {
+        if (stale) return
+        container.replaceChildren()
+        setRenderError(err instanceof Error ? err.message : String(err))
+      }).finally(() => {
+        if (!stale) setRendering(false)
+      })
+    }
+    timer = setTimeout(start, RENDER_DEBOUNCE_MS)
 
     return () => {
       stale = true
+      if (timer) clearTimeout(timer)
     }
   }, [hasContent, payload, options, retryToken])
 

@@ -9,12 +9,71 @@ import { IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
+import { useUi } from '../../../../store/ui'
 
 const LOGO_SHAPES = [
   { value: 'original' as QrLogoShape, labelKey: 'tools.qrcode.logo.shape_original' as const },
   { value: 'rounded' as QrLogoShape, labelKey: 'tools.qrcode.logo.shape_rounded' as const },
   { value: 'circle' as QrLogoShape, labelKey: 'tools.qrcode.logo.shape_circle' as const },
 ]
+
+/** A logo sits in the middle of a QR code, so a 192px raster is more than any scan needs. */
+const LOGO_MAX_DIMENSION = 192
+/** Matches the server-side LOGO_SRC ceiling so a saved config never fails validation on upload. */
+const LOGO_MAX_DATA_URL_CHARS = 180_000
+const LOGO_MAX_FILE_BYTES = 5 * 1024 * 1024
+/** Small logos are stored as-is; only oversized rasters pay for a decode and canvas re-encode. */
+const LOGO_COMPRESS_THRESHOLD_CHARS = 60_000
+
+async function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error ?? new Error('Failed to read logo file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('Failed to decode logo image'))
+    image.src = src
+  })
+}
+
+function parseLogoDataUrl(file: File): Promise<string> {
+  if (file.size > LOGO_MAX_FILE_BYTES) {
+    return Promise.reject(new Error(t('tools.qrcode.logo.too_large')))
+  }
+  return readFileAsDataUrl(file).then((dataUrl) => {
+    if (dataUrl.length <= LOGO_COMPRESS_THRESHOLD_CHARS) return dataUrl
+    if (file.type === 'image/svg+xml') {
+      if (dataUrl.length > LOGO_MAX_DATA_URL_CHARS) throw new Error(t('tools.qrcode.logo.too_large'))
+      return dataUrl
+    }
+    const objectUrl = URL.createObjectURL(file)
+    return loadImage(objectUrl)
+    .then((image) => {
+      const width = image.naturalWidth || image.width
+      const height = image.naturalHeight || image.height
+      const scale = Math.min(1, LOGO_MAX_DIMENSION / Math.max(width, height, 1))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(width * scale))
+      canvas.height = Math.max(1, Math.round(height * scale))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return readFileAsDataUrl(file)
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const dataUrl = canvas.toDataURL('image/png')
+      if (dataUrl.length > LOGO_MAX_DATA_URL_CHARS) {
+        throw new Error(t('tools.qrcode.logo.too_large'))
+      }
+      return dataUrl
+    })
+    .finally(() => URL.revokeObjectURL(objectUrl))
+  })
+}
 
 export function LogoTab() {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -36,19 +95,23 @@ export function LogoTab() {
   }
 
   const readLogoFile = (file: File) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      const result = reader.result as string
-      setOptions({
-        logoOptions: {
-          ...logoOptions,
-          logoId: undefined,
-          src: result,
-          dataUrl: result,
-        },
+    parseLogoDataUrl(file)
+      .then((result) => {
+        setOptions({
+          logoOptions: {
+            ...logoOptions,
+            logoId: undefined,
+            src: result,
+            dataUrl: result,
+          },
+        })
       })
-    }
-    reader.readAsDataURL(file)
+      .catch((error: unknown) => {
+        useUi.getState().toast({
+          title: error instanceof Error ? error.message : t('tools.qrcode.logo.process_error'),
+          tone: 'danger',
+        })
+      })
   }
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -95,6 +158,7 @@ export function LogoTab() {
                 type="button"
                 title={t(item.nameKey)}
                 aria-label={t(item.nameKey)}
+                aria-pressed={isSelected}
                 data-testid={`logo-preset-${item.id}`}
                 onClick={() => handleSelectOnlineLogo(item.id)}
                 className={cn(

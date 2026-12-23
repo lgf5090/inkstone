@@ -1,6 +1,6 @@
 import type { MessageKey } from '../../locales/en-US'
 
-export type QrContentType = 'text' | 'url' | 'wifi' | 'vcard' | 'email' | 'phone'
+export type QrContentType = 'text' | 'url' | 'wifi' | 'vcard' | 'email' | 'phone' | 'geo' | 'vevent' | 'mecard'
 
 export interface QrWifiContent {
   ssid: string
@@ -32,6 +32,30 @@ export interface QrPhoneContent {
   message?: string
 }
 
+export interface QrGeoContent {
+  latitude: string
+  longitude: string
+  label?: string
+}
+
+export interface QrVEventContent {
+  title: string
+  location?: string
+  /** Local datetime input value, `YYYY-MM-DDTHH:mm`. */
+  start?: string
+  end?: string
+  description?: string
+}
+
+export interface QrMeCardContent {
+  name: string
+  phone?: string
+  email?: string
+  url?: string
+  company?: string
+  address?: string
+}
+
 export type QrRecord = QrCodeRecord
 export type QrTemplate = QrCodeTemplate
 export type QrSettings = QrCodeSettings
@@ -40,9 +64,9 @@ export type QrExportFormat = 'png' | 'jpg' | 'jpeg' | 'svg' | 'webp'
 
 export type QrErrorCorrectionLevel = 'L' | 'M' | 'Q' | 'H'
 
-export type QrTemplateCategory = 'minimal' | 'frame' | 'artistic' | 'scenario'
+export type QrTemplateCategory = 'minimal' | 'frame' | 'artistic' | 'scenario' | 'custom'
 
-export type QrPresetCategory = QrTemplateCategory
+export type QrPresetCategory = Exclude<QrTemplateCategory, 'custom'>
 
 export type QrElementShape =
   | 'square'
@@ -161,6 +185,10 @@ export interface QrCornersDotOptions {
 export interface QrBackgroundOptions {
   color?: string
   gradient?: QrGradient
+  /** Embedded or same-origin background image drawn behind the QR modules. */
+  image?: string
+  imageOpacity?: number
+  imageFit?: 'cover' | 'contain'
 }
 
 export type QrToolkitPixelStyle =

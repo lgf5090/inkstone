@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Palette, Save } from 'lucide-react'
 import type { QrErrorCorrectionLevel, QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import { fetchQrSettings, updateQrSettings } from '../api'
-import { EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, EXPORT_SIZE_STEP } from '../store'
-import { Field, Segmented, Slider } from '../../../../components/form'
+import { EXPORT_SIZE_MAX, EXPORT_SIZE_MIN, EXPORT_SIZE_STEP, useQrCodeStore } from '../store'
+import { QR_PRESETS } from '../../../../../shared/tools/qrcode/presets'
+import { readDefaultPresetId, writeDefaultPresetId } from '../preferences'
+import { Field, Segmented, Slider, Switch } from '../../../../components/form'
 import { Button } from '../../../../components/primitives'
 import { LoadingBlock } from '../../../../components/feedback'
 import { useUi } from '../../../../store/ui'
@@ -13,8 +15,10 @@ export function QrSettingsView() {
   const [errorCorrection, setErrorCorrection] = useState<QrErrorCorrectionLevel>('Q')
   const [format, setFormat] = useState<QrExportFormat>('png')
   const [size, setSize] = useState(EXPORT_SIZE_MIN)
+  const [autoSaveHistory, setAutoSaveHistory] = useState(true)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [saving, setSaving] = useState(false)
+  const [defaultPresetId, setDefaultPresetId] = useState<string>(() => readDefaultPresetId() || '')
 
   const load = useCallback(async () => {
     setLoadState('loading')
@@ -23,6 +27,7 @@ export function QrSettingsView() {
       setErrorCorrection(settings.defaultErrorCorrection)
       setFormat(settings.defaultFormat)
       setSize(Math.min(EXPORT_SIZE_MAX, Math.max(EXPORT_SIZE_MIN, settings.defaultSize)))
+      setAutoSaveHistory(settings.autoSaveHistory !== false)
       setLoadState('ready')
     } catch {
       setLoadState('error')
@@ -37,11 +42,15 @@ export function QrSettingsView() {
   const handleSave = async () => {
     setSaving(true)
     try {
-      await updateQrSettings({
+      const saved = await updateQrSettings({
         defaultErrorCorrection: errorCorrection,
         defaultFormat: format,
         defaultSize: size,
+        autoSaveHistory,
       })
+      // The saved preferences take effect in the open workbench right away instead of waiting for a reload.
+      if (saved) useQrCodeStore.getState().applyServerSettings(saved)
+      writeDefaultPresetId(defaultPresetId || null)
       useUi.getState().toast({ title: t('tools.qrcode.settings.save_success'), tone: 'success' })
     } catch {
       useUi.getState().toast({ title: t('tools.qrcode.settings.save_error'), tone: 'danger' })
@@ -124,6 +133,39 @@ export function QrSettingsView() {
                     onChange={setSize}
                   />
                 </Field>
+
+                <Field label={t('tools.qrcode.settings.default_template')}>
+                  <select
+                    value={defaultPresetId}
+                    onChange={(e) => setDefaultPresetId(e.target.value)}
+                    className="w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-primary)]"
+                  >
+                    <option value="">{t('tools.qrcode.settings.default_template_none')}</option>
+                    {QR_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {t(preset.nameKey)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <div className="min-w-0">
+                    <span
+                      className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]"
+                    >
+                      {t('tools.qrcode.settings.auto_save_history')}
+                    </span>
+                    <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                      {t('tools.qrcode.settings.auto_save_history_desc')}
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label={t('tools.qrcode.settings.auto_save_history')}
+                    checked={autoSaveHistory}
+                    onChange={setAutoSaveHistory}
+                  />
+                </div>
               </div>
             </div>
 

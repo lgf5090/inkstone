@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { QrGradient } from '../../../../../shared/tools/qrcode/types'
 import { useQrCodeStore } from '../store'
 import { ColorWellField } from '../../../../components/color-field'
+import { Segmented, Slider, Switch } from '../../../../components/form'
+import { Button } from '../../../../components/primitives'
+import { useUi } from '../../../../store/ui'
 import { cn } from '../../../../lib/cn'
 import { t } from '../../../../lib/i18n'
 
@@ -97,6 +100,28 @@ export function ColorTab() {
   const setOptions = useQrCodeStore((s) => s.setOptions)
   const setToolkitOptions = useQrCodeStore((s) => s.setToolkitOptions)
   const tk = options.toolkitOptions ?? {}
+  const bgInputRef = useRef<HTMLInputElement>(null)
+
+  const handleBackgroundFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !file.type.startsWith('image/')) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+      if (!dataUrl || dataUrl.length > 180_000) {
+        useUi.getState().toast({ title: t('tools.qrcode.color.background_image_too_large'), tone: 'warning' })
+        return
+      }
+      setOptions({
+        backgroundOptions: { ...options.backgroundOptions, image: dataUrl },
+      })
+    }
+    reader.onerror = () => {
+      useUi.getState().toast({ title: t('tools.qrcode.color.background_image_failed'), tone: 'danger' })
+    }
+    reader.readAsDataURL(file)
+  }
 
   const [colorMode, setColorMode] = useState<'solid' | 'gradient'>(
     options.dotsOptions.gradient ? 'gradient' : 'solid'
@@ -142,6 +167,7 @@ export function ColorTab() {
                 type="button"
                 title={c}
                 aria-label={c}
+                aria-pressed={isSelected}
                 style={{ backgroundColor: c }}
                 onClick={() => handleSolidColorSelect(c)}
                 className={cn(
@@ -184,6 +210,7 @@ export function ColorTab() {
                 type="button"
                 title={p.id}
                 aria-label={p.id}
+                aria-pressed={isSelected}
                 style={{ background: bgGrad }}
                 onClick={() => handleGradientSelect(p.gradient)}
                 className={cn(
@@ -252,19 +279,82 @@ export function ColorTab() {
         />
       </div>
 
+      <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+            {t('tools.qrcode.color.background_image')}
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              ref={bgInputRef}
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={handleBackgroundFile}
+            />
+            <Button variant="secondary" size="sm" onClick={() => bgInputRef.current?.click()}>
+              {t('tools.qrcode.color.background_image_upload')}
+            </Button>
+            {options.backgroundOptions?.image && (
+              <Button
+                variant="subtle"
+                size="sm"
+                onClick={() =>
+                  setOptions({
+                    backgroundOptions: { ...options.backgroundOptions, image: undefined },
+                  })
+                }
+              >
+                {t('tools.qrcode.color.background_image_clear')}
+              </Button>
+            )}
+          </div>
+        </div>
+        {options.backgroundOptions?.image && (
+          <>
+            <Slider
+              label={t('tools.qrcode.color.background_image_opacity')}
+              min={5}
+              max={100}
+              step={5}
+              value={Math.round((options.backgroundOptions.imageOpacity ?? 0.35) * 100)}
+              suffix="%"
+              onChange={(value) =>
+                setOptions({
+                  backgroundOptions: { ...options.backgroundOptions, imageOpacity: value / 100 },
+                })
+              }
+            />
+            <Segmented<'cover' | 'contain'>
+              label={t('tools.qrcode.color.background_image_fit')}
+              value={options.backgroundOptions.imageFit ?? 'cover'}
+              size="sm"
+              onChange={(fit) =>
+                setOptions({
+                  backgroundOptions: { ...options.backgroundOptions, imageFit: fit },
+                })
+              }
+              options={[
+                { value: 'cover', label: t('tools.qrcode.color.background_image_cover') },
+                { value: 'contain', label: t('tools.qrcode.color.background_image_contain') },
+              ]}
+            />
+          </>
+        )}
+      </div>
+
       <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3 py-1">
         <label className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
           {t('tools.qrcode.color.invert_colors')}
         </label>
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
-          <input
-            type="checkbox"
+        <div className="flex items-center gap-2 text-xs text-[var(--text-tertiary)]">
+          <Switch
             checked={Boolean(tk.invert)}
-            onChange={(e) => setToolkitOptions({ invert: e.target.checked, enabled: true })}
-            className="rounded accent-[var(--accent)]"
+            onChange={(checked) => setToolkitOptions({ invert: checked, enabled: true })}
+            label={t('tools.qrcode.color.invert')}
           />
           <span>{t('tools.qrcode.color.invert')}</span>
-        </label>
+        </div>
       </div>
     </div>
   )

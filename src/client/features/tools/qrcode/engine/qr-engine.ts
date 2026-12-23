@@ -206,6 +206,20 @@ export async function prepareStyledLogo(
   })
 }
 
+/**
+ * The parts of qr-code-styling the engine reaches into to pull a rendered node out synchronously.
+ * They are private upstream, so the access is centralised in this one shape and every caller still
+ * keeps the DOM append fallback below if a library upgrade renames or removes them.
+ */
+interface QrStylingInternals {
+  _getElement?: (type: 'canvas' | 'svg') => Promise<Element | null>
+  _domCanvas?: HTMLCanvasElement
+  _canvas?: HTMLCanvasElement
+  _svg?: SVGElement
+}
+
+const qrInternals = (qr: QRCodeStyling): QrStylingInternals => qr as unknown as QrStylingInternals
+
 export function buildQrCodeStylingOptions(
   options: QrStylingOptions,
   data: string,
@@ -215,6 +229,9 @@ export function buildQrCodeStylingOptions(
   processedLogoSrc?: string
 ): any {
   let dotType: QrDotType = options.dotsOptions?.type || 'square'
+  // qr-code-styling only ships square/dots/rounded/classy/classy-rounded/extra-rounded.
+  // The designer offers diamonds/circle as richer options, so they degrade to the closest
+  // drawable shape here instead of failing the library's own type switch.
   if ((dotType as string) === 'diamonds') {
     dotType = 'classy'
   } else if ((dotType as string) === 'circle') {
@@ -337,6 +354,51 @@ function padCanvasQuietZone(
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.drawImage(source, pad, pad)
   return canvas
+}
+
+function loadBackgroundImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('background image failed to load'))
+    image.src = src
+  })
+}
+
+async function composeBackgroundImage(
+  foreground: HTMLCanvasElement,
+  src: string,
+  backgroundColor: string,
+  opacity: number,
+  fit: 'cover' | 'contain'
+): Promise<HTMLCanvasElement> {
+  const image = await loadBackgroundImage(src)
+  const canvas = document.createElement('canvas')
+  canvas.width = foreground.width
+  canvas.height = foreground.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return foreground
+  if (backgroundColor && backgroundColor !== 'transparent') {
+    ctx.fillStyle = backgroundColor
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+  }
+  const scale =
+    fit === 'contain'
+      ? Math.min(canvas.width / image.width, canvas.height / image.height)
+      : Math.max(canvas.width / image.width, canvas.height / image.height)
+  const drawW = image.width * scale
+  const drawH = image.height * scale
+  ctx.globalAlpha = Math.max(0, Math.min(1, opacity))
+  ctx.drawImage(image, (canvas.width - drawW) / 2, (canvas.height - drawH) / 2, drawW, drawH)
+  ctx.globalAlpha = 1
+  ctx.drawImage(foreground, 0, 0)
+  return canvas
+}
+
+function rasterSvgFromCanvas(canvas: HTMLCanvasElement): string {
+  const dataUrl = canvas.toDataURL('image/png')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${dataUrl}" width="${canvas.width}" height="${canvas.height}"/></svg>`
 }
 
 /** Wraps a library-produced SVG in the same module-quiet zone the canvas path gets. */
@@ -471,24 +533,31 @@ export class QrEngine {
       logoOpts?.dataUrl ||
       (logoOpts?.logoId ? getOnlineLogoDataUrl(logoOpts.logoId) : undefined)
     const processedLogo = await prepareStyledLogo(rawLogoSrc, logoOpts)
+    const bgImage = this._options.backgroundOptions?.image
+    const renderOptions: QrStylingOptions = bgImage
+      ? {
+          ...this._options,
+          backgroundOptions: { ...this._options.backgroundOptions, color: 'transparent' },
+        }
+      : this._options
 
     let baseCanvas: HTMLCanvasElement | null = null
 
-    if (isToolkitRenderingNeeded(this._options)) {
+    if (isToolkitRenderingNeeded(renderOptions)) {
       const tkCanvas = document.createElement('canvas')
       await renderToolkitQRCode(tkCanvas, this._data, {
-        ...this._options,
+        ...renderOptions,
         width,
         height,
       })
       baseCanvas = tkCanvas
     } else {
-      const cells = resolveQuietZoneCells(this._options.margin)
-      const modules = getQrModuleCount(this._data, this._options.errorCorrectionLevel || 'Q')
+      const cells = resolveQuietZoneCells(renderOptions.margin)
+      const modules = getQrModuleCount(this._data, renderOptions.errorCorrectionLevel || 'Q')
       // Pick the module size first so the padded result is still the requested output size.
       const modulePx = Math.max(1, Math.floor(Math.min(width, height) / (modules + cells * 2)))
       const stylingOpts = buildQrCodeStylingOptions(
-        this._options,
+        renderOptions,
         this._data,
         modulePx * modules,
         modulePx * modules,
@@ -499,13 +568,15 @@ export class QrEngine {
       const qr = new QRCodeStyling(stylingOpts)
 
       try {
-        if (typeof (qr as any)._getElement === 'function') {
-          const elem = await (qr as any)._getElement('canvas')
-          if (elem && elem.getContext) {
-            baseCanvas = elem as HTMLCanvasElement
+        if (typeof qrInternals(qr)._getElement === 'function') {
+          const elem = (await qrInternals(qr)._getElement?.('canvas')) as HTMLCanvasElement | null
+          if (elem) {
+            baseCanvas = elem
           }
         }
-      } catch {
+      } catch (error) {
+        // Private API unavailable or changed; the append path below is the supported fallback.
+        console.warn('[qrcode/engine] private canvas accessor failed', error)
         baseCanvas = null
       }
 
@@ -516,7 +587,7 @@ export class QrEngine {
       }
 
       if (!baseCanvas) {
-        const rawElem = (qr as any)._domCanvas || (qr as any)._canvas
+        const rawElem = qrInternals(qr)._domCanvas || qrInternals(qr)._canvas
         if (rawElem) {
           baseCanvas = rawElem as HTMLCanvasElement
         } else {
@@ -529,14 +600,14 @@ export class QrEngine {
 
     const bgColor = this._options.backgroundOptions?.color || '#ffffff'
 
-    const quietCells = resolveQuietZoneCells(this._options.margin)
+    const quietCells = resolveQuietZoneCells(renderOptions.margin)
     const padded =
-      !isToolkitRenderingNeeded(this._options) && baseCanvas
+      !isToolkitRenderingNeeded(renderOptions) && baseCanvas
         ? padCanvasQuietZone(
             baseCanvas,
             quietCells,
-            Math.max(1, Math.round(baseCanvas.width / getQrModuleCount(this._data, this._options.errorCorrectionLevel || 'Q'))),
-            bgColor
+            Math.max(1, Math.round(baseCanvas.width / getQrModuleCount(this._data, renderOptions.errorCorrectionLevel || 'Q'))),
+            bgImage ? 'transparent' : bgColor
           )
         : baseCanvas
 
@@ -548,6 +619,21 @@ export class QrEngine {
     const textOpts = this._options.textOptions || this._options.caption
     if (textOpts?.enabled && textOpts.content?.trim()) {
       composited = applyTextCaption(composited, textOpts, bgColor)
+    }
+
+    if (bgImage) {
+      try {
+        composited = await composeBackgroundImage(
+          composited,
+          bgImage,
+          bgColor,
+          this._options.backgroundOptions?.imageOpacity ?? 0.35,
+          this._options.backgroundOptions?.imageFit ?? 'cover'
+        )
+      } catch (error) {
+        // A broken embedded background should not prevent exporting a scannable code.
+        console.warn('[qrcode/engine] failed to compose background image', error)
+      }
     }
 
     return composited
@@ -578,13 +664,15 @@ export class QrEngine {
     let svgElement: SVGElement | null = null
 
     try {
-      if (typeof (qr as any)._getElement === 'function') {
-        const elem = await (qr as any)._getElement('svg')
+      if (typeof qrInternals(qr)._getElement === 'function') {
+        const elem = await qrInternals(qr)._getElement?.('svg')
         if (elem && elem.outerHTML) {
           svgElement = elem as SVGElement
         }
       }
-    } catch {
+    } catch (error) {
+      // Private API unavailable or changed; the append path below is the supported fallback.
+      console.warn('[qrcode/engine] private svg accessor failed', error)
       svgElement = null
     }
 
@@ -598,7 +686,7 @@ export class QrEngine {
     if (svgElement) {
       svgString = svgElement.outerHTML
     } else {
-      const rawSvg = (qr as any)._svg
+      const rawSvg = qrInternals(qr)._svg
       if (rawSvg && typeof rawSvg.outerHTML === 'string') {
         svgString = rawSvg.outerHTML
       } else {
@@ -609,10 +697,15 @@ export class QrEngine {
     const bgColor = this._options.backgroundOptions?.color || '#ffffff'
     svgString = wrapSvgQuietZone(svgString, svgCells, svgModulePx, bgColor)
 
-    if (this._options.frameOptions && this._options.frameOptions.type !== 'none') {
+    // Frames and bitmap backgrounds are painted on canvas (they include raster decorations), so the
+    // SVG has to embed that bitmap rather than only vector paths.
+    const bgImage = this._options.backgroundOptions?.image
+    if (
+      bgImage ||
+      (this._options.frameOptions && this._options.frameOptions.type !== 'none')
+    ) {
       const canvas = await this.renderCanvas(width, height)
-      const dataUrl = canvas.toDataURL('image/png')
-      return `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${dataUrl}" width="${canvas.width}" height="${canvas.height}"/></svg>`
+      return rasterSvgFromCanvas(canvas)
     }
 
     const textOpts = this._options.textOptions || this._options.caption

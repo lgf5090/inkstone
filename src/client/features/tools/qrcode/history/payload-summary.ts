@@ -28,6 +28,14 @@ export function summarizeQrPayload(contentType: QrContentType, payload: string):
       const sms = /^smsto:([^:]+)/i.exec(value)?.[1]
       return sms ?? value.replace(/^tel:/i, '')
     }
+    case 'geo': {
+      const label = /\(([^)]*)\)/.exec(value)?.[1]?.trim()
+      return label || value.replace(/^geo:/i, '')
+    }
+    case 'vevent':
+      return /^SUMMARY:(.*)$/mi.exec(value)?.[1]?.trim() ?? value
+    case 'mecard':
+      return /^MECARD:N:([^;]*)/i.exec(value)?.[1]?.trim() ?? value
     default:
       return value
   }

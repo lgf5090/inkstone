@@ -30,6 +30,7 @@ export function TemplatesTab() {
           <button
             key={cat.id}
             type="button"
+            aria-pressed={selectedCat === cat.id}
             onClick={() => setSelectedCat(cat.id)}
             className={cn(
               'rounded-[var(--r-sm)] px-2.5 py-1 text-[length:var(--text-12)] font-medium transition-colors',
@@ -54,6 +55,7 @@ export function TemplatesTab() {
             <button
               key={preset.id}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => applyPreset(preset)}
               className={cn(
                 'group relative flex flex-col items-center rounded-[var(--r-md)] border p-2 text-center transition-all duration-[var(--dur-fast)]',

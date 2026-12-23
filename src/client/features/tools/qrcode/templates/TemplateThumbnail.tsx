@@ -2,10 +2,20 @@ import type { QrStylingOptions } from '../../../../../shared/tools/qrcode/types'
 
 interface TemplateThumbnailProps {
   options: QrStylingOptions
+  previewSvg?: string
   className?: string
 }
 
-export function TemplateThumbnail({ options, className }: TemplateThumbnailProps) {
+export function TemplateThumbnail({ options, previewSvg, className }: TemplateThumbnailProps) {
+  if (previewSvg && /^<svg[\s>]/i.test(previewSvg.trim()) && !/<script/i.test(previewSvg)) {
+    return (
+      <img
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewSvg)}`}
+        alt=""
+        className={className || 'h-full w-full object-contain'}
+      />
+    )
+  }
   const bg = options.backgroundOptions?.color || '#ffffff'
   const eyeColor = options.cornersSquareOptions?.color || options.dotsOptions?.color || '#000000'
   const dotColor = options.cornersDotOptions?.color || eyeColor

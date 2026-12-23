@@ -30,6 +30,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         errorMsg = data.error || data.message
       }
     } catch {
+      // Error bodies from proxies or gateways may not be JSON; the HTTP status above remains the message.
     }
     throw new Error(errorMsg)
   }
@@ -53,7 +54,7 @@ export async function fetchQrRecords(params?: {
   query?: string
   limit?: number
   offset?: number
-}): Promise<{ items: QrCodeRecord[]; records: QrCodeRecord[]; total: number }> {
+}): Promise<{ items: QrCodeRecord[]; total: number }> {
   const query = new URLSearchParams()
   if (params?.contentType) query.set('contentType', params.contentType)
   if (params?.query) query.set('search', params.query)
@@ -61,10 +62,12 @@ export async function fetchQrRecords(params?: {
   if (params?.offset) query.set('offset', String(params.offset))
 
   const qs = query.toString()
-  const data = await request<any>(`/records${qs ? `?${qs}` : ''}`)
-  const items: QrCodeRecord[] = Array.isArray(data) ? data : data?.items || data?.records || []
-  const total: number = typeof data?.total === 'number' ? data.total : items.length
-  return { items, records: items, total }
+  const data = await request<{ items: QrCodeRecord[]; total: number }>(
+    `/records${qs ? `?${qs}` : ''}`,
+  )
+  const items = Array.isArray(data.items) ? data.items : []
+  const total = typeof data.total === 'number' ? data.total : items.length
+  return { items, total }
 }
 
 export async function saveQrRecord(payload: SaveRecordPayload): Promise<QrCodeRecord> {
@@ -80,8 +83,9 @@ export async function deleteQrRecord(id: string): Promise<void> {
   })
 }
 
-export async function fetchQrTemplates(): Promise<{ templates: QrCodeTemplate[] }> {
-  return request<{ templates: QrCodeTemplate[] }>('/templates')
+export async function fetchQrTemplates(): Promise<QrCodeTemplate[]> {
+  const data = await request<QrCodeTemplate[]>('/templates')
+  return Array.isArray(data) ? data : []
 }
 
 export async function saveQrTemplate(payload: {
@@ -93,6 +97,21 @@ export async function saveQrTemplate(payload: {
 }): Promise<QrCodeTemplate> {
   return request<QrCodeTemplate>('/templates', {
     method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateQrTemplate(
+  id: string,
+  payload: {
+    name?: string
+    category?: string
+    previewSvg?: string
+    options?: QrStylingOptions
+  },
+): Promise<QrCodeTemplate> {
+  return request<QrCodeTemplate>(`/templates/${encodeURIComponent(id)}`, {
+    method: 'PUT',
     body: JSON.stringify(payload),
   })
 }
@@ -111,12 +130,5 @@ export async function updateQrSettings(payload: Partial<QrCodeSettings>): Promis
   return request<QrCodeSettings>('/settings', {
     method: 'PUT',
     body: JSON.stringify(payload),
-  })
-}
-
-export async function uploadQrLogo(fileData: string, format = 'png'): Promise<{ id: string; url: string }> {
-  return request<{ id: string; url: string }>('/upload-logo', {
-    method: 'POST',
-    body: JSON.stringify({ fileData, format }),
   })
 }

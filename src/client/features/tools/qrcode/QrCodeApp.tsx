@@ -3,6 +3,12 @@ import { useToolsStore } from '../store'
 import { useMediaQuery } from '../../../lib/hooks'
 import { fetchQrSettings } from './api'
 import { useQrCodeStore } from './store'
+import { QR_PRESETS } from '../../../../shared/tools/qrcode/presets'
+import {
+  readDefaultPresetId,
+  readRecentContentType,
+  readRecentExport,
+} from './preferences'
 import { QrContentEditor } from './content/QrContentEditor'
 import { QrBeautifyPanel } from './options/QrBeautifyPanel'
 import { QrPreviewPanel } from './preview/QrPreviewPanel'
@@ -25,7 +31,20 @@ export function QrCodeApp() {
   useEffect(() => {
     if (useQrCodeStore.getState().defaultsApplied) return
     fetchQrSettings()
-      .then((settings) => useQrCodeStore.getState().applyServerDefaults(settings))
+      .then((settings) => {
+        const state = useQrCodeStore.getState()
+        state.applyServerDefaults(settings)
+        const presetId = readDefaultPresetId()
+        const preset = presetId ? QR_PRESETS.find((item) => item.id === presetId) : undefined
+        if (preset) state.applyPreset(preset)
+        const recentContentType = readRecentContentType()
+        if (recentContentType) state.setContentType(recentContentType)
+        const recentExport = readRecentExport()
+        if (recentExport) {
+          state.setExportSize(recentExport.size)
+          state.setExportFormat(recentExport.format)
+        }
+      })
       .catch(() => {
         // Unreachable preferences leave the workbench on its built-in starting values, and the flag
         // stays clear so the next visit asks again.
@@ -56,9 +75,11 @@ export function QrCodeApp() {
               <QrPreviewPanel />
             </div>
 
+            {/* On narrow screens the export actions follow the preview so they stay one tap away. */}
+            <QrExportControls />
+
             <QrContentEditor />
             <QrBeautifyPanel />
-            <QrExportControls />
           </div>
         )
       )}

@@ -7,14 +7,22 @@ import type {
   QrErrorCorrectionLevel,
   QrExportFormat,
   QrEyeShape,
+  QrGeoContent,
+  QrMeCardContent,
   QrPhoneContent,
   QrPreset,
   QrStylingOptions,
   QrToolkitOptions,
   QrVCardContent,
+  QrVEventContent,
   QrWifiContent,
 } from '../../../../shared/tools/qrcode/types'
 import { DEFAULT_QR_OPTIONS } from './engine/qr-engine'
+import { encodeQrData, parseQrPayload } from '../../../../shared/tools/qrcode/payload'
+import {
+  QR_EXPORT_SIZE_MAX,
+  QR_EXPORT_SIZE_MIN,
+} from '../../../../shared/tools/qrcode/schemas'
 
 export type BeautifyTab =
   | 'template'
@@ -26,8 +34,8 @@ export type BeautifyTab =
   | 'ai'
 
 // The export size the slider offers and the workbench accepts; server defaults are clamped into it.
-export const EXPORT_SIZE_MIN = 300
-export const EXPORT_SIZE_MAX = 2000
+export const EXPORT_SIZE_MIN = QR_EXPORT_SIZE_MIN
+export const EXPORT_SIZE_MAX = QR_EXPORT_SIZE_MAX
 export const EXPORT_SIZE_STEP = 100
 export const EXPORT_SIZE_DEFAULT = 1000
 
@@ -44,12 +52,16 @@ export interface QrCodeState {
   vcardContent: QrVCardContent
   emailContent: QrEmailContent
   phoneContent: QrPhoneContent
+  geoContent: QrGeoContent
+  veventContent: QrVEventContent
+  mecardContent: QrMeCardContent
 
   options: QrStylingOptions
   currentEyeShape: QrEyeShape
 
   exportSize: number
   exportFormat: QrExportFormat
+  autoSaveHistory: boolean
   defaultsApplied: boolean
 
   infoModalOpen: boolean
@@ -68,6 +80,10 @@ export interface QrCodeState {
   setVcardContent: (vcard: Partial<QrVCardContent>) => void
   setEmailContent: (email: Partial<QrEmailContent>) => void
   setPhoneContent: (phone: Partial<QrPhoneContent>) => void
+  setGeoContent: (geo: Partial<QrGeoContent>) => void
+  setVeventContent: (vevent: Partial<QrVEventContent>) => void
+  setMecardContent: (mecard: Partial<QrMeCardContent>) => void
+  restoreContent: (record: { contentType: QrContentType; contentRaw: string }) => void
   clearContent: () => void
 
   setOptions: (options: Partial<QrStylingOptions>) => void
@@ -79,123 +95,10 @@ export interface QrCodeState {
   setExportSize: (size: number) => void
   setExportFormat: (format: QrExportFormat) => void
   applyServerDefaults: (settings: QrCodeSettings) => void
+  applyServerSettings: (settings: QrCodeSettings) => void
 
   setInfoModalOpen: (open: boolean) => void
   setFullscreenModalOpen: (open: boolean) => void
-}
-
-/** vCard TEXT values escape backslash, comma, semicolon and colon before they join a line. */
-function escapeVCardText(value: string): string {
-  return value
-    .replace(/\\/g, '\\\\')
-    .replace(/,/g, '\\,')
-    .replace(/;/g, '\\;')
-    .replace(/:/g, '\\:')
-    .replace(/\r?\n/g, '\\n')
-}
-
-/** Payload fields are line-oriented, so a break typed into a value would forge extra fields. */
-function toSingleLine(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ')
-}
-
-function isHanText(value: string): boolean {
-  return /[\p{Script=Han}]/u.test(value)
-}
-
-export function encodeQrData(
-  type: QrContentType,
-  state: {
-    textContent: string
-    urlContent: string
-    wifiContent: QrWifiContent
-    vcardContent: QrVCardContent
-    emailContent: QrEmailContent
-    phoneContent: QrPhoneContent
-  }
-): string {
-  switch (type) {
-    case 'text':
-      return state.textContent.trim()
-    case 'url': {
-      const url = state.urlContent.trim()
-      if (!url) return ''
-      const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) ? url : `https://${url}`
-      try {
-        // Parsing percent-encodes spaces and punycodes international hosts; a bare space truncates the
-        // payload on several readers, so the encoded form is the one that survives the round trip.
-        return new URL(withScheme).toString()
-      } catch {
-        return withScheme
-      }
-    }
-    case 'wifi': {
-      const { ssid, password, encryption, hidden } = state.wifiContent
-      if (!ssid.trim()) return ''
-      const enc = encryption === 'none' ? 'nopass' : encryption.toUpperCase()
-      const esc = (val: string) => toSingleLine(val).replace(/([\\;,:"])/g, '\\$1')
-      return `WIFI:S:${esc(ssid)};T:${enc};P:${esc(password || '')};H:${hidden ? 'true' : 'false'};;`
-    }
-    case 'vcard': {
-      const vcard = state.vcardContent || {}
-      const firstName = toSingleLine(vcard.firstName || '').trim()
-      const lastName = toSingleLine(vcard.lastName || '').trim()
-      const phone = toSingleLine(vcard.phone || '').trim()
-      const mobile = toSingleLine(vcard.mobile || '').trim()
-      const email = toSingleLine(vcard.email || '').trim()
-      const organization = toSingleLine(vcard.organization || '').trim()
-      const title = toSingleLine(vcard.title || '').trim()
-      const url = toSingleLine(vcard.url || '').trim()
-      const address = toSingleLine(vcard.address || '').trim()
-      // Surname-then-given with no space is how a Han reader signs a card; everyone else expects the
-      // two parts separated, which blind concatenation never gives them.
-      const nameParts = [lastName, firstName].filter(Boolean)
-      const fullName = !nameParts.length
-        ? ''
-        : isHanText(lastName + firstName)
-          ? lastName + firstName
-          : nameParts.join(' ')
-      if (!fullName && !phone && !email && !mobile) return ''
-      const lines = [
-        'BEGIN:VCARD',
-        'VERSION:3.0',
-        fullName ? `FN:${escapeVCardText(fullName)}` : '',
-        `N:${escapeVCardText(lastName)};${escapeVCardText(firstName)};;;`,
-        organization ? `ORG:${escapeVCardText(organization)}` : '',
-        title ? `TITLE:${escapeVCardText(title)}` : '',
-        phone ? `TEL;TYPE=WORK,VOICE:${escapeVCardText(phone)}` : '',
-        mobile ? `TEL;TYPE=CELL,VOICE:${escapeVCardText(mobile)}` : '',
-        email ? `EMAIL;TYPE=PREF,INTERNET:${escapeVCardText(email)}` : '',
-        url ? `URL:${url}` : '',
-        address ? `ADR;TYPE=WORK:;;${escapeVCardText(address)};;;;` : '',
-        'END:VCARD',
-      ].filter(Boolean)
-      return lines.join('\n')
-    }
-    case 'email': {
-      const email = state.emailContent || {}
-      const to = toSingleLine(email.to || '').trim().replace(/\s+/g, '')
-      if (!to) return ''
-      // RFC 6068 keeps the addr-spec literal and writes a space as %20; URLSearchParams percent-encodes
-      // the @ and spells spaces '+', which several readers hand to the mail app as typed.
-      const params: string[] = []
-      const subject = email.subject?.trim()
-      const body = email.body?.trim()
-      if (subject) params.push(`subject=${encodeURIComponent(subject)}`)
-      if (body) params.push(`body=${encodeURIComponent(body)}`)
-      return `mailto:${to}${params.length ? `?${params.join('&')}` : ''}`
-    }
-    case 'phone': {
-      const content = state.phoneContent || {}
-      const phone = toSingleLine(content.phone || '').trim()
-      if (!phone) return ''
-      const message = toSingleLine(content.message || '').trim()
-      if (message) return `smsto:${phone}:${message}`
-      return `tel:${phone}`
-    }
-    default:
-      return state.textContent.trim()
-  }
 }
 
 export const useQrCodeStore = create<QrCodeState>((set, get) => ({
@@ -232,12 +135,33 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
     phone: '',
     message: '',
   },
+  geoContent: {
+    latitude: '',
+    longitude: '',
+    label: '',
+  },
+  veventContent: {
+    title: '',
+    location: '',
+    start: '',
+    end: '',
+    description: '',
+  },
+  mecardContent: {
+    name: '',
+    phone: '',
+    email: '',
+    url: '',
+    company: '',
+    address: '',
+  },
 
   options: { ...DEFAULT_QR_OPTIONS },
   currentEyeShape: 'square',
 
   exportSize: EXPORT_SIZE_DEFAULT,
   exportFormat: 'png',
+  autoSaveHistory: true,
   defaultsApplied: false,
 
   infoModalOpen: false,
@@ -256,6 +180,24 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
   setVcardContent: (vcard) => set((s) => ({ vcardContent: { ...s.vcardContent, ...vcard } })),
   setEmailContent: (email) => set((s) => ({ emailContent: { ...s.emailContent, ...email } })),
   setPhoneContent: (phone) => set((s) => ({ phoneContent: { ...s.phoneContent, ...phone } })),
+  setGeoContent: (geo) => set((s) => ({ geoContent: { ...s.geoContent, ...geo } })),
+  setVeventContent: (vevent) => set((s) => ({ veventContent: { ...s.veventContent, ...vevent } })),
+  setMecardContent: (mecard) => set((s) => ({ mecardContent: { ...s.mecardContent, ...mecard } })),
+  restoreContent: (record) => {
+    const parsed = parseQrPayload(record.contentType, record.contentRaw)
+    set({
+      contentType: parsed.contentType,
+      ...(parsed.state.textContent !== undefined ? { textContent: parsed.state.textContent } : {}),
+      ...(parsed.state.urlContent !== undefined ? { urlContent: parsed.state.urlContent } : {}),
+      ...(parsed.state.wifiContent ? { wifiContent: parsed.state.wifiContent } : {}),
+      ...(parsed.state.vcardContent ? { vcardContent: parsed.state.vcardContent } : {}),
+      ...(parsed.state.emailContent ? { emailContent: parsed.state.emailContent } : {}),
+      ...(parsed.state.phoneContent ? { phoneContent: parsed.state.phoneContent } : {}),
+      ...(parsed.state.geoContent ? { geoContent: parsed.state.geoContent } : {}),
+      ...(parsed.state.veventContent ? { veventContent: parsed.state.veventContent } : {}),
+      ...(parsed.state.mecardContent ? { mecardContent: parsed.state.mecardContent } : {}),
+    })
+  },
   clearContent: () =>
     set({
       textContent: '',
@@ -264,6 +206,9 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
       vcardContent: { firstName: '', lastName: '', phone: '', mobile: '', email: '', organization: '', title: '', url: '', address: '' },
       emailContent: { to: '', subject: '', body: '' },
       phoneContent: { phone: '', message: '' },
+      geoContent: { latitude: '', longitude: '', label: '' },
+      veventContent: { title: '', location: '', start: '', end: '', description: '' },
+      mecardContent: { name: '', phone: '', email: '', url: '', company: '', address: '' },
     }),
 
   setOptions: (newOpts) =>
@@ -319,12 +264,17 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
     // Starting values land once per session: re-applying them on every visit to the tools tab would
     // overwrite styling the reader already changed in this workbench.
     if (get().defaultsApplied) return
+    get().applyServerSettings(settings)
+  },
+
+  applyServerSettings: (settings) => {
     const size = Math.min(EXPORT_SIZE_MAX, Math.max(EXPORT_SIZE_MIN, Math.round(settings.defaultSize)))
     const eccKnown = QR_ECC_LEVELS.includes(settings.defaultErrorCorrection)
     set((s) => ({
       defaultsApplied: true,
       exportSize: size,
       exportFormat: settings.defaultFormat,
+      autoSaveHistory: settings.autoSaveHistory !== false,
       options: eccKnown ? { ...s.options, errorCorrectionLevel: settings.defaultErrorCorrection } : s.options,
     }))
   },
@@ -346,8 +296,33 @@ export function useQrPayload(): string {
   const vcardContent = useQrCodeStore((s) => s.vcardContent)
   const emailContent = useQrCodeStore((s) => s.emailContent)
   const phoneContent = useQrCodeStore((s) => s.phoneContent)
+  const geoContent = useQrCodeStore((s) => s.geoContent)
+  const veventContent = useQrCodeStore((s) => s.veventContent)
+  const mecardContent = useQrCodeStore((s) => s.mecardContent)
   return useMemo(
-    () => encodeQrData(contentType, { textContent, urlContent, wifiContent, vcardContent, emailContent, phoneContent }),
-    [contentType, textContent, urlContent, wifiContent, vcardContent, emailContent, phoneContent],
+    () =>
+      encodeQrData(contentType, {
+        textContent,
+        urlContent,
+        wifiContent,
+        vcardContent,
+        emailContent,
+        phoneContent,
+        geoContent,
+        veventContent,
+        mecardContent,
+      }),
+    [
+      contentType,
+      textContent,
+      urlContent,
+      wifiContent,
+      vcardContent,
+      emailContent,
+      phoneContent,
+      geoContent,
+      veventContent,
+      mecardContent,
+    ],
   )
 }

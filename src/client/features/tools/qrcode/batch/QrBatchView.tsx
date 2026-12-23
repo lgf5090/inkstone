@@ -5,25 +5,38 @@ import {
   Dices,
   Layers,
   ListPlus,
+  Upload,
 } from 'lucide-react'
 import { t } from '../../../../lib/i18n'
 import { useUi } from '../../../../store/ui'
 import { saveBlobAsFile } from '../engine/export-pipeline'
 import { Button } from '../../../../components/primitives'
+import { Field, Input, Segmented, Slider, Switch } from '../../../../components/form'
 import { useQrCodeStore } from '../store'
 import type { QrExportFormat } from '../../../../../shared/tools/qrcode/types'
 import {
   MAX_BATCH_ITEMS,
+  MAX_BATCH_SIZE,
   generateRandomString,
+  parseCsv,
+  resolveCsvTemplate,
   runBatchGeneration,
+  sanitizeFilenamePart,
   type BatchItemConfig,
+  type ParsedCsv,
 } from './batch-engine'
+import { runLabelSheetPdf } from './label-sheet'
 
 export const QrBatchView: React.FC = () => {
-  const [inputMode, setInputMode] = useState<'text' | 'random'>('text')
+  const [inputMode, setInputMode] = useState<'text' | 'random' | 'csv'>('text')
   const [linesText, setLinesText] = useState<string>(
     'https://inkstone.app/doc1\nhttps://inkstone.app/doc2\nhttps://inkstone.app/doc3'
   )
+  const [csvText, setCsvText] = useState<string>('')
+  const [csvData, setCsvData] = useState<ParsedCsv>({ headers: [], rows: [] })
+  const [csvContentTemplate, setCsvContentTemplate] = useState<string>('{{1}}')
+  const [csvFilenameTemplate, setCsvFilenameTemplate] = useState<string>('{{1}}')
+  const csvInputRef = useRef<HTMLInputElement>(null)
   const [randomCount, setRandomCount] = useState<number>(10)
   const [randomLength, setRandomLength] = useState<number>(12)
   const [filenamePrefix, setFilenamePrefix] = useState<string>('batch-qr-')
@@ -33,35 +46,113 @@ export const QrBatchView: React.FC = () => {
   const [randomizeStyle, setRandomizeStyle] = useState<boolean>(false)
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false)
+  const [exportingLabels, setExportingLabels] = useState<boolean>(false)
+  const [labelColumns, setLabelColumns] = useState<number>(3)
+  const [labelRows, setLabelRows] = useState<number>(8)
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null)
   const [downloadReady, setDownloadReady] = useState<boolean>(false)
   const cancelRef = useRef<boolean>(false)
 
   const options = useQrCodeStore((s) => s.options)
 
-  const handleStartBatch = async () => {
-    let items: BatchItemConfig[] = []
+  const handleCsvLoaded = (text: string) => {
+    setCsvText(text)
+    const parsed = parseCsv(text)
+    setCsvData(parsed)
+    const contentIdx = Math.max(
+      0,
+      parsed.headers.findIndex((h) =>
+        /^(content|data|url|text|\u5185\u5bb9|\u7f51\u5740|\u94fe\u63a5)$/i.test(h.trim()),
+      ),
+    )
+    const filenameIdx = Math.max(
+      0,
+      parsed.headers.findIndex((h) =>
+        /^(filename|name|file|\u6587\u4ef6\u540d|\u540d\u79f0)$/i.test(h.trim()),
+      ),
+    )
+    const contentHeader = parsed.headers[contentIdx] || '1'
+    const filenameHeader = parsed.headers[filenameIdx] || contentHeader
+    setCsvContentTemplate(`{{${contentHeader}}}`)
+    setCsvFilenameTemplate(`{{${filenameHeader}}}`)
+  }
 
+  const handleCsvFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      handleCsvLoaded(text)
+    } catch (error) {
+      console.warn('[qrcode/batch] csv read failed', error)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.csv_read_error'), tone: 'danger' })
+    } finally {
+      event.target.value = ''
+    }
+  }
+
+  const collectItems = (): BatchItemConfig[] | null => {
     if (inputMode === 'text') {
       const lines = linesText
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean)
-      if (lines.length === 0) return
-
-      items = lines.map((text, idx) => ({
+      if (lines.length === 0) return null
+      return lines.map((text, idx) => ({
         text,
         filename: `${filenamePrefix}${idx + 1}-${text.slice(0, 16).replace(/[^\w-]/g, '_')}`,
       }))
-    } else {
-      for (let i = 0; i < randomCount; i++) {
-        const text = generateRandomString(randomLength)
-        items.push({
-          text,
-          filename: `${filenamePrefix}${i + 1}-${text}`,
-        })
-      }
     }
+    if (inputMode === 'csv') {
+      if (csvData.headers.length === 0 || csvData.rows.length === 0) return null
+      const items = csvData.rows
+        .map((row) => ({
+          text: resolveCsvTemplate(csvContentTemplate, csvData.headers, row).trim(),
+          filename: `${filenamePrefix}${resolveCsvTemplate(csvFilenameTemplate, csvData.headers, row).trim() || 'qr'}`,
+        }))
+        .filter((item) => item.text.length > 0)
+      return items.length > 0 ? items : null
+    }
+    const items: BatchItemConfig[] = []
+    for (let i = 0; i < randomCount; i++) {
+      const text = generateRandomString(randomLength)
+      items.push({ text, filename: `${filenamePrefix}${i + 1}-${text}` })
+    }
+    return items
+  }
+
+  const handleExportLabels = async () => {
+    const items = collectItems()
+    if (!items) return
+    if (items.length > MAX_BATCH_ITEMS) {
+      useUi.getState().toast({ title: t('tools.qrcode.batch.limit', { max: MAX_BATCH_ITEMS }), tone: 'danger' })
+      return
+    }
+    cancelRef.current = false
+    setExportingLabels(true)
+    setProgress({ current: 0, total: items.length })
+    try {
+      const pdf = await runLabelSheetPdf({
+        items,
+        baseOptions: options,
+        columns: labelColumns,
+        rows: labelRows,
+        onProgress: (current, total) => setProgress({ current, total }),
+        isCancelled: () => cancelRef.current,
+      })
+      saveBlobAsFile(pdf, `qr-labels-${Date.now()}.pdf`)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.label_success'), tone: 'success' })
+    } catch (error) {
+      console.warn('[qrcode/batch] label sheet export failed', error)
+      useUi.getState().toast({ title: t('tools.qrcode.batch.error'), tone: 'danger' })
+    } finally {
+      setExportingLabels(false)
+    }
+  }
+
+  const handleStartBatch = async () => {
+    const items = collectItems()
+    if (!items) return
 
     if (items.length > MAX_BATCH_ITEMS) {
       useUi.getState().toast({ title: t('tools.qrcode.batch.limit', { max: MAX_BATCH_ITEMS }), tone: 'danger' })
@@ -84,12 +175,18 @@ export const QrBatchView: React.FC = () => {
         isCancelled: () => cancelRef.current,
       })
 
-      saveBlobAsFile(zipBlob, `${filenamePrefix}bundle-${Date.now()}.zip`)
+      saveBlobAsFile(zipBlob, `${sanitizeFilenamePart(filenamePrefix)}bundle-${Date.now()}.zip`)
       setDownloadReady(true)
     } catch (err) {
-      const cancelled = cancelRef.current || String((err as Error)?.message ?? '').includes('BATCH_CANCELLED')
+      const message = String((err as Error)?.message ?? '')
+      const cancelled = cancelRef.current || message.includes('BATCH_CANCELLED')
+      const tooLarge = message.includes('BATCH_TOO_LARGE')
       useUi.getState().toast({
-        title: cancelled ? t('tools.qrcode.batch.cancelled') : t('tools.qrcode.batch.error'),
+        title: cancelled
+          ? t('tools.qrcode.batch.cancelled')
+          : tooLarge
+            ? t('tools.qrcode.batch.too_large')
+            : t('tools.qrcode.batch.error'),
         tone: cancelled ? 'warning' : 'danger',
       })
     } finally {
@@ -114,31 +211,41 @@ export const QrBatchView: React.FC = () => {
         </div>
 
         {/* Input Mode Selector */}
-        <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
-          <button
-            type="button"
+        <div
+          role="tablist"
+          aria-label={t('tools.qrcode.batch.mode_label')}
+          className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3"
+        >
+          <Button
+            variant={inputMode === 'text' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'text'}
             onClick={() => setInputMode('text')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              inputMode === 'text'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-            }`}
+            icon={<ListPlus size={14} />}
           >
-            <ListPlus size={14} />
-            <span>{t('tools.qrcode.batch.mode_lines')}</span>
-          </button>
-          <button
-            type="button"
+            {t('tools.qrcode.batch.mode_lines')}
+          </Button>
+          <Button
+            variant={inputMode === 'random' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'random'}
             onClick={() => setInputMode('random')}
-            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              inputMode === 'random'
-                ? 'bg-[var(--accent)] text-white shadow-xs'
-                : 'bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-            }`}
+            icon={<Dices size={14} />}
           >
-            <Dices size={14} />
-            <span>{t('tools.qrcode.batch.mode_random')}</span>
-          </button>
+            {t('tools.qrcode.batch.mode_random')}
+          </Button>
+          <Button
+            variant={inputMode === 'csv' ? 'primary' : 'secondary'}
+            size="sm"
+            role="tab"
+            aria-selected={inputMode === 'csv'}
+            onClick={() => setInputMode('csv')}
+            icon={<Upload size={14} />}
+          >
+            {t('tools.qrcode.batch.mode_csv')}
+          </Button>
         </div>
 
         {/* Main Configuration Card */}
@@ -163,39 +270,75 @@ export const QrBatchView: React.FC = () => {
                   })}
                 </span>
               </div>
+            ) : inputMode === 'csv' ? (
+              <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={csvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="sr-only"
+                    onChange={handleCsvFile}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => csvInputRef.current?.click()}
+                    icon={<Upload size={14} />}
+                  >
+                    {t('tools.qrcode.batch.csv_choose_file')}
+                  </Button>
+                  <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                    {csvData.rows.length > 0
+                      ? t('tools.qrcode.batch.csv_rows', { count: csvData.rows.length })
+                      : t('tools.qrcode.batch.csv_empty')}
+                  </span>
+                </div>
+                <Field label={t('tools.qrcode.batch.csv_content_template')}>
+                  <Input
+                    value={csvContentTemplate}
+                    onChange={(e) => setCsvContentTemplate(e.target.value)}
+                    placeholder={t('tools.qrcode.batch.csv_template_placeholder')}
+                  />
+                </Field>
+                <Field label={t('tools.qrcode.batch.csv_filename_template')}>
+                  <Input
+                    value={csvFilenameTemplate}
+                    onChange={(e) => setCsvFilenameTemplate(e.target.value)}
+                    placeholder={t('tools.qrcode.batch.csv_template_placeholder')}
+                  />
+                </Field>
+                {csvData.headers.length > 0 && (
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {`${t('tools.qrcode.batch.csv_columns')}: ${csvData.headers.join(' / ')}`}
+                  </p>
+                )}
+                {csvText && csvData.rows.length === 0 && (
+                  <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    {t('tools.qrcode.batch.csv_no_rows')}
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4">
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                    <span>{t('tools.qrcode.batch.random_amount')}</span>
-                    <span className="font-mono text-[var(--text-primary)]">{randomCount}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={100}
-                    step={1}
-                    value={randomCount}
-                    onChange={(e) => setRandomCount(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
+                <Slider
+                  label={t('tools.qrcode.batch.random_amount')}
+                  min={2}
+                  max={100}
+                  step={1}
+                  value={randomCount}
+                  onChange={setRandomCount}
+                />
 
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                    <span>{t('tools.qrcode.batch.random_length')}</span>
-                    <span className="font-mono text-[var(--text-primary)]">{`${randomLength} chars`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={40}
-                    step={1}
-                    value={randomLength}
-                    onChange={(e) => setRandomLength(Number(e.target.value))}
-                    className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                  />
-                </div>
+                <Slider
+                  label={t('tools.qrcode.batch.random_length')}
+                  min={4}
+                  max={40}
+                  step={1}
+                  value={randomLength}
+                  onChange={setRandomLength}
+                  suffix=" chars"
+                />
               </div>
             )}
           </div>
@@ -219,22 +362,18 @@ export const QrBatchView: React.FC = () => {
                 <label className="text-xs font-medium text-[var(--text-secondary)]">
                   {t('tools.qrcode.export.format_label')}
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(['png', 'jpg', 'svg', 'webp'] as QrExportFormat[]).map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setFormat(fmt)}
-                      className={`rounded py-1 text-xs uppercase font-medium transition-colors ${
-                        format === fmt
-                          ? 'bg-[var(--accent)] text-white shadow-xs'
-                          : 'bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
-                </div>
+                <Segmented<QrExportFormat>
+                  label={t('tools.qrcode.export.format_label')}
+                  value={format}
+                  size="sm"
+                  onChange={setFormat}
+                  options={[
+                    { value: 'png', label: 'PNG' },
+                    { value: 'jpg', label: 'JPG' },
+                    { value: 'svg', label: 'SVG' },
+                    { value: 'webp', label: 'WEBP' },
+                  ]}
+                />
               </div>
 
               {isGenerating && (
@@ -243,61 +382,80 @@ export const QrBatchView: React.FC = () => {
                 </Button>
               )}
 
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-                  <span>{t('tools.qrcode.export.size_label')}</span>
-                  <span className="font-mono text-[var(--text-primary)]">{`${size}px`}</span>
-                </div>
-                <input
-                  type="range"
-                  min={300}
-                  max={1200}
-                  step={50}
-                  value={size}
-                  onChange={(e) => setSize(Number(e.target.value))}
-                  className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                />
-              </div>
+              <Slider
+                label={t('tools.qrcode.export.size_label')}
+                min={300}
+                max={MAX_BATCH_SIZE}
+                step={50}
+                value={Math.min(size, MAX_BATCH_SIZE)}
+                onChange={setSize}
+                suffix="px"
+              />
 
               <div className="border-t border-[var(--border-subtle)] pt-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <Switch
                     checked={randomizeStyle}
-                    onChange={(e) => setRandomizeStyle(e.target.checked)}
-                    className="rounded accent-[var(--accent)]"
+                    onChange={setRandomizeStyle}
+                    label={t('tools.qrcode.batch.randomize_styles')}
                   />
                   <span>{t('tools.qrcode.batch.randomize_styles')}</span>
-                </label>
+                </div>
               </div>
             </div>
 
             {/* Action Card */}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 space-y-3">
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                block
                 disabled={isGenerating}
+                loading={isGenerating}
                 aria-label={t('tools.qrcode.batch.generate_zip')}
                 onClick={handleStartBatch}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] py-2.5 text-xs font-semibold text-white shadow-md hover:opacity-95 disabled:opacity-50"
+                icon={isGenerating ? undefined : <Archive size={15} />}
               >
-                {isGenerating ? (
-                  <>
-                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    <span>
-                      {t('tools.qrcode.batch.generating_progress', {
+                {isGenerating
+                  ? t('tools.qrcode.batch.generating_progress', {
+                      current: progress?.current ?? 0,
+                      total: progress?.total ?? 0,
+                    })
+                  : t('tools.qrcode.batch.generate_zip')}
+              </Button>
+
+              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-3">
+                <Slider
+                  label={t('tools.qrcode.batch.label_columns')}
+                  min={1}
+                  max={6}
+                  step={1}
+                  value={labelColumns}
+                  onChange={setLabelColumns}
+                />
+                <Slider
+                  label={t('tools.qrcode.batch.label_rows')}
+                  min={1}
+                  max={12}
+                  step={1}
+                  value={labelRows}
+                  onChange={setLabelRows}
+                />
+                <Button
+                  variant="secondary"
+                  block
+                  disabled={isGenerating || exportingLabels}
+                  loading={exportingLabels}
+                  onClick={handleExportLabels}
+                  icon={<Archive size={15} />}
+                >
+                  {exportingLabels
+                    ? t('tools.qrcode.batch.label_progress', {
                         current: progress?.current ?? 0,
                         total: progress?.total ?? 0,
-                      })}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Archive size={15} />
-                    <span>{t('tools.qrcode.batch.generate_zip')}</span>
-                  </>
-                )}
-              </button>
+                      })
+                    : t('tools.qrcode.batch.label_export')}
+                </Button>
+              </div>
 
               {downloadReady && (
                 <div className="flex items-center gap-1.5 text-[length:var(--text-12)] text-success">

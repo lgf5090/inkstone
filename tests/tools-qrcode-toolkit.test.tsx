@@ -15,7 +15,9 @@ import {
 import {
   MAX_BATCH_ITEMS,
   generateRandomString,
+  reserveBatchEntryName,
   runBatchGeneration,
+  sanitizeFilenamePart,
 } from '../src/client/features/tools/qrcode/batch/batch-engine'
 import { QrScannerView } from '../src/client/features/tools/qrcode/scanner/QrScannerView'
 import { QrCompareView } from '../src/client/features/tools/qrcode/compare/QrCompareView'
@@ -233,11 +235,30 @@ describe('QR Toolkit Ported Features', () => {
 
   describe('Batch Generation Engine', () => {
     it('generates random alphanumeric strings', () => {
+      const spy = vi.spyOn(crypto, 'getRandomValues')
       const s1 = generateRandomString(12)
       const s2 = generateRandomString(24)
       expect(s1.length).toBe(12)
       expect(s2.length).toBe(24)
       expect(s1).not.toBe(s2)
+      expect(s1).toMatch(/^[A-Za-z0-9]+$/)
+      expect(spy).toHaveBeenCalled()
+      spy.mockRestore()
+    })
+
+    it('sanitizes file names and keeps archive entries inside the root', () => {
+      expect(sanitizeFilenamePart('../../etc/passwd')).not.toMatch(/[\\/]/)
+      expect(sanitizeFilenamePart('..hidden')).not.toMatch(/^\./)
+      expect(sanitizeFilenamePart('   ')).toBe('qr')
+      expect(sanitizeFilenamePart('a'.repeat(80)).length).toBeLessThanOrEqual(32)
+
+      const used = new Set<string>()
+      const first = reserveBatchEntryName('../../evil', 'png', used)
+      const second = reserveBatchEntryName('../../evil', 'png', used)
+      expect(first).not.toMatch(/[\\/]/)
+      expect(first.startsWith('.')).toBe(false)
+      expect(first).not.toBe(second)
+      expect(second.endsWith('.png')).toBe(true)
     })
 
     it('runs batch generation and packages zip blob', async () => {

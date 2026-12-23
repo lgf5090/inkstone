@@ -3,10 +3,12 @@ import { z } from 'zod'
 import {
   CreateQrRecordSchema,
   CreateQrTemplateSchema,
+  MAX_QR_OPTIONS_JSON_CHARS,
   QueryQrRecordsSchema,
+  QrStylingOptionsSchema,
+  QrTemplateCategorySchema,
   UpdateQrSettingsSchema,
   UpdateQrTemplateSchema,
-  UploadLogoSchema,
 } from '@shared/tools/qrcode/schemas'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
@@ -15,11 +17,9 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { hasExpectedImageSignature } from '../lib/image'
 import {
   deleteQrCodeFromR2,
-  getLogoR2Key,
   getQrContentType,
   normalizeQrFormat,
   readQrCodeFromR2,
-  uploadLogoToR2,
   uploadQrCodeToR2,
 } from '../tools/qrcode/r2'
 import { QrCodeStore } from '../tools/qrcode/store'
@@ -48,18 +48,35 @@ function requireSafeId(raw: string | undefined): string {
   return raw
 }
 
+/** Constructs that turn a passive vector image into a script host or a tracking pixel. */
+const SVG_FORBIDDEN_PATTERNS = [
+  /<\s*script\b/i,
+  /\son[a-z]+\s*=/i,
+  /<\s*foreignObject\b/i,
+  /javascript:/i,
+  /vbscript:/i,
+  /<\s*(?:iframe|embed|object)\b/i,
+  /<!ENTITY/i,
+  /(?:xlink:)?href\s*=\s*["']\s*(?:(?:https?:)?\/\/)/i,
+  /url\s*\(\s*["']?\s*(?:(?:https?:)?\/\/)/i,
+  /@import/i,
+]
+
 /**
  * Stored files are served back to the browser, so the bytes have to be the image the record claims.
- * Raster payloads are checked by signature; SVG stays allowed because a record can legitimately be a
- * vector code, and fileHeaders() serves it sandboxed so it has no script context to run in.
+ * Raster payloads are checked by signature; SVG must start as a root <svg> document and carry no
+ * script-capable or external-reference constructs, so a downloaded file is safe outside our CSP too.
  */
 function requireStorableImage(bytes: Uint8Array, mime: string): void {
   if (bytes.length > MAX_QR_UPLOAD_BYTES) {
     throw ApiError.badRequest('Image too large')
   }
   if (mime === 'image/svg+xml') {
-    const head = new TextDecoder().decode(bytes.slice(0, 512))
-    if (!/^\s*(<\?xml[\s\S]*\?>\s*)?<svg[\s>]/.test(head)) {
+    const text = new TextDecoder().decode(bytes)
+    if (!/^\s*(<\?xml[\s\S]*?\?>\s*)?<svg[\s>]/i.test(text)) {
+      throw ApiError.badRequest('Unsupported image payload')
+    }
+    if (SVG_FORBIDDEN_PATTERNS.some((pattern) => pattern.test(text))) {
       throw ApiError.badRequest('Unsupported image payload')
     }
     return
@@ -110,11 +127,42 @@ async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Prom
   return result.data
 }
 
+/**
+ * Styling arrives either as a structured object or as a JSON string. Both paths go through the same
+ * strict schema and size budget so an oversized or unknown-keyed blob never reaches D1.
+ */
+function resolveOptionsJson(options: unknown, optionsJson?: string): string {
+  let value: unknown
+  if (options !== undefined) {
+    value = options
+  } else if (optionsJson) {
+    try {
+      value = JSON.parse(optionsJson)
+    } catch {
+      throw ApiError.badRequest('Invalid options JSON')
+    }
+  } else {
+    return '{}'
+  }
+  const parsed = QrStylingOptionsSchema.safeParse(value)
+  if (!parsed.success) {
+    throw ApiError.badRequest('Invalid QR options')
+  }
+  const serialized = JSON.stringify(parsed.data)
+  if (serialized.length > MAX_QR_OPTIONS_JSON_CHARS) {
+    throw ApiError.badRequest('QR options too large')
+  }
+  return serialized
+}
+
 function decodeBase64OrDataUrl(data: string): { bytes: Uint8Array; contentType?: string } {
-  if (data.includes('<svg') && !data.startsWith('data:')) {
-    return {
-      bytes: new TextEncoder().encode(data),
-      contentType: 'image/svg+xml',
+  if (!data.startsWith('data:')) {
+    const head = data.slice(0, 512)
+    if (/^\s*(<\?xml[\s\S]*?\?>\s*)?<svg[\s>]/i.test(head)) {
+      return {
+        bytes: new TextEncoder().encode(data),
+        contentType: 'image/svg+xml',
+      }
     }
   }
 
@@ -161,9 +209,10 @@ toolsQrcodeRoutes.post('/records', async (c) => {
   }
 
   const recordId = body.id ? requireSafeId(body.id) : crypto.randomUUID()
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson || '{}'
+  if (body.id && (await store.getRecord(recordId))) {
+    throw ApiError.conflict('Record already exists')
+  }
+  const optionsJson = resolveOptionsJson(body.options, body.optionsJson)
 
   let r2Key = ''
   let fileSize = body.fileSize || 0
@@ -199,6 +248,7 @@ toolsQrcodeRoutes.post('/records', async (c) => {
 })
 
 toolsQrcodeRoutes.get('/records/:id', async (c) => {
+  readBudget(getUserId(c))
   const store = getStore(c)
   const record = await store.getRecord(requireSafeId(c.req.param('id')))
   if (!record) {
@@ -247,8 +297,17 @@ toolsQrcodeRoutes.get('/records/:id/file', async (c) => {
 })
 
 toolsQrcodeRoutes.get('/templates', async (c) => {
+  readBudget(getUserId(c))
   const store = getStore(c)
-  const category = c.req.query('category')
+  const rawCategory = c.req.query('category')
+  let category: string | undefined
+  if (rawCategory !== undefined && rawCategory !== '') {
+    const parsed = QrTemplateCategorySchema.safeParse(rawCategory)
+    if (!parsed.success) {
+      throw ApiError.badRequest('Invalid category')
+    }
+    category = parsed.data
+  }
   const templates = await store.listTemplates(category)
   return c.json({ ok: true, data: templates })
 })
@@ -257,9 +316,7 @@ toolsQrcodeRoutes.post('/templates', async (c) => {
   const store = getStore(c)
   writeBudget(getUserId(c))
   const body = await parseBody(c, CreateQrTemplateSchema)
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson || '{}'
+  const optionsJson = resolveOptionsJson(body.options, body.optionsJson)
 
   const template = await store.createTemplate({
     id: body.id,
@@ -277,11 +334,12 @@ toolsQrcodeRoutes.put('/templates/:id', async (c) => {
   const store = getStore(c)
   writeBudget(getUserId(c))
   const body = await parseBody(c, UpdateQrTemplateSchema)
-  const optionsJson = body.options
-    ? JSON.stringify(body.options)
-    : body.optionsJson
+  const optionsJson =
+    body.options !== undefined || body.optionsJson !== undefined
+      ? resolveOptionsJson(body.options, body.optionsJson)
+      : undefined
 
-  const template = await store.updateTemplate(c.req.param('id'), {
+  const template = await store.updateTemplate(requireSafeId(c.req.param('id')), {
     name: body.name,
     category: body.category,
     previewSvg: body.previewSvg,
@@ -300,6 +358,7 @@ toolsQrcodeRoutes.delete('/templates/:id', async (c) => {
 })
 
 toolsQrcodeRoutes.get('/settings', async (c) => {
+  readBudget(getUserId(c))
   const store = getStore(c)
   const settings = await store.getSettings()
   return c.json({ ok: true, data: settings })
@@ -311,88 +370,4 @@ toolsQrcodeRoutes.put('/settings', async (c) => {
   const body = await parseBody(c, UpdateQrSettingsSchema)
   const settings = await store.saveSettings(body)
   return c.json({ ok: true, data: settings })
-})
-
-toolsQrcodeRoutes.post('/upload-logo', async (c) => {
-  const userId = getUserId(c)
-  writeBudget(userId)
-  const contentTypeHeader = c.req.header('Content-Type') || ''
-  const logoId = crypto.randomUUID()
-
-  let ext = 'png'
-  let bytes: Uint8Array
-  let mime = 'image/png'
-
-  if (/^multipart\/form-data/i.test(contentTypeHeader)) {
-    const form = await c.req.formData()
-    const file = form.get('file')
-    if (!(file instanceof File)) {
-      throw ApiError.badRequest('No file uploaded')
-    }
-    const nameParts = file.name.split('.')
-    if (nameParts.length > 1) {
-      ext = nameParts.pop()!.toLowerCase()
-    }
-    mime = file.type || getQrContentType(ext)
-    bytes = new Uint8Array(await file.arrayBuffer())
-  } else {
-    const body = await parseBody(c, UploadLogoSchema)
-    if (body.fileData.length > MAX_QR_BASE64_CHARS) {
-      throw ApiError.badRequest('Image too large')
-    }
-    if (body.filename) {
-      const parts = body.filename.split('.')
-      if (parts.length > 1) {
-        ext = parts.pop()!.toLowerCase()
-      }
-    }
-    const decoded = decodeBase64OrDataUrl(body.fileData)
-    bytes = decoded.bytes
-    mime = body.contentType || decoded.contentType || getQrContentType(ext)
-  }
-
-  if (bytes.length > MAX_QR_UPLOAD_BYTES) {
-    throw ApiError.badRequest('Image too large')
-  }
-  requireStorableImage(bytes, mime)
-
-  const uploaded = await uploadLogoToR2(
-    c.env.FILES,
-    userId,
-    logoId,
-    ext,
-    bytes,
-    mime,
-  )
-
-  return c.json(
-    {
-      ok: true,
-      data: {
-        key: uploaded.key,
-        size: uploaded.size,
-        logoId,
-        url: `/api/tools/qrcode/logo/${logoId}`,
-      },
-    },
-    201,
-  )
-})
-
-toolsQrcodeRoutes.get('/logo/:id', async (c) => {
-  readBudget(getUserId(c))
-  const userId = getUserId(c)
-  const logoId = requireSafeId(c.req.param('id'))
-  const ext = c.req.query('ext') || 'png'
-  const key = getLogoR2Key(userId, logoId, ext)
-
-  const obj = await readQrCodeFromR2(c.env.FILES, key)
-  if (!obj) {
-    throw ApiError.notFound('Logo not found')
-  }
-
-  const contentType = getQrContentType(ext)
-  return new Response(obj.body, {
-    headers: fileHeaders(contentType, obj.size),
-  })
 })
