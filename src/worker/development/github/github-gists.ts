@@ -12,9 +12,9 @@ import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../../lib/errors'
 import { githubJson } from './github-http'
 import { readHttpUrl } from '@shared/development/github/url'
+import { isGithubUsername as sharedIsGithubUsername, isValidGistFilename } from '@shared/development/github/validation'
 
 const GIST_ID_PATTERN = /^[a-f0-9]{8,64}$/
-const GITHUB_USERNAME_PATTERN = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
 
 export type GistListType = 'public' | 'mine' | 'user'
 
@@ -36,7 +36,19 @@ export function isGistId(value: string): boolean {
 }
 
 export function isGithubUsername(value: string): boolean {
-  return GITHUB_USERNAME_PATTERN.test(value)
+  return sharedIsGithubUsername(value)
+}
+
+export function truncateUtf8Bytes(value: string, maxBytes: number): { content: string; truncated: boolean } {
+  if (utf8ByteLength(value) <= maxBytes) return { content: value, truncated: false }
+  let low = 0
+  let high = value.length
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (utf8ByteLength(value.slice(0, mid)) <= maxBytes) low = mid
+    else high = mid - 1
+  }
+  return { content: value.slice(0, low), truncated: true }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,13 +71,13 @@ function readNumber(value: unknown): number {
 function normalizeFile(value: unknown): GistFile {
   const raw = isRecord(value) ? value : {}
   const original = typeof raw.content === 'string' ? raw.content : ''
-  const content = original.slice(0, MAX_GIST_FILE_BYTES)
+  const { content, truncated } = truncateUtf8Bytes(original, MAX_GIST_FILE_BYTES)
   return {
     filename: readString(raw.filename, MAX_GIST_FILENAME),
     language: readNullableString(raw.language, 100),
     content,
     size: readNumber(raw.size),
-    truncated: raw.truncated === true || new TextEncoder().encode(original).byteLength > MAX_GIST_FILE_BYTES,
+    truncated: raw.truncated === true || truncated,
   }
 }
 
@@ -186,7 +198,7 @@ function assertGistFilename(filename: string): void {
   if (filename.length > MAX_GIST_FILENAME) {
     throw ApiError.badRequest(`A gist file name is limited to ${MAX_GIST_FILENAME} characters`)
   }
-  if (filename === '.' || filename === '..' || /[/\\\u0000-\u001f\u007f]/.test(filename)) {
+  if (!isValidGistFilename(filename)) {
     throw ApiError.badRequest('A gist file name cannot contain slashes or control characters')
   }
 }

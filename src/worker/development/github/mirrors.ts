@@ -95,7 +95,7 @@ async function probeMirror(input: { id: string; url: string }): Promise<GithubMi
     if (response.status === 405 || response.status === 501) {
       return await probeWithRange(input, startedAt)
     }
-    const ok = response.status < 500
+    const ok = response.status >= 200 && response.status < 400
     return { id: input.id, ok, status: response.status, latencyMs, error: ok ? '' : 'http' }
   } catch (error) {
     return probeFailure(input.id, error)
@@ -116,7 +116,7 @@ async function probeWithRange(
     })
     const latencyMs = Date.now() - startedAt
     discardBody(response)
-    const ok = response.status < 500
+    const ok = response.status >= 200 && response.status < 400
     return { id: input.id, ok, status: response.status, latencyMs, error: ok ? '' : 'http' }
   } catch (error) {
     return probeFailure(input.id, error)

@@ -1,6 +1,7 @@
 import { GITHUB_DETAIL_TIMEOUT_MS, MAX_DEV_PROFILE_REPOS } from '@shared/development/github/limits'
 import type { GithubDevProfile, GithubRepo } from '@shared/development/github/types'
 import { readHttpUrl } from '@shared/development/github/url'
+import { isGithubUsername } from '@shared/development/github/validation'
 import { ApiError } from '../../lib/errors'
 import { githubJson } from './github-http'
 import { normalizeRepo } from './github-repos'
@@ -22,7 +23,7 @@ export async function fetchDeveloperProfile(
   login: string,
   token?: string | null,
 ): Promise<GithubDevProfile> {
-  if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(login)) {
+  if (!isGithubUsername(login)) {
     throw ApiError.badRequest('Invalid GitHub username')
   }
   const request = { token, timeoutMs: GITHUB_DETAIL_TIMEOUT_MS }

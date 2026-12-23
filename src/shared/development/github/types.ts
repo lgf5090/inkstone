@@ -415,6 +415,7 @@ export interface GithubDiscoverResult {
   items: GithubDiscoverItem[]
   verified: boolean
   checked: number
+  unqualifiedFilters?: string[]
 }
 
 export interface GithubTrackedApp {

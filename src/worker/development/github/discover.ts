@@ -24,6 +24,7 @@ const MAX_SCAN_PAGES = 4
 const MAX_VERIFY_PER_REQUEST = 45
 const MAX_POOL_ITEMS = 100
 const MAX_CACHE_ENTRIES = 24
+const MAX_RESULT_CACHE_BYTES = 4 * 1024 * 1024
 const UPDATED_DAYS: Record<Exclude<GithubDiscoverQuery['updated'], 'any'>, number> = { week: 7, month: 30, year: 365 }
 
 export interface TrackedLookup {
@@ -46,6 +47,7 @@ export function createTrackedLookup(apps: readonly GithubTrackedApp[]): TrackedL
 
 interface CachedResult {
   value: GithubDiscoverResult
+  bytes: number
   expiresAt: number
 }
 
@@ -105,13 +107,26 @@ function readCache(key: string): GithubDiscoverResult | null {
   return entry.value
 }
 
+function cacheBytes(value: GithubDiscoverResult): number {
+  return JSON.stringify(value).length * 2
+}
+
 function writeCache(key: string, value: GithubDiscoverResult): void {
   resultCache.delete(key)
-  resultCache.set(key, { value, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
+  resultCache.set(key, { value, bytes: cacheBytes(value), expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
   while (resultCache.size > MAX_CACHE_ENTRIES) {
     const oldest = resultCache.keys().next().value
     if (oldest === undefined) break
     resultCache.delete(oldest)
+  }
+  let total = 0
+  for (const entry of resultCache.values()) total += entry.bytes
+  while (total > MAX_RESULT_CACHE_BYTES && resultCache.size > 1) {
+    const oldest = resultCache.keys().next().value
+    if (oldest === undefined) break
+    const entry = resultCache.get(oldest)
+    resultCache.delete(oldest)
+    total -= entry?.bytes ?? 0
   }
 }
 
@@ -226,15 +241,30 @@ async function verifyItem(
   }
 }
 
-function needsQualification(query: GithubDiscoverQuery, token: string | null): boolean {
-  if (!token) return false
+export function unqualifiedFilters(
+  query: GithubDiscoverQuery,
+  token: string | null,
+): string[] {
+  if (token) return []
+  const filters: string[] = []
+  if (query.platform !== 'all') filters.push('platform')
+  if (query.chart === 'releases') filters.push('chart')
+  if (query.category !== 'all') filters.push('category')
+  if (query.installerOnly) filters.push('installerOnly')
+  return filters
+}
+
+function needsTrackedFilter(query: GithubDiscoverQuery): boolean {
+  return query.tracked !== 'any' || query.updateStatus !== 'any'
+}
+
+function needsQualification(query: GithubDiscoverQuery): boolean {
   return query.platform !== 'all'
     || query.chart === 'releases'
     || query.query.trim() !== ''
     || query.category !== 'all'
     || query.installerOnly
-    || query.tracked !== 'any'
-    || query.updateStatus !== 'any'
+    || needsTrackedFilter(query)
 }
 
 function keepsItem(item: GithubDiscoverItem, query: GithubDiscoverQuery, tracked?: TrackedLookup): boolean {
@@ -378,6 +408,32 @@ export function discoverRepositories(
   return cachedResult(resultKey, () => runDiscover(query, token, tracked, poolKey, resultKey))
 }
 
+function emptyResult(
+  query: GithubDiscoverQuery,
+  total: number,
+  hasNext: boolean,
+  incomplete: boolean,
+  unqualified: string[],
+  verified: boolean,
+): GithubDiscoverResult {
+  return {
+    chart: query.chart,
+    platform: query.platform,
+    topic: query.topic,
+    category: query.category,
+    query: query.query,
+    page: query.page,
+    perPage: query.perPage,
+    total,
+    hasNext,
+    incomplete,
+    items: [],
+    verified,
+    checked: 0,
+    ...(unqualified.length > 0 ? { unqualifiedFilters: unqualified } : {}),
+  }
+}
+
 async function runDiscover(
   query: GithubDiscoverQuery,
   token: string | null,
@@ -385,7 +441,13 @@ async function runDiscover(
   poolKey: string,
   resultKey: string,
 ): Promise<GithubDiscoverResult> {
-  if (!needsQualification(query, token)) {
+  const unqualified = unqualifiedFilters(query, token)
+  if (unqualified.length > 0) {
+    const result = emptyResult(query, 0, false, true, unqualified, false)
+    writeCache(resultKey, result)
+    return result
+  }
+  if (!token || !needsQualification(query)) {
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
       built.q,
@@ -403,9 +465,10 @@ async function runDiscover(
       ? (await mapWithConcurrency(head, VERIFY_CONCURRENCY, (item) => verifyItem(item, query.platform, token))).map((result) => result.item)
       : []
     const combined = [...checkedItems, ...tail]
-    const filtered = tracked && (query.tracked !== 'any' || query.updateStatus !== 'any')
+    const filtered = tracked && needsTrackedFilter(query)
       ? combined.filter((item) => keepsItem(item, query, tracked))
       : combined
+    const total = filtered === combined ? search.total : filtered.length
     const result: GithubDiscoverResult = {
       chart: query.chart,
       platform: query.platform,
@@ -414,8 +477,8 @@ async function runDiscover(
       query: query.query,
       page: query.page,
       perPage: query.perPage,
-      total: filtered === combined ? search.total : filtered.length,
-      hasNext: query.page * query.perPage < (filtered === combined ? search.total : filtered.length),
+      total,
+      hasNext: query.page * query.perPage < total,
       incomplete: search.incomplete,
       items: filtered,
       verified,
@@ -426,7 +489,7 @@ async function runDiscover(
   }
 
   const target = Math.min(query.page * query.perPage + 1, MAX_POOL_ITEMS)
-  const pool = await ensurePool(poolKey, query, token!, target, tracked)
+  const pool = await ensurePool(poolKey, query, token, target, tracked)
   const start = (query.page - 1) * query.perPage
   const result: GithubDiscoverResult = {
     chart: query.chart,
@@ -499,6 +562,12 @@ async function runStoreSearch(
   resultKey: string,
 ): Promise<GithubDiscoverResult> {
   if (!token) {
+    const unqualified = unqualifiedFilters(query, token)
+    if (unqualified.length > 0) {
+      const result = emptyResult({ ...query, category: 'all' }, 0, false, true, unqualified, false)
+      writeCache(resultKey, result)
+      return result
+    }
     const built = buildDiscoverQuery(query)
     const search = await searchRepositoriesByQuery(
       built.q,
@@ -508,6 +577,11 @@ async function runStoreSearch(
       params.perPage,
       null,
     )
+    const items: GithubDiscoverItem[] = search.items.map((repo) => ({ repo, release: null }))
+    const filtered = tracked && needsTrackedFilter(query)
+      ? items.filter((item) => keepsItem(item, query, tracked))
+      : items
+    const total = filtered === items ? search.total : filtered.length
     const result: GithubDiscoverResult = {
       chart: 'trending',
       platform: params.platform,
@@ -516,10 +590,10 @@ async function runStoreSearch(
       query: params.q,
       page: params.page,
       perPage: params.perPage,
-      total: search.total,
-      hasNext: params.page * params.perPage < search.total,
+      total,
+      hasNext: params.page * params.perPage < total,
       incomplete: search.incomplete,
-      items: search.items.map((repo) => ({ repo, release: null })),
+      items: filtered,
       verified: false,
       checked: 0,
     }

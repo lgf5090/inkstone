@@ -5,6 +5,7 @@ import {
   MAX_APP_CHECK,
   MAX_ASSET_PATTERN,
   MAX_BATCH_IDS,
+  MAX_BATCH_UPSERT_REPOS,
   MAX_COLLECTION_REPOS,
   MAX_GIST_DATA_BYTES,
   MAX_GIST_FILES,
@@ -135,6 +136,13 @@ export const GithubMirrorListSchema = z.object({
       ctx.addIssue({ code: 'custom', path: ['mirrors'], message: 'Mirror URL cannot contain credentials' })
     }
   }
+})
+
+export const GithubBatchUpsertReposSchema = z.object({
+  repos: z.array(z.object({
+    id: z.string().regex(/^[0-9]{1,20}$/),
+    repo: SavedGithubRepoInputSchema,
+  })).min(1).max(MAX_BATCH_UPSERT_REPOS),
 })
 
 export const GithubCollectionInputSchema = z.object({

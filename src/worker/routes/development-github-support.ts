@@ -12,11 +12,29 @@ import { createGithubBudget } from '../development/github/rate-limit'
 import { effectiveGithubAccount, githubTokenForUsername } from '../development/github/accounts'
 import { fetchGistDetail, isGistId } from '../development/github/github-gists'
 import { collectDescendantTagIds, findMissingGistTagIds, findMissingTagIds } from '../development/github/store'
+import { isValidGistFilename } from '@shared/development/github/validation'
 export const searchBudget = createGithubBudget(20, 'search', 'Too many GitHub searches. Try again in a minute.')
 
-export const anonymousSearchBudget = createGithubBudget(10, 'search-anonymous', 'Too many anonymous GitHub searches. Try again in a minute.')
+export const anonymousSearchBudget = createGithubBudget(20, 'search-anonymous', 'Too many anonymous GitHub searches. Try again in a minute.')
 
-export const anonymousDiscoverBudget = createGithubBudget(2, 'discover-anonymous', 'Too many anonymous GitHub discovery requests. Try again in a minute.')
+export const anonymousDiscoverBudget = createGithubBudget(20, 'discover-anonymous', 'Too many anonymous GitHub discovery requests. Try again in a minute.')
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 32)
+}
+
+/**
+ * Buckets anonymous GitHub requests by trusted platform IP, falling back to
+ * client hints. Never falls back to a global shared bucket.
+ */
+export async function anonymousBudgetKey(c: Context<AppBindings>): Promise<string> {
+  const ip = c.req.header('CF-Connecting-IP')?.trim()
+  const fingerprint = ip
+    ? `ip:${ip}`
+    : `hints:${c.req.header('user-agent') ?? ''}|${c.req.header('accept-language') ?? ''}`
+  return `anon:${await sha256Hex(`github-anon:${fingerprint}`)}`
+}
 
 export const detailBudget = createGithubBudget(40, 'detail', 'Too many GitHub detail requests. Try again in a minute.')
 
@@ -265,11 +283,7 @@ export function assertSavedGistData(gist: GistItem): void {
   }
   const names = new Set<string>()
   for (const file of gist.files) {
-    if (
-      file.filename === '.' ||
-      file.filename === '..' ||
-      /[/\\\u0000-\u001f\u007f]/.test(file.filename)
-    ) {
+    if (file.filename === '.' || !isValidGistFilename(file.filename)) {
       throw ApiError.badRequest('A gist file name cannot contain slashes or control characters')
     }
     if (names.has(file.filename)) throw ApiError.badRequest('Gist file names must be unique')

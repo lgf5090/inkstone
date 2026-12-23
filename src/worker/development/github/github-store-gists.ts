@@ -1,5 +1,5 @@
 /** Saved GitHub gists CRUD and summaries. */
-import { GIST_PREVIEW_CHARS, MAX_GISTS, MAX_GIST_TOTAL_BYTES } from '@shared/development/github/limits'
+import { GIST_PREVIEW_CHARS, GIST_SEARCH_CONTENT_CHARS, MAX_GISTS, MAX_GIST_TOTAL_BYTES } from '@shared/development/github/limits'
 import type { GistMetaPatch, SavedGist } from '@shared/development/github/types'
 import { ApiError } from '../../lib/errors'
 import { GIST_COLUMNS, GIST_SUMMARY_COLUMNS, toGist } from './github-store-support'
@@ -84,7 +84,10 @@ export async function countGists(db: D1Database, userId: string): Promise<number
 }
 
 export function gistSearchText(description: string, data: SavedGist['data']): string {
-  return [description, ...data.files.flatMap((file) => [file.filename, file.content])].join('\n')
+  return [
+    description,
+    ...data.files.flatMap((file) => [file.filename, file.content.slice(0, GIST_SEARCH_CONTENT_CHARS)]),
+  ].join('\n')
 }
 
 export async function upsertGist(
