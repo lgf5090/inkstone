@@ -10,30 +10,56 @@ import { confirm } from '../../../components/overlay'
 import { CopyButton } from '../../../components/copy-button'
 import { CERTHUB_LIMITS } from '../../../../shared/development/certhub/limits'
 import type { CerthubSettingsView, CerthubTokenScope, CerthubTokenView } from '../../../../shared/development/certhub/types'
-import { ALGORITHM_OPTIONS, CA_OPTIONS, api, toastError } from './certhub-app-support'
-import { TokenRow } from './CerthubApp'
+import { ALGORITHM_OPTIONS, api, caOptions, toastError } from './certhub-app-support'
+import { TokenRow } from './CerthubTokenRow'
 import { Panel, Toggle } from './CerthubShared'
 const TOKEN_SCOPES: CerthubTokenScope[] = ['read', 'issue', 'revoke', 'read-key']
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export function SettingsPage({ compact }: { compact: boolean }) {
   const [settings, setSettings] = useState<CerthubSettingsView | null>(null)
-  const [tokens, setTokens] = useState<CerthubTokenView[]>([])
+  const [tokens, setTokens] = useState<CerthubTokenView[] | null>(null)
+  const [settingsFailed, setSettingsFailed] = useState(false)
+  const [tokensFailed, setTokensFailed] = useState(false)
   const [tokenName, setTokenName] = useState('')
   const [tokenScopes, setTokenScopes] = useState<CerthubTokenScope[]>(['read', 'issue'])
   const [tokenExpiry, setTokenExpiry] = useState<'never' | '30' | '90' | '180'>('90')
   const [revealed, setRevealed] = useState('')
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [renewDays, setRenewDays] = useState('')
+  const [renewError, setRenewError] = useState<string | null>(null)
   const load = () => {
-    api<{ settings: CerthubSettingsView }>('/settings').then((data) => setSettings(data.settings)).catch(toastError)
-    api<{ items: CerthubTokenView[] }>('/tokens').then((data) => setTokens(data.items)).catch(toastError)
+    setSettingsFailed(false)
+    setTokensFailed(false)
+    api<{ settings: CerthubSettingsView }>('/settings').then((data) => {
+      setSettings(data.settings)
+      setRenewDays(String(data.settings.renewDaysBefore))
+    }).catch((reason) => {
+      console.warn('[certhub] settings failed to load:', reason instanceof Error ? reason.name : 'unknown')
+      setSettingsFailed(true)
+      toastError(reason)
+    })
+    api<{ items: CerthubTokenView[] }>('/tokens').then((data) => setTokens(data.items)).catch((reason) => {
+      console.warn('[certhub] tokens failed to load:', reason instanceof Error ? reason.name : 'unknown')
+      setTokensFailed(true)
+      toastError(reason)
+    })
   }
   useEffect(load, [])
   const save = async () => {
-    if (!settings) return
+    if (!settings || busy) return
+    const days = Number(renewDays)
+    if (!Number.isInteger(days) || days < 7 || days > 60) {
+      setRenewError(t('development.certhub.settings.renew_days_error'))
+      return
+    }
+    setRenewError(null)
     setBusy(true)
-    try { await api('/settings', { method: 'PUT', body: settings }); load() } catch (reason) { toastError(reason) } finally { setBusy(false) }
+    try {
+      await api('/settings', { method: 'PUT', body: { ...settings, renewDaysBefore: days } })
+      load()
+    } catch (reason) { toastError(reason) } finally { setBusy(false) }
   }
   const toggleScope = (scope: CerthubTokenScope) => {
     setTokenScopes((current) => current.includes(scope) ? current.filter((entry) => entry !== scope) : [...current, scope])
@@ -52,7 +78,15 @@ export function SettingsPage({ compact }: { compact: boolean }) {
       load()
     } catch (reason) { toastError(reason) } finally { setCreating(false) }
   }
-  const revoke = async (id: string) => { if (await confirm({ title: t('development.certhub.settings.token_revoke'), tone: 'danger' })) { await api(`/tokens/${id}`, { method: 'DELETE' }).then(load).catch(toastError) } }
+  const revoke = async (id: string) => { const item = tokens?.find((token) => token.id === id)
+    if (await confirm({
+      title: t('development.certhub.settings.token_revoke'),
+      description: item ? `${item.name} · ${item.prefix}…` : id,
+      tone: 'danger',
+    })) {
+      await api(`/tokens/${id}`, { method: 'DELETE' }).then(load).catch(toastError)
+    }
+  }
   const rotateToken = async (id: string) => {
     try {
       const result = await api<{ token: string }>(`/tokens/${id}/rotate`, { method: 'POST' })
@@ -62,16 +96,16 @@ export function SettingsPage({ compact }: { compact: boolean }) {
   }
   return (
     <div className={cn('grid gap-3', compact ? 'grid-cols-1' : 'grid-cols-[1.4fr_1fr]')}>
-      <Panel title={t('development.certhub.settings.title')} actions={<Button onClick={save} loading={busy}>{t('development.certhub.settings.save')}</Button>}>
-        {!settings ? <Skeleton className="h-40" /> : (
+      <Panel title={t('development.certhub.settings.title')} actions={<Button onClick={save} loading={busy} disabled={busy || !settings}>{t('development.certhub.settings.save')}</Button>}>
+        {settingsFailed && !settings ? <Empty art="search" title={t('development.certhub.error.generic')} action={<Button onClick={load}>{t('common.retry')}</Button>} compact /> : !settings ? <Skeleton className="h-40" /> : (
           <div className="space-y-3">
-            <Field label={t('development.certhub.settings.default_ca')}><SelectMenu label={t('development.certhub.settings.default_ca')} value={settings.defaultCa} options={CA_OPTIONS.filter((option) => !option.disabled)} onChange={(value) => setSettings({ ...settings, defaultCa: value })} /></Field>
+            <Field label={t('development.certhub.settings.default_ca')}><SelectMenu label={t('development.certhub.settings.default_ca')} value={settings.defaultCa} options={caOptions()} onChange={(value) => setSettings({ ...settings, defaultCa: value })} /></Field>
             <Field label={t('development.certhub.settings.default_algorithm')}><SelectMenu label={t('development.certhub.settings.default_algorithm')} value={settings.defaultKeyAlgorithm} options={ALGORITHM_OPTIONS} onChange={(value) => setSettings({ ...settings, defaultKeyAlgorithm: value })} /></Field>
-            <Field label={t('development.certhub.settings.renew_days')}><Input type="number" min={7} max={60} value={settings.renewDaysBefore} onChange={(event) => setSettings({ ...settings, renewDaysBefore: Number(event.target.value) })} /></Field>
+            <Field label={t('development.certhub.settings.renew_days')} error={renewError ?? undefined}><Input type="number" min={7} max={60} value={renewDays} aria-invalid={Boolean(renewError)} onChange={(event) => { setRenewDays(event.target.value); setRenewError(null) }} /></Field>
             <Toggle label={t('development.certhub.settings.auto_renew')} checked={settings.defaultAutoRenew} onChange={(value) => setSettings({ ...settings, defaultAutoRenew: value })} />
             <Toggle label={t('development.certhub.settings.require_reauth')} checked={settings.requireReauthForKeys} onChange={(value) => setSettings({ ...settings, requireReauthForKeys: value })} />
             <SectionLabel>{t('development.certhub.settings.notifications')}</SectionLabel>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {([['notifyOnIssued', 'notify_issued'], ['notifyOnFailed', 'notify_failed'], ['notifyOnExpiring', 'notify_expiring'], ['notifyOnExpired', 'notify_expired']] as const).map(([key, label]) => (
                 <Toggle key={key} label={t(`development.certhub.settings.${label}` as never)} checked={settings[key]} onChange={(value) => setSettings({ ...settings, [key]: value })} />
               ))}
@@ -112,8 +146,8 @@ export function SettingsPage({ compact }: { compact: boolean }) {
           </Field>
           <Button onClick={createToken} loading={creating} disabled={!tokenName.trim() || tokenScopes.length === 0}>{t('development.certhub.settings.token_create')}</Button>
         </div>
-        {revealed ? <div className="mb-2 rounded-[var(--r-md)] bg-[var(--accent-soft)] p-2 text-[length:var(--text-11-5)] text-[var(--accent-on-soft)]"><div>{t('development.certhub.settings.token_reveal')}</div><code className="break-all">{revealed}</code><CopyButton text={revealed} label={t('common.copy')} /></div> : null}
-        {tokens.length ? (
+        {revealed ? <div role="status" aria-live="polite" className="mb-2 rounded-[var(--r-md)] bg-[var(--accent-soft)] p-2 text-[length:var(--text-11-5)] text-[var(--accent-on-soft)]"><div>{t('development.certhub.settings.token_reveal')}</div><code className="break-all">{revealed}</code><CopyButton text={revealed} label={t('common.copy')} /></div> : null}
+        {tokens === null && tokensFailed ? <Empty art="search" title={t('development.certhub.error.generic')} action={<Button onClick={load}>{t('common.retry')}</Button>} compact /> : tokens === null ? <Skeleton className="h-20" /> : tokens.length ? (
           <div className="space-y-2">
             {tokens.map((token) => <TokenRow key={token.id} token={token} onRevoke={revoke} onRotate={rotateToken} />)}
           </div>

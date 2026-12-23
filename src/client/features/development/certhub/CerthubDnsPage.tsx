@@ -13,7 +13,7 @@ import { dnsConnectionErrorKeys, dnsLabelErrorKey } from './rules'
 import { relativeTime } from '../../../lib/time'
 import type { CerthubDnsProviderView } from '../../../../shared/development/certhub/types'
 import { api, toastDnsFailure, toastError } from './certhub-app-support'
-import { Info } from './CerthubCertificatesPage'
+import { Info } from './CerthubShared'
 import { FormField, Panel } from './CerthubShared'
 export function DnsPage({ compact }: { compact: boolean }) {
   const [items, setItems] = useState<CerthubDnsProviderView[]>([])
@@ -78,11 +78,12 @@ export function DnsPage({ compact }: { compact: boolean }) {
   const toggleEnabled = async (provider: CerthubDnsProviderView) => {
     const disable = provider.status !== 'disabled'
     if (disable && !(await confirm({ title: t('development.certhub.dns.disable'), description: t('development.certhub.dns.disable_hint'), tone: 'default' }))) return
+    setTestingId(provider.id)
     try {
       await api(`/dns-providers/${provider.id}`, { method: 'PATCH', body: { disabled: disable } })
       useUi.getState().toast({ title: t('development.certhub.dns.state_saved'), tone: 'success' })
       load()
-    } catch (reason) { toastDnsFailure(reason) }
+    } catch (reason) { toastDnsFailure(reason) } finally { setTestingId(null) }
   }
   const test = async (id: string) => {
     setTestingId(id)
@@ -142,7 +143,8 @@ export function DnsPage({ compact }: { compact: boolean }) {
                   <span className="font-medium">{provider.label}</span>
                   <div className="flex items-center gap-1.5">
                     <Badge tone={provider.status === 'active' ? 'success' : provider.status === 'error' ? 'danger' : 'neutral'}>{t(`development.certhub.dns.status_${provider.status}` as never)}</Badge>
-                    <Badge tone={provider.configured ? 'success' : 'warning'}>{provider.kind}</Badge>
+                    <Badge tone={provider.configured ? 'success' : 'warning'}>{t(provider.configured ? 'development.certhub.dns.configured_yes' : 'development.certhub.dns.configured_no')}</Badge>
+                    <Badge tone="neutral">{t(`development.certhub.dns.kind_${provider.kind}` as never)}</Badge>
                   </div>
                 </div>
                 <div className="mt-1 text-[length:var(--text-11)] text-[var(--text-quaternary)]">{provider.zoneName || provider.zoneId || '-'}</div>
@@ -180,8 +182,8 @@ export function DnsPage({ compact }: { compact: boolean }) {
             {!form.token.trim() ? <p className="text-[length:var(--text-11-5)] text-[var(--warning)]">{t('development.certhub.dns.manual_only')}</p> : null}
           </> : <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('development.certhub.dns.dcv_hint')}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={testForm} loading={testing} icon={<RefreshCw size={14} />}>{t('development.certhub.dns.test_connection')}</Button>
-            <Button variant="primary" onClick={create} loading={busy}>{t('development.certhub.dns.add')}</Button>
+            <Button onClick={testForm} loading={testing} disabled={busy} icon={<RefreshCw size={14} />}>{t('development.certhub.dns.test_connection')}</Button>
+            <Button variant="primary" onClick={create} loading={busy} disabled={testing}>{t('development.certhub.dns.add')}</Button>
           </div>
         </div>
       </Panel>
@@ -189,7 +191,7 @@ export function DnsPage({ compact }: { compact: boolean }) {
         {detail ? (
           <div className="space-y-1.5 text-[length:var(--text-12)]">
             <Info label={t('development.certhub.dns.label')} value={detail.label} />
-            <Info label={t('development.certhub.dns.kind')} value={detail.kind} />
+            <Info label={t('development.certhub.dns.kind')} value={t(`development.certhub.dns.kind_${detail.kind}` as never)} />
             <Info label={t('development.certhub.dns.zone_name')} value={detail.zoneName || '-'} />
             <Info label={t('development.certhub.dns.zone_id')} value={detail.zoneId || '-'} />
             <Info label={t('development.certhub.dns.email')} value={detail.accountEmail || '-'} />
@@ -200,7 +202,7 @@ export function DnsPage({ compact }: { compact: boolean }) {
           </div>
         ) : null}
       </Modal>
-      <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title={t('development.certhub.dns.edit')} width={460}>
+      <Modal open={Boolean(edit)} onClose={() => { if (!edit?.saving) setEdit(null) }} title={t('development.certhub.dns.edit')} width={460}>
         {edit ? (
           <div className="space-y-2">
             <FormField label={t('development.certhub.dns.label')}><Input value={edit.label} onChange={(event) => setEdit({ ...edit, label: event.target.value })} /></FormField>
@@ -211,8 +213,8 @@ export function DnsPage({ compact }: { compact: boolean }) {
               <Textarea value={edit.token} onChange={(event) => setEdit({ ...edit, token: event.target.value })} rows={3} placeholder={t('development.certhub.dns.edit_token_placeholder')} />
             </FormField>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setEdit(null)}>{t('development.certhub.detail.cancel')}</Button>
-              <Button size="sm" variant="primary" loading={edit.saving} onClick={saveEdit}>{t('development.certhub.common.confirm')}</Button>
+              <Button size="sm" variant="ghost" disabled={edit.saving} onClick={() => setEdit(null)}>{t('development.certhub.detail.cancel')}</Button>
+              <Button size="sm" variant="primary" loading={edit.saving} disabled={edit.saving} onClick={saveEdit}>{t('development.certhub.common.confirm')}</Button>
             </div>
           </div>
         ) : null}
