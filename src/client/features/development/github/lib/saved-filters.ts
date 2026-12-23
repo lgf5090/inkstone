@@ -10,6 +10,7 @@ import type {
   SavedGithubRepo,
 } from '@shared/development/github/types'
 import { collectTagDescendants } from './tags'
+import { computeRepoHealth, isRepoHealthLevel, type RepoHealthLevel } from './health'
 
 export type RepoFilterRule =
   | { field: 'tag'; operator: 'has' | 'not_has'; value: string }
@@ -18,6 +19,7 @@ export type RepoFilterRule =
   | { field: 'favorited'; operator: 'is'; value: boolean }
   | { field: 'updated'; operator: 'within_days'; value: number }
   | { field: 'notes'; operator: 'has_text'; value: string }
+  | { field: 'health'; operator: 'is'; value: RepoHealthLevel }
 
 export interface SavedRepoFilter {
   id: string
@@ -64,6 +66,9 @@ function parseRule(value: unknown): RepoFilterRule | null {
   }
   if (value.field === 'notes' && value.operator === 'has_text' && typeof value.value === 'string' && value.value.trim()) {
     return { field: 'notes', operator: 'has_text', value: value.value.trim().slice(0, 100) }
+  }
+  if (value.field === 'health' && value.operator === 'is' && isRepoHealthLevel(value.value)) {
+    return { field: 'health', operator: 'is', value: value.value }
   }
   return null
 }
@@ -158,6 +163,9 @@ export function matchesRepoRules(
       case 'notes':
         if (!repo.notes.toLowerCase().includes(rule.value.toLowerCase())) return false
         break
+      case 'health':
+        if (computeRepoHealth(repo.data, now).level !== rule.value) return false
+        break
     }
   }
   return true
@@ -170,6 +178,7 @@ export function buildRepoFilterRules(draft: {
   favorited: boolean
   updatedDays: string
   notes: string
+  health?: string
 }): RepoFilterRule[] {
   const rules: RepoFilterRule[] = []
   if (draft.tagId) rules.push({ field: 'tag', operator: 'has', value: draft.tagId })
@@ -181,5 +190,6 @@ export function buildRepoFilterRules(draft: {
     if (Number.isFinite(days) && days > 0) rules.push({ field: 'updated', operator: 'within_days', value: days })
   }
   if (draft.notes.trim()) rules.push({ field: 'notes', operator: 'has_text', value: draft.notes.trim() })
+  if (isRepoHealthLevel(draft.health)) rules.push({ field: 'health', operator: 'is', value: draft.health })
   return rules
 }

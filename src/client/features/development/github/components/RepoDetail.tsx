@@ -16,6 +16,7 @@ import { useGithubStore } from '../store'
 import { buildTrackedApp } from '../lib/apps'
 import { buildMirrorDownloadUrl, formatNumber, formatDate, formatFileSize } from '../lib/format'
 import { detectDevicePlatform } from '../lib/device'
+import { computeRepoHealth } from '../lib/health'
 import { getLanguageColor } from '../lib/languages'
 import { renderGithubReadme } from '../lib/readme'
 import { ReadmeBody } from './ReadmeBody'
@@ -117,6 +118,7 @@ function AssetPicker({ assets, value, onChange, mirrorBase }: { assets: GithubRe
 
 export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFavorite, onUpdateNotes, onOpenRepo }: { repo: GithubRepo | null; mirror: GithubMirrorSource | undefined; notes: string; favorited?: boolean; onToggleFavorite?: (repo: GithubRepo) => void; onUpdateNotes?: (notes: string) => void; onOpenRepo?: (repo: GithubRepo) => void }) {
   const overview = useRepoDetail(repo?.fullName ?? null, repo?.defaultBranch, OVERVIEW_PARTS)
+  const health = useMemo(() => (repo ? computeRepoHealth(repo) : null), [repo])
   const [metaRequested, setMetaRequested] = useState(false)
   const meta = useRepoDetail(metaRequested ? repo?.fullName ?? null : null, repo?.defaultBranch, META_PARTS)
   const [releaseIndex, setReleaseIndex] = useState(0)
@@ -338,6 +340,7 @@ export function RepoDetail({ repo, mirror, notes, favorited = false, onToggleFav
           <Stat icon={<History size={12} />} label={t('development.github.repos.updated_at_label')} value={formatDate(repo.updatedAt)} />
           <Stat icon={<Package size={12} />} label={t('development.github.repos.releases_title')} value={detail.releasesTruncated ? t('development.github.repos.releases_truncated', { count: detail.releases.length }) : String(detail.releases.length)} />
           {repo.language && <Stat icon={<span className="size-2.5 rounded-full" style={{ backgroundColor: getLanguageColor(repo.language) }} />} label={t('development.github.repos.language')} value={repo.language} />}
+          {health && <Stat icon={<Sparkles size={12} />} label={t('development.github.repos.health.label')} value={t('development.github.repos.health.badge', { score: health.score })} />}
         </div>
         {!metaLoaded && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-[length:var(--text-11)] text-[var(--text-tertiary)]">

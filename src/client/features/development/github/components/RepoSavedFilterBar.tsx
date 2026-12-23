@@ -8,6 +8,13 @@ import { Modal } from '../../../../components/overlay'
 import { SelectMenu } from '../../../../components/select-menu'
 import { buildRepoFilterRules, type RepoFilterRule, type SavedRepoFilter } from '../lib/saved-filters'
 
+const HEALTH_OPTIONS = [
+  { value: 'any', labelKey: 'development.github.repos.saved_filter.health_any' },
+  { value: 'healthy', labelKey: 'development.github.repos.health.healthy' },
+  { value: 'watch', labelKey: 'development.github.repos.health.watch' },
+  { value: 'stale', labelKey: 'development.github.repos.health.stale' },
+] as const
+
 const UPDATED_OPTIONS = [
   { value: 'any', labelKey: 'development.github.repos.saved_filter.updated_any' },
   { value: '7', labelKey: 'development.github.repos.saved_filter.updated_7' },
@@ -41,6 +48,7 @@ export function RepoSavedFilterBar({
   const [favorited, setFavorited] = useState(false)
   const [updatedDays, setUpdatedDays] = useState('any')
   const [notes, setNotes] = useState('')
+  const [health, setHealth] = useState('any')
 
   const resetDraft = () => {
     setName('')
@@ -50,6 +58,7 @@ export function RepoSavedFilterBar({
     setFavorited(false)
     setUpdatedDays('any')
     setNotes('')
+    setHealth('any')
   }
 
   const close = () => {
@@ -60,7 +69,7 @@ export function RepoSavedFilterBar({
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    onSave(trimmed.slice(0, 80), buildRepoFilterRules({ tagId, language, pinned, favorited, updatedDays, notes }))
+    onSave(trimmed.slice(0, 80), buildRepoFilterRules({ tagId, language, pinned, favorited, updatedDays, notes, health }))
     close()
   }
 
@@ -134,6 +143,14 @@ export function RepoSavedFilterBar({
             </Field>
             <Field label={t('development.github.repos.saved_filter.notes')}>
               <Input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={100} placeholder={t('development.github.repos.saved_filter.notes_placeholder')} className="h-8" />
+            </Field>
+            <Field label={t('development.github.repos.saved_filter.health')}>
+              <SelectMenu
+                label={t('development.github.repos.saved_filter.health')}
+                value={health}
+                options={HEALTH_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
+                onChange={setHealth}
+              />
             </Field>
           </div>
           <div className="flex flex-wrap items-center gap-4">

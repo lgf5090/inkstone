@@ -53,6 +53,26 @@ describe('saved github filters', () => {
     expect(matchesRepoRules({ ...item, notes: 'other' }, rules, tags, now)).toBe(false)
   })
 
+  it('filters repositories by computed health level', () => {
+    const now = Date.parse('2026-06-01T00:00:00Z')
+    const healthy = repo({
+      data: {
+        ...repo().data,
+        updatedAt: '2026-05-25T00:00:00Z',
+        stargazersCount: 5000,
+        forksCount: 500,
+        openIssuesCount: 10,
+        license: 'MIT',
+      },
+    })
+    const archived = { ...healthy, data: { ...healthy.data, isArchived: true } }
+    const rules = buildRepoFilterRules({ tagId: '', language: '', pinned: false, favorited: false, updatedDays: 'any', notes: '', health: 'healthy' })
+    expect(matchesRepoRules(healthy, rules, tags, now)).toBe(true)
+    expect(matchesRepoRules(archived, rules, tags, now)).toBe(false)
+    expect(matchesRepoRules(repo(), buildRepoFilterRules({ tagId: '', language: '', pinned: false, favorited: false, updatedDays: 'any', notes: '', health: 'stale' }), tags, now)).toBe(true)
+    expect(parseSavedRepoFilters([{ id: 'h', name: 'Health', rules: [{ field: 'health', operator: 'is', value: 'healthy' }] }])[0]?.rules).toEqual([{ field: 'health', operator: 'is', value: 'healthy' }])
+  })
+
   it('drops malformed stored filters and searches', () => {
     expect(parseSavedRepoFilters([{ id: 'a', name: 'Good', rules: [{ field: 'pinned', operator: 'is', value: true }, { field: 'bad', operator: 'x', value: 1 }] }])).toEqual([
       expect.objectContaining({ id: 'a', name: 'Good', rules: [{ field: 'pinned', operator: 'is', value: true }] }),
