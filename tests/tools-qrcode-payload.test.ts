@@ -83,6 +83,44 @@ describe('QR payload round trip', () => {
     expect(sms.state.phoneContent).toEqual({ phone: '10086', message: 'balance' })
   })
 
+  it('parses iOS-style sms links with body parameter', () => {
+    expect(parseQrPayload('phone', 'sms:10086?body=hello%20world').state.phoneContent).toEqual({
+      phone: '10086',
+      message: 'hello world',
+    })
+    expect(parseQrPayload('phone', 'sms:10086&body=hi+there').state.phoneContent).toEqual({
+      phone: '10086',
+      message: 'hi there',
+    })
+  })
+
+  it('round-trips geo, event and MeCard payloads', () => {
+    const geoState: QrContentState = {
+      ...blank,
+      geoContent: { latitude: '30.5728', longitude: '104.0668', label: '天府广场' },
+    }
+    const geoRaw = encodeQrData('geo', geoState)
+    expect(parseQrPayload('geo', geoRaw).state.geoContent).toEqual(geoState.geoContent)
+    expect(detectQrContentType(geoRaw)).toBe('geo')
+
+    const eventState: QrContentState = {
+      ...blank,
+      veventContent: { title: '产品发布, 会', location: '成都', start: '2026-12-23T10:00', end: '2026-12-23T12:00', description: 'Line1\nLine2' },
+    }
+    const eventRaw = encodeQrData('vevent', eventState)
+    const parsedEvent = parseQrPayload('vevent', eventRaw)
+    expect(parsedEvent.state.veventContent).toEqual(eventState.veventContent)
+    expect(detectQrContentType(eventRaw)).toBe('vevent')
+
+    const mecardState: QrContentState = {
+      ...blank,
+      mecardContent: { name: 'Ada;Lovelace', phone: '13800000000', email: 'ada@example.com', url: 'https://example.com' },
+    }
+    const mecardRaw = encodeQrData('mecard', mecardState)
+    expect(parseQrPayload('mecard', mecardRaw).state.mecardContent).toEqual(mecardState.mecardContent)
+    expect(detectQrContentType(mecardRaw)).toBe('mecard')
+  })
+
   it('keeps url and text payloads intact', () => {
     expect(parseQrPayload('url', 'https://example.com/a?b=1').state).toEqual({
       urlContent: 'https://example.com/a?b=1',

@@ -7,11 +7,14 @@ import type {
   QrErrorCorrectionLevel,
   QrExportFormat,
   QrEyeShape,
+  QrGeoContent,
+  QrMeCardContent,
   QrPhoneContent,
   QrPreset,
   QrStylingOptions,
   QrToolkitOptions,
   QrVCardContent,
+  QrVEventContent,
   QrWifiContent,
 } from '../../../../shared/tools/qrcode/types'
 import { DEFAULT_QR_OPTIONS } from './engine/qr-engine'
@@ -49,6 +52,9 @@ export interface QrCodeState {
   vcardContent: QrVCardContent
   emailContent: QrEmailContent
   phoneContent: QrPhoneContent
+  geoContent: QrGeoContent
+  veventContent: QrVEventContent
+  mecardContent: QrMeCardContent
 
   options: QrStylingOptions
   currentEyeShape: QrEyeShape
@@ -74,6 +80,9 @@ export interface QrCodeState {
   setVcardContent: (vcard: Partial<QrVCardContent>) => void
   setEmailContent: (email: Partial<QrEmailContent>) => void
   setPhoneContent: (phone: Partial<QrPhoneContent>) => void
+  setGeoContent: (geo: Partial<QrGeoContent>) => void
+  setVeventContent: (vevent: Partial<QrVEventContent>) => void
+  setMecardContent: (mecard: Partial<QrMeCardContent>) => void
   restoreContent: (record: { contentType: QrContentType; contentRaw: string }) => void
   clearContent: () => void
 
@@ -126,6 +135,26 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
     phone: '',
     message: '',
   },
+  geoContent: {
+    latitude: '',
+    longitude: '',
+    label: '',
+  },
+  veventContent: {
+    title: '',
+    location: '',
+    start: '',
+    end: '',
+    description: '',
+  },
+  mecardContent: {
+    name: '',
+    phone: '',
+    email: '',
+    url: '',
+    company: '',
+    address: '',
+  },
 
   options: { ...DEFAULT_QR_OPTIONS },
   currentEyeShape: 'square',
@@ -151,6 +180,9 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
   setVcardContent: (vcard) => set((s) => ({ vcardContent: { ...s.vcardContent, ...vcard } })),
   setEmailContent: (email) => set((s) => ({ emailContent: { ...s.emailContent, ...email } })),
   setPhoneContent: (phone) => set((s) => ({ phoneContent: { ...s.phoneContent, ...phone } })),
+  setGeoContent: (geo) => set((s) => ({ geoContent: { ...s.geoContent, ...geo } })),
+  setVeventContent: (vevent) => set((s) => ({ veventContent: { ...s.veventContent, ...vevent } })),
+  setMecardContent: (mecard) => set((s) => ({ mecardContent: { ...s.mecardContent, ...mecard } })),
   restoreContent: (record) => {
     const parsed = parseQrPayload(record.contentType, record.contentRaw)
     set({
@@ -161,6 +193,9 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
       ...(parsed.state.vcardContent ? { vcardContent: parsed.state.vcardContent } : {}),
       ...(parsed.state.emailContent ? { emailContent: parsed.state.emailContent } : {}),
       ...(parsed.state.phoneContent ? { phoneContent: parsed.state.phoneContent } : {}),
+      ...(parsed.state.geoContent ? { geoContent: parsed.state.geoContent } : {}),
+      ...(parsed.state.veventContent ? { veventContent: parsed.state.veventContent } : {}),
+      ...(parsed.state.mecardContent ? { mecardContent: parsed.state.mecardContent } : {}),
     })
   },
   clearContent: () =>
@@ -171,6 +206,9 @@ export const useQrCodeStore = create<QrCodeState>((set, get) => ({
       vcardContent: { firstName: '', lastName: '', phone: '', mobile: '', email: '', organization: '', title: '', url: '', address: '' },
       emailContent: { to: '', subject: '', body: '' },
       phoneContent: { phone: '', message: '' },
+      geoContent: { latitude: '', longitude: '', label: '' },
+      veventContent: { title: '', location: '', start: '', end: '', description: '' },
+      mecardContent: { name: '', phone: '', email: '', url: '', company: '', address: '' },
     }),
 
   setOptions: (newOpts) =>
@@ -258,8 +296,33 @@ export function useQrPayload(): string {
   const vcardContent = useQrCodeStore((s) => s.vcardContent)
   const emailContent = useQrCodeStore((s) => s.emailContent)
   const phoneContent = useQrCodeStore((s) => s.phoneContent)
+  const geoContent = useQrCodeStore((s) => s.geoContent)
+  const veventContent = useQrCodeStore((s) => s.veventContent)
+  const mecardContent = useQrCodeStore((s) => s.mecardContent)
   return useMemo(
-    () => encodeQrData(contentType, { textContent, urlContent, wifiContent, vcardContent, emailContent, phoneContent }),
-    [contentType, textContent, urlContent, wifiContent, vcardContent, emailContent, phoneContent],
+    () =>
+      encodeQrData(contentType, {
+        textContent,
+        urlContent,
+        wifiContent,
+        vcardContent,
+        emailContent,
+        phoneContent,
+        geoContent,
+        veventContent,
+        mecardContent,
+      }),
+    [
+      contentType,
+      textContent,
+      urlContent,
+      wifiContent,
+      vcardContent,
+      emailContent,
+      phoneContent,
+      geoContent,
+      veventContent,
+      mecardContent,
+    ],
   )
 }

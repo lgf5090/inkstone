@@ -1,14 +1,17 @@
 import {
+  CalendarDays,
   Clipboard,
   Contact,
   Globe,
   Mail,
+  MapPin,
   Minus,
   Phone,
   Plus,
   QrCode,
   RotateCcw,
   Type,
+  UserRound,
   Wifi,
 } from 'lucide-react'
 import { useQrCodeStore } from '../store'
@@ -24,6 +27,10 @@ import { WifiContentForm } from './WifiContentForm'
 import { VCardContentForm } from './VCardContentForm'
 import { EmailContentForm } from './EmailContentForm'
 import { PhoneContentForm } from './PhoneContentForm'
+import { GeoContentForm } from './GeoContentForm'
+import { VEventContentForm } from './VEventContentForm'
+import { MeCardContentForm } from './MeCardContentForm'
+import { detectQrContentType } from '../../../../../shared/tools/qrcode/payload'
 
 const CONTENT_TABS = [
   { id: 'url', labelKey: 'tools.qrcode.content.tab_url', icon: Globe },
@@ -32,6 +39,9 @@ const CONTENT_TABS = [
   { id: 'vcard', labelKey: 'tools.qrcode.content.tab_vcard', icon: Contact },
   { id: 'email', labelKey: 'tools.qrcode.content.tab_email', icon: Mail },
   { id: 'phone', labelKey: 'tools.qrcode.content.tab_phone', icon: Phone },
+  { id: 'geo', labelKey: 'tools.qrcode.content.tab_geo', icon: MapPin },
+  { id: 'vevent', labelKey: 'tools.qrcode.content.tab_vevent', icon: CalendarDays },
+  { id: 'mecard', labelKey: 'tools.qrcode.content.tab_mecard', icon: UserRound },
 ] as const
 
 export function QrContentEditor() {
@@ -42,6 +52,14 @@ export function QrContentEditor() {
   const clearContent = useQrCodeStore((s) => s.clearContent)
   const setTextContent = useQrCodeStore((s) => s.setTextContent)
   const setUrlContent = useQrCodeStore((s) => s.setUrlContent)
+  const restoreContent = useQrCodeStore((s) => s.restoreContent)
+  const textContent = useQrCodeStore((s) => s.textContent)
+  const urlContent = useQrCodeStore((s) => s.urlContent)
+
+  const rawEditable = contentType === 'text' ? textContent : contentType === 'url' ? urlContent : ''
+  const detectedType = rawEditable.trim().length > 3 ? detectQrContentType(rawEditable) : contentType
+  const showDetectHint =
+    Boolean(rawEditable.trim()) && detectedType !== contentType && (detectedType !== 'text' || contentType === 'url')
 
   const handlePaste = async () => {
     try {
@@ -146,7 +164,26 @@ export function QrContentEditor() {
             {contentType === 'vcard' && <VCardContentForm />}
             {contentType === 'email' && <EmailContentForm />}
             {contentType === 'phone' && <PhoneContentForm />}
+            {contentType === 'geo' && <GeoContentForm />}
+            {contentType === 'vevent' && <VEventContentForm />}
+            {contentType === 'mecard' && <MeCardContentForm />}
           </div>
+
+          {showDetectHint && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]"
+            >
+              <span>{t('tools.qrcode.content.auto_detect_hint')}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => restoreContent({ contentType: detectedType, contentRaw: rawEditable })}
+              >
+                {`${t('tools.qrcode.content.auto_detect_switch')} ${t(`tools.qrcode.content.tab_${detectedType}` as Parameters<typeof t>[0])}`}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </section>

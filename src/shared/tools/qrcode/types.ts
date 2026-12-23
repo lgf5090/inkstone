@@ -1,6 +1,6 @@
 import type { MessageKey } from '../../locales/en-US'
 
-export type QrContentType = 'text' | 'url' | 'wifi' | 'vcard' | 'email' | 'phone'
+export type QrContentType = 'text' | 'url' | 'wifi' | 'vcard' | 'email' | 'phone' | 'geo' | 'vevent' | 'mecard'
 
 export interface QrWifiContent {
   ssid: string
@@ -30,6 +30,30 @@ export interface QrEmailContent {
 export interface QrPhoneContent {
   phone: string
   message?: string
+}
+
+export interface QrGeoContent {
+  latitude: string
+  longitude: string
+  label?: string
+}
+
+export interface QrVEventContent {
+  title: string
+  location?: string
+  /** Local datetime input value, `YYYY-MM-DDTHH:mm`. */
+  start?: string
+  end?: string
+  description?: string
+}
+
+export interface QrMeCardContent {
+  name: string
+  phone?: string
+  email?: string
+  url?: string
+  company?: string
+  address?: string
 }
 
 export type QrRecord = QrCodeRecord

@@ -24,6 +24,9 @@ const CONTENT_TYPE_OPTIONS: ReadonlyArray<{ value: 'all' | QrContentType; labelK
   { value: 'vcard', labelKey: 'tools.qrcode.content.tab_vcard' },
   { value: 'email', labelKey: 'tools.qrcode.content.tab_email' },
   { value: 'phone', labelKey: 'tools.qrcode.content.tab_phone' },
+  { value: 'geo', labelKey: 'tools.qrcode.content.tab_geo' },
+  { value: 'vevent', labelKey: 'tools.qrcode.content.tab_vevent' },
+  { value: 'mecard', labelKey: 'tools.qrcode.content.tab_mecard' },
 ]
 
 function formatRecordDate(value: string): string {

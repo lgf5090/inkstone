@@ -8,6 +8,9 @@ export const QrContentTypeSchema = z.enum([
   'vcard',
   'email',
   'phone',
+  'geo',
+  'vevent',
+  'mecard',
 ])
 
 export const QrExportFormatSchema = z.enum([

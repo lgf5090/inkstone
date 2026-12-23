@@ -1,8 +1,11 @@
 import type {
   QrContentType,
   QrEmailContent,
+  QrGeoContent,
+  QrMeCardContent,
   QrPhoneContent,
   QrVCardContent,
+  QrVEventContent,
   QrWifiContent,
 } from './types'
 
@@ -14,6 +17,9 @@ export interface QrContentState {
   vcardContent: QrVCardContent
   emailContent: QrEmailContent
   phoneContent: QrPhoneContent
+  geoContent?: QrGeoContent
+  veventContent?: QrVEventContent
+  mecardContent?: QrMeCardContent
 }
 
 export type QrContentPatch = Partial<QrContentState>
@@ -95,7 +101,7 @@ export function encodeQrData(type: QrContentType, state: QrContentState): string
         phone ? `TEL;TYPE=WORK,VOICE:${escapeVCardText(phone)}` : '',
         mobile ? `TEL;TYPE=CELL,VOICE:${escapeVCardText(mobile)}` : '',
         email ? `EMAIL;TYPE=PREF,INTERNET:${escapeVCardText(email)}` : '',
-        url ? `URL:${url}` : '',
+        url ? `URL:${escapeVCardText(url)}` : '',
         address ? `ADR;TYPE=WORK:;;${escapeVCardText(address)};;;;` : '',
         'END:VCARD',
       ].filter(Boolean)
@@ -122,9 +128,68 @@ export function encodeQrData(type: QrContentType, state: QrContentState): string
       if (message) return `smsto:${phone}:${message}`
       return `tel:${phone}`
     }
+    case 'geo': {
+      const geo = state.geoContent || { latitude: '', longitude: '' }
+      const lat = toSingleLine(geo.latitude || '').trim()
+      const lng = toSingleLine(geo.longitude || '').trim()
+      if (!lat || !lng) return ''
+      const label = toSingleLine(geo.label || '').trim()
+      return `geo:${lat},${lng}${label ? `?q=${lat},${lng}(${label.replace(/[()]/g, ' ')})` : ''}`
+    }
+    case 'vevent': {
+      const ev = state.veventContent || { title: '' }
+      const title = toSingleLine(ev.title || '').trim()
+      if (!title) return ''
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `SUMMARY:${escapeVCardText(title)}`,
+        ev.location?.trim() ? `LOCATION:${escapeVCardText(toSingleLine(ev.location.trim()))}` : '',
+        ev.start ? `DTSTART:${toIcsDate(ev.start)}` : '',
+        ev.end ? `DTEND:${toIcsDate(ev.end)}` : '',
+        ev.description?.trim() ? `DESCRIPTION:${escapeVCardText(ev.description.trim())}` : '',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].filter(Boolean)
+      return lines.join('\n')
+    }
+    case 'mecard': {
+      const card = state.mecardContent || { name: '' }
+      const name = toSingleLine(card.name || '').trim()
+      if (!name) return ''
+      const esc = (val: string) => toSingleLine(val).replace(/([\\;:])/g, '\\$1')
+      const parts = [
+        `N:${esc(name)}`,
+        card.phone?.trim() ? `TEL:${esc(card.phone.trim())}` : '',
+        card.email?.trim() ? `EMAIL:${esc(card.email.trim())}` : '',
+        card.company?.trim() ? `ORG:${esc(card.company.trim())}` : '',
+        card.address?.trim() ? `ADR:${esc(card.address.trim())}` : '',
+        card.url?.trim() ? `URL:${esc(card.url.trim())}` : '',
+      ].filter(Boolean)
+      return `MECARD:${parts.join(';')};;`
+    }
     default:
       return state.textContent.trim()
   }
+}
+
+function toIcsDate(value: string): string {
+  const compact = value.replace(/[-:]/g, '').replace(/\.\d+/, '').trim()
+  const digits = compact.replace(/[^0-9TZ]/gi, '')
+  if (/^\d{8}T\d{4,6}/.test(digits)) {
+    const date = digits.slice(0, 8)
+    const time = digits.slice(9).padEnd(6, '0').slice(0, 6)
+    return `${date}T${time}`
+  }
+  if (/^\d{8}$/.test(digits)) return digits
+  return compact
+}
+
+function fromIcsDate(value: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2}))?/.exec(value.trim())
+  if (!m) return value.trim()
+  return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}` : `${m[1]}-${m[2]}-${m[3]}`
 }
 
 /** Splits an escaped payload on a delimiter, ignoring delimiters preceded by a backslash. */
@@ -221,7 +286,7 @@ export function parseVCardPayload(raw: string): QrVCardContent | null {
     } else if (prop === 'EMAIL') {
       if (!vcard.email) vcard.email = unescapeVCardText(value)
     } else if (prop === 'URL') {
-      vcard.url = value.trim()
+      vcard.url = unescapeVCardText(value.trim())
     } else if (prop === 'ADR') {
       const parts = splitEscaped(value, ';').map((part) => unescapeVCardText(part))
       const street = parts[2] || parts.filter(Boolean).join(' ')
@@ -258,9 +323,19 @@ export function parseMailtoPayload(raw: string): QrEmailContent | null {
 
 export function parsePhonePayload(raw: string): QrPhoneContent | null {
   const trimmed = raw.trim()
-  const sms = /^(?:smsto|sms):([^:]+)(?::(.*))?$/i.exec(trimmed)
+  const sms = /^(?:smsto|sms):([^:&?]+)(?:[:&?](.*))?$/i.exec(trimmed)
   if (sms) {
-    return { phone: sms[1].trim(), message: sms[2] ?? '' }
+    const rest = sms[2] ?? ''
+    const bodyMatch = /(?:^|&)body=([^&]*)/i.exec(rest)
+    let message = rest
+    if (bodyMatch) {
+      try {
+        message = decodeURIComponent(bodyMatch[1].replace(/\+/g, ' '))
+      } catch {
+        message = bodyMatch[1]
+      }
+    }
+    return { phone: sms[1].trim(), message }
   }
   const tel = /^tel:(.+)$/i.exec(trimmed)
   if (tel) return { phone: tel[1].trim() }
@@ -304,6 +379,21 @@ export function parseQrPayload(type: QrContentType, raw: string): ParsedQrPayloa
       if (phone) return { contentType: 'phone', state: { phoneContent: phone }, structured: true }
       return { contentType: 'text', state: { textContent: raw }, structured: false }
     }
+    case 'geo': {
+      const geo = parseGeoPayload(raw)
+      if (geo) return { contentType: 'geo', state: { geoContent: geo }, structured: true }
+      return { contentType: 'text', state: { textContent: raw }, structured: false }
+    }
+    case 'vevent': {
+      const vevent = parseVEventPayload(raw)
+      if (vevent) return { contentType: 'vevent', state: { veventContent: vevent }, structured: true }
+      return { contentType: 'text', state: { textContent: raw }, structured: false }
+    }
+    case 'mecard': {
+      const mecard = parseMeCardPayload(raw)
+      if (mecard) return { contentType: 'mecard', state: { mecardContent: mecard }, structured: true }
+      return { contentType: 'text', state: { textContent: raw }, structured: false }
+    }
   }
 }
 
@@ -314,6 +404,82 @@ export function detectQrContentType(raw: string): QrContentType {
   if (/^BEGIN:VCARD/i.test(text) && parseVCardPayload(text)) return 'vcard'
   if (/^mailto:/i.test(text) && parseMailtoPayload(text)) return 'email'
   if (/^(?:smsto|sms|tel):/i.test(text) && parsePhonePayload(text)) return 'phone'
+  if (/^geo:/i.test(text) && parseGeoPayload(text)) return 'geo'
+  if (/^BEGIN:(?:VCALENDAR|VEVENT)/i.test(text) && parseVEventPayload(text)) return 'vevent'
+  if (/^MECARD:/i.test(text) && parseMeCardPayload(text)) return 'mecard'
   if (/^https?:\/\//i.test(text)) return 'url'
   return 'text'
+}
+
+export function parseGeoPayload(raw: string): QrGeoContent | null {
+  const m = /^geo:\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:.*?[?;]q=[^()]*\(([^)]*)\))?/i.exec(raw.trim())
+  if (!m) return null
+  const lat = Number(m[1])
+  const lng = Number(m[2])
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
+  return {
+    latitude: m[1],
+    longitude: m[2],
+    ...(m[3]?.trim() ? { label: m[3].trim() } : {}),
+  }
+}
+
+export function parseVEventPayload(raw: string): QrVEventContent | null {
+  const text = raw.trim()
+  if (!/BEGIN:VEVENT/i.test(text)) return null
+  const field = (name: string): string | undefined => {
+    const m = new RegExp(`^${name}(?:;[^:]*)?:(.*)$`, 'mi').exec(text)
+    if (!m) return undefined
+    const value = m[1].trim()
+    return value ? value : undefined
+  }
+  const title = field('SUMMARY')
+  if (!title) return null
+  const dtstart = field('DTSTART')
+  const dtend = field('DTEND')
+  const location = field('LOCATION')
+  const description = field('DESCRIPTION')
+  return {
+    title: unescapeVCardText(title),
+    ...(location ? { location: unescapeVCardText(location) } : {}),
+    ...(dtstart ? { start: fromIcsDate(dtstart) } : {}),
+    ...(dtend ? { end: fromIcsDate(dtend) } : {}),
+    ...(description ? { description: unescapeVCardText(description.replace(/\\n/gi, '\n')) } : {}),
+  }
+}
+
+export function parseMeCardPayload(raw: string): QrMeCardContent | null {
+  const text = raw.trim()
+  const m = /^MECARD:(.*)$/is.exec(text)
+  if (!m) return null
+  const body = m[1].replace(/;;\s*$/, '')
+  const fields = splitEscaped(body, ';')
+  let name = ''
+  let phone: string | undefined
+  let email: string | undefined
+  let url: string | undefined
+  let company: string | undefined
+  let address: string | undefined
+  for (const field of fields) {
+    const idx = field.indexOf(':')
+    if (idx <= 0) continue
+    const key = field.slice(0, idx).toUpperCase()
+    const value = field.slice(idx + 1).replace(/\\([\\;:])/g, '$1').trim()
+    if (!value) continue
+    if (key === 'N' && !name) name = value
+    else if (key === 'TEL' && !phone) phone = value
+    else if (key === 'EMAIL' && !email) email = value
+    else if (key === 'URL' && !url) url = value
+    else if (key === 'ORG' && !company) company = value
+    else if (key === 'ADR' && !address) address = value
+  }
+  if (!name && !phone && !email && !url) return null
+  return {
+    name,
+    ...(phone ? { phone } : {}),
+    ...(email ? { email } : {}),
+    ...(url ? { url } : {}),
+    ...(company ? { company } : {}),
+    ...(address ? { address } : {}),
+  }
 }
