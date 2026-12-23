@@ -2330,6 +2330,7 @@ export const EN_US_TOOLS = {
   "tools.address.country_groups.europe": "Europe",
   "tools.address.country_groups.asia_pacific": "Asia-Pacific",
   "tools.address.country_groups.middle_east": "Middle East",
+  "tools.address.country_groups.africa": "Africa",
   "tools.address.generator.display_mode": "Display names",
   "tools.address.generator.display_ui": "Follow interface",
   "tools.address.generator.display_native": "Local language",

@@ -62,6 +62,21 @@ export function generatePostalCode(
     case 'ar-cpa':
       return `${prefixValue || `C${randomDigits(rng, 4)}`}${randomLetters(rng, 3)}`
     case 'vn-postal6':
+    case 'in-postal6':
       return padPostalPrefix(rng, prefixValue, 6)
+    case 'id-postal5':
+    case 'mx-postal5':
+      return padPostalPrefix(rng, prefixValue, 5)
+    case 'za-postal4':
+    case 'nz-postal4':
+    case 'ch-postal4':
+    case 'no-postal4':
+      return padPostalPrefix(rng, prefixValue, 4)
+    case 'br-cep':
+      return `${prefixValue || randomDigits(rng, 5)}-${randomDigits(rng, 3)}`
+    case 'ie-eircode':
+      return `${prefixValue || `${randomLetters(rng, 1)}${randomDigits(rng, 2)}`} ${randomLetters(rng, 1)}${randomDigits(rng, 3)}`
+    case 'se-postal':
+      return `${prefixValue || randomDigits(rng, 3)} ${randomDigits(rng, 2)}`
   }
 }

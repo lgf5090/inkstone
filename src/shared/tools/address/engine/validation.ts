@@ -31,6 +31,16 @@ export const ADDRESS_VALIDATION_RULES: Readonly<Record<AddressCountryCode, Count
   ph: { postalPattern: /^\d{4}$/, phonePattern: /^\+63-\d+-\d{4}-\d{4}$/, requiresDistrict: true },
   ar: { postalPattern: /^[A-Z]\d{4}[A-Z]{3}$/, phonePattern: /^\+54-\d+-\d{4}-\d{4}$/, requiresDistrict: false },
   vn: { postalPattern: /^\d{6}$/, phonePattern: /^\+84-\d+-\d{4}-\d{4}$/, requiresDistrict: true },
+  br: { postalPattern: /^\d{5}-\d{3}$/, phonePattern: /^\+55-\d{2}-9\d{4}-\d{4}$/, requiresDistrict: false },
+  in: { postalPattern: /^\d{6}$/, phonePattern: /^\+91-\d{2}-\d{5}-\d{5}$/, requiresDistrict: false },
+  id: { postalPattern: /^\d{5}$/, phonePattern: /^\+62-\d{2}-\d{4}-\d{4}$/, requiresDistrict: false },
+  mx: { postalPattern: /^\d{5}$/, phonePattern: /^\+52-\d{2}-\d{4}-\d{4}$/, requiresDistrict: false },
+  za: { postalPattern: /^\d{4}$/, phonePattern: /^\+27-\d{2}-\d{3}-\d{4}$/, requiresDistrict: false },
+  nz: { postalPattern: /^\d{4}$/, phonePattern: /^\+64-\d-\d{3}-\d{4}$/, requiresDistrict: false },
+  ie: { postalPattern: /^[A-Z]\d{2} [A-Z]\d{3}$/, phonePattern: /^\+353-\d{1,2}-\d{3}-\d{4}$/, requiresDistrict: false },
+  ch: { postalPattern: /^\d{4}$/, phonePattern: /^\+41-\d{2}-\d{3}-\d{4}$/, requiresDistrict: false },
+  se: { postalPattern: /^\d{3} \d{2}$/, phonePattern: /^\+46-\d{1,2}-\d{3}-\d{4}$/, requiresDistrict: false },
+  no: { postalPattern: /^\d{4}$/, phonePattern: /^\+47-\d{3}-\d{3}-\d{2}$/, requiresDistrict: false },
 }
 
 export function isValidPostalCode(country: AddressCountryCode, zip: string): boolean {

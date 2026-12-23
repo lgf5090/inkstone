@@ -16,6 +16,7 @@ const GROUP_LABEL_KEYS: Readonly<Record<AddressCountryGroup, MessageKey>> = {
   europe: 'tools.address.country_groups.europe',
   'asia-pacific': 'tools.address.country_groups.asia_pacific',
   'middle-east': 'tools.address.country_groups.middle_east',
+  africa: 'tools.address.country_groups.africa',
 }
 
 function groupedCountryOptions(

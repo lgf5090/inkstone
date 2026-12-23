@@ -22,6 +22,16 @@ import { TH_COUNTRY } from './th'
 import { PH_COUNTRY } from './ph'
 import { AR_COUNTRY } from './ar'
 import { VN_COUNTRY } from './vn'
+import { BR_COUNTRY } from './br'
+import { IN_COUNTRY } from './in'
+import { ID_COUNTRY } from './id'
+import { MX_COUNTRY } from './mx'
+import { ZA_COUNTRY } from './za'
+import { NZ_COUNTRY } from './nz'
+import { IE_COUNTRY } from './ie'
+import { CH_COUNTRY } from './ch'
+import { SE_COUNTRY } from './se'
+import { NO_COUNTRY } from './no'
 
 export const ADDRESS_COUNTRIES: readonly CountryData[] = [
   US_COUNTRY,
@@ -46,6 +56,16 @@ export const ADDRESS_COUNTRIES: readonly CountryData[] = [
   PH_COUNTRY,
   AR_COUNTRY,
   VN_COUNTRY,
+  BR_COUNTRY,
+  IN_COUNTRY,
+  ID_COUNTRY,
+  MX_COUNTRY,
+  ZA_COUNTRY,
+  NZ_COUNTRY,
+  IE_COUNTRY,
+  CH_COUNTRY,
+  SE_COUNTRY,
+  NO_COUNTRY,
 ]
 
 const COUNTRY_MAP = Object.fromEntries(
@@ -97,4 +117,14 @@ export {
   PH_COUNTRY,
   AR_COUNTRY,
   VN_COUNTRY,
+  BR_COUNTRY,
+  IN_COUNTRY,
+  ID_COUNTRY,
+  MX_COUNTRY,
+  ZA_COUNTRY,
+  NZ_COUNTRY,
+  IE_COUNTRY,
+  CH_COUNTRY,
+  SE_COUNTRY,
+  NO_COUNTRY,
 }

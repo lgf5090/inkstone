@@ -54,6 +54,16 @@ export type PostalRuleId =
   | 'ph-postal4'
   | 'ar-cpa'
   | 'vn-postal6'
+  | 'br-cep'
+  | 'in-postal6'
+  | 'id-postal5'
+  | 'mx-postal5'
+  | 'za-postal4'
+  | 'nz-postal4'
+  | 'ie-eircode'
+  | 'ch-postal4'
+  | 'se-postal'
+  | 'no-postal4'
 
 export type PhoneRuleId =
   | 'us'
@@ -78,6 +88,16 @@ export type PhoneRuleId =
   | 'ph'
   | 'ar'
   | 'vn'
+  | 'br'
+  | 'in'
+  | 'id'
+  | 'mx'
+  | 'za'
+  | 'nz'
+  | 'ie'
+  | 'ch'
+  | 'se'
+  | 'no'
 
 export type IdentityRuleId =
   | 'ssn'
@@ -102,6 +122,16 @@ export type IdentityRuleId =
   | 'ph-psn'
   | 'ar-dni'
   | 'vn-cccd'
+  | 'br-id'
+  | 'in-id'
+  | 'id-id'
+  | 'mx-id'
+  | 'za-id'
+  | 'nz-id'
+  | 'ie-id'
+  | 'ch-id'
+  | 'se-id'
+  | 'no-id'
 
 export type PassportRuleId = PhoneRuleId
 

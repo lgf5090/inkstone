@@ -2330,6 +2330,7 @@ export const ZH_CN_TOOLS = {
   "tools.address.country_groups.europe": "欧洲",
   "tools.address.country_groups.asia_pacific": "亚太",
   "tools.address.country_groups.middle_east": "中东",
+  "tools.address.country_groups.africa": "非洲",
   "tools.address.generator.display_mode": "名称显示",
   "tools.address.generator.display_ui": "跟随界面",
   "tools.address.generator.display_native": "本地语言",

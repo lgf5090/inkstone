@@ -25,12 +25,22 @@ const EXPECTED: Record<string, { regions: number; cities: number; districts: num
   ph: { regions: 8, cities: 16, districts: 32 },
   ar: { regions: 8, cities: 16, districts: 0 },
   vn: { regions: 6, cities: 12, districts: 24 },
+  br: { regions: 6, cities: 12, districts: 0 },
+  in: { regions: 6, cities: 12, districts: 0 },
+  id: { regions: 6, cities: 12, districts: 0 },
+  mx: { regions: 6, cities: 12, districts: 0 },
+  za: { regions: 6, cities: 12, districts: 0 },
+  nz: { regions: 6, cities: 12, districts: 0 },
+  ie: { regions: 4, cities: 8, districts: 0 },
+  ch: { regions: 6, cities: 12, districts: 0 },
+  se: { regions: 6, cities: 12, districts: 0 },
+  no: { regions: 6, cities: 12, districts: 0 },
 }
 
 describe('address country data', () => {
-  it('ships all twenty-two countries', () => {
-    expect(ADDRESS_COUNTRIES).toHaveLength(22)
-    expect(new Set(ADDRESS_COUNTRIES.map((country) => country.code)).size).toBe(22)
+  it('ships all thirty-two countries', () => {
+    expect(ADDRESS_COUNTRIES).toHaveLength(32)
+    expect(new Set(ADDRESS_COUNTRIES.map((country) => country.code)).size).toBe(32)
   })
 
   it('keeps the reference region, city and district counts', () => {

@@ -24,6 +24,16 @@ const DIAL_CODES: Readonly<Record<PhoneRuleId, string>> = {
   ph: '+63',
   ar: '+54',
   vn: '+84',
+  br: '+55',
+  in: '+91',
+  id: '+62',
+  mx: '+52',
+  za: '+27',
+  nz: '+64',
+  ie: '+353',
+  ch: '+41',
+  se: '+46',
+  no: '+47',
 }
 
 export function generatePhoneNumber(rule: PhoneRuleId, rng: Rng, areaCodes: readonly string[]): string {
@@ -69,6 +79,23 @@ export function generatePhoneNumber(rule: PhoneRuleId, rng: Rng, areaCodes: read
       return `${dial}-${areaCode}-${String(rng.int(1000, 9999))}-${String(rng.int(1000, 9999))}`
     case 'vn':
       return `${dial}-${areaCode}-${String(rng.int(1000, 9999))}-${String(rng.int(1000, 9999))}`
+    case 'br':
+      return `${dial}-${areaCode}-${rng.int(90000, 99999)}-${String(rng.int(1000, 9999))}`
+    case 'in':
+      return `${dial}-${areaCode}-${String(rng.int(10000, 99999))}-${String(rng.int(10000, 99999))}`
+    case 'id':
+    case 'mx':
+      return `${dial}-${areaCode}-${String(rng.int(1000, 9999))}-${String(rng.int(1000, 9999))}`
+    case 'za':
+      return `${dial}-${areaCode}-${String(rng.int(100, 999))}-${String(rng.int(1000, 9999))}`
+    case 'nz':
+      return `${dial}-${areaCode}-${String(rng.int(100, 999))}-${String(rng.int(1000, 9999))}`
+    case 'ie':
+    case 'ch':
+    case 'se':
+      return `${dial}-${areaCode}-${String(rng.int(100, 999))}-${String(rng.int(1000, 9999))}`
+    case 'no':
+      return `${dial}-${String(rng.int(100, 999))}-${String(rng.int(100, 999))}-${String(rng.int(10, 99))}`
     default:
       return `${dial}-${areaCode}-${String(rng.int(1000000, 9999999))}`
   }

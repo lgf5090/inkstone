@@ -94,7 +94,19 @@ export function formatStreet(country: AddressCountryCode, streetName: string, ho
       return `${streetName} ${houseNumber}`
     case 'it':
     case 'es':
+    case 'br':
+    case 'mx':
       return `${streetName}, ${houseNumber}`
+    case 'in':
+    case 'id':
+      return `${streetName} No. ${houseNumber}`
+    case 'za':
+    case 'nz':
+    case 'ie':
+    case 'ch':
+    case 'se':
+    case 'no':
+      return `${streetName} ${houseNumber}`
     case 'th':
     case 'vn':
       return `${houseNumber} ${streetName}`
@@ -154,7 +166,22 @@ export function formatFullAddress(parts: AddressFormatParts): string {
     case 'es':
       return `${streetLine}\n${parts.zip} ${parts.city}\n${parts.regionName}\n${parts.countryName}`
     case 'nl':
+    case 'ch':
+    case 'se':
+    case 'no':
       return `${streetLine}\n${parts.zip} ${parts.city}\n${parts.countryName}`
+    case 'br':
+      return `${streetLine}\n${parts.city}, ${parts.regionCode}\n${parts.zip}\n${parts.countryName}`
+    case 'in':
+    case 'id':
+    case 'za':
+      return `${streetLine}\n${parts.city}, ${parts.regionName} ${parts.zip}\n${parts.countryName}`
+    case 'mx':
+      return `${streetLine}\n${parts.zip} ${parts.city}, ${parts.regionCode}\n${parts.countryName}`
+    case 'nz':
+      return `${streetLine}\n${parts.city} ${parts.zip}\n${parts.countryName}`
+    case 'ie':
+      return `${streetLine}\n${parts.city}, ${parts.regionCode} ${parts.zip}\n${parts.countryName}`
     case 'my':
       return `${streetLine}\n${parts.zip} ${parts.city}, ${parts.regionName}\n${parts.countryName}`
     case 'th':
