@@ -111,6 +111,7 @@ import { encodeRaster, rasterizeSvgPixels } from '../development/icons/raster'
 import { svgFingerprint, svgFingerprintsSimilar } from '@shared/development/icons/quality'
 import { createCollectionShare, deleteCollectionShare, listCollectionShares, renderShareHtml, renderSharePasswordHtml, resolveShare } from '../development/icons/shares'
 import { createIconToken, iconTokenFromAuthorization, listIconTokens, resolveIconToken, revokeIconToken } from '../development/icons/tokens'
+import { suggestIconQueries } from '@shared/development/icons/search-syntax'
 import { buildIconsOpenApi } from '@shared/development/icons/openapi'
 import { USER_COLUMNS, rowToUser, type UserRow } from '../lib/user-row'
 
@@ -523,6 +524,13 @@ developmentIconsRoutes.post('/assets/:id/usage', async (c) => {
   const day = new Date().toISOString().slice(0, 10)
   await recordUsage(c.env.DB, userId(c), c.req.param('id'), body.action, day)
   return c.json({ ok: true, data: { recorded: true } })
+})
+
+developmentIconsRoutes.get('/suggestions', async (c) => {
+  readBudget(userId(c))
+  const prefix = (c.req.query('q') ?? '').trim().slice(0, 80)
+  const boot = await bootstrap(c.env.DB, userId(c))
+  return c.json({ ok: true, data: { suggestions: suggestIconQueries({ prefix, tags: boot.tags.map((tag) => tag.name), limit: 12 }) } })
 })
 
 developmentIconsRoutes.get('/stats', async (c) => {

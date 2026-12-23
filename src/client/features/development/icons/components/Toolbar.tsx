@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import type { IconBootstrap } from '@shared/development/icons/types'
 import { ICON_SEARCH_MAX_LENGTH } from '@shared/development/icons/limits'
-import { ICON_SEARCH_SUGGESTIONS } from '@shared/development/icons/search-syntax'
+import { suggestIconQueries } from '@shared/development/icons/search-syntax'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { Button, IconButton } from '../../../../components/primitives'
@@ -147,6 +147,12 @@ export function Toolbar({
     }
   }
   const activeCount = activeFilterCount(state)
+  const suggestions = suggestIconQueries({
+    prefix: state.q,
+    tags: bootstrap?.tags.map((entry) => entry.name) ?? [],
+    history,
+    limit: 12,
+  })
 
   useEffect(() => {
     const handler = (event: KeyboardEvent): void => {
@@ -226,7 +232,7 @@ export function Toolbar({
             className="h-8 md:h-8"
           />
           <datalist id="icons-search-suggestions">
-            {[...ICON_SEARCH_SUGGESTIONS, ...history].map((suggestion) => <option key={suggestion} value={suggestion} />)}
+            {[...suggestions].map((suggestion) => <option key={suggestion} value={suggestion} />)}
           </datalist>
         </div>
 

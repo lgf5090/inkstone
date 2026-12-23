@@ -212,6 +212,7 @@ export async function buildAssetFilter(db: D1Database, userId: string, input: Pa
   if (syntax.usedMin !== undefined) add('COALESCE(s.use_count, 0) >= ?', syntax.usedMin)
   if (syntax.usedMax !== undefined) add('COALESCE(s.use_count, 0) <= ?', syntax.usedMax)
   if (syntax.license) add("LOWER(COALESCE(a.license, '')) LIKE ? ESCAPE '\\'", `%${syntax.license.replace(/[\\%_]/g, '\\$&')}%`)
+  if (syntax.author) add("LOWER(COALESCE(a.author, '')) LIKE ? ESCAPE '\\'", `%${syntax.author.replace(/[\\%_]/g, '\\$&')}%`)
   if (syntax.source) add("LOWER(COALESCE(a.source_url, '')) LIKE ? ESCAPE '\\'", `%${syntax.source.replace(/[\\%_]/g, '\\$&')}%`)
   if (searchText) {
     const query = searchText

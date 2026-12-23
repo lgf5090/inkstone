@@ -11,21 +11,107 @@ export interface IconSearchSyntax {
   usedMin?: number
   usedMax?: number
   license?: string
+  author?: string
   source?: string
   collectionId?: string
 }
 
-const SYNONYMS: Record<string, string> = {
+export const ICON_SEARCH_SYNONYMS: Readonly<Record<string, string>> = {
   trash: 'delete',
+  bin: 'delete',
   gear: 'settings',
   cog: 'settings',
+  config: 'settings',
   magnifier: 'search',
+  find: 'search',
   house: 'home',
   pencil: 'edit',
+  pen: 'edit',
   person: 'user',
+  profile: 'user',
+  account: 'user',
   close: 'x',
+  cross: 'x',
   arrows: 'arrow',
   notification: 'bell',
+  alert: 'warning',
+  caution: 'warning',
+  info: 'info',
+  photo: 'image',
+  picture: 'image',
+  calendar: 'date',
+  clock: 'time',
+  folder: 'directory',
+  file: 'document',
+  doc: 'document',
+  lock: 'security',
+  key: 'password',
+  heart: 'like',
+  star: 'favorite',
+  bookmark: 'save',
+  download: 'arrow-down',
+  upload: 'arrow-up',
+  refresh: 'reload',
+  sync: 'reload',
+  eye: 'view',
+  hide: 'eye-off',
+}
+
+const TAG_ALIASES: Readonly<Record<string, string>> = {
+  delete: 'trash',
+  bin: 'trash',
+  settings: 'config',
+  gear: 'config',
+  search: 'find',
+  home: 'house',
+  edit: 'pencil',
+  user: 'person',
+  x: 'close',
+  arrow: 'arrows',
+  bell: 'notification',
+  image: 'photo',
+  date: 'calendar',
+  document: 'file',
+  security: 'lock',
+  password: 'key',
+  like: 'heart',
+  save: 'bookmark',
+  reload: 'refresh',
+}
+
+export function canonicalIconTag(name: string): string {
+  const lower = name.trim().toLowerCase()
+  return TAG_ALIASES[lower] ?? lower
+}
+
+export function suggestIconQueries(input: { prefix?: string; tags?: readonly string[]; history?: readonly string[]; limit?: number }): string[] {
+  const prefix = (input.prefix ?? '').trim().toLowerCase()
+  const limit = Math.min(20, Math.max(1, input.limit ?? 10))
+  const pool: string[] = [
+    ...(input.history ?? []),
+    ...(input.tags ?? []).map((tag) => `tag:${tag}`),
+    ...ICON_SEARCH_SUGGESTIONS,
+    ...Object.keys(ICON_SEARCH_SYNONYMS),
+  ]
+  const seen = new Set<string>()
+  const output: string[] = []
+  const push = (value: string): void => {
+    const lower = value.trim()
+    if (!lower || seen.has(lower.toLowerCase()) || output.length >= limit) return
+    seen.add(lower.toLowerCase())
+    output.push(lower)
+  }
+  for (const entry of pool) {
+    if (!prefix || entry.toLowerCase().startsWith(prefix)) push(entry)
+  }
+  if (prefix && ICON_SEARCH_SYNONYMS[prefix]) push(ICON_SEARCH_SYNONYMS[prefix]!)
+  if (output.length < limit) {
+    for (const entry of pool) {
+      if (output.length >= limit) break
+      if (prefix && entry.toLowerCase().includes(prefix)) push(entry)
+    }
+  }
+  return output
 }
 
 function parseUsed(value: string): { min?: number; max?: number } {
@@ -51,7 +137,7 @@ export function parseIconSearch(raw: string): IconSearchSyntax {
     if (key) {
       const lower = value.toLowerCase()
       if (key === 'tag' && lower) {
-        result.tags.push(lower)
+        result.tags.push(canonicalIconTag(lower))
         continue
       }
       if (key === 'format' && (ICON_FORMATS as readonly string[]).includes(lower)) {
@@ -86,6 +172,10 @@ export function parseIconSearch(raw: string): IconSearchSyntax {
         result.license = lower
         continue
       }
+      if (key === 'author' && value) {
+        result.author = lower
+        continue
+      }
       if (key === 'source' && value) {
         result.source = lower
         continue
@@ -96,7 +186,7 @@ export function parseIconSearch(raw: string): IconSearchSyntax {
       }
     }
     const term = match[4] ?? value
-    if (term) textTerms.push(SYNONYMS[term.toLowerCase()] ?? term)
+    if (term) textTerms.push(ICON_SEARCH_SYNONYMS[term.toLowerCase()] ?? term)
   }
   result.text = textTerms.join(' ').trim()
   return result
@@ -110,5 +200,7 @@ export const ICON_SEARCH_SUGGESTIONS = [
   'is:mono',
   'used:>=10',
   'license:mit',
+  'author:lucide',
   'source:https',
+  'used:10-50',
 ] as const
