@@ -415,13 +415,16 @@ export class SqliteWorkerDriver implements StudioDriver {
     if (signal?.aborted) return Promise.reject(abortError(signal))
     if (!this.opened) {
       const opening = (async () => {
-        const { readLocalSqliteSourceBytes } = await import('./sqlite-memory')
-        const bytes = await readLocalSqliteSourceBytes({
-          name: this.label,
-          ...(this.opfsId ? { opfsId: this.opfsId } : {}),
-          ...(this.handle ? { handle: this.handle } : {}),
-          ...(this.source.file ? { file: this.source.file } : {}),
-        })
+        let bytes: Uint8Array | null = null
+        if (this.opfsId || this.handle || this.source.file) {
+          const { readLocalSqliteSourceBytes } = await import('./sqlite-memory')
+          bytes = await readLocalSqliteSourceBytes({
+            name: this.label,
+            ...(this.opfsId ? { opfsId: this.opfsId } : {}),
+            ...(this.handle ? { handle: this.handle } : {}),
+            ...(this.source.file ? { file: this.source.file } : {}),
+          })
+        }
         if (signal?.aborted) throw abortError(signal)
         if (bytes) {
           const buffer = transferableBuffer(bytes)

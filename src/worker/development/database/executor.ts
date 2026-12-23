@@ -3,7 +3,7 @@ import { INKSTONE_BLOB_KEY, MAX_TOOL_CELL_CHARS, MAX_TOOL_ROWS, type QueryResult
 import { databaseToolDef } from '@shared/development/database/tools'
 import { isDestructiveSql, isWriteSql, splitSqlStatements } from '@shared/development/database/sql-utils'
 import { ApiError } from '../../lib/errors'
-import { listConnections } from './store'
+import { findConnection, listConnections } from './store'
 import { executeQuery, failureToApiError, QueryFailure } from './query'
 import {
   assertReadOnlyStatement,
@@ -63,11 +63,31 @@ async function query(env: Env, userId: string, connectionId: string, sql: string
   }
 }
 
+export type DatabaseToolLocale = 'zh-CN' | 'en-US'
+
+export const AGENT_PRODUCTION_WRITE_CODE = 'database_production_readonly_for_agent'
+
+const AGENT_PRODUCTION_WRITE_MESSAGES: Record<DatabaseToolLocale, string> = {
+  'zh-CN': '生产连接不允许 AI Agent 直接写入。请用户在查询编辑器中手动执行这段 SQL，或先关闭该连接的生产标记。',
+  'en-US': 'AI agents cannot write to a production connection. Ask the reader to run this SQL from the query editor, or turn off the production flag for this connection first.',
+}
+
+export class DatabaseToolTerminalError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'DatabaseToolTerminalError'
+  }
+}
+
 export async function executeDatabaseTool(
   env: Env,
   userId: string,
   name: string,
   args: Record<string, unknown>,
+  locale: DatabaseToolLocale = 'zh-CN',
 ): Promise<unknown> {
   const definition = databaseToolDef(name)
   if (!definition) throw ApiError.badRequest(`Unknown database tool: ${name}`)
@@ -136,11 +156,19 @@ export async function executeDatabaseTool(
       if (splitSqlStatements(sql).length !== 1) {
         throw ApiError.badRequest('Run one statement at a time.')
       }
+      const write = isWriteSql(sql)
       if (isDestructiveSql(sql)) {
         throw ApiError.badRequest('The agent refuses destructive statements. Run this one from the query editor, which asks for confirmation.')
       }
-      if (isWriteSql(sql) && input.confirm !== true) {
+      if (write && input.confirm !== true) {
         throw ApiError.badRequest('Writing requires confirm: true after the user agrees')
+      }
+      if (write) {
+        const connection = await findConnection(env.DB, userId, connectionId)
+        if (!connection) throw ApiError.notFound('Database connection not found')
+        if (connection.production) {
+          throw new DatabaseToolTerminalError(AGENT_PRODUCTION_WRITE_CODE, AGENT_PRODUCTION_WRITE_MESSAGES[locale])
+        }
       }
       const params = Array.isArray(input.params) ? input.params : []
       const result = await query(env, userId, connectionId, sql, params)

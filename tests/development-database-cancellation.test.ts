@@ -25,6 +25,7 @@ vi.mock('../src/client/features/development/database/api', async (importOriginal
 }))
 
 vi.mock('../src/client/features/development/database/sqlite-memory', () => ({
+  readLocalSqliteSourceBytes: async () => null,
   MemorySqliteDriver: class {
     readonly type = 'sqlite' as const
     constructor(_file: File | undefined, readonly label: string) {}
@@ -182,7 +183,7 @@ describe('database driver cancellation', () => {
     expect(mocks.memoryClose).not.toHaveBeenCalled()
   })
 
-  it('states that the main-thread fallback cannot interrupt active work', async () => {
+  it('keeps the executed main-thread result after abort and refuses new work', async () => {
     vi.stubGlobal('Worker', undefined)
     const driver = createDriver({ kind: 'local', label: 'Memory' })
     const controller = new AbortController()
@@ -194,7 +195,7 @@ describe('database driver cancellation', () => {
     controller.abort()
     finish(emptyResult)
 
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError', message: expect.stringMatching(/main-thread/i) })
+    await expect(pending).resolves.toEqual(emptyResult)
     await expect(driver.transaction([{ sql: 'SELECT 1' }], { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
     expect(mocks.memoryTransaction).not.toHaveBeenCalled()
     driver.close()

@@ -584,5 +584,6 @@ developmentDatabaseRoutes.post('/ai/chat', async (c) => {
 developmentDatabaseRoutes.post('/agent/chat', async (c) => {
   await enforceWorkBudget(c, 'agent')
   const body = await parseBody(c, AgentChatSchema, AGENT_BODY_LIMIT)
-  return streamResponse(streamDatabaseAgent(c.env, userIdOf(c), body.messages, c.req.raw.signal, body.allowWrites === true))
+  const locale = c.req.header('Accept-Language')?.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
+  return streamResponse(streamDatabaseAgent(c.env, userIdOf(c), body.messages, c.req.raw.signal, body.allowWrites === true, locale))
 })

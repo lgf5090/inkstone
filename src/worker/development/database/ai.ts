@@ -8,7 +8,7 @@ import type { Env } from '../../env'
 import { AssistantStore, type ProviderRow } from '../../assistant/store'
 import { loadModelAndProvider, modelEndpoint, type ResolvedModel } from '../../assistant/model-config'
 import { AbortError, streamUpstream, type ModelTurn, type ToolCallRecord, type ToolSchema } from '../../assistant/upstream'
-import { executeDatabaseTool } from './executor'
+import { DatabaseToolTerminalError, executeDatabaseTool, type DatabaseToolLocale } from './executor'
 
 export type DatabaseStreamEvent =
   | { type: 'start'; model?: string }
@@ -153,6 +153,7 @@ export async function* streamDatabaseAgent(
   messages: Array<{ role: 'user' | 'assistant'; content: string }>,
   signal: AbortSignal,
   allowWrites = false,
+  locale: DatabaseToolLocale = 'zh-CN',
 ): AsyncGenerator<string> {
   let ai: ResolvedDatabaseAi | null
   try {
@@ -234,6 +235,7 @@ export async function* streamDatabaseAgent(
         calls: calls.map((entry) => ({ id: entry.id, name: entry.name, arguments: parseArguments(entry.args) })),
       })
       const results: Array<{ id: string; name: string; content: string; isError?: boolean }> = []
+      let terminal = false
       for (const entry of calls) {
         const args = parseArguments(entry.args)
         if (!allowWrites && isAgentWrite(entry.name, args)) {
@@ -243,7 +245,7 @@ export async function* streamDatabaseAgent(
           continue
         }
         try {
-          const value = await executeDatabaseTool(env, userId, entry.name, args)
+          const value = await executeDatabaseTool(env, userId, entry.name, args, locale)
           const content = typeof value === 'string' ? value : JSON.stringify(value)
           entry.result = content
           results.push({ id: entry.id, name: entry.name, content })
@@ -252,9 +254,18 @@ export async function* streamDatabaseAgent(
           entry.error = true
           entry.result = message
           results.push({ id: entry.id, name: entry.name, content: message, isError: true })
+          if (error instanceof DatabaseToolTerminalError) {
+            terminal = true
+            break
+          }
         }
       }
       yield sse('tool_results', { results })
+      if (terminal) {
+        await ai.store.incrementUsage(totalUsage, undefined, ai.model.label, keyRef(ai))
+        yield sse('done', {})
+        return
+      }
       turns.push({ role: 'assistant', content: text, calls })
       if (toolCalls >= ai.settings.limits.maxToolCalls) {
         yield sse('done', {})

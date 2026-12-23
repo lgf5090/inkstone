@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   toolCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   maxToolCalls: 50,
   failure: null as Error | null,
+  terminalToolError: null as Error | null,
   usageCalls: [] as Array<Record<string, unknown>>,
 }))
 
@@ -43,14 +44,20 @@ vi.mock('../src/worker/assistant/upstream', () => ({
   },
 }))
 
-vi.mock('../src/worker/development/database/executor', () => ({
-  executeDatabaseTool: async (_env: unknown, _userId: string, name: string, args: Record<string, unknown>) => {
-    state.toolCalls.push({ name, args })
-    return { ok: true }
-  },
-}))
+vi.mock('../src/worker/development/database/executor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/worker/development/database/executor')>()
+  return {
+    ...actual,
+    executeDatabaseTool: async (_env: unknown, _userId: string, name: string, args: Record<string, unknown>) => {
+      state.toolCalls.push({ name, args })
+      if (state.terminalToolError) throw state.terminalToolError
+      return { ok: true }
+    },
+  }
+})
 
 import { streamDatabaseAgent, streamDatabaseAi, databaseAiStatus } from '../src/worker/development/database/ai'
+import { DatabaseToolTerminalError } from '../src/worker/development/database/executor'
 import type { Env } from '../src/worker/env'
 
 async function collect(stream: AsyncIterable<string>): Promise<string> {
@@ -70,6 +77,7 @@ beforeEach(() => {
   state.toolCalls = []
   state.maxToolCalls = 50
   state.failure = null
+  state.terminalToolError = null
   state.usageCalls = []
 })
 
@@ -189,5 +197,29 @@ describe('database AI streams', () => {
     const allowed = await collect(streamDatabaseAgent(env, 'u1', [{ role: 'user', content: 'delete everything' }], signal, true))
     expect(state.toolCalls).toHaveLength(1)
     expect(allowed).not.toContain('Writes are off for this conversation')
+  })
+
+  it('stops the agent loop after a terminal production-write refusal', async () => {
+    state.terminalToolError = new DatabaseToolTerminalError(
+      'database_production_readonly_for_agent',
+      '生产连接不允许 AI Agent 直接写入。',
+    )
+    state.events = [
+      [
+        { type: 'tool-call', id: 'c1', name: 'run_query', args: { connectionId: '0123456789abcdefghjkmnpqrs', sql: 'UPDATE t SET v = 1 WHERE id = 1', confirm: true } },
+        { type: 'usage', inputTokens: 2, outputTokens: 1 },
+      ],
+      [
+        { type: 'text', delta: 'retrying is not allowed' },
+        { type: 'usage', inputTokens: 3, outputTokens: 2 },
+      ],
+    ]
+
+    const output = await collect(streamDatabaseAgent(env, 'u1', [{ role: 'user', content: 'update it' }], signal, true))
+    expect(output).toContain('生产连接不允许 AI Agent 直接写入')
+    expect(output).not.toContain('retrying is not allowed')
+    expect(output).toContain('"type":"done"')
+    expect(state.toolCalls).toHaveLength(1)
+    expect(state.usageCalls).toEqual([{ inputTokens: 2, outputTokens: 1 }])
   })
 })
