@@ -79,6 +79,11 @@ function dropDraftMeta(scope: string): void {
   localStorage.removeItem(metaKey(scope))
 }
 
+/**
+ * Only user-uploaded data URLs are persisted as a local draft. History records are
+ * server-owned object URLs and can always be reloaded from the archive, so they are
+ * deliberately never copied into IndexedDB.
+ */
 export function draftSource(src: string | null): string | null {
   if (!src || !src.startsWith('data:')) return null
   return src

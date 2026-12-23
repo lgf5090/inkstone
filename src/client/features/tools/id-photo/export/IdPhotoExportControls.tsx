@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Cloud, Copy, Download, Printer } from 'lucide-react'
 import type { IdPhotoExportFormat } from '@shared/tools/id-photo/types'
 import { cn } from '../../../../lib/cn'
@@ -16,10 +16,12 @@ import {
   exportFingerprint,
   extensionForExportFormat,
   mimeForExportFormat,
+  triggerAnchorDownload,
 } from '../engine/export-format'
 import { createIdPhotoRecord } from '../api'
 
 const kbOf = (bytes: number) => Math.round(bytes / 1024)
+
 
 export function IdPhotoExportControls() {
   const [downloading, setDownloading] = useState(false)
@@ -27,6 +29,14 @@ export function IdPhotoExportControls() {
   const [copying, setCopying] = useState(false)
   const [copied, setCopied] = useState(false)
   const [savingCloud, setSavingCloud] = useState(false)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+    },
+    [],
+  )
 
   const imageElement = useIdPhotoStore((s) => s.imageElement)
   const getActiveSpec = useIdPhotoStore((s) => s.getActiveSpec)
@@ -60,10 +70,10 @@ export function IdPhotoExportControls() {
         heightPx: activeSpec.heightPx,
         fingerprint,
       })
-      const a = document.createElement('a')
-      a.href = result.dataUrl
-      a.download = `idphoto-${activeSpec.id}-${Date.now()}.${extensionForExportFormat(exportFormat)}`
-      a.click()
+      triggerAnchorDownload(
+        result.dataUrl,
+        `idphoto-${activeSpec.id}-${Date.now()}.${extensionForExportFormat(exportFormat)}`,
+      )
       useUi.getState().toast(
         result.targetMet
           ? { title: t('tools.id_photo.export.download_photo'), tone: 'success' }
@@ -99,10 +109,10 @@ export function IdPhotoExportControls() {
       )
       const dataUrl = printCanvas.toDataURL(mimeForExportFormat(exportFormat), 0.95)
 
-      const a = document.createElement('a')
-      a.href = dataUrl
-      a.download = `idphoto-${activeSpec.id}-print-${Date.now()}.${extensionForExportFormat(exportFormat)}`
-      a.click()
+      triggerAnchorDownload(
+        dataUrl,
+        `idphoto-${activeSpec.id}-print-${Date.now()}.${extensionForExportFormat(exportFormat)}`,
+      )
       useUi.getState().toast({
         title: t('tools.id_photo.export.download_print'),
         tone: 'success',
@@ -125,7 +135,11 @@ export function IdPhotoExportControls() {
       const success = await engine.copyToClipboard(imageElement)
       if (success) {
         setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+        copiedTimerRef.current = setTimeout(() => {
+          copiedTimerRef.current = null
+          setCopied(false)
+        }, 2000)
         useUi.getState().toast({
           title: t('tools.id_photo.export.copy_success'),
           tone: 'success',
@@ -171,7 +185,7 @@ export function IdPhotoExportControls() {
       const printDataUrl = encodePrintSheet(printCanvas, exportFormat, 0.92)
 
       await createIdPhotoRecord({
-        title: `${specLabel(activeSpec)} - ${new Date().toLocaleDateString()}`,
+        title: `${specLabel(activeSpec)} - ${new Date().toISOString().slice(0, 10)}`,
         specId: activeSpec.id,
         specName: specLabel(activeSpec),
         widthPx: activeSpec.widthPx,
@@ -216,9 +230,9 @@ export function IdPhotoExportControls() {
       {/* Target Max KB input and Format Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
         <div className="flex flex-col gap-1">
-          <label className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
+          <span className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
             {t('tools.id_photo.export.target_size_label')}
-          </label>
+          </span>
           <Input
             type="number"
             min={10}
@@ -239,16 +253,24 @@ export function IdPhotoExportControls() {
         </div>
 
         <div className="flex flex-col gap-1">
-          <label className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]">
+          <span
+            id="id-photo-export-format-label"
+            className="text-[length:var(--text-11)] font-medium text-[var(--text-secondary)]"
+          >
             {t('tools.id_photo.export.format_label')}
-          </label>
-          <div className="flex items-center gap-1">
+          </span>
+          <div
+            className="flex items-center gap-1"
+            role="group"
+            aria-labelledby="id-photo-export-format-label"
+          >
             {formats.map((fmt) => {
               const isSelected = exportFormat === fmt
               return (
                 <button
                   key={fmt}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setExportFormat(fmt)}
                   className={cn(
                     'flex-1 rounded-[var(--r-md)] border py-1.5 text-[length:var(--text-12)] font-semibold uppercase',
@@ -268,6 +290,8 @@ export function IdPhotoExportControls() {
 
       {lastExport && (
         <p
+          role="status"
+          aria-live="polite"
           className={cn(
             'text-[length:var(--text-11)] font-medium',
             lastExport.exceededTarget ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]',
@@ -288,7 +312,7 @@ export function IdPhotoExportControls() {
           onClick={handleDownloadSingle}
           className="w-full"
         >
-          <Download size={15} className="mr-1.5" />
+          <Download size={15} className="mr-1.5" aria-hidden />
           <span>{t('tools.id_photo.export.download_photo')}</span>
         </Button>
 
@@ -298,7 +322,7 @@ export function IdPhotoExportControls() {
           onClick={handleDownloadPrint}
           className="w-full"
         >
-          <Printer size={15} className="mr-1.5" />
+          <Printer size={15} className="mr-1.5" aria-hidden />
           <span>{t('tools.id_photo.export.download_print')}</span>
         </Button>
 
@@ -309,8 +333,12 @@ export function IdPhotoExportControls() {
             onClick={handleCopy}
             className="w-full"
           >
-            {copied ? <Check size={14} className="mr-1" /> : <Copy size={14} className="mr-1" />}
-            <span>{copied ? 'Copied!' : t('tools.id_photo.export.copy_photo')}</span>
+            {copied ? (
+              <Check size={14} className="mr-1" aria-hidden />
+            ) : (
+              <Copy size={14} className="mr-1" aria-hidden />
+            )}
+            <span>{copied ? t('tools.id_photo.export.copied') : t('tools.id_photo.export.copy_photo')}</span>
           </Button>
 
           <Button
@@ -319,7 +347,7 @@ export function IdPhotoExportControls() {
             onClick={handleSaveToCloud}
             className="w-full"
           >
-            <Cloud size={14} className="mr-1 text-[var(--accent)]" />
+            <Cloud size={14} className="mr-1 text-[var(--accent)]" aria-hidden />
             <span>{t('tools.id_photo.export.save_cloud')}</span>
           </Button>
         </div>

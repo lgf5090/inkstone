@@ -1307,6 +1307,8 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.attire.none': '保持原着',
   'tools.id_photo.attire.scale': '正装缩放',
   'tools.id_photo.attire.offset_y': '领口高低',
+  'tools.id_photo.attire.offset_x': '左右位置',
+  'tools.id_photo.attire.decorative_hint': '正装为自动贴合的装饰性贴图，请根据预览微调缩放与位置。',
 
   // Preview and export
   'tools.id_photo.preview.show_guides': '标准参考辅助线',
@@ -1334,6 +1336,7 @@ export const ZH_CN_TOOLS = {
   'tools.id_photo.export.download_print': '下载6寸排版冲印版',
   'tools.id_photo.export.copy_photo': '复制照片',
   'tools.id_photo.export.copy_success': '照片已成功复制到剪贴板',
+  'tools.id_photo.export.copied': '已复制',
   'tools.id_photo.export.copy_error': '复制照片失败，请手动下载',
   'tools.id_photo.export.save_cloud': '保存至云端',
   'tools.id_photo.export.save_success': '证件照已归档至云端存储',

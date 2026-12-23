@@ -17,6 +17,17 @@ export function extensionForExportFormat(format: IdPhotoExportFormat): string {
   return format === 'jpeg' ? 'jpg' : format
 }
 
+/** Triggers a browser download from a data or object URL without leaving a detached anchor. */
+export function triggerAnchorDownload(href: string, filename: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = href
+  anchor.download = filename
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+}
+
 /**
  * Encodes a rendered print sheet in the same format as the archived portrait.
  * The archive route refuses a print sheet whose bytes disagree with `fileType`.

@@ -1307,6 +1307,8 @@ export const EN_US_TOOLS = {
   'tools.id_photo.attire.none': 'Original Clothes',
   'tools.id_photo.attire.scale': 'Attire Scale',
   'tools.id_photo.attire.offset_y': 'Vertical Position',
+  'tools.id_photo.attire.offset_x': 'Horizontal Position',
+  'tools.id_photo.attire.decorative_hint': 'Attire is a decorative overlay fitted automatically; adjust scale and position against the preview.',
 
   // Preview & Export
   'tools.id_photo.preview.show_guides': 'Standard Guide Lines',
@@ -1334,6 +1336,7 @@ export const EN_US_TOOLS = {
   'tools.id_photo.export.download_print': 'Download 6" Print Sheet',
   'tools.id_photo.export.copy_photo': 'Copy Photo',
   'tools.id_photo.export.copy_success': 'Photo copied to clipboard successfully',
+  'tools.id_photo.export.copied': 'Copied',
   'tools.id_photo.export.copy_error': 'Failed to copy photo, please download manually',
   'tools.id_photo.export.save_cloud': 'Save to Cloud',
   'tools.id_photo.export.save_success': 'Photo archived to cloud storage',
