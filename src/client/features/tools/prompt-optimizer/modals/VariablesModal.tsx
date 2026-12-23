@@ -12,7 +12,7 @@ import { usePromptOptimizerStore } from '../store'
 import { validateVariableName } from '@shared/tools/prompt-optimizer/variables'
 import { PREDEFINED_VARIABLES } from '@shared/tools/prompt-optimizer/types'
 import type { VariableEntry } from '@shared/tools/prompt-optimizer/types'
-import { parseCSVRows } from '@shared/tools/password/csv-parser'
+import { parseCSVRows } from '@shared/lib/csv'
 
 export function VariablesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const variables = usePromptOptimizerStore((s) => s.variables)
@@ -27,21 +27,26 @@ export function VariablesModal({ open, onClose }: { open: boolean; onClose: () =
   const submit = async () => {
     const problem = validateVariableName(draft.name.trim())
     if (problem) {
-      setError(t('tools.prompt_optimizer.variables.invalid_name'))
+      setError(variableNameError(problem))
       return
     }
     setError('')
-    await saveVariable({ name: draft.name.trim(), value: draft.value, description: draft.description })
-    setDraft({ name: '', value: '', description: '' })
+    const ok = await saveVariable({ name: draft.name.trim(), value: draft.value, description: draft.description })
+    if (ok) setDraft({ name: '', value: '', description: '' })
   }
 
   const importItems = async () => {
-    const parsed = parseVariables(importText).filter((variable) => !validateVariableName(variable.name))
-    if (!parsed.length) {
+    const parsedAll = parseVariables(importText)
+    const invalid = parsedAll.filter((variable) => validateVariableName(variable.name))
+    if (invalid.length) {
+      setError(t('tools.prompt_optimizer.variables.import_invalid').replace('{names}', invalid.slice(0, 5).map((item) => item.name).join(', ')))
+      return
+    }
+    if (!parsedAll.length) {
       setError(t('tools.prompt_optimizer.variables.import_empty'))
       return
     }
-    await importVariables(parsed)
+    await importVariables(parsedAll)
     await refreshVariables()
     setImportText('')
     setShowImport(false)
@@ -49,7 +54,7 @@ export function VariablesModal({ open, onClose }: { open: boolean; onClose: () =
   }
 
   const exportVariables = () => {
-    const payload = Object.fromEntries(variables.map((variable) => [variable.name, variable.value]))
+    const payload = variables.map((variable) => ({ name: variable.name, value: variable.value, description: variable.description }))
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -149,6 +154,12 @@ async function removeVariable(variable: VariableEntry) {
   })
   if (!ok) return
   await usePromptOptimizerStore.getState().deleteVariable(variable.name)
+}
+
+function variableNameError(problem: string): string {
+  if (problem.includes('runtime')) return t('tools.prompt_optimizer.variables.reason_reserved_runtime')
+  if (problem.includes('template engine')) return t('tools.prompt_optimizer.variables.reason_reserved_template')
+  return t('tools.prompt_optimizer.variables.reason_pattern')
 }
 
 function parseVariables(text: string): { name: string; value: string; description: string }[] {

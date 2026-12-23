@@ -24,16 +24,13 @@ export function SettingsView() {
   const exportData = usePromptOptimizerStore((s) => s.exportData)
   const importData = usePromptOptimizerStore((s) => s.importData)
   const clearAll = usePromptOptimizerStore((s) => s.clearAll)
-  const refreshStats = usePromptOptimizerStore((s) => s.refreshStats)
-  const refreshBackups = usePromptOptimizerStore((s) => s.refreshBackups)
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   const [retention, setRetention] = useState('0')
   const [groups, setGroups] = useState('2')
 
-  useEffect(() => {
-    void Promise.all([refreshStats(), refreshBackups()])
-  }, [refreshStats, refreshBackups])
+  const [groupsError, setGroupsError] = useState('')
+  const [retentionError, setRetentionError] = useState('')
 
   useEffect(() => {
     if (!settings) return
@@ -128,25 +125,41 @@ export function SettingsView() {
             />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label={t('tools.prompt_optimizer.settings.test_groups')}>
+            <Field label={t('tools.prompt_optimizer.settings.test_groups')} error={groupsError || undefined}>
               <div className="flex items-end gap-2">
-                <Input value={groups} onChange={(event) => setGroups(event.target.value)} inputMode="numeric" className="w-20" />
+                <Input value={groups} onChange={(event) => { setGroups(event.target.value); setGroupsError('') }} inputMode="numeric" className="w-20" aria-invalid={Boolean(groupsError)} />
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void saveSettings({ testGroupDefault: Math.max(1, Math.min(8, Number(groups) || 1)) })}
+                  onClick={() => {
+                    const parsed = Number(groups.trim())
+                    if (!groups.trim() || !Number.isInteger(parsed) || parsed < 1 || parsed > 8) {
+                      setGroupsError(t('tools.prompt_optimizer.settings.test_groups_invalid'))
+                      return
+                    }
+                    setGroupsError('')
+                    void saveSettings({ testGroupDefault: parsed })
+                  }}
                 >
                   {t('tools.prompt_optimizer.common.save')}
                 </Button>
               </div>
             </Field>
-            <Field label={t('tools.prompt_optimizer.settings.history_retention')} hint={t('tools.prompt_optimizer.settings.history_retention_hint')}>
+            <Field label={t('tools.prompt_optimizer.settings.history_retention')} hint={t('tools.prompt_optimizer.settings.history_retention_hint')} error={retentionError || undefined}>
               <div className="flex items-end gap-2">
-                <Input value={retention} onChange={(event) => setRetention(event.target.value)} inputMode="numeric" className="w-20" />
+                <Input value={retention} onChange={(event) => { setRetention(event.target.value); setRetentionError('') }} inputMode="numeric" className="w-20" aria-invalid={Boolean(retentionError)} />
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void saveSettings({ historyRetentionDays: Math.max(0, Math.min(3650, Number(retention) || 0)) })}
+                  onClick={() => {
+                    const parsed = Number(retention.trim())
+                    if (!retention.trim() || !Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
+                      setRetentionError(t('tools.prompt_optimizer.settings.history_retention_invalid'))
+                      return
+                    }
+                    setRetentionError('')
+                    void saveSettings({ historyRetentionDays: parsed })
+                  }}
                 >
                   {t('tools.prompt_optimizer.common.save')}
                 </Button>
@@ -171,7 +184,7 @@ export function SettingsView() {
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-[var(--r-sm)] bg-[var(--bg-raised)] p-2">
                 <div className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{label}</div>
-                <div className="text-[length:var(--text-15)] font-semibold tabular text-[var(--text-primary)]">{value ?? 0}</div>
+                <div className="text-[length:var(--text-15)] font-semibold tabular-nums text-[var(--text-primary)]">{value ?? 0}</div>
               </div>
             ))}
           </div>

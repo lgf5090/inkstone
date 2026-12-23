@@ -3,15 +3,29 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Play, Plus, Square, Trash2 } from 'lucide-react'
+import { Play, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { Badge, Button, IconButton, Spinner } from '../../../../components/primitives'
 import { Field, Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { t } from '../../../../lib/i18n'
 import { useUiStore } from '../../../../lib/ui-store'
-import type { ArenaContestant, ArenaResult } from '@shared/tools/prompt-optimizer/types'
+import type { ArenaContestant, ArenaResult, ArenaState } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi } from '../api'
-import { usePromptOptimizerStore } from '../store'
+import { errorText, usePromptOptimizerStore } from '../store'
+
+function emptyResult(contestant: ArenaContestant, prompt: string, startedAt: number): ArenaResult {
+  return {
+    runId: contestant.id,
+    fingerprint: `${contestant.kind}:${contestant.modelId}`,
+    prompt,
+    model: contestant,
+    status: 'running',
+    output: { result: '', reasoning: '', status: 'streaming' },
+    images: [],
+    startedAt,
+    durationMs: 0,
+  }
+}
 
 export function ArenaView() {
   const models = usePromptOptimizerStore((s) => s.models)
@@ -23,59 +37,76 @@ export function ArenaView() {
   const [results, setResults] = useState<Record<string, ArenaResult>>({})
   const [running, setRunning] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => {
-    void promptOptimizerApi.arena().then((state) => {
-      if (!state) return
-      setPrompt(state.prompt)
-      setContestants(state.contestants)
-      setResults(state.results)
-    }).catch(() => {
-      // A saved arena that cannot be read is simply an empty one; the next run writes a fresh state.
-    }).finally(() => {
+  const loadArena = async () => {
+    setLoadError('')
+    try {
+      const state = await promptOptimizerApi.arena()
+      if (state) {
+        setPrompt(state.prompt)
+        setContestants(state.contestants)
+        setResults(state.results)
+      }
+      setDirty(false)
+    } catch (error) {
+      setLoadError(errorText(error))
+      useUiStore.getState().toast(errorText(error), 'error')
+    } finally {
       setLoaded(true)
-    })
+    }
+  }
+
+  useEffect(() => {
+    void loadArena()
   }, [])
 
   useEffect(() => {
-    if (!models.text.length) return
-    setContestants((current) => current.map((contestant, index) => ({
-      ...contestant,
-      modelId: contestant.modelId || models.text[index % models.text.length]?.id || '',
-    })))
-  }, [models.text])
+    if (!loaded) return
+    setContestants((current) => current.map((contestant, index) => {
+      if (contestant.modelId) return contestant
+      const pool = contestant.kind === 'image' ? models.image : models.text
+      return { ...contestant, modelId: pool[index % Math.max(1, pool.length)]?.id || '' }
+    }))
+  }, [models.text, models.image, loaded])
+
+  const snapshot = (next?: { prompt?: string; contestants?: ArenaContestant[]; results?: Record<string, ArenaResult> }): ArenaState => ({
+    schemaVersion: 1,
+    prompt: next?.prompt ?? prompt,
+    images: [],
+    contestants: next?.contestants ?? contestants,
+    results: (next?.results ?? results) as unknown as ArenaState['results'],
+    lastActiveAt: Date.now(),
+  })
 
   useEffect(() => {
-    if (!loaded) return
-    if (!prompt.trim() && !contestants.length) return
+    if (!loaded || !dirty) return
     const timer = setTimeout(() => {
       void promptOptimizerApi.saveArena({
         schemaVersion: 1,
         prompt,
         images: [],
         contestants,
-        results: results as unknown as Record<string, unknown>,
+        results: results as unknown as ArenaState['results'],
         lastActiveAt: Date.now(),
+      }).then(() => {
+        setDirty(false)
       }).catch(() => {
         useUiStore.getState().toast(t('tools.prompt_optimizer.arena.save_failed'), 'error')
       })
     }, 800)
     return () => clearTimeout(timer)
-  }, [prompt, contestants, results])
+  }, [loaded, dirty, prompt, contestants, results])
 
-  const persist = async (next: { prompt: string; contestants: ArenaContestant[]; results: Record<string, ArenaResult> }) => {
+  const persist = async (next: ArenaState) => {
     try {
-      await promptOptimizerApi.saveArena({
-        schemaVersion: 1,
-        prompt: next.prompt,
-        images: [],
-        contestants: next.contestants,
-        results: next.results as unknown as Record<string, unknown>,
-        lastActiveAt: Date.now(),
-      })
+      await promptOptimizerApi.saveArena(next)
+      return true
     } catch {
       useUiStore.getState().toast(t('tools.prompt_optimizer.arena.save_failed'), 'error')
+      return false
     }
   }
 
@@ -87,27 +118,46 @@ export function ArenaView() {
     const started = Date.now()
     const pending: Record<string, ArenaResult> = {}
     for (const contestant of contestants) {
-      pending[contestant.id] = {
-        runId: contestant.id,
-        fingerprint: contestant.modelId,
-        prompt,
-        model: contestant,
-        status: 'running',
-        output: { result: '', reasoning: '', status: 'streaming' },
-        images: [],
-        startedAt: started,
-        durationMs: 0,
-      }
+      pending[contestant.id] = emptyResult(contestant, prompt, started)
     }
     setResults(pending)
+    const state = usePromptOptimizerStore.getState()
+    const draft = state.drafts[state.workspace]
+    const images = draft.imageIds
+      .map((id) => state.images.find((asset) => asset.id === id))
+      .filter((asset): asset is NonNullable<typeof asset> => Boolean(asset))
+      .map((asset) => ({ id: asset.id, mime: asset.mime, bytes: asset.bytes, width: asset.width, height: asset.height }))
+    const tools = draft.tools
     await Promise.all(contestants.map(async (contestant) => {
+      const base = pending[contestant.id]!
       try {
-        const result = await promptOptimizerApi.test({ system: '', user: prompt, modelId: contestant.modelId }, controller.signal)
+        if (contestant.kind === 'image') {
+          const asset = await promptOptimizerApi.generateImage(prompt, undefined, contestant.modelId)
+          if (controller.signal.aborted) return
+          setResults((current) => ({
+            ...current,
+            [contestant.id]: {
+              ...base,
+              status: 'success',
+              output: { result: asset.prompt || prompt, reasoning: '', status: 'complete' },
+              images: [{ id: asset.id, mime: asset.mime, bytes: asset.bytes, width: asset.width, height: asset.height }],
+              durationMs: Date.now() - started,
+            },
+          }))
+          return
+        }
+        const result = await promptOptimizerApi.test({
+          system: '',
+          user: prompt,
+          modelId: contestant.modelId,
+          ...(images.length ? { images } : {}),
+          ...(tools.length ? { tools } : {}),
+        }, controller.signal)
         if (controller.signal.aborted) return
         setResults((current) => ({
           ...current,
           [contestant.id]: {
-            ...pending[contestant.id]!,
+            ...base,
             status: 'success',
             output: { result: result.text, reasoning: result.reasoning, status: 'complete' },
             durationMs: Date.now() - started,
@@ -118,9 +168,10 @@ export function ArenaView() {
         setResults((current) => ({
           ...current,
           [contestant.id]: {
-            ...pending[contestant.id]!,
+            ...base,
             status: 'error',
-            error: error instanceof Error ? error.message : t('tools.prompt_optimizer.arena.failed'),
+            output: { result: '', reasoning: '', status: 'failed' },
+            error: errorText(error) || t('tools.prompt_optimizer.arena.failed'),
             durationMs: Date.now() - started,
           },
         }))
@@ -128,6 +179,7 @@ export function ArenaView() {
     }))
     if (abortRef.current === controller) abortRef.current = null
     setRunning(false)
+    if (!controller.signal.aborted) setDirty(true)
   }
 
   const stop = () => {
@@ -140,9 +192,15 @@ export function ArenaView() {
         ? { ...result, status: 'cancelled' as const, output: { ...result.output, status: 'cancelled' as const }, durationMs: Date.now() - result.startedAt }
         : result,
     ])))
+    setDirty(true)
   }
 
-  const modelOptions = models.text.map((model) => ({ value: model.id, label: model.label || model.model }))
+  const addContestant = () => {
+    const kind = models.text.length || !models.image.length ? 'text' : 'image'
+    const pool = kind === 'image' ? models.image : models.text
+    setContestants((current) => [...current, { id: `a${Date.now().toString(36)}`, kind, modelId: pool[0]?.id ?? '' }])
+    setDirty(true)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4">
@@ -155,11 +213,21 @@ export function ArenaView() {
         </p>
       </header>
 
+      {loadError && (
+        <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger-text)]">
+          <span>{loadError}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadArena()}>
+            <RefreshCw size={12} />
+            {t('tools.prompt_optimizer.common.reload')}
+          </Button>
+        </div>
+      )}
+
       <Field label={t('tools.prompt_optimizer.arena.prompt')} hint={!prompt.trim() ? t('tools.prompt_optimizer.arena.empty') : undefined}>
         <Textarea
           value={prompt}
           rows={6}
-          onChange={(event) => { setPrompt(event.target.value) }}
+          onChange={(event) => { setPrompt(event.target.value); setDirty(true) }}
           className="w-full font-mono text-[length:var(--text-13)]"
         />
       </Field>
@@ -169,40 +237,63 @@ export function ArenaView() {
           <span className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {t('tools.prompt_optimizer.arena.contestants')}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setContestants((current) => [...current, { id: `a${Date.now().toString(36)}`, kind: 'text', modelId: models.text[0]?.id ?? '' }])}
-            disabled={contestants.length >= 6}
-          >
+          <Button variant="ghost" size="sm" onClick={addContestant} disabled={contestants.length >= 6}>
             <Plus size={13} />
             {t('tools.prompt_optimizer.arena.add_contestant')}
           </Button>
         </div>
-        {contestants.map((contestant) => (
-          <div key={contestant.id} className="flex items-center gap-2">
-            <SelectMenu
-              label={t('tools.prompt_optimizer.workspace.model')}
-              value={contestant.modelId}
-              options={modelOptions.length ? modelOptions : [{ value: '', label: t('tools.prompt_optimizer.arena.no_model') }]}
-              onChange={(modelId) => setContestants((current) => current.map((entry) => entry.id === contestant.id ? { ...entry, modelId } : entry))}
-              width={260}
-            />
-            <IconButton
-              label={t('tools.prompt_optimizer.common.delete')}
-              size="sm"
-              disabled={contestants.length <= 1}
-              onClick={() => setContestants((current) => current.filter((entry) => entry.id !== contestant.id))}
-            >
-              <Trash2 size={13} />
-            </IconButton>
-          </div>
-        ))}
-        <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          {models.image.length
-            ? t('tools.prompt_optimizer.arena.image_unimplemented')
-            : t('tools.prompt_optimizer.arena.image_disabled')}
-        </p>
+        {contestants.map((contestant) => {
+          const pool = contestant.kind === 'image' ? models.image : models.text
+          const options = pool.map((model) => ({ value: model.id, label: model.label || model.model }))
+          return (
+            <div key={contestant.id} className="flex flex-wrap items-center gap-2">
+              <SelectMenu
+                label={t('tools.prompt_optimizer.arena.kind')}
+                value={contestant.kind}
+                options={[
+                  { value: 'text', label: t('tools.prompt_optimizer.arena.kind_text') },
+                  { value: 'image', label: t('tools.prompt_optimizer.arena.kind_image') },
+                ]}
+                onChange={(kind) => {
+                  const nextKind = kind === 'image' ? 'image' : 'text'
+                  const nextPool = nextKind === 'image' ? models.image : models.text
+                  setContestants((current) => current.map((entry) => entry.id === contestant.id
+                    ? { ...entry, kind: nextKind, modelId: nextPool[0]?.id ?? '' }
+                    : entry))
+                  setDirty(true)
+                }}
+                width={120}
+                size="sm"
+              />
+              <SelectMenu
+                label={t('tools.prompt_optimizer.workspace.model')}
+                value={contestant.modelId}
+                options={options.length ? options : [{ value: '', label: t('tools.prompt_optimizer.arena.no_model') }]}
+                onChange={(modelId) => {
+                  setContestants((current) => current.map((entry) => entry.id === contestant.id ? { ...entry, modelId } : entry))
+                  setDirty(true)
+                }}
+                width={260}
+              />
+              <IconButton
+                label={t('tools.prompt_optimizer.common.delete')}
+                size="sm"
+                disabled={contestants.length <= 1}
+                onClick={() => {
+                  setContestants((current) => current.filter((entry) => entry.id !== contestant.id))
+                  setDirty(true)
+                }}
+              >
+                <Trash2 size={13} />
+              </IconButton>
+            </div>
+          )
+        })}
+        {!models.image.length && (
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('tools.prompt_optimizer.arena.image_disabled')}
+          </p>
+        )}
       </div>
 
       <div className="mt-3 flex items-center gap-2">
@@ -223,7 +314,8 @@ export function ArenaView() {
         )}
         <Button variant="ghost" size="sm" onClick={() => {
           setResults({})
-          void persist({ prompt, contestants, results: {} })
+          setDirty(true)
+          void persist(snapshot({ results: {} }))
         }}>
           {t('tools.prompt_optimizer.workspace.clear')}
         </Button>
@@ -232,11 +324,12 @@ export function ArenaView() {
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {contestants.map((contestant) => {
           const result = results[contestant.id]
+          const pool = contestant.kind === 'image' ? models.image : models.text
           return (
             <div key={contestant.id} className="flex min-h-[160px] flex-col rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
               <div className="mb-2 flex items-center gap-2">
                 <Badge tone={result?.status === 'error' ? 'danger' : result?.status === 'success' ? 'success' : 'neutral'}>
-                  {models.text.find((model) => model.id === contestant.modelId)?.label || contestant.modelId}
+                  {pool.find((model) => model.id === contestant.modelId)?.label || contestant.modelId}
                 </Badge>
                 {result && result.status === 'success' && (
                   <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
@@ -250,6 +343,17 @@ export function ArenaView() {
                 <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('tools.prompt_optimizer.arena.cancelled')}</p>
               ) : result?.status === 'error' ? (
                 <p className="text-[length:var(--text-12)] text-[var(--danger)]">{t('tools.prompt_optimizer.arena.failed')}: {result.error}</p>
+              ) : result?.images.length ? (
+                <div className="flex flex-1 flex-col gap-2">
+                  {result.images.map((image) => (
+                    <img
+                      key={image.id}
+                      src={`/api/tools/prompt-optimizer/assets/${encodeURIComponent(image.id)}`}
+                      alt={result.prompt}
+                      className="max-h-64 w-full rounded-[var(--r-sm)] object-contain"
+                    />
+                  ))}
+                </div>
               ) : (
                 <pre className="flex-1 overflow-auto whitespace-pre-wrap text-[length:var(--text-12)] text-[var(--text-secondary)]">
                   {result?.output.result || t('tools.prompt_optimizer.test.no_output')}
@@ -265,7 +369,7 @@ export function ArenaView() {
           variant="ghost"
           size="sm"
           onClick={() => {
-            void persist({ prompt, contestants, results })
+            void persist(snapshot()).then((ok) => { if (ok) setDirty(false) })
           }}
         >
           {t('tools.prompt_optimizer.common.save')}

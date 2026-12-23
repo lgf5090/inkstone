@@ -9,8 +9,8 @@ import { Input } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import { WORKSPACES } from '@shared/tools/prompt-optimizer/types'
-import { usePromptOptimizerStore } from '../store'
+import { WORKSPACES, type Workspace } from '@shared/tools/prompt-optimizer/types'
+import { navViewLabel, usePromptOptimizerStore } from '../store'
 
 function cacheText(input: number, cached: number): string {
   const miss = Math.max(0, input - cached)
@@ -33,15 +33,30 @@ export function HistoryView() {
   const loadChain = usePromptOptimizerStore((s) => s.loadChain)
   const saveFavorite = usePromptOptimizerStore((s) => s.saveFavorite)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState(search)
+
+  useEffect(() => {
+    if (searchInput === search) return
+    const timer = setTimeout(() => {
+      void setSearch(searchInput)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchInput, search, setSearch])
 
   const favoriteChain = async (chain: (typeof history)[number]) => {
     const record = chain.currentRecord
+    const imageSubMode = record.workspace === 'image_image2image'
+      ? 'image2image'
+      : record.workspace === 'image_multiimage'
+        ? 'multiimage'
+        : 'text2image'
     await saveFavorite({
       title: `${record.workspace} · v${record.version}`,
       content: record.optimizedPrompt,
       description: '',
       functionMode: record.workspace.startsWith('image_') ? 'image' : record.workspace.startsWith('pro_') ? 'context' : 'basic',
       optimizationMode: record.workspace === 'basic_user' || record.workspace === 'pro_variable' ? 'user' : 'system',
+      ...(record.workspace.startsWith('image_') ? { imageSubMode } : {}),
       tags: [],
       metadata: {
         originalContent: record.originalPrompt,
@@ -68,8 +83,8 @@ export function HistoryView() {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" aria-hidden="true" />
           <Input
             aria-label={t('tools.prompt_optimizer.history.search')}
-            value={search}
-            onChange={(event) => void setSearch(event.target.value)}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
             placeholder={t('tools.prompt_optimizer.history.search')}
             className="pl-8"
           />
@@ -81,7 +96,7 @@ export function HistoryView() {
             { value: '', label: t('tools.prompt_optimizer.history.all_workspaces') },
             ...WORKSPACES.map((item) => ({
               value: item,
-              label: t(`tools.prompt_optimizer.nav.${item}` as never),
+              label: navViewLabel(item),
             })),
           ]}
           onChange={(value) => void setWorkspace(value)}
@@ -108,7 +123,7 @@ export function HistoryView() {
           <div className="flex flex-col gap-2">
             {history.map((chain) => {
               const record = chain.currentRecord
-              const label = t(`tools.prompt_optimizer.nav.${record.workspace}` as never) || record.workspace
+              const label = WORKSPACES.includes(record.workspace as Workspace) ? navViewLabel(record.workspace as Workspace) : record.workspace
               return (
                 <article key={chain.chainId} className="rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3">
                   <div className="flex flex-wrap items-center gap-2">

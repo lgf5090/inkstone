@@ -11,7 +11,8 @@ import { t } from '../../../lib/i18n'
 import { Modal } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
 import { LoadingBlock } from '../../../components/feedback'
-import { promptOptimizerViewFromSearch, usePromptOptimizerStore } from './store'
+import { AlertTriangle } from 'lucide-react'
+import { promptOptimizerViewFromSearch, flushAllPendingPersists, usePromptOptimizerStore } from './store'
 import { WorkspaceView } from './views/WorkspaceView'
 import { ArenaView } from './views/ArenaView'
 import { FavoritesView } from './views/FavoritesView'
@@ -24,6 +25,8 @@ export function PromptOptimizerApp() {
   const pathname = usePathname()
   const activeView = usePromptOptimizerStore((s) => s.activeView)
   const loading = usePromptOptimizerStore((s) => s.loading)
+  const hydrateStatus = usePromptOptimizerStore((s) => s.hydrateStatus)
+  const hydrateError = usePromptOptimizerStore((s) => s.hydrateError)
   const settings = usePromptOptimizerStore((s) => s.settings)
   const conflictWorkspace = usePromptOptimizerStore((s) => s.conflictWorkspace)
   const conflictSession = usePromptOptimizerStore((s) => s.conflictSession)
@@ -38,6 +41,19 @@ export function PromptOptimizerApp() {
   }, [hydrate])
 
   useEffect(() => {
+    const flushOnLeave = () => flushAllPendingPersists()
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushAllPendingPersists()
+    }
+    window.addEventListener('pagehide', flushOnLeave)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flushOnLeave)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
     // `settings` is the hydration marker: effects in the same commit still see the pre-hydration
     // values, so a direct `?view=` load would otherwise switch workspaces and persist an empty draft
     // at revision 0 before the real session arrives.
@@ -47,6 +63,19 @@ export function PromptOptimizerApp() {
   }, [search, pathname, loading, settings, setActiveView])
 
   if (loading && !settings) return <LoadingBlock />
+  if (hydrateStatus === 'error' && !settings) {
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-6 text-center">
+        <AlertTriangle size={22} className="text-[var(--danger-text)]" aria-hidden="true" />
+        <p className="max-w-md text-[length:var(--text-13)] text-[var(--text-secondary)]">
+          {hydrateError || t('tools.prompt_optimizer.errors.load_failed')}
+        </p>
+        <Button variant="primary" onClick={() => void hydrate()}>
+          {t('tools.prompt_optimizer.common.reload')}
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -76,7 +105,7 @@ export function PromptOptimizerApp() {
         description={t('tools.prompt_optimizer.common.conflict_hint')}
         footer={(
           <div className="flex justify-end gap-2">
-            <Button onClick={() => { dismissConflict(); void reloadWorkspace() }}>
+            <Button onClick={() => { const target = conflictWorkspace ?? undefined; dismissConflict(); void reloadWorkspace(target) }}>
               {t('tools.prompt_optimizer.common.reload')}
             </Button>
             <Button variant="primary" onClick={() => void overwriteConflict()}>

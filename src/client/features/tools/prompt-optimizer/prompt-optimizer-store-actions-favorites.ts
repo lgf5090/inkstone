@@ -38,8 +38,10 @@ export function createPromptOptimizerFavoriteActions(ctx: PromptOptimizerActionC
         else await promptOptimizerApi.createFavorite(input)
         await get().refreshFavorites()
         toast(t('tools.prompt_optimizer.favorites.saved'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     deleteFavorite: async (id) => {
@@ -47,8 +49,10 @@ export function createPromptOptimizerFavoriteActions(ctx: PromptOptimizerActionC
         await promptOptimizerApi.deleteFavorite(id)
         await get().refreshFavorites()
         toast(t('tools.prompt_optimizer.common.delete'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     refreshCategories: async () => {
@@ -64,8 +68,10 @@ export function createPromptOptimizerFavoriteActions(ctx: PromptOptimizerActionC
         else await promptOptimizerApi.createCategory(input)
         await get().refreshCategories()
         toast(t(id ? 'tools.prompt_optimizer.favorites.category_updated' : 'tools.prompt_optimizer.favorites.category_added'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     deleteCategory: async (id) => {
@@ -73,8 +79,10 @@ export function createPromptOptimizerFavoriteActions(ctx: PromptOptimizerActionC
         await promptOptimizerApi.deleteCategory(id)
         await get().refreshCategories()
         await get().refreshFavorites()
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
   }

@@ -2,7 +2,7 @@
  * The template library: the ported builtin catalogue, read-only, beside the reader's own templates.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Download, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { Field, Input, Textarea } from '../../../../components/form'
@@ -10,9 +10,10 @@ import { TemplateEditor } from '../components/TemplateEditor'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal, confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
+import { useUiStore } from '../../../../lib/ui-store'
 import type { MessageTemplate, PromptTemplate, TemplateType } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi } from '../api'
-import { usePromptOptimizerStore } from '../store'
+import { errorText, usePromptOptimizerStore } from '../store'
 import { renderTemplate, templateContextWithHelpers } from '@shared/tools/prompt-optimizer/template-render'
 
 const TYPES: TemplateType[] = [
@@ -35,6 +36,40 @@ const TYPES: TemplateType[] = [
   'image-prompt-migration',
 ]
 
+function templateTypeLabel(type: string): string {
+  switch (type) {
+    case 'optimize': return t('tools.prompt_optimizer.template_types.optimize')
+    case 'userOptimize': return t('tools.prompt_optimizer.template_types.user_optimize')
+    case 'text2imageOptimize': return t('tools.prompt_optimizer.template_types.text2image_optimize')
+    case 'image2imageOptimize': return t('tools.prompt_optimizer.template_types.image2image_optimize')
+    case 'multiimageOptimize': return t('tools.prompt_optimizer.template_types.multiimage_optimize')
+    case 'imageIterate': return t('tools.prompt_optimizer.template_types.image_iterate')
+    case 'iterate': return t('tools.prompt_optimizer.template_types.iterate')
+    case 'conversationMessageOptimize': return t('tools.prompt_optimizer.template_types.conversation_message_optimize')
+    case 'contextUserOptimize': return t('tools.prompt_optimizer.template_types.context_user_optimize')
+    case 'contextIterate': return t('tools.prompt_optimizer.template_types.context_iterate')
+    case 'evaluation': return t('tools.prompt_optimizer.template_types.evaluation')
+    case 'evaluation-rewrite': return t('tools.prompt_optimizer.template_types.evaluation_rewrite')
+    case 'evaluation-structured-compare': return t('tools.prompt_optimizer.template_types.evaluation_structured_compare')
+    case 'variable-extraction': return t('tools.prompt_optimizer.template_types.variable_extraction')
+    case 'variable-value-generation': return t('tools.prompt_optimizer.template_types.variable_value_generation')
+    case 'image-prompt-composition': return t('tools.prompt_optimizer.template_types.image_prompt_composition')
+    case 'image-prompt-migration': return t('tools.prompt_optimizer.template_types.image_prompt_migration')
+    default: return type
+  }
+}
+
+function nextCopyId(sourceId: string, existing: PromptTemplate[]): { id: string; name: string; suffix: number } {
+  const taken = new Set(existing.map((template) => template.id))
+  let suffix = 1
+  let candidate = `${sourceId}-copy`
+  while (taken.has(candidate)) {
+    suffix += 1
+    candidate = `${sourceId}-copy-${suffix}`
+  }
+  return { id: candidate, name: suffix === 1 ? '' : ` (${suffix})`, suffix }
+}
+
 export function TemplatesView() {
   const templates = usePromptOptimizerStore((s) => s.templates)
   const settings = usePromptOptimizerStore((s) => s.settings)
@@ -52,8 +87,8 @@ export function TemplatesView() {
       try {
         const full = await promptOptimizerApi.getTemplate(template.id)
         setPreview(full)
-      } catch {
-        // The summary is still readable when the full body cannot be fetched.
+      } catch (error) {
+        useUiStore.getState().toast(errorText(error), 'error')
       }
     }
   }
@@ -82,7 +117,7 @@ export function TemplatesView() {
         <SelectMenu
           label={t('tools.prompt_optimizer.templates.type')}
           value={typeFilter}
-          options={[{ value: '', label: t('tools.prompt_optimizer.templates.type_all') }, ...TYPES.map((type) => ({ value: type, label: type }))]}
+          options={[{ value: '', label: t('tools.prompt_optimizer.templates.type_all') }, ...TYPES.map((type) => ({ value: type, label: templateTypeLabel(type) }))]}
           onChange={setTypeFilter}
           width={220}
           size="sm"
@@ -153,10 +188,11 @@ export function TemplatesView() {
               template={template}
               onPreview={() => void openPreview(template)}
               onDuplicate={() => {
+                const copy = nextCopyId(template.id, templates.user)
                 setEditing({
                   ...template,
-                  id: `${template.id}-copy`,
-                  name: `${template.name} (copy)`,
+                  id: copy.id,
+                  name: `${template.name}${copy.name || ' (copy)'}`,
                   isBuiltin: false,
                 })
                 setEditorOpen(true)
@@ -177,15 +213,15 @@ export function TemplatesView() {
         {preview && (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-1">
-              <Badge tone="neutral">{preview.metadata.templateType}</Badge>
+              <Badge tone="neutral">{templateTypeLabel(preview.metadata.templateType)}</Badge>
               {preview.metadata.language && <Badge tone="neutral">{preview.metadata.language}</Badge>}
               <Badge tone="neutral">{`v${preview.metadata.version}`}</Badge>
             </div>
             <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-[var(--r-sm)] bg-[var(--bg-raised)] p-3 font-mono text-[length:var(--text-12)]">
               {preview.content
                 ? typeof preview.content === 'string'
-                  ? renderTemplate(preview.content, templateContextWithHelpers({ originalPrompt: '<prompt>', toolsContext: '', conversationContext: '', hasInputImages: false }))
-                  : preview.content.map((message) => `${message.role.toUpperCase()}:\n${renderTemplate(message.content, templateContextWithHelpers({ originalPrompt: '<prompt>', toolsContext: '', conversationContext: '', hasInputImages: false }))}`).join('\n\n')
+                  ? renderTemplate(preview.content, templateContextWithHelpers({ originalPrompt: '[prompt]', toolsContext: '', conversationContext: '', hasInputImages: false }))
+                  : preview.content.map((message) => `${message.role.toUpperCase()}:\n${renderTemplate(message.content, templateContextWithHelpers({ originalPrompt: '[prompt]', toolsContext: '', conversationContext: '', hasInputImages: false }))}`).join('\n\n')
                 : t('tools.prompt_optimizer.templates.builtin_readonly')}
             </pre>
           </div>
@@ -211,8 +247,8 @@ export function TemplatesView() {
                     await refreshTemplates()
                     setImportOpen(false)
                     setImportText('')
-                  } catch {
-                    // Malformed JSON keeps the dialog open.
+                  } catch (error) {
+                    useUiStore.getState().toast(error instanceof SyntaxError ? t('tools.prompt_optimizer.errors.invalid_json') : errorText(error), 'error')
                   }
                 })()
               }}
@@ -243,7 +279,7 @@ function TemplateCard({ template, onEdit, onPreview, onDelete, onDuplicate }: {
         {template.name}
       </button>
       <div className="mt-1 flex flex-wrap items-center gap-1">
-        <Badge tone="neutral">{template.metadata.templateType}</Badge>
+        <Badge tone="neutral">{templateTypeLabel(template.metadata.templateType)}</Badge>
         {template.metadata.language && <Badge tone="neutral">{template.metadata.language}</Badge>}
       </div>
       <div className="mt-2 flex items-center gap-1">
@@ -276,6 +312,8 @@ function TemplateCard({ template, onEdit, onPreview, onDelete, onDuplicate }: {
                 link.download = payload.filename
                 link.click()
                 URL.revokeObjectURL(url)
+              }).catch((error: unknown) => {
+                useUiStore.getState().toast(errorText(error), 'error')
               })
             }}
           >
@@ -294,7 +332,7 @@ function TemplateEditorModal({ open, editing, onClose, onSave }: {
   open: boolean
   editing: PromptTemplate | null
   onClose: () => void
-  onSave: (template: PromptTemplate, editing: boolean) => Promise<void>
+  onSave: (template: PromptTemplate, editing: boolean) => Promise<boolean>
 }) {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -302,19 +340,23 @@ function TemplateEditorModal({ open, editing, onClose, onSave }: {
   const [language, setLanguage] = useState('zh')
   const [messages, setMessages] = useState<MessageTemplate[]>([])
   const [saving, setSaving] = useState(false)
+  const editingRef = useRef(editing)
+  editingRef.current = editing
+  const editingId = editing?.id ?? ''
 
   useEffect(() => {
     if (!open) return
-    setName(editing?.name ?? '')
-    setDescription(editing?.metadata.description ?? '')
-    setType(editing?.metadata.templateType ?? 'optimize')
-    setLanguage(editing?.metadata.language ?? 'zh')
-    setMessages(editing
-      ? (typeof editing.content === 'string'
-          ? [{ role: 'system', content: editing.content }]
-          : editing.content.map((message) => ({ ...message })))
+    const source = editingRef.current
+    setName(source?.name ?? '')
+    setDescription(source?.metadata.description ?? '')
+    setType(source?.metadata.templateType ?? 'optimize')
+    setLanguage(source?.metadata.language ?? 'zh')
+    setMessages(source
+      ? (typeof source.content === 'string'
+          ? [{ role: 'system', content: source.content }]
+          : source.content.map((message) => ({ ...message })))
       : [{ role: 'system', content: '' }])
-  }, [open, editing])
+  }, [open, editingId])
 
   const hasContent = messages.some((message) => message.content.trim())
   const patchMessage = (index: number, patch: Partial<MessageTemplate>) => {
@@ -326,8 +368,8 @@ function TemplateEditorModal({ open, editing, onClose, onSave }: {
     setSaving(true)
     try {
       const existing = Boolean(editing && !editing.isBuiltin)
-      await onSave({
-        id: editing?.id && !editing.isBuiltin ? editing.id : `po-${Date.now().toString(36)}`,
+      const saved = await onSave({
+        id: editing?.id && !editing.isBuiltin ? editing.id : `po-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         name: name.trim(),
         content: messages.map((message) => ({ ...message, content: message.content })),
         metadata: {
@@ -339,7 +381,7 @@ function TemplateEditorModal({ open, editing, onClose, onSave }: {
         },
         isBuiltin: false,
       }, existing)
-      onClose()
+      if (saved) onClose()
     } finally {
       setSaving(false)
     }
@@ -366,7 +408,7 @@ function TemplateEditorModal({ open, editing, onClose, onSave }: {
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('tools.prompt_optimizer.templates.type')}>
-            <SelectMenu label={t('tools.prompt_optimizer.templates.type')} value={type} options={TYPES.map((item) => ({ value: item, label: item }))} onChange={setType} width={240} />
+            <SelectMenu label={t('tools.prompt_optimizer.templates.type')} value={type} options={TYPES.map((item) => ({ value: item, label: templateTypeLabel(item) }))} onChange={setType} width={240} />
           </Field>
           <Field label={t('tools.prompt_optimizer.templates.language')}>
             <SelectMenu

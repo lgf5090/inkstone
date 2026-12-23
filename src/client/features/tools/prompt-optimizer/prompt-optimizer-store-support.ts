@@ -7,6 +7,23 @@ import { useUiStore } from '../../../lib/ui-store'
 export const toast = (message: string, tone: 'success' | 'error' | 'warning' | 'default' = 'default') =>
   useUiStore.getState().toast(message, tone)
 
+export function navViewLabel(view: PromptOptimizerNavView): string {
+  switch (view) {
+    case 'basic_system': return t('tools.prompt_optimizer.nav.basic_system')
+    case 'basic_user': return t('tools.prompt_optimizer.nav.basic_user')
+    case 'pro_multi': return t('tools.prompt_optimizer.nav.pro_multi')
+    case 'pro_variable': return t('tools.prompt_optimizer.nav.pro_variable')
+    case 'image_text2image': return t('tools.prompt_optimizer.nav.image_text2image')
+    case 'image_image2image': return t('tools.prompt_optimizer.nav.image_image2image')
+    case 'image_multiimage': return t('tools.prompt_optimizer.nav.image_multiimage')
+    case 'arena': return t('tools.prompt_optimizer.nav.arena')
+    case 'favorites': return t('tools.prompt_optimizer.nav.favorites')
+    case 'templates': return t('tools.prompt_optimizer.nav.templates')
+    case 'history': return t('tools.prompt_optimizer.nav.history')
+    case 'settings': return t('tools.prompt_optimizer.nav.settings')
+  }
+}
+
 export interface TestGroup {
   id: string
   input: string

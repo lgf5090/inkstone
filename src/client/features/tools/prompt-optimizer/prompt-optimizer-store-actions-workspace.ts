@@ -11,7 +11,7 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
   const { set, get, patchDraft, flushPersist, schedulePersist } = ctx
   return {
     hydrate: async () => {
-      set({ loading: true })
+      set({ loading: true, hydrateStatus: 'loading', hydrateError: null })
       try {
         const [settings, models, templates, variables, categories, stats, images] = await Promise.all([
           promptOptimizerApi.getSettings(),
@@ -24,15 +24,21 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
         ])
         set({ settings, models, templates, variables, categories, stats, images })
         const workspace = get().workspace
-        const session = await promptOptimizerApi.session(workspace).catch(() => null)
+        const session = await promptOptimizerApi.session(workspace).catch((error: unknown) => {
+          console.warn('[prompt-optimizer] session load failed during hydrate', error)
+          return null
+        })
         const hasGroups = Array.isArray((session?.state as { testGroups?: unknown } | undefined)?.testGroups)
         const merged = withDefaultGroups(mergeDraft(workspace, session?.state), get().settings?.testGroupDefault ?? 2, hasGroups)
         set((state) => ({
           drafts: { ...state.drafts, [workspace]: merged },
           revs: { ...state.revs, [workspace]: session?.rev ?? 0 },
+          hydrateStatus: 'ready',
         }))
       } catch (error) {
-        toast(errorText(error), 'error')
+        const message = errorText(error)
+        set({ hydrateStatus: 'error', hydrateError: message })
+        toast(message, 'error')
       } finally {
         set({ loading: false })
       }
@@ -49,7 +55,7 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
     },
     setWorkspace: async (workspace, draftOverride) => {
       const current = get().workspace
-      if (get().settings?.autosaveDrafts !== false) flushPersist(current)
+      flushPersist(current)
       if (current !== workspace) get().stop()
       set({ workspace, activeView: workspace })
       navigateToAddress('/tools/prompt_optimizer', `view=${workspace}`)
@@ -95,9 +101,15 @@ export function createPromptOptimizerWorkspaceActions(ctx: PromptOptimizerAction
       if (get().settings?.autosaveDrafts === false) return
       schedulePersist(workspace, get().revs[workspace] ?? 0)
     },
-    reloadWorkspace: async () => {
-      const workspace = get().workspace
-      const session = await promptOptimizerApi.session(workspace).catch(() => null)
+    reloadWorkspace: async (target) => {
+      const workspace = target ?? get().workspace
+      let session = null
+      try {
+        session = await promptOptimizerApi.session(workspace)
+      } catch (error) {
+        toast(errorText(error), 'error')
+        return
+      }
       set((s) => ({
         drafts: { ...s.drafts, [workspace]: mergeDraft(workspace, session?.state) },
         revs: { ...s.revs, [workspace]: session?.rev ?? 0 },

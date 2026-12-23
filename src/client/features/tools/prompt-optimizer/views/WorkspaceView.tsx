@@ -5,7 +5,7 @@
  * template type change, so one implementation keeps the shortcuts and the evaluation identical.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   AlertTriangle,
   BarChart3,
@@ -33,7 +33,7 @@ import { copyText } from '../../../../lib/clipboard'
 import { navigateToPath } from '../../../../lib/app-history'
 import type { TemplateType, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { isPredefinedVariable, missingVariables, variableNames } from '@shared/tools/prompt-optimizer/variables'
-import { usePromptOptimizerStore, messageId, isConversationWorkspace, type ImagePromptPreview, type TestGroup } from '../store'
+import { usePromptOptimizerStore, messageId, isConversationWorkspace, navViewLabel, type ImagePromptPreview, type TestGroup } from '../store'
 import { useUiStore } from '../../../../lib/ui-store'
 import { useBreakpoint } from '../../../../lib/hooks'
 import { ToolsPanel } from '../panels/ToolsPanel'
@@ -41,6 +41,8 @@ import { TemplateEditor } from '../components/TemplateEditor'
 import { SaveFavoriteModal } from '../modals/SaveFavoriteModal'
 import { VariablesModal } from '../modals/VariablesModal'
 import { ContextModal } from '../modals/ContextModal'
+import { useSplitPane } from './workspace/useSplitPane'
+import { useOptimizeShortcut } from './workspace/useOptimizeShortcut'
 
 const WORKSPACE_TEMPLATE_TYPE: Record<Workspace, TemplateType> = {
   basic_system: 'optimize',
@@ -96,7 +98,7 @@ export function WorkspaceView() {
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false)
   const [showAnalysis, setShowAnalysis] = useState(true)
   const [mobileRegion, setMobileRegion] = useState<'optimize' | 'test'>('optimize')
-  const [splitPct, setSplitPct] = useState(50)
+  const { pct: splitPct, containerRef: splitContainerRef, separatorProps } = useSplitPane(50)
   const breakpoint = useBreakpoint()
   const isCompact = breakpoint !== 'desktop'
   const fileRef = useRef<HTMLInputElement>(null)
@@ -131,20 +133,15 @@ export function WorkspaceView() {
 
   const workspaceOptions = WORKSPACE_VIEWS.map(({ value, icon: Icon }) => ({
     value,
-    label: t(`tools.prompt_optimizer.nav.${value}` as never),
+    label: navViewLabel(value),
     icon: <Icon size={14} className="text-[var(--text-tertiary)]" aria-hidden="true" />,
   }))
 
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault()
-        if (!busy) void optimize(true)
-      }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [busy, optimize])
+  useOptimizeShortcut({
+    enabled: true,
+    busy: busy !== null,
+    onTrigger: () => void optimize(true),
+  })
 
   const selectedMessage = draft.messages.find((message) => message.id === draft.selectedMessageId)
 
@@ -263,7 +260,7 @@ export function WorkspaceView() {
             variant="ghost"
             size="sm"
             onClick={() => void confirm({ title: t('tools.prompt_optimizer.workspace.clear_confirm') }).then((ok) => {
-              if (ok) updateDraft({ prompt: '', optimized: '', analysis: '', chainId: '', versions: [], testGroups: [], iterateInput: '' })
+              if (ok) updateDraft({ prompt: '', optimized: '', reasoning: '', analysis: '', chainId: '', versions: [], currentVersionId: '', evaluation: null, usage: null, testOutput: '', testReasoning: '', iterateInput: '', testGroups: draft.testGroups.map((group) => ({ ...group, output: '', reasoning: '', toolCalls: [], status: 'idle' })) })
             })}
           >
             <Trash2 size={13} />
@@ -302,13 +299,17 @@ export function WorkspaceView() {
         </div>
       )}
 
-      <div className={cn('flex min-h-0 flex-1', isCompact ? 'flex-col overflow-y-auto' : 'flex-row overflow-hidden')}>
+      <div
+        ref={splitContainerRef}
+        style={isCompact ? undefined : ({ '--split-pct': `${splitPct}%` } as CSSProperties)}
+        className={cn('flex min-h-0 flex-1', isCompact ? 'flex-col overflow-y-auto' : 'flex-row overflow-hidden')}
+      >
         <section
           className={cn(
             'flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-3',
             isCompact && mobileRegion === 'test' ? 'hidden' : 'flex',
           )}
-          style={isCompact ? undefined : { width: `${splitPct}%` }}
+          style={isCompact ? undefined : { width: 'var(--split-pct)' }}
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
@@ -604,14 +605,8 @@ export function WorkspaceView() {
             aria-valuemax={50}
             aria-valuenow={Math.round(splitPct)}
             tabIndex={0}
+            {...separatorProps}
             className="flex w-1.5 shrink-0 cursor-col-resize items-center justify-center border-l border-r border-[var(--border-subtle)] bg-[var(--bg-sunken)] outline-none focus-visible:bg-[var(--accent-soft)]"
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-              event.preventDefault()
-              setSplitPct((current) => (
-                event.key === 'Home' ? 25 : event.key === 'End' ? 50 : Math.min(50, Math.max(25, current + (event.key === 'ArrowLeft' ? -1 : 1)))
-              ))
-            }}
           >
             <span aria-hidden="true" className="h-8 w-px bg-[var(--border-subtle)]" />
           </div>

@@ -3,14 +3,13 @@
  */
 
 import { useEffect, useState } from 'react'
-import { FolderOpen, Plus, Trash2 } from 'lucide-react'
+import { Copy, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button, IconButton, Spinner } from '../../../../components/primitives'
 import { Field, Input, Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
 import { Modal, confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import { promptOptimizerApi } from '../api'
-import { useUiStore } from '../../../../lib/ui-store'
+import { errorText } from '../prompt-optimizer-store-support'
 import { usePromptOptimizerStore } from '../store'
 import type { ContextPackage } from '@shared/tools/prompt-optimizer/types'
 
@@ -18,21 +17,37 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
   const workspace = usePromptOptimizerStore((s) => s.workspace)
   const draft = usePromptOptimizerStore((s) => s.drafts[workspace])
   const variables = usePromptOptimizerStore((s) => s.variables)
+  const contexts = usePromptOptimizerStore((s) => s.contexts)
+  const refreshContexts = usePromptOptimizerStore((s) => s.refreshContexts)
+  const saveContextAction = usePromptOptimizerStore((s) => s.saveContext)
+  const deleteContextAction = usePromptOptimizerStore((s) => s.deleteContext)
   const updateDraft = usePromptOptimizerStore((s) => s.updateDraft)
   const setWorkspace = usePromptOptimizerStore((s) => s.setWorkspace)
-  const [contexts, setContexts] = useState<ContextPackage[]>([])
   const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState<ContextPackage | null>(null)
   const [title, setTitle] = useState('')
   const [mode, setMode] = useState<'system' | 'user'>(workspace === 'pro_variable' ? 'user' : 'system')
   const [tags, setTags] = useState('')
   const [description, setDescription] = useState('')
 
+  const resetForm = (nextMode: 'system' | 'user') => {
+    setEditing(null)
+    setTitle('')
+    setMode(nextMode)
+    setTags('')
+    setDescription('')
+    setError('')
+  }
+
   const load = async () => {
     setLoading(true)
+    setError('')
     try {
-      setContexts(await promptOptimizerApi.contexts())
-    } catch {
-      useUiStore.getState().toast(t('tools.prompt_optimizer.errors.load_failed'), 'error')
+      await refreshContexts()
+    } catch (loadError) {
+      setError(errorText(loadError))
     } finally {
       setLoading(false)
     }
@@ -40,27 +55,61 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
 
   useEffect(() => {
     if (open) {
-      setMode(workspace === 'pro_variable' ? 'user' : 'system')
+      resetForm(workspace === 'pro_variable' ? 'user' : 'system')
       void load()
     }
   }, [open, workspace])
 
+  const startEdit = (context: ContextPackage) => {
+    setEditing(context)
+    setTitle(context.title)
+    setMode(context.mode)
+    setTags(context.tags.join(', '))
+    setDescription(context.description)
+    setError('')
+  }
+
   const save = async () => {
     if (!title.trim()) return
-    await promptOptimizerApi.createContext({
-      title: title.trim(),
-      mode,
-      messages: draft.messages,
-      variables: Object.fromEntries(variables.map((variable) => [variable.name, variable.value])),
-      tools: draft.tools,
-      tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
-      description: description.trim(),
+    setSaving(true)
+    setError('')
+    const parsedTags = tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+    const input = editing
+      ? {
+          title: title.trim(),
+          mode,
+          messages: editing.messages,
+          variables: editing.variables,
+          tools: editing.tools,
+          tags: parsedTags,
+          description: description.trim(),
+        }
+      : {
+          title: title.trim(),
+          mode,
+          messages: draft.messages,
+          variables: Object.fromEntries(variables.map((variable) => [variable.name, variable.value])),
+          tools: draft.tools,
+          tags: parsedTags,
+          description: description.trim(),
+        }
+    const ok = await saveContextAction(input, editing?.id)
+    setSaving(false)
+    if (ok) resetForm(workspace === 'pro_variable' ? 'user' : 'system')
+  }
+
+  const duplicate = async (context: ContextPackage) => {
+    setError('')
+    const ok = await saveContextAction({
+      title: `${context.title} ${t('tools.prompt_optimizer.workspace.context_copy_suffix')}`.slice(0, 200),
+      mode: context.mode,
+      messages: context.messages,
+      variables: context.variables,
+      tools: context.tools,
+      tags: context.tags,
+      description: context.description,
     })
-    setTitle('')
-    setTags('')
-    setDescription('')
-    await load()
-    useUiStore.getState().toast(t('tools.prompt_optimizer.workspace.context_saved'), 'success')
+    if (!ok) setError(t('tools.prompt_optimizer.errors.save_failed').replace('{message}', t('tools.prompt_optimizer.workspace.context_title')))
   }
 
   const use = async (context: ContextPackage) => {
@@ -87,8 +136,8 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
       tone: 'danger',
     })
     if (!ok) return
-    await promptOptimizerApi.deleteContext(context.id)
-    await load()
+    const removed = await deleteContextAction(context.id)
+    if (removed && editing?.id === context.id) resetForm(workspace === 'pro_variable' ? 'user' : 'system')
   }
 
   return (
@@ -104,10 +153,15 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
           <Field label={t('tools.prompt_optimizer.workspace.context_title')}>
             <Input value={title} onChange={(event) => setTitle(event.target.value)} />
           </Field>
-          <Button variant="secondary" onClick={() => void save()} disabled={!title.trim()}>
+          <Button variant="secondary" loading={saving} onClick={() => void save()} disabled={!title.trim() || saving}>
             <Plus size={13} />
-            {t('tools.prompt_optimizer.workspace.save_context')}
+            {editing ? t('tools.prompt_optimizer.common.save') : t('tools.prompt_optimizer.workspace.save_context')}
           </Button>
+          {editing && (
+            <Button variant="ghost" onClick={() => resetForm(workspace === 'pro_variable' ? 'user' : 'system')}>
+              {t('tools.prompt_optimizer.common.cancel')}
+            </Button>
+          )}
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           <SelectMenu
@@ -127,6 +181,16 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
         <Field label={t('tools.prompt_optimizer.workspace.context_description')}>
           <Textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={2} />
         </Field>
+        {error && (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-2 py-1.5 text-[length:var(--text-12)] text-[var(--danger-text)]">
+            <span>{error}</span>
+            {!loading && (
+              <Button variant="ghost" size="xs" onClick={() => void load()}>
+                {t('tools.prompt_optimizer.common.reload')}
+              </Button>
+            )}
+          </div>
+        )}
         {loading ? (
           <div className="flex justify-center py-6"><Spinner size={16} /></div>
         ) : contexts.length === 0 ? (
@@ -143,6 +207,12 @@ export function ContextModal({ open, onClose }: { open: boolean; onClose: () => 
                 <Button variant="ghost" size="sm" onClick={() => void use(context)}>
                   {t('tools.prompt_optimizer.workspace.load_context')}
                 </Button>
+                <IconButton label={t('tools.prompt_optimizer.workspace.context_edit')} size="xs" onClick={() => startEdit(context)}>
+                  <Pencil size={12} />
+                </IconButton>
+                <IconButton label={t('tools.prompt_optimizer.workspace.context_duplicate')} size="xs" onClick={() => void duplicate(context)}>
+                  <Copy size={12} />
+                </IconButton>
                 <IconButton label={t('tools.prompt_optimizer.common.delete')} size="xs" onClick={() => void remove(context)}>
                   <Trash2 size={12} />
                 </IconButton>

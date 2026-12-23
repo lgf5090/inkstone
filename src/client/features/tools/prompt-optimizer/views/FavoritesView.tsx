@@ -7,14 +7,13 @@ import { Download, FolderPlus, Pencil, Plus, RotateCcw, Search, Star, Trash2, Up
 import { Badge, Button, IconButton } from '../../../../components/primitives'
 import { Field, Input, Textarea } from '../../../../components/form'
 import { SelectMenu } from '../../../../components/select-menu'
-import { Swatch } from '../../../../components/color-swatch'
 import { Modal, confirm } from '../../../../components/overlay'
 import { t } from '../../../../lib/i18n'
-import type { FavoritePrompt, FavoriteStats, FavoriteVersion } from '@shared/tools/prompt-optimizer/types'
+import type { FavoritePrompt, FavoriteStats, FavoriteVersion, Workspace } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi } from '../api'
 import { useUiStore } from '../../../../lib/ui-store'
-import { usePromptOptimizerStore } from '../store'
-import type { PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
+import { errorText, usePromptOptimizerStore } from '../store'
+import { CategoriesModal, FavoriteEditorModal, downloadJson } from './favorites-dialogs'
 
 export function FavoritesView() {
   const favorites = usePromptOptimizerStore((s) => s.favorites)
@@ -38,6 +37,15 @@ export function FavoritesView() {
   const [detail, setDetail] = useState<{ favorite: FavoritePrompt; versions: FavoriteVersion[] } | null>(null)
   const [stats, setStats] = useState<FavoriteStats | null>(null)
   const [expandedVersion, setExpandedVersion] = useState<string | null>(null)
+  const [searchInput, setSearchInput] = useState(search)
+
+  useEffect(() => {
+    if (searchInput === search) return
+    const timer = setTimeout(() => {
+      void setSearch(searchInput)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchInput, search, setSearch])
   const tags = useMemo(() => {
     const set = new Set<string>()
     for (const favorite of favorites) for (const item of favorite.tags) set.add(item)
@@ -45,11 +53,13 @@ export function FavoritesView() {
   }, [favorites])
 
   useEffect(() => {
-    void Promise.all([
-      refreshFavorites(),
-      refreshCategories(),
-      promptOptimizerApi.favoriteStats().then(setStats),
-    ])
+    void refreshFavorites()
+    void refreshCategories()
+    void promptOptimizerApi.favoriteStats()
+      .then(setStats)
+      .catch((error: unknown) => {
+        useUiStore.getState().toast(errorText(error), 'error')
+      })
   }, [refreshFavorites, refreshCategories])
 
   // Escape leaves the shelf and returns to the workspace, matching the reference favourites page.
@@ -65,34 +75,101 @@ export function FavoritesView() {
   }, [])
 
   const applyFavorite = async (favorite: FavoritePrompt) => {
-    const workspace: PromptOptimizerNavView = favorite.functionMode === 'image'
-      ? 'image_text2image'
-      : favorite.functionMode === 'context'
-        ? 'pro_variable'
-        : favorite.optimizationMode === 'system'
-          ? 'basic_system'
-          : 'basic_user'
-    await promptOptimizerApi.useFavorite(favorite.id)
-    await setWorkspace(workspace, { prompt: favorite.content, optimized: favorite.content })
-    useUiStore.getState().toast(t('tools.prompt_optimizer.favorites.used'), 'success')
+    const workspaceFor = (): Workspace => {
+      if (favorite.functionMode === 'image') {
+        if (favorite.imageSubMode === 'image2image') return 'image_image2image'
+        if (favorite.imageSubMode === 'multiimage') return 'image_multiimage'
+        return 'image_text2image'
+      }
+      if (favorite.functionMode === 'context') {
+        return favorite.optimizationMode === 'system' ? 'pro_multi' : 'pro_variable'
+      }
+      return favorite.optimizationMode === 'system' ? 'basic_system' : 'basic_user'
+    }
+    try {
+      await promptOptimizerApi.useFavorite(favorite.id)
+      await setWorkspace(workspaceFor(), { prompt: favorite.content, optimized: favorite.content })
+      useUiStore.getState().toast(t('tools.prompt_optimizer.favorites.used'), 'success')
+    } catch (error) {
+      useUiStore.getState().toast(errorText(error), 'error')
+    }
   }
 
   const openDetail = async (favorite: FavoritePrompt) => {
     try {
       const payload = await promptOptimizerApi.favorite(favorite.id)
       setDetail(payload)
-    } catch {
-      useUiStore.getState().toast(t('tools.prompt_optimizer.errors.save_failed').replace('{message}', favorite.title), 'error')
+    } catch (error) {
+      useUiStore.getState().toast(errorText(error), 'error')
     }
   }
 
   const exportAll = async () => {
     if (!favorites.length) return
-    const rows = await Promise.all(favorites.map((favorite) => promptOptimizerApi.favorite(favorite.id)))
-    downloadJson('prompt-optimizer-favorites.json', {
-      exportedAt: Date.now(),
-      favorites: rows.map((row) => ({ ...row.favorite, versions: row.versions })),
+    try {
+      const rows = await Promise.all(favorites.map((favorite) => promptOptimizerApi.favorite(favorite.id)))
+      downloadJson('prompt-optimizer-favorites.json', {
+        exportedAt: Date.now(),
+        favorites: rows.map((row) => ({ ...row.favorite, versions: row.versions })),
+      })
+    } catch (error) {
+      useUiStore.getState().toast(errorText(error), 'error')
+    }
+  }
+
+  const importFavorites = async (text: string) => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      useUiStore.getState().toast(t('tools.prompt_optimizer.errors.invalid_json'), 'error')
+      return
+    }
+    const record = parsed as { favorites?: unknown[] } | unknown[]
+    const rows = Array.isArray(record) ? record : Array.isArray(record?.favorites) ? record.favorites : []
+    let imported = 0
+    let skipped = 0
+    try {
+      for (const row of rows) {
+        const item = row as Record<string, unknown>
+        if (typeof item.title !== 'string' || typeof item.content !== 'string') {
+          skipped += 1
+          continue
+        }
+        const functionMode = item.functionMode === 'context' || item.functionMode === 'image' ? item.functionMode : 'basic'
+        const optimizationMode = item.optimizationMode === 'user' || item.optimizationMode === 'system' ? item.optimizationMode : undefined
+        const imageSubMode = item.imageSubMode === 'text2image' || item.imageSubMode === 'image2image' || item.imageSubMode === 'multiimage'
+          ? item.imageSubMode
+          : undefined
+        await promptOptimizerApi.createFavorite({
+          title: item.title,
+          content: item.content,
+          description: typeof item.description === 'string' ? item.description : '',
+          functionMode,
+          ...(optimizationMode ? { optimizationMode } : {}),
+          ...(imageSubMode ? { imageSubMode } : {}),
+          ...(typeof item.categoryId === 'string' ? { categoryId: item.categoryId } : {}),
+          tags: Array.isArray(item.tags) ? item.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+          metadata: item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+            ? { ...(item.metadata as Record<string, unknown>), origin: 'import' }
+            : { origin: 'import' },
+          ...(Array.isArray(item.examples) ? { examples: item.examples as never } : {}),
+          ...(Array.isArray(item.versions) ? { versions: item.versions as never } : {}),
+        })
+        imported += 1
+      }
+    } catch (error) {
+      useUiStore.getState().toast(errorText(error), 'error')
+    }
+    await refreshFavorites()
+    await promptOptimizerApi.favoriteStats().then(setStats).catch((error: unknown) => {
+      useUiStore.getState().toast(errorText(error), 'error')
     })
+    if (imported > 0 || skipped === 0) {
+      useUiStore.getState().toast(t('tools.prompt_optimizer.favorites.imported').replace('{count}', String(imported)), 'success')
+      setImportOpen(false)
+      setImportText('')
+    }
   }
 
   return (
@@ -105,8 +182,8 @@ export function FavoritesView() {
           <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" aria-hidden="true" />
           <Input
             aria-label={t('tools.prompt_optimizer.favorites.search')}
-            value={search}
-            onChange={(event) => void setSearch(event.target.value)}
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
             placeholder={t('tools.prompt_optimizer.favorites.search')}
             className="pl-8"
           />
@@ -230,43 +307,7 @@ export function FavoritesView() {
             <Button
               variant="primary"
               disabled={!importText.trim()}
-              onClick={() => {
-                try {
-                  const parsed = JSON.parse(importText) as { favorites?: unknown[] }
-                  const rows = Array.isArray(parsed.favorites) ? parsed.favorites : Array.isArray(parsed) ? parsed : []
-                  void (async () => {
-                    for (const row of rows) {
-                      const item = row as Record<string, unknown>
-                      if (typeof item.title !== 'string' || typeof item.content !== 'string') continue
-                      const functionMode = item.functionMode === 'context' || item.functionMode === 'image' ? item.functionMode : 'basic'
-                      const optimizationMode = item.optimizationMode === 'user' || item.optimizationMode === 'system' ? item.optimizationMode : undefined
-                      const imageSubMode = item.imageSubMode === 'text2image' || item.imageSubMode === 'image2image' || item.imageSubMode === 'multiimage'
-                        ? item.imageSubMode
-                        : undefined
-                      await promptOptimizerApi.createFavorite({
-                        title: item.title,
-                        content: item.content,
-                        description: typeof item.description === 'string' ? item.description : '',
-                        functionMode,
-                        ...(optimizationMode ? { optimizationMode } : {}),
-                        ...(imageSubMode ? { imageSubMode } : {}),
-                        ...(typeof item.categoryId === 'string' ? { categoryId: item.categoryId } : {}),
-                        tags: Array.isArray(item.tags) ? item.tags.filter((tag): tag is string => typeof tag === 'string') : [],
-                        metadata: item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
-                          ? { ...(item.metadata as Record<string, unknown>), origin: 'import' }
-                          : { origin: 'import' },
-                        ...(Array.isArray(item.examples) ? { examples: item.examples as never } : {}),
-                        ...(Array.isArray(item.versions) ? { versions: item.versions as never } : {}),
-                      })
-                    }
-                    await Promise.all([refreshFavorites(), promptOptimizerApi.favoriteStats().then(setStats)])
-                    setImportOpen(false)
-                    setImportText('')
-                  })()
-                } catch {
-                  useUiStore.getState().toast(t('tools.prompt_optimizer.errors.invalid_json'), 'error')
-                }
-              }}
+              onClick={() => void importFavorites(importText)}
             >
               {t('tools.prompt_optimizer.common.import')}
             </Button>
@@ -314,19 +355,19 @@ export function FavoritesView() {
                             tone: 'danger',
                           }).then(async (ok) => {
                             if (!ok) return
-                            await saveFavorite({
+                            const ok = await saveFavorite({
                               title: version.title,
                               content: version.content,
                               description: version.description,
-                              functionMode: detail.favorite.functionMode as never,
-                              optimizationMode: detail.favorite.optimizationMode as never,
-                              imageSubMode: detail.favorite.imageSubMode as never,
+                              functionMode: detail.favorite.functionMode,
+                              optimizationMode: detail.favorite.optimizationMode,
+                              imageSubMode: detail.favorite.imageSubMode,
                               categoryId: detail.favorite.categoryId,
                               tags: detail.favorite.tags,
                               metadata: version.metadata,
                               examples: detail.favorite.examples,
                             }, detail.favorite.id)
-                            await openDetail(detail.favorite)
+                            if (ok) await openDetail(detail.favorite)
                           })}
                         >
                           <RotateCcw size={12} />
@@ -381,271 +422,3 @@ export function FavoritesView() {
   )
 }
 
-function FavoriteEditorModal({ open, editing, onClose }: { open: boolean; editing: FavoritePrompt | null; onClose: () => void }) {
-  const categories = usePromptOptimizerStore((s) => s.categories)
-  const images = usePromptOptimizerStore((s) => s.images)
-  const saveFavorite = usePromptOptimizerStore((s) => s.saveFavorite)
-  const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
-  const [description, setDescription] = useState('')
-  const [tags, setTags] = useState('')
-  const [categoryId, setCategoryId] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [coverId, setCoverId] = useState('')
-
-  useEffect(() => {
-    if (!open) return
-    setCoverId(String(editing?.metadata.coverAssetId ?? ''))
-    setTitle(editing?.title ?? '')
-    setContent(editing?.content ?? '')
-    setDescription(editing?.description ?? '')
-    setTags(editing?.tags.join(', ') ?? '')
-    setCategoryId(editing?.categoryId ?? '')
-  }, [open, editing])
-
-  const submit = async () => {
-    if (!title.trim() || !content.trim()) return
-    setSaving(true)
-    try {
-      const metadata = { ...(editing?.metadata ?? { origin: 'manual' }) }
-      if (coverId) metadata.coverAssetId = coverId
-      else delete metadata.coverAssetId
-      await saveFavorite({
-        title: title.trim(),
-        content,
-        description,
-        functionMode: (editing?.functionMode as never) ?? 'basic',
-        optimizationMode: editing?.optimizationMode as never,
-        imageSubMode: editing?.imageSubMode as never,
-        categoryId: categoryId || null,
-        tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
-        metadata,
-        examples: editing?.examples ?? [],
-      }, editing?.id)
-      onClose()
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={editing ? t('tools.prompt_optimizer.templates.edit') : t('tools.prompt_optimizer.favorites.new')}
-      width={680}
-      footer={(
-        <>
-          <Button variant="ghost" onClick={onClose}>{t('tools.prompt_optimizer.common.cancel')}</Button>
-          <Button variant="primary" loading={saving} disabled={!title.trim() || !content.trim()} onClick={() => void submit()}>
-            {t('tools.prompt_optimizer.common.save')}
-          </Button>
-        </>
-      )}
-    >
-      <div className="flex flex-col gap-3">
-        <Field label={t('tools.prompt_optimizer.favorites.title_field')} required>
-          <Input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </Field>
-        <Field label={t('tools.prompt_optimizer.favorites.content_field')} required>
-          <Textarea value={content} rows={9} onChange={(event) => setContent(event.target.value)} className="font-mono text-[length:var(--text-13)]" />
-        </Field>
-        <Field label={t('tools.prompt_optimizer.favorites.description_field')}>
-          <Textarea value={description} rows={2} onChange={(event) => setDescription(event.target.value)} />
-        </Field>
-        <div className="flex items-end gap-2">
-          <Field label={t('tools.prompt_optimizer.favorites.cover')}>
-            <SelectMenu
-              label={t('tools.prompt_optimizer.favorites.cover')}
-              value={coverId}
-              options={[
-                { value: '', label: t('tools.prompt_optimizer.common.none') },
-                ...images.map((asset) => ({ value: asset.id, label: asset.prompt || asset.id })),
-              ]}
-              onChange={setCoverId}
-              width={260}
-            />
-          </Field>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t('tools.prompt_optimizer.favorites.category')}>
-            <SelectMenu
-              label={t('tools.prompt_optimizer.favorites.category')}
-              value={categoryId}
-              options={[{ value: '', label: t('tools.prompt_optimizer.favorites.all_categories') }, ...categories.map((category) => ({ value: category.id, label: category.name }))]}
-              onChange={setCategoryId}
-              width={220}
-            />
-          </Field>
-          <Field label={t('tools.prompt_optimizer.favorites.tags')}>
-            <Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder={t('tools.prompt_optimizer.favorites.tags')} />
-          </Field>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-const CATEGORY_COLORS = [
-  { token: 'var(--accent)', label: 'tools.prompt_optimizer.favorites.color_accent' },
-  { token: 'var(--success)', label: 'tools.prompt_optimizer.favorites.color_success' },
-  { token: 'var(--warning)', label: 'tools.prompt_optimizer.favorites.color_warning' },
-  { token: 'var(--danger)', label: 'tools.prompt_optimizer.favorites.color_danger' },
-  { token: 'var(--text-secondary)', label: 'tools.prompt_optimizer.favorites.color_neutral' },
-  { token: 'var(--text-tertiary)', label: 'tools.prompt_optimizer.favorites.color_muted' },
-] as const
-
-function categoryDepth(category: { parentId: string | null }, categories: { id: string; parentId: string | null }[]): number {
-  let depth = 0
-  let parentId = category.parentId
-  const seen = new Set<string>()
-  while (parentId && !seen.has(parentId)) {
-    seen.add(parentId)
-    const parent = categories.find((item) => item.id === parentId)
-    if (!parent) break
-    depth += 1
-    parentId = parent.parentId
-  }
-  return depth
-}
-
-function categoryDescendants(id: string, categories: { id: string; parentId: string | null }[]): Set<string> {
-  const found = new Set<string>([id])
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const category of categories) {
-      if (category.parentId && found.has(category.parentId) && !found.has(category.id)) {
-        found.add(category.id)
-        changed = true
-      }
-    }
-  }
-  return found
-}
-
-function downloadJson(filename: string, value: unknown): void {
-  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-function CategoriesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const categories = usePromptOptimizerStore((s) => s.categories)
-  const saveCategory = usePromptOptimizerStore((s) => s.saveCategory)
-  const deleteCategory = usePromptOptimizerStore((s) => s.deleteCategory)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [color, setColor] = useState('var(--accent)')
-  const [parentId, setParentId] = useState('')
-  const reset = () => {
-    setEditingId(null)
-    setName('')
-    setColor('var(--accent)')
-    setParentId('')
-  }
-  const excluded = editingId ? categoryDescendants(editingId, categories) : new Set<string>()
-  const parentOptions = [
-    { value: '', label: t('tools.prompt_optimizer.common.none') },
-    ...categories
-      .filter((category) => !excluded.has(category.id))
-      .map((category) => ({
-        value: category.id,
-        label: `${'— '.repeat(categoryDepth(category, categories))}${category.name}`,
-      })),
-  ]
-  const submit = () => {
-    if (!name.trim()) return
-    void saveCategory({
-      name: name.trim(),
-      description: '',
-      color,
-      sortOrder: categories.find((category) => category.id === editingId)?.sortOrder ?? categories.length,
-      ...(parentId ? { parentId } : {}),
-    }, editingId ?? undefined)
-    reset()
-  }
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={t('tools.prompt_optimizer.favorites.manage_categories')}
-      width={620}
-      footer={<Button variant="ghost" onClick={onClose}>{t('tools.prompt_optimizer.common.close')}</Button>}
-    >
-      <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t('tools.prompt_optimizer.favorites.category_name')}>
-            <Input value={name} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          <Field label={t('tools.prompt_optimizer.favorites.category_parent')}>
-            <SelectMenu
-              label={t('tools.prompt_optimizer.favorites.category_parent')}
-              value={parentId}
-              options={parentOptions}
-              onChange={setParentId}
-              width={260}
-            />
-          </Field>
-        </div>
-        <Field label={t('tools.prompt_optimizer.favorites.category_color')}>
-          <div role="group" aria-label={t('tools.prompt_optimizer.favorites.category_color')} className="flex items-center gap-2">
-            {CATEGORY_COLORS.map((entry) => (
-              <Swatch
-                key={entry.token}
-                color={entry.token}
-                label={t(entry.label)}
-                active={color === entry.token}
-                onPick={() => setColor(entry.token)}
-                background={entry.token}
-                variant="format"
-              />
-            ))}
-          </div>
-        </Field>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" disabled={!name.trim()} onClick={submit}>
-            <Plus size={13} />
-            {t(editingId ? 'tools.prompt_optimizer.common.save' : 'tools.prompt_optimizer.common.add')}
-          </Button>
-          {editingId && (
-            <Button variant="ghost" size="sm" onClick={reset}>{t('tools.prompt_optimizer.common.cancel')}</Button>
-          )}
-        </div>
-        {categories.toSorted((left, right) => left.sortOrder - right.sortOrder || left.name.localeCompare(right.name))
-          .map((category) => (
-            <div key={category.id} className="flex items-center gap-2 rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-2 py-1" style={{ marginLeft: `${categoryDepth(category, categories) * 16}px` }}>
-              <span className="h-3 w-3 rounded-full" style={{ background: category.color }} aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">{category.name}</span>
-              <IconButton
-                label={t('tools.prompt_optimizer.favorites.category_edit')}
-                size="xs"
-                onClick={() => {
-                  setEditingId(category.id)
-                  setName(category.name)
-                  setColor(category.color)
-                  setParentId(category.parentId ?? '')
-                }}
-              >
-                <Pencil size={12} />
-              </IconButton>
-              <IconButton
-                label={t('tools.prompt_optimizer.common.delete')}
-                size="xs"
-                onClick={() => void confirm({
-                  title: t('tools.prompt_optimizer.favorites.category_delete_confirm').replace('{name}', category.name),
-                  tone: 'danger',
-                }).then((ok) => { if (ok) void deleteCategory(category.id) })}
-              >
-                <Trash2 size={12} />
-              </IconButton>
-            </div>
-          ))}
-      </div>
-    </Modal>
-  )
-}

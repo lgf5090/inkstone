@@ -8,6 +8,7 @@
 import { create } from 'zustand'
 import { WORKSPACES, type PromptOptimizerNavView } from '@shared/tools/prompt-optimizer/types'
 import type { AssetRecord, BackupRecord, FavoriteCategory, FavoritePrompt, PromptOptimizerSettings, PromptOptimizerStats, PromptRecordChain, PromptTemplate, VariableEntry, Workspace } from '@shared/tools/prompt-optimizer/types'
+import type { ContextPackage } from '@shared/tools/prompt-optimizer/types'
 import { promptOptimizerApi, type ModelCatalogue } from './api'
 import { t } from '../../../lib/i18n'
 import { emptyDrafts, defaultModels, errorText, toast } from './prompt-optimizer-store-support'
@@ -21,6 +22,7 @@ import { createPromptOptimizerVariableActions } from './prompt-optimizer-store-a
 import { createPromptOptimizerLibraryActions } from './prompt-optimizer-store-actions-library'
 import { createPromptOptimizerImageActions } from './prompt-optimizer-store-actions-images'
 import { createPromptOptimizerSettingsActions } from './prompt-optimizer-store-actions-settings'
+import { createPromptOptimizerContextActions } from './prompt-optimizer-store-actions-contexts'
 
 const persistTimers = new Map<Workspace, ReturnType<typeof setTimeout>>()
 
@@ -80,6 +82,7 @@ export interface PromptOptimizerState {
   variables: VariableEntry[]
   categories: FavoriteCategory[]
   favorites: FavoritePrompt[]
+  contexts: ContextPackage[]
   favoriteSearch: string
   favoriteCategory: string
   favoriteTag: string
@@ -94,6 +97,8 @@ export interface PromptOptimizerState {
   conflictWorkspace: Workspace | null
   conflictSession: { rev: number; state: Record<string, unknown>; updatedAt: number } | null
   loading: boolean
+  hydrateStatus: 'idle' | 'loading' | 'ready' | 'error'
+  hydrateError: string | null
   busy: 'optimize' | 'analyze' | 'iterate' | 'test' | 'evaluate' | 'rewrite' | 'variables' | null
   streaming: boolean
   hydrate: () => Promise<void>
@@ -101,7 +106,7 @@ export interface PromptOptimizerState {
   setWorkspace: (workspace: Workspace, draftOverride?: Partial<WorkspaceDraft>) => Promise<void>
   updateDraft: (patch: Partial<WorkspaceDraft>) => void
   persistWorkspace: () => void
-  reloadWorkspace: () => Promise<void>
+  reloadWorkspace: (workspace?: Workspace) => Promise<void>
   optimize: (stream: boolean) => Promise<void>
   stop: () => void
   analyze: () => Promise<void>
@@ -115,20 +120,23 @@ export interface PromptOptimizerState {
   setFavoriteCategory: (category: string) => Promise<void>
   setFavoriteTag: (tag: string) => Promise<void>
   refreshFavorites: () => Promise<void>
-  saveFavorite: (input: Parameters<typeof promptOptimizerApi.createFavorite>[0], id?: string) => Promise<void>
-  deleteFavorite: (id: string) => Promise<void>
+  saveFavorite: (input: Parameters<typeof promptOptimizerApi.createFavorite>[0], id?: string) => Promise<boolean>
+  deleteFavorite: (id: string) => Promise<boolean>
   refreshCategories: () => Promise<void>
-  saveCategory: (input: Parameters<typeof promptOptimizerApi.createCategory>[0], id?: string) => Promise<void>
-  deleteCategory: (id: string) => Promise<void>
+  saveCategory: (input: Parameters<typeof promptOptimizerApi.createCategory>[0], id?: string) => Promise<boolean>
+  deleteCategory: (id: string) => Promise<boolean>
+  refreshContexts: () => Promise<void>
+  saveContext: (input: Parameters<typeof promptOptimizerApi.createContext>[0], id?: string) => Promise<boolean>
+  deleteContext: (id: string) => Promise<boolean>
   refreshVariables: () => Promise<void>
-  saveVariable: (input: Parameters<typeof promptOptimizerApi.saveVariable>[0]) => Promise<void>
+  saveVariable: (input: Parameters<typeof promptOptimizerApi.saveVariable>[0]) => Promise<boolean>
   importVariables: (items: Parameters<typeof promptOptimizerApi.saveVariable>[0][]) => Promise<number>
-  deleteVariable: (name: string) => Promise<void>
+  deleteVariable: (name: string) => Promise<boolean>
   extractVariables: () => Promise<void>
   generateVariableValues: (names: string[]) => Promise<void>
   refreshTemplates: () => Promise<void>
-  saveTemplate: (template: PromptTemplate, editing: boolean) => Promise<void>
-  deleteTemplate: (id: string) => Promise<void>
+  saveTemplate: (template: PromptTemplate, editing: boolean) => Promise<boolean>
+  deleteTemplate: (id: string) => Promise<boolean>
   refreshHistory: () => Promise<void>
   setHistorySearch: (search: string) => Promise<void>
   setHistoryWorkspace: (workspace: string) => Promise<void>
@@ -174,6 +182,7 @@ export const usePromptOptimizerStore = create<PromptOptimizerState>((set, get) =
     variables: [],
     categories: [],
     favorites: [],
+    contexts: [],
     favoriteSearch: '',
     favoriteCategory: '',
     favoriteTag: '',
@@ -188,6 +197,8 @@ export const usePromptOptimizerStore = create<PromptOptimizerState>((set, get) =
     conflictWorkspace: null,
     conflictSession: null,
     loading: false,
+    hydrateStatus: 'idle',
+    hydrateError: null,
     busy: null,
     streaming: false,
     ...createPromptOptimizerWorkspaceActions(context),
@@ -197,6 +208,7 @@ export const usePromptOptimizerStore = create<PromptOptimizerState>((set, get) =
     ...createPromptOptimizerLibraryActions(context),
     ...createPromptOptimizerImageActions(context),
     ...createPromptOptimizerSettingsActions(context),
+    ...createPromptOptimizerContextActions(context),
   }
 })
 

@@ -205,6 +205,7 @@ export const promptOptimizerApi = {
   deleteCategory: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   contexts: () => request<{ data: ContextPackage[] }>('/api/tools/prompt-optimizer/contexts').then((r) => r.data),
   createContext: (input: ContextInput) => request<{ data: ContextPackage }>('/api/tools/prompt-optimizer/contexts', { method: 'POST', body: input }).then((r) => r.data),
+  updateContext: (id: string, input: ContextInput) => request<{ data: ContextPackage }>(`/api/tools/prompt-optimizer/contexts/${encodeURIComponent(id)}`, { method: 'PUT', body: input }).then((r) => r.data),
   deleteContext: (id: string) => request<{ data: { deleted: true } }>(`/api/tools/prompt-optimizer/contexts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   session: (workspace: Workspace) => request<{ data: WorkspaceSession | null }>(`/api/tools/prompt-optimizer/sessions/${workspace}`).then((r) => r.data),
   saveSession: async (workspace: Workspace, rev: number, state: Record<string, unknown>) => {

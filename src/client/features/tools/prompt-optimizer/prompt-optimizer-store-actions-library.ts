@@ -21,16 +21,20 @@ export function createPromptOptimizerLibraryActions(ctx: PromptOptimizerActionCo
         else await promptOptimizerApi.createTemplate(template)
         await get().refreshTemplates()
         toast(t('tools.prompt_optimizer.templates.saved'), 'success')
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     deleteTemplate: async (id) => {
       try {
         await promptOptimizerApi.deleteTemplate(id)
         await get().refreshTemplates()
+        return true
       } catch (error) {
         toast(errorText(error), 'error')
+        return false
       }
     },
     refreshHistory: async () => {
