@@ -157,6 +157,7 @@ export function SettingsPanel({
   const testRequestRef = useRef(0)
   const copyTimerRef = useRef<number | null>(null)
   const dirtyRef = useRef(false)
+  const operationRef = useRef(false)
 
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
@@ -261,10 +262,12 @@ export function SettingsPanel({
 
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length) return
+    if (operationRef.current) return
 
+    operationRef.current = true
     setSaving(true)
     try {
-      await xgetApi.saveSettings({
+      const payload = {
         timeout_seconds: numbers.timeout_seconds,
         total_timeout_seconds: numbers.total_timeout_seconds,
         max_retries: numbers.max_retries,
@@ -277,14 +280,19 @@ export function SettingsPanel({
         protocol_override_methods: config.protocolOverrideMethods,
         allowed_methods: methods,
         allowed_origins: origins,
-      })
-      setForm(config)
+      }
+      const saved =
+        settings?.config_version === undefined
+          ? await xgetApi.saveSettings(payload)
+          : await xgetApi.saveSettings(payload, settings.config_version)
+      setForm(saved?.config ?? config)
       setErrors({})
       useUiStore.getState().toast(t('development.xget.settings.saved'), 'success')
       await onReload()
     } catch (cause) {
       useUiStore.getState().toast(`${t('development.xget.settings.save_failed')}: ${describeXgetError(cause)}`, 'error')
     } finally {
+      operationRef.current = false
       setSaving(false)
     }
   }
@@ -320,6 +328,8 @@ export function SettingsPanel({
   }
 
   async function saveToken(): Promise<void> {
+    if (operationRef.current) return
+    operationRef.current = true
     setTokenSaving(true)
     try {
       const result = await xgetApi.setToken(tokenInput.trim())
@@ -333,6 +343,7 @@ export function SettingsPanel({
     } catch (cause) {
       useUiStore.getState().toast(`${t('development.xget.settings.token_save_failed')}: ${describeXgetError(cause)}`, 'error')
     } finally {
+      operationRef.current = false
       setTokenSaving(false)
     }
   }
@@ -434,6 +445,7 @@ export function SettingsPanel({
   }
 
   const canManage = settings.can_manage
+  const readOnly = settings.read_only === true
   const busy = saving || tokenSaving
   const disabled = !canManage || busy
   const errorHint = (key: string) =>
@@ -450,7 +462,11 @@ export function SettingsPanel({
         <p className="mt-0.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.xget.settings.subtitle')}</p>
       </div>
       {error && <p className="rounded-[var(--r-md)] border border-[var(--danger)] bg-[color-mix(in_oklab,var(--danger)_8%,transparent)] px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
-      {!canManage && <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.xget.settings.owner_only')}</p>}
+      {readOnly ? (
+        <p className="text-[length:var(--text-12)] text-[var(--warning)]">{t('development.xget.settings.read_only')}</p>
+      ) : !canManage ? (
+        <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{t('development.xget.settings.owner_only')}</p>
+      ) : null}
 
       <Panel
         icon={<Server size={16} />}
@@ -735,11 +751,11 @@ export function SettingsPanel({
           )}
           <div className="space-y-2">
             {ecosystem.map((command) => (
-              <div key={command.id} className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">
-                <span className="w-28 shrink-0 text-[length:var(--text-11)] font-medium text-[var(--text-tertiary)]">
+              <div key={command.id} className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-raised)] px-3 py-2">
+                <span className="w-20 shrink-0 text-[length:var(--text-11)] font-medium text-[var(--text-tertiary)] sm:w-28">
                   {t(command.labelKey)}
                 </span>
-                <code className="min-w-0 flex-1 truncate font-mono text-[length:var(--text-11)] text-[var(--text-primary)]" title={command.command}>
+                <code className="order-3 w-full min-w-0 flex-1 basis-full truncate font-mono text-[length:var(--text-11)] text-[var(--text-primary)] sm:order-none sm:w-auto sm:basis-auto" title={command.command}>
                   {command.command}
                 </code>
                 <Button variant="ghost" size="sm" aria-label={`${t('development.xget.settings.copy_cmd')}: ${command.command}`} onClick={() => void copy(command.command, command.id)} className="px-1.5">

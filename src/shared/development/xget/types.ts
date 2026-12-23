@@ -50,6 +50,9 @@ export interface XgetSettings {
   platform_count: number
   has_proxy_token: boolean
   can_manage: boolean
+  /** Present only in the display-only demo backend. */
+  read_only?: boolean
+  config_version?: number
   config: XgetSettingsConfig
 }
 

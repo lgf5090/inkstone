@@ -266,6 +266,22 @@ describe('Xget settings API', () => {
     expect((await readJson<{ error: { code: string } }>(bad)).error.code).toBe('xget_path_prefix')
   })
 
+  it('rejects a stale settings save with a conflict', async () => {
+    const initial = await readJson<{ data: { config_version: number } }>(
+      await call('GET', '/settings'),
+    )
+    const version = initial.data.config_version
+    const saved = await call('PUT', '/settings', {
+      body: { timeout_seconds: 42, expected_updated_at: version },
+    })
+    expect(saved.status).toBe(200)
+    const stale = await call('PUT', '/settings', {
+      body: { timeout_seconds: 43, expected_updated_at: version },
+    })
+    expect(stale.status).toBe(409)
+    expect((await readJson<{ error: { code: string } }>(stale)).error.code).toBe('xget_settings_conflict')
+  })
+
   it('tests proxy connectivity through the engine and compares the typed token', async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),

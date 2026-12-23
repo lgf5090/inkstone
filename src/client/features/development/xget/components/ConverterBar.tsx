@@ -4,6 +4,7 @@ import { xgetPathPrefix } from '@shared/development/xget/catalog'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
 import { copyText } from '../../../../lib/clipboard'
+import { isImeComposing } from '../../../../lib/ime'
 import { Button, buttonClass } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { useUiStore } from '../../../../lib/ui-store'
@@ -24,6 +25,8 @@ const EXAMPLE_URL = 'https://github.com/microsoft/vscode/archive/refs/heads/main
 interface ConverterBarProps {
   proxyBase: string
   hasProxyToken?: boolean
+  readOnly?: boolean
+  canProbe?: boolean
   input: string
   onInputChange: (value: string) => void
   convertSignal: number
@@ -33,6 +36,8 @@ interface ConverterBarProps {
 export function ConverterBar({
   proxyBase,
   hasProxyToken = false,
+  readOnly = false,
+  canProbe = true,
   input,
   onInputChange,
   convertSignal,
@@ -120,7 +125,7 @@ export function ConverterBar({
   }
 
   async function testLink(): Promise<void> {
-    if (!detected || !converted) return
+    if (!detected || !converted || readOnly || !canProbe) return
     const requestId = ++testRequestRef.current
     setTesting(true)
     setTestResult(null)
@@ -154,7 +159,7 @@ export function ConverterBar({
   }
 
   function openResult(): void {
-    if (converted) window.open(converted, '_blank', 'noopener,noreferrer')
+    if (converted && !readOnly) window.open(converted, '_blank', 'noopener,noreferrer')
   }
 
   const commands = detected && converted
@@ -169,7 +174,7 @@ export function ConverterBar({
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyUp={(event) => {
-              if (event.key === 'Enter') perform(input)
+              if (event.key === 'Enter' && !isImeComposing(event)) perform(input)
             }}
             aria-label={t('development.xget.converter.input_label')}
             placeholder={t('development.xget.converter.placeholder')}
@@ -245,13 +250,34 @@ export function ConverterBar({
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button variant="secondary" size="sm" icon={<ExternalLink size={13} />} onClick={openResult} className="text-[length:var(--text-12)]">
+            {readOnly && (
+              <p className="basis-full text-[length:var(--text-11)] text-[var(--warning)]">
+                {t('development.xget.converter.readonly_hint')}
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<ExternalLink size={13} />}
+              disabled={readOnly}
+              onClick={openResult}
+              className="text-[length:var(--text-12)]"
+            >
               {t('development.xget.converter.open')}
             </Button>
             <a
               href={converted}
               download
-              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'text-[length:var(--text-12)]' })}
+              aria-disabled={readOnly}
+              tabIndex={readOnly ? -1 : undefined}
+              onClick={(event) => {
+                if (readOnly) event.preventDefault()
+              }}
+              className={buttonClass({
+                variant: 'secondary',
+                size: 'sm',
+                className: cn('text-[length:var(--text-12)]', readOnly && 'pointer-events-none opacity-50'),
+              })}
             >
               <Download size={13} />
               <span>{t('development.xget.converter.download')}</span>
@@ -260,7 +286,8 @@ export function ConverterBar({
               variant="secondary"
               size="sm"
               icon={<RotateCcw size={13} className={cn(testing && 'animate-spin')} />}
-              disabled={testing}
+              disabled={testing || readOnly || !canProbe}
+              title={!canProbe ? t('development.xget.settings.token_owner_only') : undefined}
               onClick={() => void testLink()}
               className="text-[length:var(--text-12)]"
             >
@@ -283,6 +310,7 @@ export function ConverterBar({
           {testResult && (
             <p
               role="status"
+              aria-live="polite"
               className={cn(
                 'truncate font-mono text-[length:var(--text-11)]',
                 testResult.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]',

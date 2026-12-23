@@ -39,9 +39,12 @@ import {
   shouldRecordXgetAudit,
 } from '../development/xget/audit'
 import {
+  invalidateXgetSettingsCache,
   readXgetOverrides,
   readXgetSettingsRow,
+  readXgetSettingsVersion,
   writeXgetOverrides,
+  writeXgetOverridesIfVersion,
   writeXgetTokenHash,
 } from '../development/xget/settings'
 import {
@@ -252,7 +255,7 @@ const settingsRoutes = new Hono<AppBindings>()
 settingsRoutes.use('*', requireAuth)
 
 settingsRoutes.get('/', async (c) => {
-  const { overrides, tokenHash } = await readXgetSettingsRow(c.env.DB)
+  const { overrides, tokenHash, updatedAt } = await readXgetSettingsRow(c.env.DB)
   const config = configFromOverrides(overrides)
   return c.json({
     ok: true,
@@ -261,6 +264,7 @@ settingsRoutes.get('/', async (c) => {
       platform_count: XGET_PLATFORMS.length,
       has_proxy_token: tokenHash !== '',
       can_manage: c.get('user')?.role === 'owner',
+      config_version: updatedAt,
       config: configView(config),
     },
   })
@@ -289,11 +293,27 @@ settingsRoutes.get('/audit', async (c) => {
 settingsRoutes.put('/', async (c) => {
   requireOwner(c)
   const body = await parseBody(c, XgetSettingsPatchSchema, JSON_BODY_LIMITS.settings, 'xget_invalid_settings')
+  const expectedVersion = body.expected_updated_at
+  if (expectedVersion !== undefined) {
+    const currentVersion = await readXgetSettingsVersion(c.env.DB)
+    if (currentVersion !== expectedVersion) {
+      throw new ApiError(409, 'xget_settings_conflict', 'Xget settings changed elsewhere; reload and retry')
+    }
+    invalidateXgetSettingsCache(c.env.DB)
+  }
   const existing = await readXgetOverrides(c.env.DB)
   const next = patchToOverrides(body, existing)
   const config = configFromOverrides(next)
   const now = Date.now()
-  await writeXgetOverrides(c.env.DB, overridesFromConfig(config), now)
+  const nextOverrides = overridesFromConfig(config)
+  if (expectedVersion !== undefined) {
+    const written = await writeXgetOverridesIfVersion(c.env.DB, nextOverrides, now, expectedVersion)
+    if (!written) {
+      throw new ApiError(409, 'xget_settings_conflict', 'Xget settings changed elsewhere; reload and retry')
+    }
+  } else {
+    await writeXgetOverrides(c.env.DB, nextOverrides, now)
+  }
   await recordXgetAudit(c.env.DB, {
     at: now,
     actor: `user:${c.get('userId')}`,
@@ -301,7 +321,7 @@ settingsRoutes.put('/', async (c) => {
     detail: Object.keys(body).sort().join(','),
   })
   await pruneXgetAudit(c.env.DB, now - 365 * 86_400_000)
-  return c.json({ ok: true, data: { config: configView(config) } })
+  return c.json({ ok: true, data: { config: configView(config), config_version: now } })
 })
 
 settingsRoutes.put('/token', async (c) => {

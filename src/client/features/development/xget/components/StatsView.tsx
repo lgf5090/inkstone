@@ -207,25 +207,35 @@ export function StatsView({
     [trend, locale],
   )
 
+  const visibleCategories = useMemo(
+    () => (category === 'all' ? CATEGORY_ORDER : CATEGORY_ORDER.filter((entry) => entry === category)),
+    [category],
+  )
+  const showUnknown = category === 'all' && hasUnknown
+
   const categoryBuild = useMemo(
     () => (colors: ChartColors): ChartConfiguration<'line'> => ({
       type: 'line',
       data: {
         labels: categoryTrend.map((point) => point.day.slice(5)),
         datasets: [
-          ...XGET_CATEGORIES.map((category, index) => ({
-            label: t(CATEGORY_LABEL_KEYS[category]),
-            data: categoryTrend.map((point) => point[category] ?? 0),
-            borderColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
-            backgroundColor: colors.identities[index % colors.identities.length] ?? colors.palette[index % colors.palette.length],
-            borderDash: index % 2 === 1 ? [4, 3] : undefined,
+          ...visibleCategories.map((entry) => ({
+            label: t(CATEGORY_LABEL_KEYS[entry]),
+            data: categoryTrend.map((point) => point[entry] ?? 0),
+            borderColor:
+              colors.identities[CATEGORY_ORDER.indexOf(entry) % colors.identities.length] ??
+              colors.palette[CATEGORY_ORDER.indexOf(entry) % colors.palette.length],
+            backgroundColor:
+              colors.identities[CATEGORY_ORDER.indexOf(entry) % colors.identities.length] ??
+              colors.palette[CATEGORY_ORDER.indexOf(entry) % colors.palette.length],
+            borderDash: CATEGORY_ORDER.indexOf(entry) % 2 === 1 ? [4, 3] : undefined,
             pointRadius: categoryTrend.length <= 2 ? 3 : 0,
             pointHoverRadius: 3,
             borderWidth: 1.5,
             tension: 0,
             fill: false,
           })),
-          ...(hasUnknown
+          ...(showUnknown
             ? [{
                 label: t('development.xget.stats.unknown_category'),
                 data: unknownValues,
@@ -255,7 +265,7 @@ export function StatsView({
         },
       },
     }),
-    [categoryTrend, hasUnknown, locale, trend],
+    [categoryTrend, hasUnknown, locale, showUnknown, visibleCategories],
   )
 
   return (
@@ -392,22 +402,22 @@ export function StatsView({
                   topPlatforms.map((platform, index) => {
                     const meta = XGET_PLATFORM_BY_KEY[platform.platform as keyof typeof XGET_PLATFORM_BY_KEY]
                     return (
-                      <div key={platform.platform} className="flex items-center gap-2">
+                      <div key={platform.platform} className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
                         <span className="w-4 shrink-0 text-right font-mono text-[length:var(--text-11)] tabular text-[var(--text-tertiary)]">{index + 1}</span>
                         {meta ? (
                           <PlatformIcon platformKey={meta.key} category={meta.category} size="sm" />
                         ) : (
                           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--r-sm)] bg-[var(--bg-raised)] text-[length:var(--text-10)] text-[var(--text-tertiary)]">?</span>
                         )}
-                        <span className="min-w-0 flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">
+                        <span className="min-w-[8rem] flex-1 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">
                           {meta?.name ?? t('development.xget.stats.unknown_platform')}
                         </span>
-                        <span className="w-24 shrink-0">
+                        <span className="hidden w-24 shrink-0 sm:block">
                           <span className="block h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-raised)]">
                             <span className="block h-full rounded-full" style={{ width: `${Math.round((platform.count / maxCount) * 100)}%`, backgroundColor: identities[index % identities.length] }} />
                           </span>
                         </span>
-                        <span className="w-20 shrink-0 text-right text-[length:var(--text-11)] tabular text-[var(--text-primary)]">
+                        <span className="ml-auto shrink-0 text-right text-[length:var(--text-11)] tabular text-[var(--text-primary)] sm:ml-0 sm:w-20">
                           {formatNumber(platform.count)}
                           <span className="ml-1 text-[var(--text-tertiary)]">· {platform.pct}%</span>
                         </span>
@@ -426,13 +436,19 @@ export function StatsView({
               <PieChart size={15} className="text-[var(--accent)]" />
               <h3 className="text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">{t('development.xget.stats.category_trend')}</h3>
               <div className="flex flex-wrap gap-x-3 gap-y-1">
-                {CATEGORY_ORDER.map((category, index) => (
-                  <span key={category} className="inline-flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: identities[index % identities.length] }} />
-                    {t(CATEGORY_LABEL_KEYS[category])}
+                {visibleCategories.map((entry) => (
+                  <span key={entry} className="inline-flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{
+                        backgroundColor:
+                          identities[CATEGORY_ORDER.indexOf(entry) % identities.length],
+                      }}
+                    />
+                    {t(CATEGORY_LABEL_KEYS[entry])}
                   </span>
                 ))}
-                {hasUnknown && (
+                {showUnknown && (
                   <span className="inline-flex items-center gap-1 text-[length:var(--text-10)] text-[var(--text-tertiary)]">
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: identities[6 % identities.length] }} />
                     {t('development.xget.stats.unknown_category')}
@@ -448,13 +464,13 @@ export function StatsView({
                     caption={t('development.xget.stats.chart_category_label')}
                     headers={[
                       t('development.xget.stats.table_day'),
-                      ...CATEGORY_ORDER.map((category) => t(CATEGORY_LABEL_KEYS[category])),
-                      ...(hasUnknown ? [t('development.xget.stats.unknown_category')] : []),
+                      ...visibleCategories.map((entry) => t(CATEGORY_LABEL_KEYS[entry])),
+                      ...(showUnknown ? [t('development.xget.stats.unknown_category')] : []),
                     ]}
                     rows={categoryTrend.map((point, index) => [
                       point.day,
-                      ...XGET_CATEGORIES.map((category) => formatNumber(point[category] ?? 0)),
-                      ...(hasUnknown ? [formatNumber(unknownValues[index] ?? 0)] : []),
+                      ...visibleCategories.map((entry) => formatNumber(point[entry] ?? 0)),
+                      ...(showUnknown ? [formatNumber(unknownValues[index] ?? 0)] : []),
                     ])}
                   />
                 </>

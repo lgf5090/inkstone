@@ -8,6 +8,8 @@ export interface XgetHistoryItem {
   time: number
   /** True when a credential-bearing query parameter or URL userinfo was removed before storage. */
   redacted?: boolean
+  /** Pinned history entries are kept at the top and never trimmed first. */
+  pinned?: boolean
 }
 
 const KEY_PREFIX = 'inkstone.development.xget.history'
@@ -100,7 +102,8 @@ function validItem(value: unknown): value is XgetHistoryItem {
     typeof item.time === 'number' &&
     Number.isFinite(item.time) &&
     item.time > 0 &&
-    (item.redacted === undefined || typeof item.redacted === 'boolean')
+    (item.redacted === undefined || typeof item.redacted === 'boolean') &&
+    (item.pinned === undefined || typeof item.pinned === 'boolean')
   )
 }
 
@@ -146,6 +149,32 @@ export function prependXgetHistory(
     XGET_HISTORY_LIMIT,
   )
   return saveXgetHistory(userId, next, onError)
+}
+
+export function toggleXgetHistoryPin(
+  userId: string | null | undefined,
+  items: XgetHistoryItem[],
+  key: string,
+  onError?: () => void,
+): XgetHistoryItem[] {
+  const next = items.map((item) =>
+    item.result === key ? { ...item, pinned: !item.pinned } : item,
+  )
+  next.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+  return saveXgetHistory(userId, next, onError)
+}
+
+export function removeXgetHistoryItem(
+  userId: string | null | undefined,
+  items: XgetHistoryItem[],
+  key: string,
+  onError?: () => void,
+): XgetHistoryItem[] {
+  return saveXgetHistory(
+    userId,
+    items.filter((item) => item.result !== key),
+    onError,
+  )
 }
 
 export function clearXgetHistory(

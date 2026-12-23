@@ -191,6 +191,16 @@ export function XgetApp() {
     replaceAddress(address.pathname, address.search)
   }, [pathname, route])
 
+  useEffect(() => {
+    const canonical = xgetAddress(route, { search: route.search, platform: route.platform })
+    const currentSearch = searchParam.replace(/^\?/, '')
+    if (canonical.pathname === pathname && canonical.search === currentSearch) return
+    if (settingsDirtyRef.current && route.view !== 'settings') return
+    replaceAddress(canonical.pathname, canonical.search)
+  }, [pathname, route, searchParam])
+
+  const readOnly = settings?.read_only === true
+  const canManage = settings?.can_manage ?? false
   const proxyBase = settings?.proxy_base_url || FALLBACK_BASE
 
   const filtered = useMemo(() => {
@@ -292,6 +302,7 @@ export function XgetApp() {
           activeCategory={activeCategory}
           counts={counts}
           total={filtered.length}
+          search={route.search}
           onSelectCategory={selectCategory}
           onShowStats={showStats}
           onShowSettings={showSettings}
@@ -303,6 +314,7 @@ export function XgetApp() {
             view={view}
             activeCategory={activeCategory}
             counts={counts}
+            search={route.search}
             onSelectCategory={selectCategory}
             onShowStats={showStats}
             onShowSettings={showSettings}
@@ -318,6 +330,8 @@ export function XgetApp() {
           <ConverterBar
             proxyBase={proxyBase}
             hasProxyToken={settings?.has_proxy_token ?? false}
+            readOnly={readOnly}
+            canProbe={canManage}
             input={input}
             onInputChange={setInput}
             convertSignal={convertSignal}

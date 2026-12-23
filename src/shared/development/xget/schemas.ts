@@ -18,6 +18,7 @@ export const XgetSettingsPatchSchema = z.object({
   allowed_methods: z.array(z.string()).max(16).optional(),
   allowed_origins: z.array(z.string()).max(64).optional(),
   max_path_length: boundedInteger(XGET_CONFIG_LIMITS.maxPathLength).optional(),
+  expected_updated_at: z.number().int().min(0).optional(),
 })
 
 export const XgetTokenSchema = z.object({

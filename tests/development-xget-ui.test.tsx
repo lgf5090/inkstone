@@ -515,6 +515,19 @@ describe('the Xget settings panel', () => {
     )
   })
 
+  it('shows a read-only notice in the display-only demo', () => {
+    rendered = renderElement(
+      <SettingsPanel
+        settings={{ ...SETTINGS, can_manage: false, read_only: true }}
+        loading={false}
+        error={null}
+        onReload={vi.fn(async () => undefined)}
+      />,
+    )
+    expect(rendered.container.textContent).toContain(t('development.xget.settings.read_only'))
+    expect(button(rendered.container, t('development.xget.settings.save')).disabled).toBe(true)
+  })
+
   it('does not let a member save', () => {
     rendered = renderElement(
       <SettingsPanel settings={{ ...SETTINGS, can_manage: false }} loading={false} error={null} onReload={vi.fn(async () => undefined)} />,

@@ -7,6 +7,7 @@ import { useThemeDark } from '../../../../lib/hooks'
 import { Badge, IconButton } from '../../../../components/primitives'
 import { Tooltip } from '../../../../components/overlay'
 import type { XgetView } from '../routes'
+import { xgetAddress } from '../routes'
 import { categoryColor, CATEGORY_ICONS, CATEGORY_LABEL_KEYS, CATEGORY_ORDER } from '../lib/category'
 
 interface RailProps {
@@ -14,6 +15,7 @@ interface RailProps {
   activeCategory: XgetCategory
   counts: Record<XgetCategory, number>
   total: number
+  search: string
   onSelectCategory: (category: XgetCategory) => void
   onShowStats: () => void
   onShowSettings: () => void
@@ -23,28 +25,42 @@ interface RailProps {
 function NavButton({
   active,
   onClick,
+  href,
   children,
 }: {
   active: boolean
   onClick: () => void
+  href: string
   children: ReactNode
 }) {
+  const className = cn(
+    'flex w-full items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-left text-[length:var(--text-13)]',
+    'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+    active
+      ? 'bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]'
+      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+  )
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        'flex w-full items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-left text-[length:var(--text-13)]',
-        'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-        active
-          ? 'bg-[var(--accent-soft)] font-medium text-[var(--text-primary)]'
-          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-      )}
+    <a
+      href={href}
+      aria-current={active ? 'page' : undefined}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+          return
+        }
+        event.preventDefault()
+        onClick()
+      }}
+      className={className}
     >
       {children}
-    </button>
+    </a>
   )
+}
+
+function addressHref(view: XgetView, category: XgetCategory, search: string): string {
+  const address = xgetAddress({ view, category }, { search })
+  return `${address.pathname}${address.search ? `?${address.search}` : ''}`
 }
 
 export function CategoryRail({
@@ -52,6 +68,7 @@ export function CategoryRail({
   activeCategory,
   counts,
   total,
+  search,
   onSelectCategory,
   onShowStats,
   onShowSettings,
@@ -71,12 +88,16 @@ export function CategoryRail({
         <Badge className="ml-auto">{total}</Badge>
       </div>
 
-      <div className="border-b border-[var(--border-subtle)] p-2">
-        <NavButton active={view === 'stats'} onClick={onShowStats}>
+      <nav aria-label={t('development.xget.nav.stats')} className="border-b border-[var(--border-subtle)] p-2">
+        <NavButton
+          active={view === 'stats'}
+          href={addressHref('stats', activeCategory, search)}
+          onClick={onShowStats}
+        >
           <BarChart3 size={15} className="shrink-0" />
           <span className="text-left">{t('development.xget.nav.stats')}</span>
         </NavButton>
-      </div>
+      </nav>
 
       <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" aria-label={t('development.xget.platforms.title')}>
         {CATEGORY_ORDER.map((category) => {
@@ -85,6 +106,7 @@ export function CategoryRail({
             <NavButton
               key={category}
               active={view === 'platforms' && activeCategory === category}
+              href={addressHref('platforms', category, search)}
               onClick={() => onSelectCategory(category)}
             >
               <Icon size={15} className="shrink-0" />
@@ -102,16 +124,24 @@ export function CategoryRail({
         })}
       </nav>
 
-      <div className="space-y-0.5 border-t border-[var(--border-subtle)] p-2">
-        <NavButton active={view === 'help'} onClick={onShowHelp}>
+      <nav aria-label={t('development.xget.nav.help')} className="space-y-0.5 border-t border-[var(--border-subtle)] p-2">
+        <NavButton
+          active={view === 'help'}
+          href={addressHref('help', activeCategory, search)}
+          onClick={onShowHelp}
+        >
           <BookOpen size={15} className="shrink-0" />
           <span className="text-left">{t('development.xget.nav.help')}</span>
         </NavButton>
-        <NavButton active={view === 'settings'} onClick={onShowSettings}>
+        <NavButton
+          active={view === 'settings'}
+          href={addressHref('settings', activeCategory, search)}
+          onClick={onShowSettings}
+        >
           <Settings2 size={15} className="shrink-0" />
           <span className="text-left">{t('development.xget.nav.settings')}</span>
         </NavButton>
-      </div>
+      </nav>
     </aside>
   )
 }
@@ -120,6 +150,7 @@ export function CategoryBar({
   view,
   activeCategory,
   counts,
+  search,
   onSelectCategory,
   onShowStats,
   onShowSettings,
@@ -127,7 +158,10 @@ export function CategoryBar({
 }: Omit<RailProps, 'total'>) {
   const dark = useThemeDark()
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-2 md:hidden">
+    <nav
+      aria-label={t('development.xget.module_name')}
+      className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sunken)] px-2 py-2 md:hidden"
+    >
       <div className="flex items-center gap-1.5">
         <Zap size={16} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <div className="ml-auto flex items-center gap-0.5">
@@ -163,16 +197,22 @@ export function CategoryBar({
           </Tooltip>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1 pb-0.5" aria-label={t('development.xget.platforms.title')}>
+      <div className="flex gap-1 overflow-x-auto pb-0.5" aria-label={t('development.xget.platforms.title')}>
         {CATEGORY_ORDER.map((category) => {
           const Icon = CATEGORY_ICONS[category]
           const active = view === 'platforms' && activeCategory === category
           return (
-            <button
+            <a
               key={category}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onSelectCategory(category)}
+              href={addressHref('platforms', category, search)}
+              aria-current={active ? 'page' : undefined}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                  return
+                }
+                event.preventDefault()
+                onSelectCategory(category)
+              }}
               className={cn(
                 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[length:var(--text-12)]',
                 active
@@ -190,10 +230,10 @@ export function CategoryBar({
                 />
                 {counts[category]}
               </span>
-            </button>
+            </a>
           )
         })}
       </div>
-    </div>
+    </nav>
   )
 }

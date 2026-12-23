@@ -118,6 +118,7 @@ export function createDemoBackend(): DemoBackend {
         platform_count: XGET_PLATFORMS.length,
         has_proxy_token: false,
         can_manage: false,
+        read_only: true,
         config: XGET_CONFIG_DEFAULTS,
       },
     }),

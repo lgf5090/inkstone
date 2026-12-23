@@ -8,6 +8,7 @@ import type {
   XgetStatsSummary,
   XgetTokenTestResult,
 } from '@shared/development/xget/types'
+import { XGET_TOKEN_MAX_LENGTH, XGET_TOKEN_MIN_LENGTH } from '@shared/development/xget/constants'
 import type { MessageKey } from '@shared/locales/en-US'
 import { ApiError, request, type RequestOptions } from '../../../lib/api'
 import { t } from '../../../lib/i18n'
@@ -36,6 +37,7 @@ const XGET_ERROR_KEYS: Partial<Record<string, MessageKey>> = {
   xget_owner_only: 'development.xget.error.owner_only',
   xget_invalid_settings: 'development.xget.error.invalid_settings',
   xget_invalid_days: 'development.xget.error.invalid_days',
+  xget_settings_conflict: 'development.xget.error.settings_conflict',
   xget_demo_readonly: 'development.xget.error.demo_readonly',
   xget_rate_limited: 'development.xget.error.rate_limited',
   UNAUTHORIZED: 'development.xget.error.unauthorized',
@@ -54,8 +56,8 @@ export function describeXgetError(error: unknown): string {
     if (key) {
       const details = (error.details ?? {}) as XgetErrorDetails
       return t(key, {
-        min: details.min ?? 8,
-        max: details.max ?? 128,
+        min: details.min ?? XGET_TOKEN_MIN_LENGTH,
+        max: details.max ?? XGET_TOKEN_MAX_LENGTH,
         origin: details.origin ?? '',
         method: details.method ?? '',
       })
@@ -67,10 +69,13 @@ export function describeXgetError(error: unknown): string {
 
 export const xgetApi = {
   getSettings: () => requestData<XgetSettings>('/settings'),
-  saveSettings: (config: Partial<XgetSettingsConfig>) =>
-    requestData<{ config: XgetSettingsConfig }>('/settings', {
+  saveSettings: (config: Partial<XgetSettingsConfig>, expectedUpdatedAt?: number) =>
+    requestData<{ config: XgetSettingsConfig; config_version: number }>('/settings', {
       method: 'PUT',
-      body: config,
+      body:
+        expectedUpdatedAt === undefined
+          ? config
+          : { ...config, expected_updated_at: expectedUpdatedAt },
     }),
   setToken: (token: string) =>
     requestData<{ has_proxy_token: boolean }>('/settings/token', {

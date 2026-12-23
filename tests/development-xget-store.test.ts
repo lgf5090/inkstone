@@ -76,7 +76,7 @@ afterEach(() => {
 describe('the xget settings store', () => {
   it('reads empty defaults when no row exists', async () => {
     const db = makeStore()
-    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: '' })
+    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: '', updatedAt: 0 })
     expect(await readXgetOverrides(db)).toEqual({})
   })
 
@@ -110,11 +110,13 @@ describe('the xget settings store', () => {
     expect(await readXgetSettingsRow(db)).toEqual({
       overrides: { TIMEOUT_SECONDS: 5 },
       tokenHash: hash,
+      updatedAt: 200,
     })
     await writeXgetTokenHash(db, '', 300)
     expect(await readXgetSettingsRow(db)).toEqual({
       overrides: { TIMEOUT_SECONDS: 5 },
       tokenHash: '',
+      updatedAt: 300,
     })
     const row = await db
       .prepare('SELECT updated_at FROM development_xget_settings WHERE id = 1')
@@ -137,14 +139,14 @@ describe('the xget settings store', () => {
       .bind('{not json', hash, 7)
       .run()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash })
+    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash, updatedAt: 7 })
     expect(warn).toHaveBeenCalledTimes(1)
     await db
       .prepare('UPDATE development_xget_settings SET config_json = ?1 WHERE id = 1')
       .bind('"text"')
       .run()
     invalidateXgetSettingsCache(db)
-    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash })
+    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: hash, updatedAt: 7 })
     expect(warn).toHaveBeenCalledTimes(2)
   })
 
@@ -158,6 +160,7 @@ describe('the xget settings store', () => {
     expect(await readXgetSettingsRow(db)).toEqual({
       overrides: { TIMEOUT_SECONDS: 5 },
       tokenHash: hash,
+      updatedAt: 2,
     })
 
     // Simulate another isolate changing the row without this isolate's invalidation hook.
@@ -172,11 +175,13 @@ describe('the xget settings store', () => {
     expect(await readXgetSettingsRow(db)).toEqual({
       overrides: { TIMEOUT_SECONDS: 5 },
       tokenHash: '',
+      updatedAt: 2,
     })
     vi.advanceTimersByTime(4_000)
     expect(await readXgetSettingsRow(db)).toEqual({
       overrides: { TIMEOUT_SECONDS: 9 },
       tokenHash: '',
+      updatedAt: 2,
     })
   })
 
@@ -186,7 +191,7 @@ describe('the xget settings store', () => {
     for (const tokenHash of invalid) {
       await expect(writeXgetTokenHash(db, tokenHash, 1)).rejects.toThrow(Error)
     }
-    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: '' })
+    expect(await readXgetSettingsRow(db)).toEqual({ overrides: {}, tokenHash: '', updatedAt: 0 })
     const valid = '0123456789abcdef'.repeat(4)
     await writeXgetTokenHash(db, valid, 2)
     expect((await readXgetSettingsRow(db)).tokenHash).toBe(valid)
