@@ -4,6 +4,7 @@ import type {
   EnvVariable,
   HistoryEntry,
   HttpRequestConfig,
+  KeyValue,
   RequestKind,
   ResponseResult,
   ScriptContext,
@@ -11,6 +12,7 @@ import type {
 } from '@shared/development/api-tester/types'
 import { appendHistory, exchangeOAuthToken } from './api'
 import { executeRequest, RelayClientError } from './lib/relay-client'
+import { paramsFromUrl, urlFromParams } from './lib/url-params'
 import { runPreScript, runTests, type TestsResult } from './lib/script-sandbox'
 import type { ScriptLog } from './lib/script-vm'
 import { variableRecord, type Variable } from './lib/variables'
@@ -58,6 +60,15 @@ function contextFor(
  * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`
  * and `pm.environment.unset` named are treated as intent.
  */
+/** Whether a script left the params table exactly as it received it. */
+function sameParams(left: readonly KeyValue[], right: readonly KeyValue[]): boolean {
+  if (left.length !== right.length) return false
+  return left.every((entry, index) => {
+    const other = right[index]
+    return other !== undefined && entry.key === other.key && entry.value === other.value && entry.enabled === other.enabled
+  })
+}
+
 export function applyEnvironmentChanges(
   store: typeof useApiTesterStore,
   changes: { env: Record<string, string>; envSetKeys: string[]; envUnsetKeys: string[] },
@@ -313,17 +324,26 @@ export async function runNodePipeline(
   let logsTruncated = false
 
   if (scripts.preScript.trim()) {
+    // The params table is only a view of the URL's query, so the script starts from what the URL
+    // actually carries. A script that edits the table rewrites the query; one that leaves it alone
+    // must not normalise a URL it never touched.
+    const initialParams = paramsFromUrl(request.url, request.params)
     const pre = await runPreScript(scripts.preScript, contextFor(environment, {
       method: request.method,
       url: request.url,
       headers: request.headers,
-      params: request.params,
+      params: initialParams,
       body: request.body,
     }, undefined, { variables: variableRecord(variables), iterationData: input.iterationData }))
     if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
     logs = pre.logs
     logsTruncated = pre.logsTruncated
-    request = { ...request, headers: pre.headers ?? request.headers, params: pre.params ?? request.params }
+    const paramsEdited = pre.params !== undefined && !sameParams(initialParams, pre.params)
+    request = {
+      ...request,
+      headers: pre.headers ?? request.headers,
+      ...(paramsEdited ? { params: pre.params!, url: urlFromParams(request.url, pre.params!) } : {}),
+    }
     variables = [
       ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env)),
       ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
@@ -365,7 +385,7 @@ export async function runNodePipeline(
       scripts.tests,
       contextFor(
         environment,
-        { method: request.method, url: request.url, headers: request.headers, params: request.params, body: request.body },
+        { method: request.method, url: request.url, headers: request.headers, params: paramsFromUrl(request.url, request.params), body: request.body },
         {
           status: result.status,
           statusText: result.statusText,

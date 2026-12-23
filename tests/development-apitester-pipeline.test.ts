@@ -125,3 +125,60 @@ describe('node pipeline variable precedence', () => {
     expect(sentVariables.find((variable) => variable.key === 'col')?.value).toBe('from-data')
   })
 })
+
+describe('pre-script param edits', () => {
+  it('sends a query parameter a pre-script upserted and reflects it on the returned request', async () => {
+    seedStore(requestNode({ preScript: 'pm.request.params.upsert({ key: "sig", value: "abc" })' }, { url: 'https://api.example.com/users?page=2' }))
+    let seen: ScriptContext | undefined
+    scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => {
+      seen = context
+      return {
+        variables: context.variables,
+        env: context.environment,
+        params: [...context.request.params, { id: 'new1', key: 'sig', value: 'abc', enabled: true }],
+        logs: [],
+        logsTruncated: false,
+        envSetKeys: [],
+        envUnsetKeys: [],
+      }
+    })
+
+    const outcome = await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
+      environment: {},
+      variables: [],
+      signal: new AbortController().signal,
+      settings: useApiTesterStore.getState().state.settings,
+    })
+
+    expect(seen?.request.params.map((entry) => [entry.key, entry.value])).toEqual([['page', '2']])
+    expect(outcome.kind).toBe('done')
+    if (outcome.kind === 'done') {
+      expect(outcome.request.url).toBe('https://api.example.com/users?page=2&sig=abc')
+      expect(outcome.request.params.map((entry) => entry.key)).toEqual(['page', 'sig'])
+    }
+    expect(relayMock.executeRequest.mock.calls[0]?.[0]?.url).toBe('https://api.example.com/users?page=2&sig=abc')
+  })
+
+  it('leaves the URL byte for byte when the script only reads the params table', async () => {
+    const url = 'https://api.example.com/users?page=2&q=hello%20world&flag'
+    seedStore(requestNode({ preScript: 'pm.request.params.get("page")' }, { url }))
+    scriptMock.runPreScript.mockImplementation(async (_script: string, context: ScriptContext) => ({
+      variables: context.variables,
+      env: context.environment,
+      params: context.request.params.map((entry) => ({ ...entry })),
+      logs: [],
+      logsTruncated: false,
+      envSetKeys: [],
+      envUnsetKeys: [],
+    }))
+
+    await runNodePipeline(useApiTesterStore, useApiTesterStore.getState().state.nodes[0]!, {
+      environment: {},
+      variables: [],
+      signal: new AbortController().signal,
+      settings: useApiTesterStore.getState().state.settings,
+    })
+
+    expect(relayMock.executeRequest.mock.calls[0]?.[0]?.url).toBe(url)
+  })
+})
