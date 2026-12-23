@@ -148,6 +148,12 @@ export const actionSchema = z
   })
   .strict()
 
+export const revokeSchema = z
+  .object({
+    reason: z.number().int().min(0).max(10).optional(),
+  })
+  .strict()
+
 export const settingsSchema = z
   .object({
     defaultCa: z.enum(CERTHUB_CAS).optional(),

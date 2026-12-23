@@ -27,6 +27,7 @@ import { accountRegistrationApiError, ensureAccount, importAccountKey, rotateAcc
 import { quotaContext, verifyTurnstile } from '../development/certhub/quota'
 import { createOrderForUser } from '../development/certhub/orders'
 import { bindOrderDomainProvider, cleanupOrderDnsRecords, handleOrderAction } from '../development/certhub/state-machine'
+import { runOrderAction } from '../development/certhub/action-result'
 import { kickOrder } from '../development/certhub/worker'
 import {
   appendEvent,
@@ -171,6 +172,7 @@ function decodeCursorSafe(raw: string): OrderCursor | null {
 developmentCerthubRoutes.post('/orders', async (c) => {
   const userId = userIdOf(c)
   const body = await parseBody(c, createOrderSchema)
+  await consumeD1MinuteBudget(c.env.DB, 'certhub:create-order', userId, CERTHUB_LIMITS.createOrderPerMinute, 'The certificate order budget is exhausted')
   await verifyTurnstile(c.env, body.captchaToken, c.req.header('CF-Connecting-IP'))
   const environment = c.env.CERTHUB_ALLOW_STAGING === '1' && c.req.query('environment') === 'staging'
     ? 'staging'
@@ -220,6 +222,7 @@ developmentCerthubRoutes.post('/orders/:id/actions', async (c) => {
   const userId = userIdOf(c)
   const orderId = c.req.param('id')
   const body = await parseBody(c, actionSchema)
+  await consumeD1MinuteBudget(c.env.DB, 'certhub:action', userId, CERTHUB_LIMITS.actionPerMinute, 'The certificate action budget is exhausted')
   const order = await findOrder(c.env.DB, userId, orderId)
   if (!order) throw ApiError.notFound('The certificate order was not found')
   if (body.action === 'delete') {
@@ -242,14 +245,10 @@ developmentCerthubRoutes.post('/orders/:id/actions', async (c) => {
     })
     return c.json({ ok: true, data: { deleted: true, orderId: order.id } })
   }
-  const result = await handleOrderAction(c.env, c.env.DB, userId, orderId, body.action as CerthubAction, actionActor(c), {
+  const result = await runOrderAction(c.env, c.env.DB, userId, orderId, body.action as CerthubAction, actionActor(c), {
     domainId: body.domainId,
     revokeReason: body.revokeReason,
   })
-  if (result.retryAfterMs > 0) {
-    const { enqueueJob } = await import('../development/certhub/store')
-    await enqueueJob(c.env.DB, { userId, orderId, kind: 'advance', runAfter: Date.now() + result.retryAfterMs })
-  }
   const domains = await listDomains(c.env.DB, userId, orderId)
   return c.json({ ok: true, data: { order: orderWithDomains(result.order, domains), retryAfterMs: result.retryAfterMs } })
 })

@@ -1,4 +1,6 @@
 import * as acme from 'acme-client'
+import { CERTHUB_LIMITS } from '@shared/development/certhub/limits'
+import { readResponseTextLimited } from '../../../lib/response-body'
 
 let allowLoopbackHttp = false
 
@@ -50,7 +52,7 @@ async function workerdFetchAdapter(config: FetchAdapterConfig): Promise<FetchAda
     redirect: 'manual',
     signal: AbortSignal.timeout(config.timeout ?? 15_000),
   })
-  const text = await response.text()
+  const text = await readResponseTextLimited(response, CERTHUB_LIMITS.maxAcmeBodyBytes, 'acme_response_too_large')
   let data: unknown = text
   try {
     data = text ? JSON.parse(text) : ''
