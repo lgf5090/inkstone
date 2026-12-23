@@ -45,10 +45,18 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw Object.assign(new Error(errorMsg), { status: res.status })
   }
 
-  const json = (await res.json()) as { ok?: boolean; data?: T }
-  if (json && typeof json === 'object' && 'data' in json && json.ok === true) {
+  const json = (await res.json()) as { ok?: unknown; data?: T; error?: string; message?: string } | null
+  if (!json || typeof json !== 'object') {
+    throw new Error('Invalid response from the color service')
+  }
+  // A 200 with `ok: false` is still a failure; the old code handed the envelope back as if it were data.
+  if (json.ok !== true) {
+    throw new Error(json.error || json.message || 'Color request failed')
+  }
+  if ('data' in json) {
     return json.data as T
   }
+  // DELETE endpoints answer `{ ok: true, message }` without a data field; callers type them accordingly.
   return json as unknown as T
 }
 
@@ -83,7 +91,7 @@ export const colorApi = {
   reorderFavorites: (ids: string[]) =>
     request<UserColorFavorite[]>('/favorites/-/order', { method: 'PUT', body: JSON.stringify({ ids }) }),
   deleteFavorite: (id: string) =>
-    request<{ ok: boolean }>(`/favorites/${id}`, {
+    request<{ ok: true; message?: string }>(`/favorites/${id}`, {
       method: 'DELETE',
     }),
 
@@ -126,7 +134,7 @@ export const colorApi = {
       body: JSON.stringify(data),
     }),
   deletePalette: (id: string) =>
-    request<{ ok: boolean }>(`/palettes/${id}`, {
+    request<{ ok: true; message?: string }>(`/palettes/${id}`, {
       method: 'DELETE',
     }),
   reorderPalettes: (ids: string[]) =>
@@ -145,7 +153,7 @@ export const colorApi = {
       body: JSON.stringify({ hex, source }),
     }),
   clearHistory: () =>
-    request<{ ok: boolean }>('/history', {
+    request<{ ok: true; message?: string }>('/history', {
       method: 'DELETE',
     }),
 

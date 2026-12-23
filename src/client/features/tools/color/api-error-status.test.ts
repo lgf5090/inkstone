@@ -39,4 +39,39 @@ describe('colorApi request errors', () => {
 
     await expect(colorApi.listFavorites()).rejects.toMatchObject({ message: 'HTTP 502', status: 502 })
   })
+
+  it('rejects a 200 response whose envelope says ok is false', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: false, error: 'Service unavailable' }),
+      }),
+    )
+
+    await expect(colorApi.getSettings()).rejects.toThrow('Service unavailable')
+  })
+
+  it('unwraps data on ok responses and keeps message-only delete answers', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, data: { stripHash: false } }),
+      }),
+    )
+    await expect(colorApi.getSettings()).resolves.toEqual({ stripHash: false })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, message: 'Deleted' }),
+      }),
+    )
+    await expect(colorApi.deleteFavorite('fav_a001')).resolves.toEqual({ ok: true, message: 'Deleted' })
+  })
 })
