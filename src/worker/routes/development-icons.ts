@@ -94,8 +94,10 @@ import {
   collectionStats,
   createBulkImport,
   failedItems,
+  getBulkImport,
   stepBulkImport,
 } from '../development/icons/bulk-import'
+import { reconcileIconObjects } from '../development/icons/reconcile'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -630,15 +632,18 @@ developmentIconsRoutes.get('/imports/:id/items', async (c) => {
 })
 
 developmentIconsRoutes.get('/imports/:id', async (c) => {
-  const rows = await listImports(c.env.DB, userId(c))
-  const found = rows.find((row) => row.id === c.req.param('id'))
+  const found = await getBulkImport(c.env, userId(c), c.req.param('id'))
   if (!found) throw new ApiError(404, 'icons_not_found', 'The import was not found')
   return c.json({ ok: true, data: found })
 })
 
 developmentIconsRoutes.post('/maintenance/reconcile', async (c) => {
   if (!isOwner(c)) throw ApiError.forbidden('Only the owner can run reconciliation')
-  return c.json({ ok: true, data: { scanned: 0, deleted: 0 } })
+  writeBudget(userId(c))
+  const body = await readJson<{ limit?: number }>(c, 4 * 1024).catch(() => ({}) as { limit?: number })
+  const rawLimit = Number(body.limit ?? 2000)
+  const limit = Number.isFinite(rawLimit) ? Math.min(5000, Math.max(1, Math.trunc(rawLimit))) : 2000
+  return c.json({ ok: true, data: await reconcileIconObjects(c.env, limit) })
 })
 
 developmentIconsRoutes.post('/maintenance/thumbnails', async (c) => {

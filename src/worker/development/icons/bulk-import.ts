@@ -56,11 +56,25 @@ interface ImportManifest {
 const CHUNK_SIZE = 50
 
 async function fetchJson<T>(url: string, limit = ICON_ICONIFY_MAX_BYTES): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(ICON_ICONIFY_TIMEOUT_MS) })
-  if (!response.ok) throw new Error(`The Iconify endpoint returned ${response.status}`)
-  const text = await response.text()
-  if (text.length > limit) throw new Error('The Iconify response is too large')
-  return JSON.parse(text) as T
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(ICON_ICONIFY_TIMEOUT_MS) })
+      if (!response.ok) {
+        const retryable = response.status >= 500 || response.status === 429
+        if (!retryable || attempt === 1) throw new Error(`The Iconify endpoint returned ${response.status}`)
+        lastError = new Error(`The Iconify endpoint returned ${response.status}`)
+        continue
+      }
+      const text = await response.text()
+      if (new TextEncoder().encode(text).byteLength > limit) throw new Error('The Iconify response is too large')
+      return JSON.parse(text) as T
+    } catch (error) {
+      lastError = error
+      if (attempt === 1 || (error instanceof Error && error.message === 'The Iconify response is too large')) throw error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('The Iconify endpoint is unavailable')
 }
 
 /**
@@ -248,6 +262,11 @@ export async function createBulkImport(env: Env, userId: string, prefix: string,
   }
 }
 
+export async function getBulkImport(env: Env, userId: string, id: string): Promise<IconImport | null> {
+  const row = await getImportRow(env, userId, id)
+  return row ? importRow(row) : null
+}
+
 export interface BulkStepResult {
   import: IconImport
   failures: IconImportItem[]
@@ -260,7 +279,7 @@ export interface BulkStepResult {
  */
 export async function stepBulkImport(env: Env, userId: string, id: string): Promise<BulkStepResult> {
   const row = await getImportRow(env, userId, id)
-  if (!row) throw new Error('The import was not found')
+  if (!row) throw ApiError.notFound('The import was not found')
   const status = String(row.status)
   if (status !== 'running') {
     return { import: importRow(row), failures: await failedItems(env, userId, id) }
@@ -395,10 +414,11 @@ export async function stepBulkImport(env: Env, userId: string, id: string): Prom
     }
   })
 
-  const statements: D1PreparedStatement[] = []
+  const batchNow = Date.now()
+  const assetStatements: D1PreparedStatement[] = []
   for (const asset of writable) {
-    const createdAt = Date.now()
-    statements.push(env.DB.prepare(
+    const createdAt = batchNow
+    assetStatements.push(env.DB.prepare(
       `INSERT OR IGNORE INTO development_icons_assets
          (user_id, id, collection_id, name, name_key, format, mime, bytes, width, height, view_box, sha256, r2_key, thumb_key, keywords, color_mode, license, source_url, sanitized, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, 'svg', 'image/svg+xml', ?6, ?7, ?8, ?9, ?10, ?11, ?12, '', ?13, ?14, ?15, 1, ?16, ?16)`,
@@ -407,17 +427,34 @@ export async function stepBulkImport(env: Env, userId: string, id: string): Prom
       asset.width, asset.height, `0 0 ${asset.width} ${asset.height}`, asset.sha256, asset.key, asset.thumbKey,
       asset.colorMode, asset.license, asset.sourceUrl, createdAt,
     ))
-    itemRows.push({ name: asset.name, status: 'done', assetId: asset.id, error: '' })
   }
-  for (const item of itemRows) {
-    const createdAt = Date.now()
-    statements.push(env.DB.prepare(
-      `INSERT OR REPLACE INTO development_icons_import_items
-         (user_id, import_id, item_key, filename, status, asset_id, error, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
-    ).bind(userId, id, item.name, `${prefix}/${item.name}.svg`, item.status, item.assetId, item.error, createdAt))
-  }
+  const statements: D1PreparedStatement[] = []
   try {
+    const inserted = new Set<string>()
+    for (let index = 0; index < assetStatements.length; index += 50) {
+      const slice = assetStatements.slice(index, index + 50)
+      const results = await env.DB.batch(slice)
+      results.forEach((result, offset) => {
+        const asset = writable[index + offset]!
+        if (Number(result.meta?.changes ?? 0) > 0) inserted.add(asset.id)
+      })
+    }
+    for (const asset of writable) {
+      if (inserted.has(asset.id)) {
+        itemRows.push({ name: asset.name, status: 'done', assetId: asset.id, error: '' })
+      } else {
+        skipped += 1
+        bytes = Math.max(0, bytes - asset.content.byteLength)
+        itemRows.push({ name: asset.name, status: 'skipped', assetId: null, error: 'duplicate' })
+      }
+    }
+    for (const item of itemRows) {
+      statements.push(env.DB.prepare(
+        `INSERT OR REPLACE INTO development_icons_import_items
+           (user_id, import_id, item_key, filename, status, asset_id, error, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)`,
+      ).bind(userId, id, item.name, `${prefix}/${item.name}.svg`, item.status, item.assetId, item.error, batchNow))
+    }
     for (let index = 0; index < statements.length; index += 100) {
       await env.DB.batch(statements.slice(index, index + 100))
     }
