@@ -12,6 +12,7 @@ import { downloadBlob, downloadJson } from '../lib/download'
 import { beginRequest, endRequest } from '../lib/inflight'
 import { attemptPassed, buildJunitXml, parseDataRows, type RunnerAttempt } from '../lib/runner-data'
 import {
+  applyCollectionChanges,
   applyEnvironmentChanges,
   applyGlobalChanges,
   emptyScopeWrites,
@@ -177,6 +178,11 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
     // does not persist the workspace state, its history and the environment table on every request.
     const envWrites = emptyScopeWrites()
     const globalWrites = emptyScopeWrites()
+    const collectionWrites = emptyScopeWrites()
+    const localWrites = emptyScopeWrites()
+    const initialState = useApiTesterStore.getState().state
+    let globals = variableRecord(initialState.globalVariables ?? [])
+    let collectionVariables = variableRecord(initialState.collectionVariables ?? [])
     const lastStatuses = new Map<string, number>()
     let completed = 0
     let stopRun = false
@@ -203,7 +209,9 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
               const baseVariables = variablesForNode(snapshot.state, node)
               const touchedKeys = new Set([...envWrites.set, ...envWrites.unset])
               const overlayEntries = Object.entries(envWrites.values).map(([key, value]) => ({ key, value, enabled: true }))
+              const localEntries = Object.entries(localWrites.values).map(([key, value]) => ({ key, value, enabled: true }))
               const variables = [
+                ...localEntries,
                 ...dataVariables,
                 ...baseVariables.filter((variable) => !touchedKeys.has(variable.key)),
                 ...overlayEntries,
@@ -218,6 +226,8 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
                 // `pm.variables.get` see the row win.
                 environment,
                 variables,
+                globals,
+                collectionVariables,
                 iterationData: row ?? undefined,
                 iteration: round,
                 iterationCount: rounds,
@@ -244,6 +254,10 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
               lastStatuses.set(node.id, outcome.result.status)
               recordScopeWrites(envWrites, outcome.environment, [...outcome.envWrites.set], [...outcome.envWrites.unset])
               recordScopeWrites(globalWrites, outcome.globals, [...outcome.globalWrites.set], [...outcome.globalWrites.unset])
+              recordScopeWrites(collectionWrites, outcome.collectionVariables, [...outcome.collectionWrites.set], [...outcome.collectionWrites.unset])
+              recordScopeWrites(localWrites, outcome.variableWrites.values, [...outcome.variableWrites.set], [...outcome.variableWrites.unset])
+              globals = outcome.globals
+              collectionVariables = outcome.collectionVariables
               const tests = outcome.tests ?? undefined
               const requestFailed = !attemptPassed({ status: outcome.result.status, error: outcome.result.error, tests })
               settled = {
@@ -305,6 +319,14 @@ export function CollectionRunner({ open, onClose, folder }: { open: boolean; onC
       if (saveEnvironment && (globalWrites.set.size > 0 || globalWrites.unset.size > 0)) {
         const changes = scopeWriteChanges(globalWrites)
         applyGlobalChanges(store, { globals: changes.values, globalSetKeys: changes.setKeys, globalUnsetKeys: changes.unsetKeys })
+      }
+      if (saveEnvironment && (collectionWrites.set.size > 0 || collectionWrites.unset.size > 0)) {
+        const changes = scopeWriteChanges(collectionWrites)
+        applyCollectionChanges(store, {
+          collectionVariables: changes.values,
+          collectionSetKeys: changes.setKeys,
+          collectionUnsetKeys: changes.unsetKeys,
+        })
       }
       if (lastStatuses.size > 0) {
         const now = Date.now()

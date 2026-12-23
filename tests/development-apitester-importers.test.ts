@@ -121,7 +121,7 @@ describe('Postman v2.1', () => {
     expect(list?.request?.url).toBe('https://api.example.com/users?page=1')
     expect(list?.request?.headers.find((header) => header.key === 'X-Off')?.enabled).toBe(false)
     expect(health?.parentId).toBeNull()
-    expect(state.globalVariables).toEqual([expect.objectContaining({ key: 'base', value: 'https://api.example.com' })])
+    expect(state.collectionVariables).toEqual([expect.objectContaining({ key: 'base', value: 'https://api.example.com' })])
   })
 
   it('carries the body and the bearer token', () => {
@@ -267,7 +267,10 @@ describe('Postman scripts, auth and extensions', () => {
     expect(gql?.kind).toBe('graphql')
     expect(gql?.request?.graphqlQuery).toBe('{ me { id } }')
     expect(gql?.request?.graphqlVariables).toBe('{"a":1}')
-    expect(report.warnings).toContain('collection_variables_as_globals')
+    expect(report.warnings).not.toContain('collection_variables_as_globals')
+    expect(report.state.collectionVariables).toEqual([
+      expect.objectContaining({ key: 'base', value: 'https://api.example.com', enabled: true }),
+    ])
   })
 
   it('round-trips auth, scripts, graphql, binary and websocket exports', () => {

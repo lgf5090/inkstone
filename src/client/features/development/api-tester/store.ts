@@ -129,6 +129,7 @@ export interface ApiTesterStore {
   deleteEnvironment: (id: string) => void
   setActiveEnvironment: (id: string | null) => void
   setGlobalVariables: (variables: EnvVariable[]) => void
+  setCollectionVariables: (variables: EnvVariable[]) => void
   patchSettings: (patch: Partial<ToolsSettings>) => void
 
   dismissConflict: () => void
@@ -727,6 +728,10 @@ export const useApiTesterStore = create<ApiTesterStore>((set, get) => {
 
     setGlobalVariables: (variables) => {
       get().patchState((state) => ({ ...state, globalVariables: variables }))
+    },
+
+    setCollectionVariables: (variables) => {
+      get().patchState((state) => ({ ...state, collectionVariables: variables }))
     },
 
     patchSettings: (patch) => {

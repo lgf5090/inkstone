@@ -4,6 +4,7 @@ import {
   MAX_DESCRIPTION_CHARS,
   MAX_ENVIRONMENTS,
   MAX_GLOBAL_VARIABLES,
+  MAX_COLLECTION_VARIABLES,
   MAX_KV_ITEMS,
   MAX_KV_KEY_CHARS,
   MAX_KV_VALUE_CHARS,
@@ -104,6 +105,7 @@ export function defaultState(workspaceId: string): ApiTesterState {
     nodes: [],
     environments: [],
     globalVariables: [],
+    collectionVariables: [],
     tags: [],
     cookies: [],
     history: [],
@@ -530,6 +532,9 @@ export function normalizeState(raw: unknown, workspaceId: string): ApiTesterStat
     globalVariables: Array.isArray(source.globalVariables)
       ? dedupeById(source.globalVariables.slice(0, MAX_GLOBAL_VARIABLES).map((variable) => normalizeVariable(variable)))
       : [],
+    collectionVariables: Array.isArray(source.collectionVariables)
+      ? dedupeById(source.collectionVariables.slice(0, MAX_COLLECTION_VARIABLES).map((variable) => normalizeVariable(variable)))
+      : [],
     tags,
     cookies: Array.isArray(source.cookies)
       ? dedupeById(
@@ -556,6 +561,7 @@ export function stateDataOf(state: ApiTesterState): ApiTesterStateData {
     nodes: state.nodes,
     environments: state.environments,
     globalVariables: state.globalVariables,
+    collectionVariables: state.collectionVariables,
     tags: state.tags,
     cookies: state.cookies,
     settings: state.settings,

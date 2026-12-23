@@ -23,6 +23,7 @@ export const MAX_TAG_NAME_CHARS = 80
 export const MAX_ENVIRONMENTS = 20
 export const MAX_VARIABLES_PER_ENV = 200
 export const MAX_GLOBAL_VARIABLES = 200
+export const MAX_COLLECTION_VARIABLES = 200
 export const MAX_KV_ITEMS = 100
 export const MAX_KV_KEY_CHARS = 200
 export const MAX_KV_VALUE_CHARS = 8 * 1024

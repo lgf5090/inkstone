@@ -37,13 +37,17 @@ describe('API Tester variable interpolation', () => {
     expect(collectVarNames('{{$randomEmail}} {{$randomWords}} {{name}}')).toEqual(['name'])
   })
 
-  it('lets the active environment override globals and drops disabled entries', () => {
+  it('lets the active environment override collection variables and collection override globals', () => {
     const state = normalizeState(
       {
         globalVariables: [
           { id: 'g1', key: 'base', value: 'global', enabled: true },
           { id: 'g2', key: 'keep', value: 'yes', enabled: true },
           { id: 'g3', key: 'off', value: 'no', enabled: false },
+        ],
+        collectionVariables: [
+          { id: 'c1', key: 'base', value: 'collection', enabled: true },
+          { id: 'c2', key: 'shared', value: 'collection-only', enabled: true },
         ],
         environments: [
           { id: 'e1', name: 'Prod', variables: [{ id: 'e2', key: 'base', value: 'env', enabled: true }] },
@@ -53,8 +57,9 @@ describe('API Tester variable interpolation', () => {
       'ws',
     )
     expect(activeVariables(state).map(({ key, value, enabled }) => ({ key, value, enabled }))).toEqual([
-      { key: 'keep', value: 'yes', enabled: true },
       { key: 'base', value: 'env', enabled: true },
+      { key: 'shared', value: 'collection-only', enabled: true },
+      { key: 'keep', value: 'yes', enabled: true },
     ])
   })
 

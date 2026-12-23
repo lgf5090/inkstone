@@ -173,6 +173,8 @@ export const EN_US_DEVELOPMENT_APITESTER = {
   "development.apitester.get_token": "Get token",
   "development.apitester.global_variables": "Global variables",
   "development.apitester.global_vars_hint": "Shared across environments; lower priority than env variables",
+  "development.apitester.collection_variables": "Collection variables",
+  "development.apitester.collection_vars_hint": "Shared across environments; between env and globals in priority",
   "development.apitester.graphql_url_placeholder": "https://api.example.com/graphql",
   "development.apitester.graphql_operation_name": "Operation name (optional)",
   "development.apitester.headers": "Headers",

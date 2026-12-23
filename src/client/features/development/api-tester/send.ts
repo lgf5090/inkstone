@@ -47,6 +47,7 @@ function contextFor(
     variables?: Record<string, string>
     iterationData?: Record<string, string>
     globals?: Record<string, string>
+    collectionVariables?: Record<string, string>
     info?: ScriptContext['info']
   },
 ): ScriptContext {
@@ -55,6 +56,7 @@ function contextFor(
     environment,
     variables: scope?.variables ? { ...scope.variables } : { ...environment },
     ...(scope?.globals ? { globals: { ...scope.globals } } : {}),
+    ...(scope?.collectionVariables ? { collectionVariables: { ...scope.collectionVariables } } : {}),
     ...(scope?.iterationData ? { iterationData: { ...scope.iterationData } } : {}),
     ...(scope?.info ? { info: { ...scope.info } } : {}),
     request,
@@ -70,6 +72,11 @@ function contextFor(
 /** Enabled workspace globals in the same lookup shape the sandbox receives. */
 function globalRecord(store: typeof useApiTesterStore): Record<string, string> {
   return variableRecord(store.getState().state.globalVariables ?? [])
+}
+
+/** Enabled workspace collection variables in the same lookup shape the sandbox receives. */
+function collectionRecord(store: typeof useApiTesterStore): Record<string, string> {
+  return variableRecord(store.getState().state.collectionVariables ?? [])
 }
 
 /**
@@ -134,22 +141,17 @@ export function applyEnvironmentChanges(
   if (changed) store.getState().updateEnvironment(environment.id, { variables })
 }
 
-/**
- * Writes the workspace globals `pm.globals.set` / `pm.globals.unset` named. The snapshot carries
- * disabled rows too, so only the named keys are treated as intent, mirroring the environment table.
- */
-export function applyGlobalChanges(
-  store: typeof useApiTesterStore,
-  changes: { globals: Record<string, string>; globalSetKeys: string[]; globalUnsetKeys: string[] },
-): void {
-  const setKeys = new Set(changes.globalSetKeys ?? [])
-  const unsetKeys = new Set(changes.globalUnsetKeys ?? [])
-  if (setKeys.size === 0 && unsetKeys.size === 0) return
-  const state = store.getState()
+function nextScopeVariables(
+  current: EnvVariable[],
+  values: Record<string, string>,
+  setKeys: Set<string>,
+  unsetKeys: Set<string>,
+): EnvVariable[] | null {
+  if (setKeys.size === 0 && unsetKeys.size === 0) return null
   const next: EnvVariable[] = []
   const kept = new Set<string>()
   let changed = false
-  for (const variable of state.state.globalVariables ?? []) {
+  for (const variable of current) {
     if (unsetKeys.has(variable.key)) {
       changed = true
       continue
@@ -159,7 +161,7 @@ export function applyGlobalChanges(
       next.push(variable)
       continue
     }
-    const value = changes.globals[variable.key]
+    const value = values[variable.key]
     if (value !== undefined && value !== variable.value) {
       changed = true
       next.push({ ...variable, value })
@@ -169,12 +171,43 @@ export function applyGlobalChanges(
   }
   for (const key of setKeys) {
     if (kept.has(key)) continue
-    const value = changes.globals?.[key]
+    const value = values[key]
     if (value === undefined) continue
     changed = true
     next.push({ id: newApiTesterId(), key, value, enabled: true })
   }
-  if (changed) store.getState().patchState((current) => ({ ...current, globalVariables: next }))
+  return changed ? next : null
+}
+
+/**
+ * Writes the workspace globals `pm.globals.set` / `pm.globals.unset` named. The snapshot carries
+ * disabled rows too, so only the named keys are treated as intent, mirroring the environment table.
+ */
+export function applyGlobalChanges(
+  store: typeof useApiTesterStore,
+  changes: { globals: Record<string, string>; globalSetKeys: string[]; globalUnsetKeys: string[] },
+): void {
+  const next = nextScopeVariables(
+    store.getState().state.globalVariables ?? [],
+    changes.globals ?? {},
+    new Set(changes.globalSetKeys ?? []),
+    new Set(changes.globalUnsetKeys ?? []),
+  )
+  if (next) store.getState().patchState((current) => ({ ...current, globalVariables: next }))
+}
+
+/** Writes the workspace collection variables `pm.collectionVariables.set` / `unset` named. */
+export function applyCollectionChanges(
+  store: typeof useApiTesterStore,
+  changes: { collectionVariables: Record<string, string>; collectionSetKeys: string[]; collectionUnsetKeys: string[] },
+): void {
+  const next = nextScopeVariables(
+    store.getState().state.collectionVariables ?? [],
+    changes.collectionVariables ?? {},
+    new Set(changes.collectionSetKeys ?? []),
+    new Set(changes.collectionUnsetKeys ?? []),
+  )
+  if (next) store.getState().patchState((current) => ({ ...current, collectionVariables: next }))
 }
 
 /** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */
@@ -401,6 +434,11 @@ export type NodePipelineOutcome =
       globals: Record<string, string>
       /** Global writes the pipeline made or deferred, depending on `persist`. */
       globalWrites: ScopeWriteSet
+      collectionVariables: Record<string, string>
+      /** Collection-variable writes the pipeline made or deferred, depending on `persist`. */
+      collectionWrites: ScopeWriteSet
+      /** Local (`pm.variables`) writes, which never persist beyond the request/run. */
+      variableWrites: ScopeWriteSet
       logs: ScriptLog[]
       logsTruncated: boolean
     }
@@ -411,6 +449,10 @@ export async function runNodePipeline(
   input: {
     environment: Record<string, string>
     variables: Variable[]
+    /** In-memory workspace globals for batched collection runs; defaults to the store snapshot. */
+    globals?: Record<string, string>
+    /** In-memory collection variables for batched collection runs; defaults to the store snapshot. */
+    collectionVariables?: Record<string, string>
     /** The current data-file row in a collection run, exposed as `pm.iterationData`. */
     iterationData?: Record<string, string>
     /** Zero-based run iteration exposed as `pm.info.iteration`. */
@@ -429,9 +471,12 @@ export async function runNodePipeline(
   const persist = input.persist !== false
   let environment = input.environment
   let variables = input.variables
-  let globals = globalRecord(store)
+  let globals = input.globals ?? globalRecord(store)
+  let collectionVariables = input.collectionVariables ?? collectionRecord(store)
   const envWrites = emptyScopeWrites()
   const globalWrites = emptyScopeWrites()
+  const collectionWrites = emptyScopeWrites()
+  const variableWrites = emptyScopeWrites()
   const nodes = store.getState().state.nodes
   const scripts = effectiveScripts(nodes, node)
   let request = { ...node.request!, auth: effectiveAuth(nodes, node) }
@@ -453,6 +498,7 @@ export async function runNodePipeline(
       variables: variableRecord(variables),
       iterationData: input.iterationData,
       globals,
+      collectionVariables,
       info: { eventName: 'prerequest', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id },
     }))
     if (pre.error) return { kind: 'preScriptError', error: pre.error, logs: pre.logs, logsTruncated: pre.logsTruncated }
@@ -468,14 +514,19 @@ export async function runNodePipeline(
     if (persist) {
       applyEnvironmentChanges(store, pre)
       applyGlobalChanges(store, pre)
+      applyCollectionChanges(store, pre)
     }
     recordScopeWrites(envWrites, pre.env, pre.envSetKeys, pre.envUnsetKeys)
     recordScopeWrites(globalWrites, pre.globals ?? {}, pre.globalSetKeys, pre.globalUnsetKeys)
+    recordScopeWrites(collectionWrites, pre.collectionVariables ?? {}, pre.collectionSetKeys, pre.collectionUnsetKeys)
+    recordScopeWrites(variableWrites, pre.variables, pre.variableSetKeys, pre.variableUnsetKeys)
     globals = pre.globals ?? globals
+    collectionVariables = pre.collectionVariables ?? collectionVariables
     variables = [
-      ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env) && !(variable.key in (pre.globals ?? {}))),
+      ...variables.filter((variable) => !(variable.key in pre.variables) && !(variable.key in pre.env) && !(variable.key in (pre.collectionVariables ?? {})) && !(variable.key in (pre.globals ?? {}))),
       ...Object.entries(pre.variables).map(([key, value]) => ({ key, value, enabled: true })),
       ...Object.entries(pre.env).map(([key, value]) => ({ key, value, enabled: true })),
+      ...Object.entries(pre.collectionVariables ?? {}).map(([key, value]) => ({ key, value, enabled: true })),
       ...Object.entries(pre.globals ?? {}).map(([key, value]) => ({ key, value, enabled: true })),
     ]
     environment = pre.env
@@ -522,20 +573,39 @@ export async function runNodePipeline(
           durationMs: result.durationMs,
           sizeBytes: result.sizeBytes,
         },
-        { variables: variableRecord(variables), iterationData: input.iterationData, globals, info: { eventName: 'test', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id } },
+        { variables: variableRecord(variables), iterationData: input.iterationData, globals, collectionVariables, info: { eventName: 'test', iteration: input.iteration ?? 0, iterationCount: input.iterationCount ?? 1, requestName: node.name, requestId: node.id } },
       ),
     )
     if (persist) {
       applyEnvironmentChanges(store, tests)
       applyGlobalChanges(store, tests)
+      applyCollectionChanges(store, tests)
     }
     recordScopeWrites(envWrites, tests.env, tests.envSetKeys, tests.envUnsetKeys)
     recordScopeWrites(globalWrites, tests.globals ?? globals, tests.globalSetKeys, tests.globalUnsetKeys)
+    recordScopeWrites(collectionWrites, tests.collectionVariables ?? collectionVariables, tests.collectionSetKeys, tests.collectionUnsetKeys)
+    recordScopeWrites(variableWrites, tests.variables ?? variables, tests.variableSetKeys, tests.variableUnsetKeys)
     globals = tests.globals ?? globals
+    collectionVariables = tests.collectionVariables ?? collectionVariables
     environment = tests.env
   }
 
-  return { kind: 'done', request, result, tests, environment, variables, envWrites, globals, globalWrites, logs, logsTruncated }
+  return {
+    kind: 'done',
+    request,
+    result,
+    tests,
+    environment,
+    variables,
+    envWrites,
+    globals,
+    globalWrites,
+    collectionVariables,
+    collectionWrites,
+    variableWrites,
+    logs,
+    logsTruncated,
+  }
 }
 
 /** Appends the history entry the send produced, locally first and then on the server. */

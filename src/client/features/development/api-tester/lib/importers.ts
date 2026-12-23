@@ -70,6 +70,7 @@ function emptyState() {
     nodes: [] as CollectionNode[],
     environments: [] as Environment[],
     globalVariables: [] as EnvVariable[],
+    collectionVariables: [] as EnvVariable[],
     tags: [],
     cookies: [],
     settings: {
@@ -99,9 +100,8 @@ export function importStateWithReport(value: unknown, workspaceId: string): Impo
     return report(normalizeState({ ...base, environments: [fromPostmanEnvironment(value as Record<string, unknown>)] }, workspaceId))
   }
   if (format === 'postman-collection') {
-    const { nodes, globals } = fromPostmanCollection(value as Record<string, unknown>, warnings)
-    if (globals.length > 0) warnings.add('collection_variables_as_globals')
-    return report(normalizeState({ ...base, nodes, globalVariables: globals }, workspaceId))
+    const { nodes, collectionVariables } = fromPostmanCollection(value as Record<string, unknown>, warnings)
+    return report(normalizeState({ ...base, nodes, collectionVariables }, workspaceId))
   }
   if (format === 'insomnia') {
     const { nodes, environments, globals } = fromInsomnia(value as Record<string, unknown>, warnings)
@@ -258,6 +258,6 @@ export function toPostmanCollection(state: ApiTesterState): unknown {
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     item: (byParent.get(null) ?? []).map(toItem),
-    variable: state.globalVariables.map((variable) => ({ key: variable.key, value: variable.value, disabled: !variable.enabled })),
+    variable: state.collectionVariables.map((variable) => ({ key: variable.key, value: variable.value, disabled: !variable.enabled })),
   }
 }

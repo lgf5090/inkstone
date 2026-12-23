@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Eye, EyeOff, Globe, Plus, Trash2, Upload } from 'lucide-react'
+import { Boxes, Download, Eye, EyeOff, Globe, Plus, Trash2, Upload } from 'lucide-react'
 import { newApiTesterId } from '@shared/development/api-tester/ids'
 import type { EnvVariable, Environment } from '@shared/development/api-tester/types'
 import { Modal, confirm } from '../../../../components/overlay'
@@ -13,6 +13,7 @@ import { environmentToExport, parseEnvironmentImport } from '../lib/environment-
 import { useApiTesterStore } from '../store'
 
 const GLOBAL = '__global__'
+const COLLECTION = '__collection__'
 const VARIABLE_GRID =
   'grid grid-cols-[15px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_96px] items-center gap-1.5'
 
@@ -134,11 +135,13 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
   const environments = useApiTesterStore((s) => s.state.environments)
   const activeEnvId = useApiTesterStore((s) => s.state.activeEnvId)
   const globalVariables = useApiTesterStore((s) => s.state.globalVariables)
+  const collectionVariables = useApiTesterStore((s) => s.state.collectionVariables)
   const updateEnvironment = useApiTesterStore((s) => s.updateEnvironment)
   const addEnvironment = useApiTesterStore((s) => s.addEnvironment)
   const deleteEnvironment = useApiTesterStore((s) => s.deleteEnvironment)
   const setActiveEnvironment = useApiTesterStore((s) => s.setActiveEnvironment)
   const setGlobalVariables = useApiTesterStore((s) => s.setGlobalVariables)
+  const setCollectionVariables = useApiTesterStore((s) => s.setCollectionVariables)
   const [selectedId, setSelectedId] = useState<string>(GLOBAL)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -151,6 +154,7 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
 
   const selected = useMemo(() => environments.find((environment) => environment.id === selectedId), [environments, selectedId])
   const isGlobal = selectedId === GLOBAL
+  const isCollection = selectedId === COLLECTION
 
   const importEnvironment = async (file: File) => {
     const parsed = parseEnvironmentImport(await file.text())
@@ -220,6 +224,15 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
               <span className="truncate">{t('development.apitester.global_variables')}</span>
               <span className="ml-auto text-[length:var(--text-10)] text-[var(--text-quaternary)]">{globalVariables.length}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setSelectedId(COLLECTION)}
+              className={cn('flex w-full items-center gap-1.5 rounded-[var(--r-sm)] px-2 py-1.5 text-left text-[length:var(--text-12)]', isCollection ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')}
+            >
+              <Boxes size={13} className="shrink-0 text-[var(--accent)]" />
+              <span className="truncate">{t('development.apitester.collection_variables')}</span>
+              <span className="ml-auto text-[length:var(--text-10)] text-[var(--text-quaternary)]">{collectionVariables.length}</span>
+            </button>
             {environments.map((environment) => (
               <button
                 key={environment.id}
@@ -243,6 +256,15 @@ export function EnvironmentDialog({ open, onClose }: { open: boolean; onClose: (
                 <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('development.apitester.global_vars_hint')}</span>
               </div>
               <VariableEditor variables={globalVariables} onChange={setGlobalVariables} />
+            </>
+          ) : isCollection ? (
+            <>
+              <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-2 py-1.5">
+                <Boxes size={14} className="text-[var(--accent)]" />
+                <span className="flex-1 text-[length:var(--text-12)] font-medium">{t('development.apitester.collection_variables')}</span>
+                <span className="text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">{t('development.apitester.collection_vars_hint')}</span>
+              </div>
+              <VariableEditor variables={collectionVariables} onChange={setCollectionVariables} />
             </>
           ) : selected ? (
             <>

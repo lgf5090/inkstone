@@ -248,9 +248,9 @@ function postmanUrl(raw: unknown): { url: string; query: KeyValue[] } {
 export function fromPostmanCollection(
   value: Record<string, unknown>,
   warnings: Warnings,
-): { nodes: CollectionNode[]; globals: EnvVariable[] } {
+): { nodes: CollectionNode[]; collectionVariables: EnvVariable[] } {
   const nodes: CollectionNode[] = []
-  const globals: EnvVariable[] = []
+  const collectionVariables: EnvVariable[] = []
   let order = 0
 
   const walk = (items: unknown[], parentId: string | null) => {
@@ -326,9 +326,9 @@ export function fromPostmanCollection(
   }
   for (const raw of asArray(value.variable)) {
     const row = pair(raw)
-    if (row) globals.push({ id: newApiTesterId(), key: row.key, value: row.value, enabled: row.enabled })
+    if (row) collectionVariables.push({ id: newApiTesterId(), key: row.key, value: row.value, enabled: row.enabled })
   }
-  return { nodes, globals }
+  return { nodes, collectionVariables }
 }
 
 export function fromPostmanEnvironment(value: Record<string, unknown>): Environment {

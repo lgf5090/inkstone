@@ -84,12 +84,17 @@ function scriptBase(context: ScriptContext) {
     variables: context.variables,
     env: context.environment,
     globals: context.globals ?? {},
+    collectionVariables: context.collectionVariables ?? {},
     logs: [],
     logsTruncated: false,
     envSetKeys: [],
     envUnsetKeys: [],
     globalSetKeys: [],
     globalUnsetKeys: [],
+    collectionSetKeys: [],
+    collectionUnsetKeys: [],
+    variableSetKeys: [],
+    variableUnsetKeys: [],
   }
 }
 

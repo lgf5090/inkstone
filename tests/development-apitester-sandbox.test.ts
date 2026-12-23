@@ -342,4 +342,32 @@ describe('API Tester QuickJS sandbox', () => {
     expect(result.body).toBe('{"replaced":true}')
     expect(result.variables.iter).toBe('1/3:prerequest:list users')
   })
+
+  it('reads and writes collection variables and reports local variable writes', async () => {
+    const result = await executeScript({
+      mode: 'pre',
+      script: `
+        pm.collectionVariables.set('tenant', 'acme');
+        pm.collectionVariables.unset('stale');
+        pm.variables.set('local', 'yes');
+        pm.variables.unset('gone');
+        console.log(pm.collectionVariables.get('tenant') + ':' + pm.variables.get('collOnly') + ':' + pm.variables.get('gOnly'));
+      `,
+      context: {
+        ...context(),
+        variables: { base: 'https://api.example.com', gone: '1' },
+        collectionVariables: { stale: 'old', collOnly: 'c' },
+        globals: { gOnly: 'g' },
+      },
+    })
+    expect(result.error).toBeUndefined()
+    expect(result.collectionVariables).toEqual({ collOnly: 'c', tenant: 'acme' })
+    expect(result.collectionSetKeys).toEqual(['tenant'])
+    expect(result.collectionUnsetKeys).toEqual(['stale'])
+    expect(result.variables.local).toBe('yes')
+    expect(result.variables.gone).toBeUndefined()
+    expect(result.variableSetKeys).toEqual(['local'])
+    expect(result.variableUnsetKeys).toEqual(['gone'])
+    expect(result.logs.map((entry) => entry.message)).toEqual(['acme:c:g'])
+  })
 })

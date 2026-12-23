@@ -123,15 +123,21 @@ export function collectVarNames(raw: string): string[] {
 
 export function activeVariables(state: ApiTesterState): Variable[] {
   const globals = (state.globalVariables ?? []).filter((variable) => variable.enabled)
-  if (!state.activeEnvId) return globals
-  const environment = state.environments.find((entry) => entry.id === state.activeEnvId)
-  if (!environment) return globals
-  const environmentKeys = new Set(
-    environment.variables.filter((variable) => variable.enabled).map((variable) => variable.key.toLowerCase()),
-  )
+  const collection = (state.collectionVariables ?? []).filter((variable) => variable.enabled)
+  const environment = state.activeEnvId
+    ? state.environments.find((entry) => entry.id === state.activeEnvId)
+    : undefined
+  const envVariables = environment?.variables.filter((variable) => variable.enabled) ?? []
+  const envKeys = new Set(envVariables.map((variable) => variable.key.toLowerCase()))
+  const keptCollection = collection.filter((variable) => !envKeys.has(variable.key.toLowerCase()))
+  const collectionKeys = new Set(keptCollection.map((variable) => variable.key.toLowerCase()))
   return [
-    ...globals.filter((variable) => !environmentKeys.has(variable.key.toLowerCase())),
-    ...environment.variables.filter((variable) => variable.enabled),
+    ...envVariables,
+    ...keptCollection,
+    ...globals.filter((variable) => {
+      const key = variable.key.toLowerCase()
+      return !envKeys.has(key) && !collectionKeys.has(key)
+    }),
   ]
 }
 

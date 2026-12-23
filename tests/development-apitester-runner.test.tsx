@@ -232,6 +232,45 @@ describe('the collection runner', () => {
     expect(secondVariables.variables).toContainEqual(expect.objectContaining({ key: 'token', value: 't-123' }))
   })
 
+  it('keeps collection and local variables in memory for later requests and only persists collection variables', async () => {
+    const secondId = '01m99dahkt0sam38qx3kvew1n2'
+    const first = requestNode({ preScript: 'pm.collectionVariables.set("tenant", "acme"); pm.variables.set("local", "v1")' })
+    seed(first)
+    useApiTesterStore.setState((current) => ({
+      ...current,
+      state: {
+        ...current.state,
+        collectionVariables: [{ id: 'c1', key: 'tenant', value: 'old', enabled: true }],
+        nodes: [
+          ...current.state.nodes,
+          requestNode({
+            id: secondId,
+            name: 'second probe',
+            order: 2,
+            tests: 'pm.test("sees run scopes", () => { pm.expect(pm.collectionVariables.get("tenant")).to.equal("acme"); pm.expect(pm.variables.get("local")).to.equal("v1") })',
+          }),
+        ],
+      },
+    }))
+    const view = renderElement(
+      <CollectionRunner open folder={{ id: FOLDER_ID, type: 'folder', name: 'runner folder', parentId: null, order: 1, tags: [], updatedAt: 0 }} onClose={() => undefined} />,
+    )
+    views.push(view)
+    await act(async () => { await Promise.resolve() })
+    const run = [...document.querySelectorAll('button')].find((button) => button.textContent?.includes(t('development.apitester.run_selected', { count: 2 })))
+    if (!run) throw new Error('no run button')
+    await act(async () => { run.click() })
+    for (let poll = 0; poll < 40; poll += 1) {
+      if (useApiTesterStore.getState().state.collectionVariables.find((variable) => variable.key === 'tenant')?.value === 'acme') break
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    }
+
+    expect(useApiTesterStore.getState().state.collectionVariables.find((variable) => variable.key === 'tenant')?.value).toBe('acme')
+    const secondVariables = relayMock.executeRequest.mock.calls[1]?.[1] as { variables: Array<{ key: string; value: string }> }
+    expect(secondVariables.variables).toContainEqual(expect.objectContaining({ key: 'local', value: 'v1' }))
+    expect(useApiTesterStore.getState().state.globalVariables).toEqual([])
+  })
+
   it('refreshes an expired OAuth token before the request leaves', async () => {
     apiMock.exchangeOAuthToken.mockResolvedValue({ accessToken: 'fresh', expiresIn: 3600, tokenType: 'Bearer' })
     const node = requestNode({

@@ -28,6 +28,7 @@ const PRELUDE = `(function () {
   const params = ctx.request.params.map(function (entry) { return Object.assign({}, entry); });
   const env = Object.assign({}, ctx.environment);
   const globals = Object.assign({}, ctx.globals || {});
+  const collectionVariables = Object.assign({}, ctx.collectionVariables || {});
   const vars = Object.assign({}, ctx.variables);
   const iterationData = Object.assign({}, ctx.iterationData || {});
   const tests = [];
@@ -35,6 +36,10 @@ const PRELUDE = `(function () {
   const envUnset = {};
   const globalSet = {};
   const globalUnset = {};
+  const collectionSet = {};
+  const collectionUnset = {};
+  const varsSet = {};
+  const varsUnset = {};
   const logs = [];
   let logsTruncated = false;
   const describe = function (value) {
@@ -383,28 +388,31 @@ const PRELUDE = `(function () {
   const pm = {
     environment: scopeApi(env, envSet, envUnset),
     globals: scopeApi(globals, globalSet, globalUnset),
+    collectionVariables: scopeApi(collectionVariables, collectionSet, collectionUnset),
     variables: {
-      set: function (key, value) { vars[String(key)] = String(value); },
+      set: function (key, value) { vars[String(key)] = String(value); varsSet[String(key)] = true; delete varsUnset[String(key)]; },
       get: function (key) {
         const name = String(key);
         const fromVars = lookupRecord(vars, name);
         if (fromVars !== undefined) return fromVars;
         const fromEnv = lookupRecord(env, name);
         if (fromEnv !== undefined) return fromEnv;
+        const fromCollection = lookupRecord(collectionVariables, name);
+        if (fromCollection !== undefined) return fromCollection;
         const fromGlobals = lookupRecord(globals, name);
         return fromGlobals === undefined ? '' : fromGlobals;
       },
       has: function (key) {
         const name = String(key);
-        return lookupRecord(vars, name) !== undefined || lookupRecord(env, name) !== undefined || lookupRecord(globals, name) !== undefined;
+        return lookupRecord(vars, name) !== undefined || lookupRecord(env, name) !== undefined || lookupRecord(collectionVariables, name) !== undefined || lookupRecord(globals, name) !== undefined;
       },
       unset: function (key) {
         const name = String(key);
         const existing = Object.keys(vars).find((entry) => entry.toLowerCase() === name.toLowerCase());
-        if (existing !== undefined) delete vars[existing];
+        if (existing !== undefined) { delete vars[existing]; varsUnset[existing] = true; delete varsSet[existing]; }
       },
       toObject: function () {
-        return Object.assign({}, globals, env, vars);
+        return Object.assign({}, globals, collectionVariables, env, vars);
       }
     },
     info: info,
@@ -458,10 +466,15 @@ const PRELUDE = `(function () {
       variables: vars,
       env: env,
       globals: globals,
+      collectionVariables: collectionVariables,
       envSet: Object.keys(envSet),
       envUnset: Object.keys(envUnset),
       globalSet: Object.keys(globalSet),
       globalUnset: Object.keys(globalUnset),
+      collectionSet: Object.keys(collectionSet),
+      collectionUnset: Object.keys(collectionUnset),
+      varsSet: Object.keys(varsSet),
+      varsUnset: Object.keys(varsUnset),
       tests: tests,
       logs: logs,
       logsTruncated: logsTruncated
@@ -477,6 +490,7 @@ export interface ScriptVmResult {
   variables: Record<string, string>
   env: Record<string, string>
   globals: Record<string, string>
+  collectionVariables: Record<string, string>
   tests: TestResult[]
   logs: ScriptLog[]
   logsTruncated: boolean
@@ -488,6 +502,14 @@ export interface ScriptVmResult {
   globalSetKeys: string[]
   /** Keys pm.globals.unset named; same contract as envUnsetKeys for the workspace globals table. */
   globalUnsetKeys: string[]
+  /** Keys pm.collectionVariables.set named. */
+  collectionSetKeys: string[]
+  /** Keys pm.collectionVariables.unset named. */
+  collectionUnsetKeys: string[]
+  /** Keys pm.variables.set named; these are local to the current run/request. */
+  variableSetKeys: string[]
+  /** Keys pm.variables.unset named. */
+  variableUnsetKeys: string[]
   error?: string
 }
 
@@ -522,6 +544,7 @@ function emptyResult(error?: string): ScriptVmResult {
     variables: {},
     env: {},
     globals: {},
+    collectionVariables: {},
     tests: [],
     logs: [],
     logsTruncated: false,
@@ -529,6 +552,10 @@ function emptyResult(error?: string): ScriptVmResult {
     envUnsetKeys: [],
     globalSetKeys: [],
     globalUnsetKeys: [],
+    collectionSetKeys: [],
+    collectionUnsetKeys: [],
+    variableSetKeys: [],
+    variableUnsetKeys: [],
     ...(error !== undefined ? { error } : {}),
   }
 }
@@ -580,6 +607,7 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       variables?: Record<string, string>
       env?: Record<string, string>
       globals?: Record<string, string>
+      collectionVariables?: Record<string, string>
       tests?: TestResult[]
       logs?: ScriptLog[]
       logsTruncated?: boolean
@@ -587,6 +615,10 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       envUnset?: string[]
       globalSet?: string[]
       globalUnset?: string[]
+      collectionSet?: string[]
+      collectionUnset?: string[]
+      varsSet?: string[]
+      varsUnset?: string[]
     }
     return {
       headers: parsed.headers,
@@ -595,6 +627,7 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       variables: parsed.variables ?? {},
       env: parsed.env ?? {},
       globals: parsed.globals ?? {},
+      collectionVariables: parsed.collectionVariables ?? {},
       tests: parsed.tests ?? [],
       logs: parsed.logs ?? [],
       logsTruncated: parsed.logsTruncated === true,
@@ -602,6 +635,10 @@ export async function executeScript(options: ScriptVmOptions): Promise<ScriptVmR
       envUnsetKeys: parsed.envUnset ?? [],
       globalSetKeys: parsed.globalSet ?? [],
       globalUnsetKeys: parsed.globalUnset ?? [],
+      collectionSetKeys: parsed.collectionSet ?? [],
+      collectionUnsetKeys: parsed.collectionUnset ?? [],
+      variableSetKeys: parsed.varsSet ?? [],
+      variableUnsetKeys: parsed.varsUnset ?? [],
       error: errorMessage || undefined,
     }
   } catch (error) {

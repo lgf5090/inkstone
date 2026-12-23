@@ -173,6 +173,8 @@ export const ZH_CN_DEVELOPMENT_APITESTER = {
   "development.apitester.get_token": "获取 Token",
   "development.apitester.global_variables": "全局变量",
   "development.apitester.global_vars_hint": "跨环境共享，优先级低于环境变量",
+  "development.apitester.collection_variables": "集合变量",
+  "development.apitester.collection_vars_hint": "跨环境共享，优先级介于环境变量与全局变量之间",
   "development.apitester.graphql_url_placeholder": "https://api.example.com/graphql",
   "development.apitester.graphql_operation_name": "操作名（可选）",
   "development.apitester.headers": "Headers",
