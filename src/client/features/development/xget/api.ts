@@ -92,6 +92,8 @@ export const xgetApi = {
           ? { version: 1, config }
           : { version: 1, config, expected_updated_at: expectedUpdatedAt },
     }),
+  purgeCache: () =>
+    requestData<{ cache_generation: number }>('/settings/cache/purge', { method: 'POST' }),
   testTarget: (path: string) =>
     requestData<XgetResolveResult>('/settings/test', {
       method: 'POST',

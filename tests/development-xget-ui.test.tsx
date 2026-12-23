@@ -54,6 +54,7 @@ const SETTINGS: XgetSettings = {
     proxy_access_mode: 'members',
     protocol_override_methods: true,
     root_index_enabled: true,
+    cache_generation: 0,
     rate_limit_per_minute: 600,
     allowed_methods: ['GET', 'HEAD'],
     allowed_origins: ['*'],

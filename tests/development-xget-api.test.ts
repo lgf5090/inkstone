@@ -417,6 +417,26 @@ describe('Xget settings API', () => {
     expect((await call('GET', '/catalog', { user: null })).status).toBe(401)
   })
 
+  it('advances the cache generation on purge and audits it', async () => {
+    const initial = await call('GET', '/settings')
+    const initialBody = await readJson<{ data: { config: { cache_generation: number } } }>(initial)
+    expect(initialBody.data.config.cache_generation).toBe(0)
+
+    const purged = await call('POST', '/settings/cache/purge')
+    expect(purged.status).toBe(200)
+    const purgedBody = await readJson<{ data: { cache_generation: number } }>(purged)
+    expect(purgedBody.data.cache_generation).toBe(1)
+
+    const again = await call('POST', '/settings/cache/purge')
+    const againBody = await readJson<{ data: { cache_generation: number } }>(again)
+    expect(againBody.data.cache_generation).toBe(2)
+    expect((await call('POST', '/settings/cache/purge', { user: MEMBER })).status).toBe(403)
+
+    const audit = await call('GET', '/settings/audit?limit=10')
+    const auditBody = await readJson<{ data: { entries: { action: string }[] } }>(audit)
+    expect(auditBody.data.entries.some((entry) => entry.action === 'cache.purge')).toBe(true)
+  })
+
   it('requires a session for management endpoints', async () => {
     expect((await call('GET', '/settings', { user: null })).status).toBe(401)
     expect((await call('GET', '/stats/summary', { user: null })).status).toBe(401)

@@ -19,6 +19,7 @@ import { MaintenancePanel } from './MaintenancePanel'
 const AUDIT_ACTION_KEYS: Record<string, MessageKey> = {
   'settings.update': 'development.xget.settings.audit.settings_update',
   'settings.import': 'development.xget.settings.audit.settings_import',
+  'cache.purge': 'development.xget.settings.audit.cache_purge',
   'token.set': 'development.xget.settings.audit.token_set',
   'token.clear': 'development.xget.settings.audit.token_clear',
   'proxy.denied': 'development.xget.settings.audit.proxy_denied',

@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 import {
+  XGET_CONFIG_LIMITS,
   XGET_PROXY_PREFIX,
   XGET_STATS_MAX_DAYS,
   XGET_TOKEN_MAX_LENGTH,
@@ -83,6 +84,7 @@ function overridesFromConfig(config: XgetConfig): XgetConfigOverrides {
     PROXY_ACCESS_MODE: config.PROXY_ACCESS_MODE,
     PROTOCOL_OVERRIDE_METHODS: config.PROTOCOL_OVERRIDE_METHODS,
     ROOT_INDEX_ENABLED: config.ROOT_INDEX_ENABLED,
+    CACHE_GENERATION: config.CACHE_GENERATION,
     SECURITY: {
       ALLOWED_METHODS: config.SECURITY.ALLOWED_METHODS,
       ALLOWED_ORIGINS: config.SECURITY.ALLOWED_ORIGINS,
@@ -103,6 +105,7 @@ function configView(config: XgetConfig): XgetSettingsConfig {
     proxy_access_mode: config.PROXY_ACCESS_MODE,
     protocol_override_methods: config.PROTOCOL_OVERRIDE_METHODS,
     root_index_enabled: config.ROOT_INDEX_ENABLED,
+    cache_generation: config.CACHE_GENERATION,
     allowed_methods: config.SECURITY.ALLOWED_METHODS,
     allowed_origins: config.SECURITY.ALLOWED_ORIGINS,
     max_path_length: config.SECURITY.MAX_PATH_LENGTH,
@@ -121,6 +124,7 @@ function patchToOverrides(
     proxy_access_mode?: 'members' | 'strict'
     protocol_override_methods?: boolean
     root_index_enabled?: boolean
+    cache_generation?: number
     allowed_methods?: string[]
     allowed_origins?: string[]
     max_path_length?: number
@@ -150,6 +154,9 @@ function patchToOverrides(
   }
   if (body.root_index_enabled !== undefined) {
     next.ROOT_INDEX_ENABLED = body.root_index_enabled
+  }
+  if (body.cache_generation !== undefined) {
+    next.CACHE_GENERATION = body.cache_generation
   }
   if (body.max_path_length !== undefined) next.SECURITY!.MAX_PATH_LENGTH = body.max_path_length
   if (body.allowed_methods !== undefined) {
@@ -322,6 +329,28 @@ settingsRoutes.post('/import', async (c) => {
   })
   await pruneXgetAudit(c.env.DB, now - 365 * 86_400_000)
   return c.json({ ok: true, data: { config: configView(config), config_version: now } })
+})
+
+settingsRoutes.post('/cache/purge', async (c) => {
+  requireOwner(c)
+  const existing = await readXgetOverrides(c.env.DB)
+  const current = configFromOverrides(existing)
+  const nextGeneration = current.CACHE_GENERATION >= XGET_CONFIG_LIMITS.cacheGeneration.max
+    ? 1
+    : current.CACHE_GENERATION + 1
+  const next = overridesFromConfig({
+    ...current,
+    CACHE_GENERATION: nextGeneration,
+  })
+  const now = Date.now()
+  await writeXgetOverrides(c.env.DB, next, now)
+  await recordXgetAudit(c.env.DB, {
+    at: now,
+    actor: `user:${c.get('userId')}`,
+    action: 'cache.purge',
+    detail: `generation:${nextGeneration}`,
+  })
+  return c.json({ ok: true, data: { cache_generation: nextGeneration } })
 })
 
 settingsRoutes.get('/audit', async (c) => {

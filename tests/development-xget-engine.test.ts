@@ -1220,3 +1220,16 @@ describe('the Xget compressed rewrite path', () => {
     expect(response.headers.get('content-security-policy')).toBeNull()
     expect(await response.text()).toBe('data: hello\n\n')
   })
+
+  it('puts the cache generation only in the cache key, not the upstream URL', () => {
+    const resolved = resolveTarget(
+      new URL('https://proxy.example/gh/a/b.zip'),
+      '/gh/a/b.zip',
+      createConfig().PLATFORMS,
+      undefined,
+      3,
+    )
+    if ('response' in resolved) throw new Error('expected a resolved target')
+    expect(resolved.cacheTargetUrl).toContain('__xget_v=3')
+    expect(resolved.targetUrl).toBe('https://github.com/a/b.zip')
+  })

@@ -58,6 +58,7 @@ export type XgetAuditAction =
   | 'proxy.denied'
   | 'proxy.rate_limited'
   | 'stats.clear'
+  | 'cache.purge'
 
 export const DEVELOPMENT_XGET_REQUIRED_TABLES: readonly string[] = [
   'development_xget_settings',

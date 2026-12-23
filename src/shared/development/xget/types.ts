@@ -28,6 +28,7 @@ export interface XgetConfigOverrides {
   PROXY_ACCESS_MODE?: XgetProxyAccessMode
   PROTOCOL_OVERRIDE_METHODS?: boolean
   ROOT_INDEX_ENABLED?: boolean
+  CACHE_GENERATION?: number
   SECURITY?: XgetSecurityOverrides
 }
 
@@ -42,6 +43,7 @@ export interface XgetSettingsConfig {
   proxy_access_mode: XgetProxyAccessMode
   protocol_override_methods: boolean
   root_index_enabled: boolean
+  cache_generation: number
   allowed_methods: string[]
   allowed_origins: string[]
   max_path_length: number

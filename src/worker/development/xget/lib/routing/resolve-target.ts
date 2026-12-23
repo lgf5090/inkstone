@@ -50,6 +50,7 @@ export function resolveTarget(
   effectivePath: string,
   platforms: Record<string, string>,
   request?: Request,
+  cacheGeneration = 0,
 ): ResolvedTarget | { response: Response } {
   const platform =
     SORTED_PLATFORMS.find((key) => effectivePath.startsWith(getPlatformPathPrefix(key))) ||
@@ -85,6 +86,11 @@ export function resolveTarget(
   const accept = request?.headers.get('Accept')?.trim()
   if (accept) {
     cacheTargetUrl = appendCacheVariant(cacheTargetUrl, '__xget_accept', accept)
+  }
+  // Purging cached entries happens by advancing the generation, which changes the cache key
+  // while keeping the upstream URL sent to the origin untouched.
+  if (cacheGeneration > 0) {
+    cacheTargetUrl = appendCacheVariant(cacheTargetUrl, '__xget_v', String(cacheGeneration))
   }
 
   return {

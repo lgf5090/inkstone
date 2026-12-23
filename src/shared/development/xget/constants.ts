@@ -13,6 +13,7 @@ export const XGET_CONFIG_DEFAULTS: XgetSettingsConfig = {
   proxy_access_mode: 'members',
   protocol_override_methods: true,
   root_index_enabled: true,
+  cache_generation: 0,
   allowed_methods: ['GET', 'HEAD'],
   allowed_origins: ['*'],
   max_path_length: 2048,
@@ -26,6 +27,7 @@ export const XGET_CONFIG_LIMITS = {
   cacheDuration: { min: 1, max: 86_400 },
   rateLimitPerMinute: { min: 0, max: 3600 },
   maxPathLength: { min: 1, max: 8192 },
+  cacheGeneration: { min: 0, max: 1_000_000 },
 } as const
 
 export const XGET_KNOWN_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] as const

@@ -114,7 +114,7 @@ export async function handleXgetRequest(
           ) {
             response = await handleDockerAuth(request, url, config)
           } else {
-            const resolvedTarget = resolveTarget(url, effectivePath, config.PLATFORMS, request)
+            const resolvedTarget = resolveTarget(url, effectivePath, config.PLATFORMS, request, config.CACHE_GENERATION)
 
             if ('response' in resolvedTarget) {
               response = resolvedTarget.response

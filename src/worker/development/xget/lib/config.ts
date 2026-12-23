@@ -26,6 +26,7 @@ export interface XgetConfig {
   PROXY_ACCESS_MODE: XgetProxyAccessMode
   PROTOCOL_OVERRIDE_METHODS: boolean
   ROOT_INDEX_ENABLED: boolean
+  CACHE_GENERATION: number
   SECURITY: SecurityConfig
   PLATFORMS: Record<string, string>
 }
@@ -116,6 +117,12 @@ export function createConfig(overrides: XgetConfigOverrides = {}): XgetConfig {
       typeof overrides.ROOT_INDEX_ENABLED === 'boolean'
         ? overrides.ROOT_INDEX_ENABLED
         : defaults.root_index_enabled,
+    CACHE_GENERATION: parseBoundedInteger(
+      overrides.CACHE_GENERATION,
+      defaults.cache_generation,
+      XGET_CONFIG_LIMITS.cacheGeneration.min,
+      XGET_CONFIG_LIMITS.cacheGeneration.max,
+    ),
     SECURITY: {
       ALLOWED_METHODS: normalizeMethods(overrides.SECURITY?.ALLOWED_METHODS),
       ALLOWED_ORIGINS: normalizeOrigins(overrides.SECURITY?.ALLOWED_ORIGINS),

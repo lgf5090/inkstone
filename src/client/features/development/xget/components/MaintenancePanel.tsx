@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Upload } from 'lucide-react'
+import { Download, RefreshCw, Upload } from 'lucide-react'
 import type { XgetSettings } from '@shared/development/xget/types'
 import { t } from '../../../../lib/i18n'
 import { useUiStore } from '../../../../lib/ui-store'
@@ -36,6 +36,29 @@ export function MaintenancePanel({
       useUiStore.getState().toast(t('development.xget.settings.export_done'), 'success')
     } catch (cause) {
       useUiStore.getState().toast(`${t('development.xget.settings.export_failed')}: ${describeXgetError(cause)}`, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function purgeCache(): Promise<void> {
+    if (disabled || busy) return
+    const ok = await confirm({
+      title: t('development.xget.settings.purge_confirm_title'),
+      description: t('development.xget.settings.purge_confirm_desc'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      const result = await xgetApi.purgeCache()
+      useUiStore.getState().toast(
+        t('development.xget.settings.purge_done', { generation: result.cache_generation }),
+        'success',
+      )
+      await onReload()
+    } catch (cause) {
+      useUiStore.getState().toast(`${t('development.xget.settings.purge_failed')}: ${describeXgetError(cause)}`, 'error')
     } finally {
       setBusy(false)
     }
@@ -113,6 +136,21 @@ export function MaintenancePanel({
           </Button>
           <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
             {t('development.xget.settings.export_hint')}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw size={14} />}
+            loading={busy}
+            disabled={disabled || busy}
+            onClick={() => void purgeCache()}
+          >
+            {t('development.xget.settings.purge_cache')}
+          </Button>
+          <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {t('development.xget.settings.purge_cache_hint', { generation: settings.config.cache_generation })}
           </span>
         </div>
         <Textarea
