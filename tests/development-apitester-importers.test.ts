@@ -279,13 +279,37 @@ describe('Postman scripts, auth and extensions', () => {
       id: 'ws1', type: 'request', kind: 'websocket', name: 'Socket', parentId: null, order: 99,
       tags: [], updatedAt: 0, ws: { url: 'wss://api.example.com/ws', headers: [], autoReconnect: true },
     })
+    state.nodes.push({
+      id: 'digest1', type: 'request', kind: 'rest', name: 'Digest', parentId: null, order: 100,
+      tags: [], updatedAt: 0,
+      request: { ...defaultRequest(), auth: { ...defaultRequest().auth, type: 'digest', digest: { username: 'alice', password: 'pw', algorithm: 'SHA-256' } } },
+    })
+    state.nodes.push({
+      id: 'aws1', type: 'request', kind: 'rest', name: 'AWS', parentId: null, order: 101,
+      tags: [], updatedAt: 0,
+      request: {
+        ...defaultRequest(),
+        auth: {
+          ...defaultRequest().auth,
+          type: 'aws-sigv4',
+          awsSigV4: { accessKeyId: 'AKID', secretAccessKey: 'SECRET', region: 'us-east-1', service: 's3', sessionToken: 'tok' },
+        },
+      },
+    })
     const exported = toPostmanCollection(state)
     const again = importState(exported, WORKSPACE)
     const create = again.nodes.find((node) => node.name === 'Create user')
     const socket = again.nodes.find((node) => node.name === 'Socket')
+    const digest = again.nodes.find((node) => node.name === 'Digest')
+    const aws = again.nodes.find((node) => node.name === 'AWS')
     expect(create?.request?.auth).toMatchObject({ type: 'bearer', token: 'secret' })
     expect(socket?.kind).toBe('websocket')
     expect(socket?.ws).toMatchObject({ url: 'wss://api.example.com/ws', autoReconnect: true })
+    expect(digest?.request?.auth).toMatchObject({ type: 'digest', digest: { username: 'alice', password: 'pw', algorithm: 'SHA-256' } })
+    expect(aws?.request?.auth).toMatchObject({
+      type: 'aws-sigv4',
+      awsSigV4: { accessKeyId: 'AKID', secretAccessKey: 'SECRET', region: 'us-east-1', service: 's3', sessionToken: 'tok' },
+    })
   })
 })
 

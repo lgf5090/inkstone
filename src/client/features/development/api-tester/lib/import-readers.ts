@@ -227,6 +227,32 @@ function authFrom(raw: unknown, request: HttpRequestConfig): boolean {
     }
     return true
   }
+  if (type === 'digest') {
+    request.auth = {
+      ...request.auth,
+      type: 'digest',
+      digest: {
+        username: read('username'),
+        password: read('password') || read('passwd'),
+        algorithm: read('algorithm').toUpperCase().includes('SHA-256') ? 'SHA-256' : 'MD5',
+      },
+    }
+    return true
+  }
+  if (type === 'awsv4') {
+    request.auth = {
+      ...request.auth,
+      type: 'aws-sigv4',
+      awsSigV4: {
+        accessKeyId: read('accessKey') || read('accessKeyId'),
+        secretAccessKey: read('secretKey') || read('secretAccessKey'),
+        region: read('region'),
+        service: read('service'),
+        sessionToken: read('sessionToken'),
+      },
+    }
+    return true
+  }
   return false
 }
 

@@ -154,6 +154,29 @@ function exportAuth(auth: AuthConfig | undefined): unknown {
       ],
     }
   }
+  if (auth.type === 'digest') {
+    return {
+      type: 'digest',
+      digest: [
+        entry('username', auth.digest?.username ?? auth.username),
+        entry('password', auth.digest?.password ?? auth.password),
+        entry('algorithm', auth.digest?.algorithm ?? 'MD5'),
+      ],
+    }
+  }
+  if (auth.type === 'aws-sigv4') {
+    const aws = auth.awsSigV4
+    return {
+      type: 'awsv4',
+      awsv4: [
+        entry('accessKey', aws?.accessKeyId ?? ''),
+        entry('secretKey', aws?.secretAccessKey ?? ''),
+        entry('region', aws?.region ?? ''),
+        entry('service', aws?.service ?? ''),
+        entry('sessionToken', aws?.sessionToken ?? ''),
+      ],
+    }
+  }
   return undefined
 }
 
