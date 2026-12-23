@@ -128,7 +128,12 @@ export function IdPhotoPreviewCard() {
   }, [imageElement, activeSpec, adjustOptions, setHeadBox])
 
   return (
-    <div className="relative flex flex-col items-center justify-center rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 shadow-sm min-h-[380px]">
+    <div
+      className={cn(
+        'relative flex flex-col items-center justify-center rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-4 shadow-sm',
+        imageSrc ? 'min-h-[240px]' : 'min-h-[160px]',
+      )}
+    >
       {/* Top action toolbar */}
       <div className="absolute right-3 top-3 flex items-center gap-1 z-10">
         <Tooltip label={t('tools.id_photo.preview.show_guides')}>
@@ -138,7 +143,7 @@ export function IdPhotoPreviewCard() {
             active={guidesVisible}
             onClick={toggleGuides}
           >
-            <Grid size={15} />
+            <Grid size={15} aria-hidden />
           </IconButton>
         </Tooltip>
 
@@ -172,7 +177,7 @@ export function IdPhotoPreviewCard() {
       {!imageSrc ? (
         <div className="flex flex-col items-center justify-center gap-3 p-8 text-center select-none">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--bg-sunken)] text-[var(--text-tertiary)]">
-            <UserCheck size={28} />
+            <UserCheck size={28} aria-hidden />
           </div>
           <div className="flex flex-col gap-1 max-w-[260px]">
             <p className="text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
@@ -193,7 +198,7 @@ export function IdPhotoPreviewCard() {
             />
           ) : (
             <div
-              className="relative touch-none"
+              className="relative touch-pan-y"
               data-framing-drag
               role="group"
               tabIndex={imageElement ? 0 : undefined}
@@ -274,7 +279,7 @@ export function IdPhotoPreviewCard() {
       {/* Bottom Spec Meta Tag */}
       <div className="mt-3 flex items-center gap-2 rounded-full bg-[var(--bg-base)] px-3 py-1 border border-[var(--border-subtle)] shadow-xs">
         {activeSpec.flagEmoji && (
-          <span className="text-sm leading-none">{activeSpec.flagEmoji}</span>
+          <span className="text-sm leading-none" aria-hidden>{activeSpec.flagEmoji}</span>
         )}
         <span className="text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {specLabel(activeSpec)}

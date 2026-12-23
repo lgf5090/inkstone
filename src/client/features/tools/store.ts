@@ -46,6 +46,27 @@ export type IdPhotoNavView =
   | 'history'
   | 'settings'
 
+const ID_PHOTO_NAV_VIEWS: readonly IdPhotoNavView[] = [
+  'studio',
+  'compliance',
+  'compare',
+  'print',
+  'batch',
+  'specs',
+  'history',
+  'settings',
+]
+
+/** The studio view a query names, so `/tools/id_photo?view=history` opens that screen. */
+export function idPhotoViewFromSearch(search: string): IdPhotoNavView | null {
+  const candidate = new URLSearchParams(search).get('view') as IdPhotoNavView | null
+  return candidate && ID_PHOTO_NAV_VIEWS.includes(candidate) ? candidate : null
+}
+
+export function idPhotoPathForView(view: IdPhotoNavView): string {
+  return `/tools/id_photo?view=${view}`
+}
+
 export type PasswordNavView =
   | 'all'
   | 'favorites'

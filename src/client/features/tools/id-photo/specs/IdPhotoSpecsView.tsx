@@ -9,7 +9,8 @@ import { Input } from '../../../../components/form'
 import { Button, IconButton } from '../../../../components/primitives'
 import { confirm } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
-import { useToolsStore } from '../../store'
+import { navigateToAddress } from '../../../../lib/app-history'
+import { toolsPathForSubmodule, useToolsStore } from '../../store'
 import { useIdPhotoStore } from '../store'
 import { specLabel } from '../spec-label'
 import { describeSizeLimit } from './size-limit'
@@ -81,9 +82,10 @@ export function IdPhotoSpecsView() {
     }
   }
 
-  const useSpec = (specId: string) => {
+  const selectSpec = (specId: string) => {
     setSelectedSpecId(specId)
     setActiveIdPhotoView('studio')
+    navigateToAddress(toolsPathForSubmodule('id_photo'), 'view=studio')
   }
 
   return (
@@ -158,7 +160,7 @@ export function IdPhotoSpecsView() {
             <div
               key={spec.id}
               className={cn(
-                'relative flex w-full flex-col justify-between gap-3 rounded-[var(--r-md)] border p-4 text-left cursor-pointer select-none',
+                'relative flex w-full min-w-0 flex-col justify-between gap-3 rounded-[var(--r-md)] border p-4 text-left cursor-pointer select-none',
                 'transition-[border-color,background-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
                 isSelected
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] shadow-sm'
@@ -169,17 +171,17 @@ export function IdPhotoSpecsView() {
                 type="button"
                 aria-label={t('tools.id_photo.specs.use_spec', { name: specLabel(spec) })}
                 aria-pressed={isSelected}
-                onClick={() => useSpec(spec.id)}
+                onClick={() => selectSpec(spec.id)}
                 className="absolute inset-0 z-[var(--z-sticky)] rounded-[var(--r-md)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               />
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   {spec.flagEmoji && (
-                    <span className="text-xl leading-none" title={spec.countryCode}>
+                    <span className="text-xl leading-none" title={spec.countryCode} aria-hidden>
                       {spec.flagEmoji}
                     </span>
                   )}
-                  <h4 className="truncate text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
+                  <h4 className="break-words text-[length:var(--text-14)] font-semibold text-[var(--text-primary)]">
                     {specLabel(spec)}
                   </h4>
                 </div>

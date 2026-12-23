@@ -11,6 +11,8 @@ import { confirm, Modal } from '../../../../components/overlay'
 import { useUi } from '../../../../store/ui'
 import { useToolsStore } from '../../store'
 import { useIdPhotoStore } from '../store'
+import { navigateToAddress } from '../../../../lib/app-history'
+import { toolsPathForSubmodule } from '../../store'
 import {
   deleteIdPhotoRecord,
   downloadIdPhotoFile,
@@ -205,6 +207,7 @@ export function IdPhotoHistoryView() {
       setExportFormat(record.fileType as IdPhotoExportFormat)
     }
     setActiveIdPhotoView('studio')
+    navigateToAddress(toolsPathForSubmodule('id_photo'), 'view=studio')
   }
 
   return (
@@ -212,7 +215,7 @@ export function IdPhotoHistoryView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-[var(--r-md)] bg-[var(--accent-soft)] text-[var(--accent-on-soft)]">
-            <History size={22} />
+            <History size={22} aria-hidden />
           </div>
           <div>
             <h2 className="text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
@@ -263,7 +266,7 @@ export function IdPhotoHistoryView() {
           <Button variant="secondary" onClick={() => {
             void reload()
           }}>
-            <RotateCcw size={14} className="mr-1.5" />
+            <RotateCcw size={14} className="mr-1.5" aria-hidden />
             <span>{t('tools.id_photo.history.retry')}</span>
           </Button>
         </div>
@@ -271,7 +274,7 @@ export function IdPhotoHistoryView() {
 
       {!loading && !failed && records.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-[var(--text-tertiary)]">
-          <History size={36} />
+          <History size={36} aria-hidden />
           <p className="text-[length:var(--text-13)]">{t('tools.id_photo.history.empty')}</p>
         </div>
       )}
@@ -282,7 +285,7 @@ export function IdPhotoHistoryView() {
             {records.map((record) => (
               <div
                 key={record.id}
-                className="flex flex-col justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 shadow-xs"
+                className="flex min-w-0 flex-col justify-between rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-3.5 shadow-xs"
               >
                 <div className="flex items-start gap-3">
                   <div className="h-20 w-16 shrink-0 overflow-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)]">
@@ -298,10 +301,10 @@ export function IdPhotoHistoryView() {
                   </div>
 
                   <div className="flex flex-col min-w-0 flex-1 gap-1">
-                    <h4 className="truncate text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
+                    <h4 className="break-words text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
                       {record.title}
                     </h4>
-                    <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                    <p className="break-words text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                       {record.specName} ({record.widthPx}×{record.heightPx} {t('tools.id_photo.unit.px')})
                     </p>
                     <p className="text-[length:var(--text-10)] text-[var(--text-tertiary)] font-mono">
@@ -318,7 +321,7 @@ export function IdPhotoHistoryView() {
                       void handleLoadEdit(record)
                     }}
                   >
-                    <RotateCcw size={12} className="mr-1" />
+                    <RotateCcw size={12} className="mr-1" aria-hidden />
                     <span>{t('tools.id_photo.history.load_edit')}</span>
                   </Button>
 
@@ -352,7 +355,7 @@ export function IdPhotoHistoryView() {
                         setRenameError(null)
                       }}
                     >
-                      <Pencil size={13} />
+                      <Pencil size={13} aria-hidden />
                     </IconButton>
                     <IconButton
                       size="sm"
@@ -362,7 +365,7 @@ export function IdPhotoHistoryView() {
                         void handleDelete(record)
                       }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={13} aria-hidden />
                     </IconButton>
                   </div>
                 </div>
