@@ -301,3 +301,23 @@ describe('Color Assistant AI & Assets Routes', () => {
     expect(text).toContain('<svg')
   })
 })
+
+describe('Color route parameter validation', () => {
+  it('answers 400 for a sourceType outside the palette enum', async () => {
+    const res = await call('GET', '/api/tools/color/palettes?sourceType=<script>')
+    expect(res.status).toBe(400)
+  })
+
+  it('answers 400 for a history limit outside the window', async () => {
+    expect((await call('GET', '/api/tools/color/history?limit=0')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=abc')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=101')).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/history?limit=10')).status).toBe(200)
+  })
+
+  it('answers 400 for a malformed path id instead of querying the database', async () => {
+    expect((await call('DELETE', '/api/tools/color/favorites/a')).status).toBe(400)
+    expect((await call('PUT', '/api/tools/color/palettes/<bad%20id>', { body: { title: 'x' } })).status).toBe(400)
+    expect((await call('GET', '/api/tools/color/assets/%20%20')).status).toBe(400)
+  })
+})

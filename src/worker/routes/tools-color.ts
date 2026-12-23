@@ -66,6 +66,17 @@ function getStore(c: Context<AppBindings>): ColorStore {
   return new ColorStore(c.env.DB, getUserId(c))
 }
 
+/** Path ids and query enums are checked before they reach a query; a malformed one is a 400, not a 404. */
+const RouteIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{3,39}$/i, 'Must be 4-40 letters, digits, _ or -')
+const PaletteSourceTypeSchema = z.enum(['custom', 'colorhunt', 'mycolorspace', 'ai', 'image', 'harmony'])
+const HistoryLimitSchema = z.coerce.number().int().min(1).max(COLOR_HISTORY_WINDOW)
+
+function routeId(c: Context<AppBindings>): string {
+  const parsed = RouteIdSchema.safeParse(c.req.param('id'))
+  if (!parsed.success) throw ApiError.badRequest('Invalid id')
+  return parsed.data
+}
+
 async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>): Promise<T> {
   let raw: unknown
   try {
@@ -192,7 +203,7 @@ toolsColorRoutes.put('/favorites/-/order', async (c) => {
 
 toolsColorRoutes.put('/favorites/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const body = await parseBody(c, UpdateColorFavoriteSchema)
   const updated = await store.updateFavorite(id, body)
   if (!updated) {
@@ -203,7 +214,7 @@ toolsColorRoutes.put('/favorites/:id', async (c) => {
 
 toolsColorRoutes.delete('/favorites/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const ok = await store.deleteFavorite(id)
   if (!ok) {
     throw ApiError.notFound('Favorite color not found')
@@ -217,7 +228,15 @@ toolsColorRoutes.delete('/favorites/:id', async (c) => {
 
 toolsColorRoutes.get('/palettes', async (c) => {
   const store = getStore(c)
-  const sourceType = c.req.query('sourceType')
+  const rawSourceType = c.req.query('sourceType')
+  let sourceType: z.infer<typeof PaletteSourceTypeSchema> | undefined
+  if (rawSourceType) {
+    const parsed = PaletteSourceTypeSchema.safeParse(rawSourceType)
+    if (!parsed.success) {
+      throw ApiError.badRequest(`sourceType must be one of ${PaletteSourceTypeSchema.options.join(', ')}`)
+    }
+    sourceType = parsed.data
+  }
   const tag = c.req.query('tag')
   const onlyFavorites = c.req.query('onlyFavorites') === 'true'
 
@@ -250,7 +269,7 @@ toolsColorRoutes.put('/palettes/-/order', async (c) => {
 
 toolsColorRoutes.put('/palettes/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const body = await parseBody(c, UpdateColorPaletteSchema)
   const updated = await store.updatePalette(id, body)
   if (!updated) {
@@ -261,7 +280,7 @@ toolsColorRoutes.put('/palettes/:id', async (c) => {
 
 toolsColorRoutes.delete('/palettes/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const ok = await store.deletePalette(id)
   if (!ok) {
     throw ApiError.notFound('Palette not found')
@@ -271,7 +290,7 @@ toolsColorRoutes.delete('/palettes/:id', async (c) => {
 
 toolsColorRoutes.post('/palettes/:id/favorite', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const existing = await store.getPalette(id)
   if (!existing) {
     throw ApiError.notFound('Palette not found')
@@ -287,7 +306,15 @@ toolsColorRoutes.post('/palettes/:id/favorite', async (c) => {
 
 toolsColorRoutes.get('/history', async (c) => {
   const store = getStore(c)
-  const limit = Number(c.req.query('limit')) || COLOR_HISTORY_WINDOW
+  const rawLimit = c.req.query('limit')
+  let limit = COLOR_HISTORY_WINDOW
+  if (rawLimit !== undefined) {
+    const parsed = HistoryLimitSchema.safeParse(rawLimit)
+    if (!parsed.success) {
+      throw ApiError.badRequest(`limit must be an integer between 1 and ${COLOR_HISTORY_WINDOW}`)
+    }
+    limit = parsed.data
+  }
   const history = await store.listHistory(limit)
   return c.json({ ok: true, data: history })
 })
@@ -372,7 +399,7 @@ toolsColorRoutes.post('/assets/upload', async (c) => {
 
 toolsColorRoutes.get('/assets/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const asset = await store.getAsset(id)
   if (!asset) {
     throw ApiError.notFound('Asset not found')
@@ -404,7 +431,7 @@ toolsColorRoutes.get('/assets/:id', async (c) => {
 
 toolsColorRoutes.delete('/assets/:id', async (c) => {
   const store = getStore(c)
-  const id = c.req.param('id')
+  const id = routeId(c)
   const r2Key = await store.deleteAsset(id)
   if (!r2Key) {
     throw ApiError.notFound('Asset not found')
