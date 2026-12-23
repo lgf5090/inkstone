@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isValidNewMasterHash } from './types'
+import { CONFIRM_ACTIONS, isValidNewMasterHash } from './types'
 
 /** Ciphertext is hex of the plaintext, so these caps are roughly two bytes per character. */
 const CIPHER_MAX = 8000
@@ -25,6 +25,8 @@ export const UnlockVaultSchema = z.object({
 
 export const ReauthSchema = z.object({
   password: z.string().min(1).max(200),
+  action: z.enum(CONFIRM_ACTIONS),
+  targetId: z.string().max(128).default(''),
 })
 
 export const WipeVaultSchema = z.object({

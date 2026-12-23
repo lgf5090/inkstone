@@ -577,6 +577,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
       })
 
       const resetApiSpy = vi.spyOn(passwordApi, 'resetMasterPassword').mockResolvedValue({ ok: true })
+      vi.spyOn(passwordApi, 'getAccounts').mockResolvedValue([intact, corrupt])
       vi.spyOn(passwordApi, 'unlock').mockResolvedValue({ ok: true, salt: VAULT_SALT })
 
       renderWithHosts(createElement(Reset))
@@ -678,7 +679,7 @@ describe('WS-5: Password Manager Core UI - Door System & Group Tree', () => {
         document.querySelector<HTMLButtonElement>('[data-testid="reauth-submit"]')!.click()
       })
 
-      expect(reauthSpy).toHaveBeenCalledWith(masterPassword)
+      expect(reauthSpy).toHaveBeenCalledWith(masterPassword, 'wipe', '')
       expect(wipeSpy).toHaveBeenCalledWith('confirm-token')
       const state = usePasswordVaultStore.getState()
       expect(state.vaultState).toEqual({ hasVault: false })

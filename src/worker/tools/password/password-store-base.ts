@@ -84,7 +84,8 @@ export abstract class PasswordStoreBase {
   abstract setVerifierTarget(cost: number): Promise<void>;
   abstract retargetVerifier(password: string, targetCost: number, previousHash: string): Promise<number>;
   abstract recordVerifierSample(cost: number, measuredMs: number, force?: boolean): Promise<void>;
-  abstract recordAudit(action: string, detail?: Record<string, unknown>): Promise<void>;
+  abstract recordAudit(action: string, detail?: Record<string, unknown>): Promise<void>
+  abstract consumeConfirmNonce(jti: string, expiresAt: number, now?: number): Promise<boolean>;
   abstract listAudit(limit?: number): Promise<PasswordAuditEntry[]>;
   abstract getBackups(): Promise<PasswordBackupRecord[]>;
   abstract getBackupRecord(id: string): Promise<PasswordBackupRecord | null>;

@@ -48,10 +48,14 @@ describe('passwordApi wire contracts', () => {
   it('asks for a fresh confirmation token with the master password', async () => {
     const captured = captureRequests()
 
-    await passwordApi.reauth('master-pass')
+    await passwordApi.reauth('master-pass', 'backup-restore', 'backup-7')
 
     expect(captured[0]!.url).toContain('/api/tools/password/vault/re-auth')
-    expect(captured[0]!.body).toEqual({ password: 'master-pass' })
+    expect(captured[0]!.body).toEqual({
+      password: 'master-pass',
+      action: 'backup-restore',
+      targetId: 'backup-7',
+    })
   })
 
   it('carries the confirmation token on every destructive call', async () => {

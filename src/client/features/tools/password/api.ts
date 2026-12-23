@@ -1,4 +1,5 @@
 import type {
+  ConfirmAction,
   PasswordVaultState,
   PasswordGroup,
   PasswordAccount,
@@ -91,11 +92,11 @@ export const passwordApi = {
       body: JSON.stringify({ password }),
     }),
 
-  /** Mints the short-lived token destructive routes require (wipe, restore, delete snapshot). */
-  reauth: (password: string) =>
+  /** Mints the short-lived token destructive routes require; bound to one action and target. */
+  reauth: (password: string, action: ConfirmAction, targetId = '') =>
     request<{ token: string; expiresInMs: number }>('/vault/re-auth', {
       method: 'POST',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, action, targetId }),
     }),
 
   wipeVault: (confirmToken: string) =>

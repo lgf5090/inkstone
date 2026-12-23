@@ -1,12 +1,12 @@
 /** Shared guards, budgets and ownership helpers for password manager routes. */
 import type { Context } from 'hono'
 import type { z } from 'zod'
-import type { PasswordBackupData } from '@shared/tools/password/types'
+import type { ConfirmAction, PasswordBackupData } from '@shared/tools/password/types'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { assertAttemptBudget, consumeAttemptBudget } from '../lib/throttle'
 import { PasswordStore } from '../tools/password/store'
-import { verifyConfirmToken } from '../tools/password/confirm'
+import { reauthRequired, verifyConfirmToken } from '../tools/password/confirm'
 
 export function getUserId(c: Context<AppBindings>): string {
   const user = c.get('user')
@@ -55,17 +55,26 @@ export async function parseBody<T>(c: Context<AppBindings>, schema: z.ZodType<T>
  * not enough: it lasts for months and would otherwise let a borrowed browser wipe or replace a vault
  * without knowing the master password.
  */
-export async function requireDangerousConfirm(c: Context<AppBindings>): Promise<void> {
-  const vault = await getStore(c).getVault()
+export async function requireDangerousConfirm(
+  c: Context<AppBindings>,
+  action: ConfirmAction,
+  targetId = '',
+): Promise<void> {
+  const store = getStore(c)
+  const vault = await store.getVault()
   if (!vault) {
     throw ApiError.badRequest('Vault is not initialized')
   }
   try {
-    await verifyConfirmToken(
+    const payload = await verifyConfirmToken(
       vault.masterHash,
       getUserId(c),
       c.req.header('X-Inkstone-Confirm'),
+      action,
+      targetId,
     )
+    const consumed = await store.consumeConfirmNonce(payload.jti, payload.exp)
+    if (!consumed) throw reauthRequired()
   } catch (error) {
     await audit(c, 'confirm_rejected', { path: new URL(c.req.url).pathname })
     throw error

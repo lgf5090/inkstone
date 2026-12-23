@@ -114,7 +114,7 @@ toolsPasswordRoutes.post('/vault/re-auth', async (c) => {
   return c.json({
     ok: true,
     data: {
-      token: await issueConfirmToken(vault.masterHash, getUserId(c)),
+      token: await issueConfirmToken(vault.masterHash, getUserId(c), body.action, body.targetId),
       expiresInMs: CONFIRM_TOKEN_TTL_MS,
     },
   })
@@ -144,7 +144,7 @@ toolsPasswordRoutes.post('/vault/reset', async (c) => {
 toolsPasswordRoutes.post('/vault/wipe', async (c) => {
   const store = getStore(c)
   await parseBody(c, WipeVaultSchema)
-  await requireDangerousConfirm(c)
+  await requireDangerousConfirm(c, 'wipe')
   const backupKeys = await store.wipeVault()
   await audit(c, 'wipe_ok', { backupsRemoved: backupKeys.length })
   await Promise.all(
@@ -521,7 +521,7 @@ toolsPasswordRoutes.post('/backups', async (c) => {
 
 toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
+  await requireDangerousConfirm(c, 'restore-local')
   await spendBackupBudget(c, 'restore')
 
   const text = await c.req.text()
@@ -563,9 +563,9 @@ toolsPasswordRoutes.post('/backups/restore-local', async (c) => {
 
 toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
-  await spendBackupBudget(c, 'restore')
   const id = c.req.param('id')
+  await requireDangerousConfirm(c, 'backup-restore', id)
+  await spendBackupBudget(c, 'restore')
   const record = await store.getBackupRecord(id)
   if (!record) {
     throw ApiError.notFound('Backup record not found')
@@ -616,8 +616,8 @@ toolsPasswordRoutes.post('/backups/:id/restore', async (c) => {
 
 toolsPasswordRoutes.delete('/backups/:id', async (c) => {
   const store = getStore(c)
-  await requireDangerousConfirm(c)
   const id = c.req.param('id')
+  await requireDangerousConfirm(c, 'backup-delete', id)
   const record = await store.deleteBackupRecord(id)
   if (record) {
     await deleteFromR2(c.env.FILES, record.r2Key).catch(() => {})

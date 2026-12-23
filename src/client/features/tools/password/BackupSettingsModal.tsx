@@ -691,6 +691,14 @@ export function BackupSettingsModal({ open, onClose }: BackupSettingsModalProps)
         open={Boolean(authorizing)}
         onClose={() => setAuthorizing(null)}
         onAuthorized={(token) => void handleAuthorized(token)}
+        action={
+          authorizing?.kind === 'delete'
+            ? 'backup-delete'
+            : authorizing?.kind === 'restore'
+              ? 'backup-restore'
+              : 'restore-local'
+        }
+        targetId={authorizing?.kind === 'restore' || authorizing?.kind === 'delete' ? authorizing.id : undefined}
         description={
           authorizing
             ? t(

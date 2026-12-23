@@ -117,14 +117,18 @@ async function json<T>(response: Response): Promise<T> {
  * Initialises a vault (when the test has none) and mints the short-lived token destructive routes
  * require. Returns both the token and the headers a guarded call needs.
  */
-async function dangerHeaders(user = USER_A): Promise<Record<string, string>> {
+async function dangerHeaders(
+  action: 'wipe' | 'restore-local' | 'backup-restore' | 'backup-delete' = 'wipe',
+  targetId = '',
+  user = USER_A,
+): Promise<Record<string, string>> {
   await call('POST', '/api/tools/password/vault/init', {
     user,
     body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT },
   })
   const res = await call('POST', '/api/tools/password/vault/re-auth', {
     user,
-    body: { password: OLD_PASSWORD },
+    body: { password: OLD_PASSWORD, action, targetId },
   })
   expect(res.status).toBe(200)
   const data = (await json<{ data: { token: string } }>(res)).data
@@ -369,7 +373,7 @@ describe('Password Manager D1 Schema & Tenant Isolation', () => {
     })
     const bReauth = await call('POST', '/api/tools/password/vault/re-auth', {
       user: USER_B,
-      body: { password: 'bob-pass' },
+      body: { password: 'bob-pass', action: 'backup-restore', targetId: aBackup.data.id },
     })
     const bToken = (await json<{ data: { token: string } }>(bReauth)).data.token
     const bRestoreRes = await call('POST', `/api/tools/password/backups/${aBackup.data.id}/restore`, {
@@ -638,7 +642,7 @@ describe('Password Manager Vault Routes', () => {
     expect((await json<{ data: { hasVault: boolean } }>(await call('GET', '/api/tools/password/vault'))).data.hasVault).toBe(true)
 
     const wrongPassword = await call('POST', '/api/tools/password/vault/re-auth', {
-      body: { password: 'not-the-password' },
+      body: { password: 'not-the-password', action: 'wipe', targetId: '' },
     })
     expect(wrongPassword.status).toBe(401)
 
@@ -1141,12 +1145,38 @@ describe('Password Manager Settings Routes', () => {
     await call('POST', '/api/tools/password/vault/init', {
       body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT },
     })
-    const expired = await issueConfirmToken(OLD_HASH, USER_A, Date.now() - 3 * 60 * 1000)
+    const expired = await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', 'any', Date.now() - 3 * 60 * 1000)
     const res = await call('POST', '/api/tools/password/backups/any/restore', {
       headers: { 'X-Inkstone-Confirm': expired },
     })
     expect(res.status).toBe(401)
     expect((await json<{ error: { code: string } }>(res)).error.code).toBe('reauth_required')
+  })
+
+  it('binds a confirmation token to one action and target and refuses a replay', async () => {
+    await call('POST', '/api/tools/password/vault/init', {
+      body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT },
+    })
+    const backupRes = await call('POST', '/api/tools/password/backups', {
+      body: {
+        data: {
+          _backup_info: { type: 'inkstone_password_backup', version: '1.0.0', createTime: 1, platform: 'inkstone', complete: true, accountCount: 0 },
+          data: { groups: [], accounts: [] },
+        },
+      },
+    })
+    const backup = (await json<{ data: { id: string } }>(backupRes)).data
+    const token = await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', backup.id)
+    const headers = { 'X-Inkstone-Confirm': token }
+
+    const wrongTarget = await call('DELETE', `/api/tools/password/backups/${backup.id}`, { headers })
+    expect(wrongTarget.status).toBe(401)
+    expect((await json<{ error: { code: string } }>(wrongTarget)).error.code).toBe('reauth_required')
+
+    expect((await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers })).status).toBe(200)
+    const replay = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers })
+    expect(replay.status).toBe(401)
+    expect((await json<{ error: { code: string } }>(replay)).error.code).toBe('reauth_required')
   })
 })
 
@@ -1173,7 +1203,7 @@ describe('Password Manager Backup versioning', () => {
     const backup = (await json<{ data: { id: string } }>(createRes)).data
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
-      headers: await dangerHeaders(),
+      headers: await dangerHeaders('backup-restore', backup.id),
     })
     expect(restoreRes.status).toBe(400)
     expect((await json<{ error: { code: string } }>(restoreRes)).error.code).toBe('unsupported_backup_version')
@@ -1211,7 +1241,7 @@ describe('Password Manager Backup versioning', () => {
 
     const local = await call('POST', '/api/tools/password/backups/restore-local', {
       body: payload,
-      headers: await dangerHeaders(),
+      headers: await dangerHeaders('restore-local'),
     })
     expect(local.status).toBe(409)
     expect((await json<{ error: { code: string } }>(local)).error.code).toBe('backup_key_mismatch')
@@ -1266,7 +1296,7 @@ describe('Password Manager Backup versioning', () => {
 
     const restored = await call('POST', '/api/tools/password/backups/restore-local', {
       body: payload,
-      headers: await dangerHeaders(),
+      headers: await dangerHeaders('restore-local'),
     })
     expect(restored.status).toBe(200)
     expect((await json<{ data: { accountsCount: number } }>(restored)).data.accountsCount).toBe(1)
@@ -1301,7 +1331,7 @@ describe('Password Manager Backups & Export Routes', () => {
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
       body: {},
-      headers: await dangerHeaders(),
+      headers: await dangerHeaders('backup-restore', backup.id),
     })
     expect(restoreRes.status).toBe(400)
     const stored = (await json<{ data: unknown[] }>(await call('GET', '/api/tools/password/accounts'))).data
@@ -1332,7 +1362,7 @@ describe('Password Manager Backups & Export Routes', () => {
     const backup = (await json<{ data: { id: string } }>(backupRes)).data
 
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, {
-      headers: await dangerHeaders(),
+      headers: await dangerHeaders('backup-restore', backup.id),
     })
     expect(restoreRes.status).toBe(400)
 
@@ -1358,9 +1388,10 @@ describe('Password Manager Backups & Export Routes', () => {
     })
     const backup = (await json<{ data: { id: string } }>(backupRes)).data
 
-    const headers = await dangerHeaders()
-    expect((await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers })).status).toBe(200)
-    expect((await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers })).status).toBe(200)
+    const firstHeaders = await dangerHeaders('backup-restore', backup.id)
+    const secondHeaders = { 'X-Inkstone-Confirm': await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', backup.id) }
+    expect((await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers: firstHeaders })).status).toBe(200)
+    expect((await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers: secondHeaders })).status).toBe(200)
 
     const accounts = (await json<{ data: unknown[] }>(await call('GET', '/api/tools/password/accounts'))).data
     const groups = (await json<{ data: unknown[] }>(await call('GET', '/api/tools/password/groups'))).data
@@ -1403,7 +1434,7 @@ describe('Password Manager Backups & Export Routes', () => {
 
     // Mint the confirmation token before swapping the database: re-auth spends a rate-limit write,
     // which is itself a `batch` and would otherwise be the call the injected failure hits.
-    const headers = await dangerHeaders()
+    const headers = await dangerHeaders('backup-restore', backup.id)
 
     // Let the first chunk land, then fail the second one: the rollback path must put the original
     // rows back rather than leaving a half-restored vault. Batch 1 is the restore rate-limit write,
@@ -1503,7 +1534,7 @@ describe('Password Manager Backups & Export Routes', () => {
     expect(emptyAccs.length).toBe(0)
 
     // 5. Restore from backup (the master password is required again)
-    const headers = await dangerHeaders()
+    const headers = await dangerHeaders('backup-restore', backup.id)
     const restoreRes = await call('POST', `/api/tools/password/backups/${backup.id}/restore`, { headers })
     expect(restoreRes.status).toBe(200)
     const restoreData = await json<{ ok: boolean; data: { groupsCount: number; accountsCount: number } }>(restoreRes)
@@ -1516,7 +1547,8 @@ describe('Password Manager Backups & Export Routes', () => {
     expect(restoredAccs[0].title).toBe('BackupAccount')
 
     // 6. Delete backup
-    const delBackupRes = await call('DELETE', `/api/tools/password/backups/${backup.id}`, { headers })
+    const deleteHeaders = await dangerHeaders('backup-delete', backup.id)
+    const delBackupRes = await call('DELETE', `/api/tools/password/backups/${backup.id}`, { headers: deleteHeaders })
     expect(delBackupRes.status).toBe(200)
     expect(await env.FILES!.get(backup.r2Key)).toBeNull()
 
@@ -1568,7 +1600,7 @@ describe('Password Manager Backups & Export Routes', () => {
       ...snapshot,
       data: { ...snapshot.data, accounts: snapshot.data.accounts.slice(0, 100) },
     }
-    const headers = await dangerHeaders()
+    const headers = await dangerHeaders('restore-local')
     const refused = await call('POST', '/api/tools/password/backups/restore-local', {
       body: truncated,
       headers,
@@ -1586,15 +1618,19 @@ describe('Password Manager Backups & Export Routes', () => {
 
   it('throttles backup restores instead of letting one account hammer R2 and D1', async () => {
     await call('POST', '/api/tools/password/vault/init', { body: { masterHash: OLD_HASH, kdfSalt: KDF_SALT } })
-    const headers = await dangerHeaders()
-
     // The budget is spent before the record lookup, so a missing id still consumes an attempt.
     for (let attempt = 1; attempt <= 30; attempt += 1) {
+      const headers = {
+        'X-Inkstone-Confirm': await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', 'missing'),
+      }
       const res = await call('POST', '/api/tools/password/backups/missing/restore', { headers })
       expect(res.status, `attempt ${attempt}`).toBe(404)
     }
 
-    const throttled = await call('POST', '/api/tools/password/backups/missing/restore', { headers })
+    const lastHeaders = {
+      'X-Inkstone-Confirm': await issueConfirmToken(OLD_HASH, USER_A, 'backup-restore', 'missing'),
+    }
+    const throttled = await call('POST', '/api/tools/password/backups/missing/restore', { headers: lastHeaders })
     expect(throttled.status).toBe(429)
     expect((await json<{ error: { code: string } }>(throttled)).error.code).toBe('too_many_attempts')
   })

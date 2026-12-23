@@ -127,6 +127,7 @@ export function Recover({ open, onClose }: RecoverProps) {
       <ReauthDialog
         open={reauthOpen}
         onClose={() => setReauthOpen(false)}
+        action="wipe"
         onAuthorized={(token) => void performWipe(token)}
         description={t('tools.password.recover.wipe_confirm')}
       />

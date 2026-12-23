@@ -922,7 +922,7 @@ describe('WS-7: Auxiliary Feature Modules', () => {
         ;(document.querySelector('[data-testid="reauth-submit"]') as HTMLButtonElement).click()
       })
 
-      expect(passwordApi.reauth).toHaveBeenCalledWith(MASTER_PASS)
+      expect(passwordApi.reauth).toHaveBeenCalledWith(MASTER_PASS, 'backup-restore', 'b-1')
       expect(passwordApi.restoreBackup).toHaveBeenCalledWith('b-1', 'confirm-token')
       expect(onClose).toHaveBeenCalled()
       view.unmount()

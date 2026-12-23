@@ -4,11 +4,14 @@ import { Button, Spinner } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { PasswordApiError, passwordApi } from './api'
+import type { ConfirmAction } from '@shared/tools/password/types'
 
 export interface ReauthDialogProps {
   open: boolean
   onClose: () => void
   onAuthorized: (token: string) => void
+  action: ConfirmAction
+  targetId?: string
   description?: string
 }
 
@@ -16,7 +19,7 @@ export interface ReauthDialogProps {
  * The second factor for destructive actions: the server accepts wipe/restore/delete only with a
  * token minted from the master password seconds earlier, and this is where that token comes from.
  */
-export function ReauthDialog({ open, onClose, onAuthorized, description }: ReauthDialogProps) {
+export function ReauthDialog({ open, onClose, onAuthorized, action, targetId, description }: ReauthDialogProps) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -41,7 +44,7 @@ export function ReauthDialog({ open, onClose, onAuthorized, description }: Reaut
     setSubmitting(true)
     setError(null)
     try {
-      const { token } = await passwordApi.reauth(password)
+      const { token } = await passwordApi.reauth(password, action, targetId ?? '')
       setPassword('')
       onAuthorized(token)
     } catch (err) {
