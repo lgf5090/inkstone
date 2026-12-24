@@ -56,11 +56,12 @@ interface NavLinkGridProps {
   layout: NavLayout
   columns: NavColumns
   resetKey: string
+  label?: string
   scrollRootRef: RefObject<HTMLElement | null>
   renderLink: (link: NavLink, virtualized: boolean) => ReactNode
 }
 
-export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferredColumns, resetKey, scrollRootRef, renderLink }: NavLinkGridProps) {
+export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferredColumns, resetKey, label, scrollRootRef, renderLink }: NavLinkGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [columns, setColumns] = useState(layout === 'list' ? 1 : preferredColumns === 'auto' ? 1 : preferredColumns)
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
@@ -215,5 +216,5 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
       </div>,
     )
   }
-  return <div ref={gridRef} role="grid" aria-rowcount={rowCount} className="relative w-full" style={{ height: Math.max(0, range.total - (rowCount > 0 ? gap : 0)) }}>{rows}</div>
+  return <div ref={gridRef} role="grid" aria-label={label} aria-rowcount={rowCount} className="relative w-full" style={{ height: Math.max(0, range.total - (rowCount > 0 ? gap : 0)) }}>{rows}</div>
 }

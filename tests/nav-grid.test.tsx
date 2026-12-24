@@ -65,11 +65,12 @@ describe('navigation grid windowing', () => {
     }))
     function Harness() {
       const root = useRef<HTMLElement>(null)
-      return <main ref={root}><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="gap" scrollRootRef={root} renderLink={(link) => <article key={link.id}>{link.title}</article>} /></main>
+      return <main ref={root}><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="gap" label="All links" scrollRootRef={root} renderLink={(link) => <article key={link.id}>{link.title}</article>} /></main>
     }
     rendered = renderElement(<Harness />)
     await act(async () => {})
     const grid = rendered.container.querySelector<HTMLElement>('[role="grid"]')!
+    expect(grid.getAttribute('aria-label')).toBe('All links')
     const rows = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')]
     expect(rows[0]!.style.top).toBe('0px')
     expect(rows[1]!.style.top).toBe('98px')

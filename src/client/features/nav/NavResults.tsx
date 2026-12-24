@@ -29,6 +29,7 @@ export function NavResults() {
     recent, frequent, navContext,
   } = useNavSearch()
   const selectedSub = selectedSubcategory ? categories.find((category) => category.id === selectedSubcategory) : undefined
+  const normalTitle = selectedSub ? categoryDisplayName(selectedSub.name, selectedSub.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')
   const pinnedIds = new Set(pinned.map((link) => link.id))
   const recentVisible = recent.filter((link) => !pinnedIds.has(link.id))
   const recentIds = new Set(recentVisible.map((link) => link.id))
@@ -96,6 +97,7 @@ export function NavResults() {
               layout={settings.display.layout}
               columns={settings.display.columns}
               resetKey={`pinned:${pageKey}`}
+              label={t('nav.pinned')}
               scrollRootRef={mainRef}
               renderLink={(link, virtualized) => <LinkCard key={link.id} link={link} detailed={detailed} virtualized={virtualized} openInNewTab={settings.display.openInNewTab} sorting={sortingPinned} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
             />
@@ -112,7 +114,7 @@ export function NavResults() {
         <section>
           <SectionTitle
             icon={<List size={14} />}
-            title={selectedSub ? categoryDisplayName(selectedSub.name, selectedSub.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
+            title={normalTitle}
             count={displayNormalTotal}
             action={canSortNormal ? <Button size="sm" variant={sortingNormal ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingNormal(!sortingNormal)}>{sortingNormal ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
           />
@@ -129,6 +131,7 @@ export function NavResults() {
                 layout={settings.display.layout}
                 columns={settings.display.columns}
                 resetKey={`normal:${pageKey}`}
+                label={normalTitle}
                 scrollRootRef={mainRef}
                 renderLink={(link, virtualized) => <LinkCard key={link.id} link={link} detailed={detailed} virtualized={virtualized} openInNewTab={settings.display.openInNewTab} sorting={sortingNormal} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
               />
