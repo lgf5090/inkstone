@@ -31,8 +31,9 @@ export function useNavSearch() {
   const [validFilter, setValidFilter] = useState<Query>(() => compiledQuery.error ? compileQuery('') : compiledQuery)
   const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
   const effectiveQuery = validFilter.text.trim()
-  const remoteFilter = Boolean(effectiveQuery || tagFilter)
   const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
+  const searchFilterActive = Boolean(effectiveQuery || tagFilter)
+  const remoteFilter = Boolean(searchFilterActive || (paged && (selectedCategory || selectedSubcategory)))
   const unlockKey = Object.keys(unlocks).sort().join(',')
   const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${rootScope}|${validFilter.text}|${tagFilter ?? ''}|${unlockKey}|${paged ? 'paged' : 'local'}|${remoteFilter ? 'remote' : 'local'}`
   useLayoutEffect(() => {
@@ -202,7 +203,7 @@ export function useNavSearch() {
   }), [selectedCategory, selectedRoot?.name, selectedSubcategory, selectedSubcategoryName, query, counts.total, scopedLinks.length, pinned.length, categories, unlocks])
 
   return {
-    paged, remoteFilter, searchError, remoteNextOffset, loadMoreSearch, setSearchAttempt,
+    paged, remoteFilter, searchFilterActive, searchError, remoteNextOffset, loadMoreSearch, setSearchAttempt,
     searchLoading, remoteLinks, pinned, displayPinnedTotal, canSortPinned, hasMorePinned,
     pageKey, displayNormalTotal, canSortNormal, normal, hasMoreNormal, normalScopeId,
     advancePinned, advanceNormal, pageLoading, subcategories, selectedRoot, showSmart,

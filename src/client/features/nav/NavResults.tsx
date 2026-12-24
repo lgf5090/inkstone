@@ -22,7 +22,7 @@ export function NavResults() {
     selectedSubcategory,
   } = useNavApp()
   const {
-    paged, remoteFilter, searchError, remoteNextOffset, loadMoreSearch, setSearchAttempt,
+    paged, remoteFilter, searchFilterActive, searchError, remoteNextOffset, loadMoreSearch, setSearchAttempt,
     searchLoading, remoteLinks, pinned, displayPinnedTotal, canSortPinned, hasMorePinned,
     pageKey, displayNormalTotal, canSortNormal, normal, hasMoreNormal, normalScopeId,
     advancePinned, advanceNormal, pageLoading, subcategories, selectedRoot, showSmart,
@@ -118,7 +118,7 @@ export function NavResults() {
           {normal.length === 0 && !hasMoreNormal && pinned.length > 0 ? (
             <p className="rounded-[var(--r-md)] border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{t('nav.empty.no_more')}</p>
           ) : normal.length === 0 && !hasMoreNormal ? (
-            <Empty art="folder" title={remoteFilter ? t('nav.empty_search.title') : t('nav.empty.title')} description={remoteFilter ? t('nav.empty_search.description') : t('nav.empty.description')} action={!remoteFilter ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
+            <Empty art="folder" title={searchFilterActive ? t('nav.empty_search.title') : t('nav.empty.title')} description={searchFilterActive ? t('nav.empty_search.description') : t('nav.empty.description')} action={!searchFilterActive ? <div className="flex flex-wrap justify-center gap-2"><Button icon={<Plus size={13} />} onClick={() => openEditor()}>{t('nav.add')}</Button><Button variant="secondary" icon={<Upload size={13} />} onClick={() => setImportOpen(true)}>{t('nav.import_short')}</Button></div> : undefined} />
           ) : (
             <>
               <NavLinkGrid

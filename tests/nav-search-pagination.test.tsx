@@ -87,6 +87,32 @@ describe('navigation remote search pagination', () => {
     expect(buttonTexts).not.toContain(t('nav.load_more', { shown: 21, total: 21 }))
   })
 
+  it('loads a selected category from the server when the library is paged', async () => {
+    const firstPage = Array.from({ length: 3 }, (_, index) => link(index, false))
+    const data: NavBootstrap = {
+      categories: [CATEGORY], links: firstPage, visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false },
+      counts: { total: 600, byCategory: { [CATEGORY.id]: 600 } }, serverTime: 1,
+      nextOffset: 500, pinnedTotal: 0, normalTotal: 600,
+    }
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    const deepLinks = Array.from({ length: 7 }, (_, index) => ({ ...link(100 + index, false), title: `Server link ${index}` }))
+    const search = vi.spyOn(navApi, 'search').mockResolvedValue({ links: deepLinks, total: 600, nextOffset: 7, pinnedTotal: 0, normalTotal: 600 })
+    useNavStore.setState({
+      status: 'ready', error: null, categories: [CATEGORY], links: firstPage, visits: {}, counts: data.counts,
+      settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: CATEGORY.id, selectedSubcategory: null, query: '',
+      nextOffset: 500, loadingMore: false, loadMoreError: null, pinnedTotal: 0, normalTotal: 600, recentLinks: [], frequentLinks: [],
+    })
+    rendered = renderElement(<NavApp />)
+    await flush()
+    await flush()
+    expect(search).toHaveBeenCalledWith('', CATEGORY.id, true, 0, [], null)
+    expect(rendered.container.textContent).toContain('Server link 0')
+    expect(rendered.container.textContent).not.toContain('Normal 0')
+    const buttonTexts = [...rendered.container.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '')
+    expect(buttonTexts).toContain(t('nav.load_more', { shown: 7, total: 600 }))
+  })
+
   it('clears link selection when the category scope changes', async () => {
     const rootLink = link(0, false)
     const childLink: NavLink = { ...link(1, false), id: 'child-link', title: 'Child link', categoryId: CHILD.id }
