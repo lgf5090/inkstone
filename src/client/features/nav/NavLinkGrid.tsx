@@ -33,6 +33,13 @@ export function navGridRange(offsets: readonly number[], top: number, height: nu
   return { start, end, total: offsets[count] ?? 0 }
 }
 
+export function navGridOffsets(rowCount: number, measurements: ReadonlyMap<number, number>, estimatedRow: number, gap: number): number[] {
+  const values = new Array<number>(rowCount + 1)
+  values[0] = 0
+  for (let row = 0; row < rowCount; row++) values[row + 1] = values[row]! + (measurements.get(row) ?? estimatedRow) + gap
+  return values
+}
+
 interface NavLinkGridProps {
   links: NavLink[]
   detailed: boolean
@@ -80,12 +87,7 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
   useLayoutEffect(() => { setMeasurements(new Map()) }, [resetKey, detailed, sorting, columns])
 
   const rowCount = Math.ceil(links.length / columns)
-  const offsets = useMemo(() => {
-    const values = new Array<number>(rowCount + 1)
-    values[0] = 0
-    for (let row = 0; row < rowCount; row++) values[row + 1] = values[row]! + (measurements.get(row) ?? estimatedRow)
-    return values
-  }, [rowCount, measurements, estimatedRow])
+  const offsets = useMemo(() => navGridOffsets(rowCount, measurements, estimatedRow, gap), [rowCount, measurements, estimatedRow, gap])
   const range = useMemo(() => viewport.height > 0
     ? navGridRange(offsets, viewport.top, viewport.height)
     : { start: 0, end: Math.min(rowCount, 12), total: offsets[rowCount] ?? 0 }, [offsets, viewport, rowCount])
@@ -156,5 +158,5 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
       </div>,
     )
   }
-  return <div ref={gridRef} role="grid" aria-rowcount={rowCount} className="relative w-full" style={{ height: range.total }}>{rows}</div>
+  return <div ref={gridRef} role="grid" aria-rowcount={rowCount} className="relative w-full" style={{ height: Math.max(0, range.total - (rowCount > 0 ? gap : 0)) }}>{rows}</div>
 }

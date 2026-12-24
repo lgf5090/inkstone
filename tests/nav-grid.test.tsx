@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { NavLinkGrid, navGridRange } from '../src/client/features/nav/NavLinkGrid'
+import { NavLinkGrid, navGridOffsets, navGridRange } from '../src/client/features/nav/NavLinkGrid'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import type { NavLink } from '../src/shared/nav/model'
 
@@ -18,6 +18,32 @@ describe('navigation grid windowing', () => {
     const offsets = [0, 100, 200, 300, 400, 500]
     expect(navGridRange(offsets, 150, 100, 0)).toEqual({ start: 1, end: 3, total: 500 })
     expect(navGridRange(offsets, 450, 100, 1)).toEqual({ start: 3, end: 5, total: 500 })
+  })
+
+  it('adds the vertical gap to virtualized row offsets and trims it from the total height', () => {
+    expect(navGridOffsets(3, new Map([[1, 120]]), 86, 12)).toEqual([0, 98, 230, 328])
+    expect(navGridOffsets(0, new Map(), 86, 12)).toEqual([0])
+  })
+
+  it('positions virtualized rows with the same vertical gap as the plain grid', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    function Harness() {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root}><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="gap" scrollRootRef={root} renderLink={(link) => <article key={link.id}>{link.title}</article>} /></main>
+    }
+    rendered = renderElement(<Harness />)
+    await act(async () => {})
+    const grid = rendered.container.querySelector<HTMLElement>('[role="grid"]')!
+    const rows = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')]
+    expect(rows[0]!.style.top).toBe('0px')
+    expect(rows[1]!.style.top).toBe('98px')
+    expect(grid.style.height).toBe(`${40 * 86 + 39 * 12}px`)
   })
 
   it('uses one column in list layout even when four columns are configured', async () => {
