@@ -802,7 +802,10 @@ describe('navigation focus and accessible names', () => {
     const grid = document.querySelector<HTMLElement>('.relative.w-full')!
     Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -3200 }) })
     root.scrollTop = 3200
-    await act(async () => { root.dispatchEvent(new Event('scroll')) })
+    await act(async () => {
+      root.dispatchEvent(new Event('scroll'))
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+    })
 
     const moved = links[119]!
     const card = document.getElementById(`nav-title-${moved.id}`)!.closest('article')!
