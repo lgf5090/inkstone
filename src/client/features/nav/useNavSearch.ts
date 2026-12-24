@@ -149,9 +149,9 @@ export function useNavSearch() {
   const pinned = useMemo(() => scopedLinks.filter((link) => link.pinned).sort((a, b) => a.pinnedOrder - b.pinnedOrder), [scopedLinks])
   const normal = useMemo(() => scopedLinks.filter((link) => !link.pinned).sort((a, b) => a.sortOrder - b.sortOrder), [scopedLinks])
   const displayNormalTotal = paged && remoteFilter ? remoteNormalTotal : (selectedCategory || selectedSubcategory ? normal.length : (normalTotal ?? normal.length))
-  const hasMoreNormal = paged && (remoteFilter ? remoteNextOffset !== null && remoteNormalTotal > 0 : nextOffset !== null)
+  const hasMoreNormal = paged && (remoteFilter ? remoteNextOffset !== null && normal.length < remoteNormalTotal : nextOffset !== null)
   const displayPinnedTotal = paged && remoteFilter ? remotePinnedTotal : (selectedCategory || selectedSubcategory ? pinned.length : (pinnedTotal ?? pinned.length))
-  const hasMorePinned = paged && (remoteFilter ? remoteNextOffset !== null && remotePinnedTotal > 0 : nextOffset !== null)
+  const hasMorePinned = paged && (remoteFilter ? remoteNextOffset !== null && pinned.length < remotePinnedTotal : nextOffset !== null)
 
   useEffect(() => {
     const node = loadMoreRef.current
