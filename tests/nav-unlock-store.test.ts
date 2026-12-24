@@ -60,6 +60,16 @@ describe('navigation unlock store', () => {
     expect(useNavStore.getState().unlocks['cat-x']).toBeUndefined()
   })
 
+  it('keeps the unlock token when the follow-up refresh fails', async () => {
+    vi.spyOn(navApi, 'unlockCategory').mockResolvedValue({ token: 'keep-me', expiresAt: Date.now() + 60_000 })
+    vi.spyOn(navApi, 'bootstrap').mockRejectedValue(new TypeError('Failed to fetch'))
+    const refreshed = await useNavStore.getState().unlock('cat-net', 'password')
+    expect(refreshed).toBe(false)
+    expect(useNavStore.getState().unlocks['cat-net']?.token).toBe('keep-me')
+    expect(window.sessionStorage.getItem('inkstone.nav.unlocks.user-1')).toContain('keep-me')
+    expect(useNavStore.getState().error).not.toBeNull()
+  })
+
   it('sends unlock tokens with every category write', async () => {
     const token = 'category-token'
     useNavStore.setState({ unlocks: { locked: { token, expiresAt: Date.now() + 60_000 } } })

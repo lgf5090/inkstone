@@ -169,6 +169,7 @@ export const ZH_CN_NAV = {
   'nav.unlock.title': '解锁「{name}」',
   'nav.unlock.password': '分类密码',
   'nav.unlock.success': '分类已解锁',
+  'nav.unlock.refresh_failed': '分类已解锁，但刷新数据失败，请稍后重试',
   'nav.unlock.action': '解锁',
   'nav.icon.search': '搜索图标',
   'nav.icon.emoji': 'Emoji',

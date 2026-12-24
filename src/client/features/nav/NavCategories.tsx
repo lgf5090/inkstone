@@ -632,8 +632,8 @@ export function UnlockModal({ category, onClose }: { category: NavCategory | nul
     setBusy(true)
     setError(null)
     try {
-      await unlock(category.id, password)
-      toast({ title: t('nav.unlock.success'), tone: 'success' })
+      const refreshed = await unlock(category.id, password)
+      toast({ title: t(refreshed ? 'nav.unlock.success' : 'nav.unlock.refresh_failed'), tone: refreshed ? 'success' : 'warning' })
       onClose()
     } catch (failure) {
       const message = navErrorMessage(failure)

@@ -169,6 +169,7 @@ export const EN_US_NAV = {
   'nav.unlock.title': 'Unlock {name}',
   'nav.unlock.password': 'Category password',
   'nav.unlock.success': 'Category unlocked',
+  'nav.unlock.refresh_failed': 'Category unlocked, but refreshing failed. Try again later.',
   'nav.unlock.action': 'Unlock',
   'nav.icon.search': 'Search icons',
   'nav.icon.emoji': 'Emoji',

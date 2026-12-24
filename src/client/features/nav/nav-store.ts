@@ -44,7 +44,7 @@ interface NavState {
   query: string
   load: (force?: boolean) => Promise<void>
   loadMore: () => Promise<void>
-  unlock: (categoryId: string, password: string) => Promise<void>
+  unlock: (categoryId: string, password: string) => Promise<boolean>
   setQuery: (query: string) => void
   selectCategory: (categoryId: string | null, subcategoryId?: string | null) => void
   createCategory: (body: unknown) => Promise<NavCategory>
@@ -223,6 +223,18 @@ export const useNavStore = create<NavState>((set, get) => {
     else clearOfflineCache(user)
   }
 
+  const fallbackToLocal = (user: string, unlocks: Record<string, StoredUnlock>, error: unknown): void => {
+    const offline = readOfflineCache(user)
+    if (offline) {
+      cache = { userId: user, data: offline }
+      set({ ...applyBootstrap(offline), unlocks, status: 'ready', error: 'offline' })
+    } else if (cache?.userId === user) {
+      set({ status: 'ready', error: 'offline', unlocks })
+    } else {
+      set({ status: 'error', error: error instanceof Error ? error.message : 'load_failed', unlocks })
+    }
+  }
+
   const replayOffline = (user: string, unlocks: string[], ignoreBackoff: boolean): Promise<OfflineReplayResult> => {
     if (offlineReplay?.userId === user) return offlineReplay.promise
     const promise = (async (): Promise<OfflineReplayResult> => {
@@ -351,12 +363,12 @@ export const useNavStore = create<NavState>((set, get) => {
     })
   }
 
-  const refresh = async (): Promise<void> => {
+  const refresh = async (): Promise<boolean> => {
     const user = currentUserId()
     const epoch = ++loadEpoch
     if (!user) {
       set({ status: 'error', error: 'unauthenticated' })
-      return
+      return false
     }
     const now = Date.now()
     const current = unlockUserId === user
@@ -364,11 +376,17 @@ export const useNavStore = create<NavState>((set, get) => {
       : {}
     const unlocks = { ...current, ...readUnlocks(user) }
     unlockUserId = user
-    const data = await navApi.bootstrap(requestTokens(unlocks))
-    if (epoch !== loadEpoch || currentUserId() !== user) return
-    cache = { userId: user, data }
-    persistOffline(user, data)
-    set({ ...applyBootstrap(data), unlocks })
+    try {
+      const data = await navApi.bootstrap(requestTokens(unlocks))
+      if (epoch !== loadEpoch || currentUserId() !== user) return true
+      cache = { userId: user, data }
+      persistOffline(user, data)
+      set({ ...applyBootstrap(data), unlocks })
+      return true
+    } catch (error) {
+      if (epoch === loadEpoch && currentUserId() === user) fallbackToLocal(user, unlocks, error)
+      return false
+    }
   }
 
   return {
@@ -437,15 +455,7 @@ export const useNavStore = create<NavState>((set, get) => {
         })
       } catch (error) {
         if (epoch !== loadEpoch || currentUserId() !== user) return
-        const offline = readOfflineCache(user)
-        if (offline) {
-          cache = { userId: user, data: offline }
-          set({ ...applyBootstrap(offline), unlocks, status: 'ready', error: 'offline' })
-        } else if (cache?.userId === user) {
-          set({ status: 'ready', error: 'offline' })
-        } else {
-          set({ status: 'error', error: error instanceof Error ? error.message : 'load_failed' })
-        }
+        fallbackToLocal(user, unlocks, error)
       }
     },
 
@@ -479,7 +489,7 @@ export const useNavStore = create<NavState>((set, get) => {
       unlockUserId = user
       writeUnlocks(user, unlocks)
       set({ unlocks })
-      await refresh()
+      return refresh()
     },
 
     setQuery(query) {
