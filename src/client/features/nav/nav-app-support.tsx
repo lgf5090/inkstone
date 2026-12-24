@@ -203,7 +203,7 @@ export function CategoryRow({ label, icon, count, active, locked, small, expande
         onPointerCancel={endPress}
         onPointerLeave={endPress}
         aria-current={active ? 'page' : undefined}
-        className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-1.5 px-0 py-2 pr-1 text-left md:min-h-0 md:px-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
+        className={cn('flex min-h-11 min-w-0 flex-1 items-center justify-start gap-1.5 px-0 py-2 pr-1 text-left [&>span]:w-full md:min-h-0 md:px-0 md:py-1.5', small ? 'pl-2 text-[length:var(--text-11-5)]' : 'text-[length:var(--text-12)]')}
       >
         <NavIcon name={icon} size={small ? 13 : 15} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
