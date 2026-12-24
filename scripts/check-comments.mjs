@@ -10764,7 +10764,7 @@ const allowed = new Map([
     "// Invalidate at the input boundary, before a request can settle in the same event turn.",
   ]],
   ["src/client/features/nav/NavLinkGrid.tsx", [
-    "// Move just one estimated row so the next overscan row mounts without jumping a whole viewport.",
+    "// Step relative to the current scroll offset so the grid's position inside the scroll container never shifts the jump.",
   ]],
   ["src/client/features/nav/NavSearchForm.tsx", [
     "/* Named for what it actually switches: which search Enter submits to. Filtering the list is\n          always on, so the old pair read as a scope filter over the bookmarks themselves. */",
@@ -10793,21 +10793,26 @@ const allowed = new Map([
     "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
     "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
   ]],
+  ["src/client/features/nav/nav-offline-sync.ts", [
+    "/** Next position after the largest value in a collection, without spreading a large array into Math.max. */",
+  ]],
   ["src/client/features/nav/nav-store.ts", [
     "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
     "// lifetime of this app and a second one after a full reload starts from a new module graph.",
-    "/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */",
-    "/**\n * The unlocks to keep, newest first and no more than the server will accept.\n *\n * `parseUnlockTokens` answers a longer list by taking the first `NAV_LIMITS.unlockTokens` entries, so a\n * client that stores more silently loses the ones it just granted — the folder reads as unlocked, shows no\n * lock, and then lists nothing. Trimming here keeps the store and the server agreeing on which twenty.\n */",
-    "// A token the server has already expired still reads as unlocked on this client, which is how a",
-    "// protected folder ends up looking empty rather than locked.",
-    "/** The header value: at most the newest `NAV_LIMITS.unlockTokens` tokens, matching what is in the store. */",
     "// Trimmed on write as well as on read, so the store can never hold more than the server reads back.",
     "// One sweep, shared with the shell's session-cleared listener: whichever path signs the reader out, the",
     "// same prefixes leave the same way.",
     "// While the feature is loaded it cleans its own memory; the shell's static handler is what reaches",
     "// storage when navigation was never opened. Both are idempotent, and neither waits on a chunk the",
     "// other is still fetching.",
-    "/** Next position after the largest value in a collection, without spreading a large array into Math.max. */",
+  ]],
+  ["src/client/features/nav/nav-unlock-storage.ts", [
+    "/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */",
+    "/**\n * The unlocks to keep, newest first and no more than the server will accept.\n *\n * `parseUnlockTokens` answers a longer list by taking the first `NAV_LIMITS.unlockTokens` entries, so a\n * client that stores more silently loses the ones it just granted — the folder reads as unlocked, shows no\n * lock, and then lists nothing. Trimming here keeps the store and the server agreeing on which twenty.\n */",
+    "// A token the server has already expired still reads as unlocked on this client, which is how a",
+    "// protected folder ends up looking empty rather than locked.",
+    "/** The header value: at most the newest `NAV_LIMITS.unlockTokens` tokens, matching what is in the store. */",
+    "/** Live unlocks for this account from memory plus anything persisted by an earlier tab session. */",
   ]],
   ["src/client/features/nav/session-storage.ts", [
     "// Nav's own storage footprint, in a module small enough to import from the app shell.",
@@ -45147,6 +45152,7 @@ const allowed = new Map([
     "// The default test length becomes a stored account preference; 15 seconds keeps a run bounded on",
     "// a metered connection while still long enough to reach a steady reading.",
     "// Online mock server routes and the per-workspace public token that guards them.",
+    "// Normalized URL key so duplicate checks and import dedup can seek an index instead of scanning the list.",
   ]],
   ["src/worker/db/schema-migrations.ts", [
     "/** Migration application, column repair and final schema assertions. */",
@@ -47154,10 +47160,9 @@ const allowed = new Map([
     "/**\n   * Record one accepted part without touching the others; false means the task stopped accepting\n   * parts meanwhile. The existence check and the upsert are one statement, so concurrent PUTs for\n   * different parts each insert their own row instead of overwriting a shared list.\n   */",
   ]],
   ["src/worker/nav/access.ts", [
-    "// A `default` folder is opened by the deployment's own password, which every such folder shares. The",
-    "// per-category budget would let that one secret be tried against folder after folder; this counter is",
-    "// the one that has to answer for it.",
     "/**\n * Atomically spends one password-verification attempt before the caller verifies the secret.\n *\n * The UPDATE refuses both an active lock and the attempt beyond the ceiling. Returning no row is\n * therefore a denial, not a budget that was consumed; the caller must not run password verification.\n */",
+    "// Only the folder's own counter resets on success. Clearing the shared IP and default-password",
+    "// buckets here would let one known folder password reset the budget for every other folder.",
   ]],
   ["src/worker/nav/ai.ts", [
     "// Each call spends the account's own model quota, so it is metered like the outbound endpoints that",
@@ -47209,12 +47214,14 @@ const allowed = new Map([
     "// rather than sharing one value with two meanings.",
     "/**\n   * The rows behind these ids, read by key.\n   *\n   * Every write path used to call `linkRows()` — the tenant's whole list — just to check that a handful of\n   * ids belongs to this account, so the cost of opening one bookmark followed the size of the collection\n   * (measured on a same-shape table: 34ms of read at 10k rows against 0.07ms for the keyed lookup). One\n   * batch of ≤90-id statements is a single round trip and reads exactly the ids named.\n   */",
     "/** How many bookmarks the account holds. A count, so a limit check costs one row of output, not the list. */",
-    "/** Only the stored URLs, for the dedup set an import needs — one column instead of twelve per row. */",
     "/** Tags of one bookmark, read by key instead of scanning the tenant's tag table. */",
     "// Five statements per link — trash snapshot, visits, tags, health and the link itself.",
+    "/** Whether these ids or normalized URL keys already exist, read by key instead of scanning the account. */",
   ]],
   ["src/worker/nav/nav-store-read.ts", [
     "/** Links of one category with their tags, read through `(user_id, category_id)` instead of the tenant list. */",
+    "// SQLite LIKE folds ASCII only, so these queries still need JS matching, but scope, lock and tag filters",
+    "// are pushed into SQL and the scan is bounded so one search cannot load the whole library unbounded.",
   ]],
   ["src/worker/nav/nav-store-support.ts", [
     "/** Shared types and helpers for the navigation store. */",
