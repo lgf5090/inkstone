@@ -7,7 +7,9 @@ import { clearOfflineCache, isOfflineFailure, queueEntry, readOfflineCache, read
 import { buildOfflineLink, buildOfflineUpdate, replayOfflineQueue, resetOfflineReplay } from './nav-offline-sync'
 import { mergeUserUnlocks, requestTokens, trimUnlocks, writeUnlocks, type StoredUnlock } from './nav-unlock-storage'
 import { createVisitQueue } from './nav-visit-queue'
-import { adjustTotals, collectTags, initialNavState, sortCategories } from './nav-store-state'
+import { chunkedBatch } from './nav-batch'
+import { applyBootstrap, adjustTotals, collectTags, initialNavState, sortCategories } from './nav-store-state'
+import { installNavListeners } from './nav-lifecycle'
 
 export { requestTokens, type StoredUnlock } from './nav-unlock-storage'
 
@@ -67,7 +69,6 @@ interface CacheEntry {
 }
 
 let cache: CacheEntry | null = null
-let listenersInstalled = false
 let loadEpoch = 0
 let unlockUserId: string | null = null
 let loadingMore = false
@@ -75,43 +76,6 @@ let loadingMore = false
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
 }
-
-function installVisitFlush(): void {
-  if (listenersInstalled || typeof window === 'undefined') return
-  listenersInstalled = true
-  const flush = () => useNavStore.getState().flushVisits(true)
-  window.addEventListener('pagehide', flush)
-  window.addEventListener('online', () => { void useNavStore.getState().load(true) })
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flush()
-  })
-  // The store is a module singleton, so this listener is intentionally never removed; a page is the
-  // lifetime of this app and a second one after a full reload starts from a new module graph.
-}
-
-function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
-  const links = append
-    ? [...new Map([...useNavStore.getState().links, ...data.links].map((link) => [link.id, link])).values()]
-    : data.links
-  return {
-    status: 'ready',
-    error: null,
-    categories: data.categories,
-    links,
-    visits: { ...(append ? useNavStore.getState().visits : {}), ...data.visits },
-    counts: data.counts,
-    tags: data.tags ?? [...new Set(links.flatMap((link) => link.tags))].sort(),
-    settings: data.settings,
-    nextOffset: data.nextOffset ?? null,
-    loadMoreError: null,
-    pinnedTotal: data.pinnedTotal ?? null,
-    normalTotal: data.normalTotal ?? null,
-    recentLinks: data.recentLinks ?? [],
-    frequentLinks: data.frequentLinks ?? [],
-  }
-}
-
-const BATCH_CHUNK = 500
 
 const visitQueue = createVisitQueue({
   currentUserId,
@@ -145,7 +109,7 @@ export const useNavStore = create<NavState>((set, get) => {
     const offline = readOfflineCache(user)
     if (offline) {
       cache = { userId: user, data: offline }
-      set({ ...applyBootstrap(offline), unlocks, status: 'ready', error: 'offline' })
+      set({ ...applyBootstrap(get(), offline), unlocks, status: 'ready', error: 'offline' })
     } else if (cache?.userId === user) {
       set({ status: 'ready', error: 'offline', unlocks })
     } else {
@@ -227,7 +191,7 @@ export const useNavStore = create<NavState>((set, get) => {
       if (epoch !== loadEpoch || currentUserId() !== user) return true
       cache = { userId: user, data }
       persistOffline(user, data)
-      set({ ...applyBootstrap(data), unlocks })
+      set({ ...applyBootstrap(get(), data), unlocks })
       return true
     } catch (error) {
       if (epoch === loadEpoch && currentUserId() === user) fallbackToLocal(user, unlocks, error)
@@ -239,7 +203,10 @@ export const useNavStore = create<NavState>((set, get) => {
     ...initialNavState(),
 
     async load(force = false) {
-      installVisitFlush()
+      installNavListeners(
+        () => useNavStore.getState().flushVisits(true),
+        () => { void useNavStore.getState().load(true) },
+      )
       const user = currentUserId()
       const epoch = ++loadEpoch
       if (!user) {
@@ -253,7 +220,7 @@ export const useNavStore = create<NavState>((set, get) => {
       let discarded = 0
       let discardError: string | null = null
       if (!force && cache?.userId === user) {
-        set({ ...applyBootstrap(cache.data), unlocks })
+        set({ ...applyBootstrap(get(), cache.data), unlocks })
       } else {
         set({ status: 'loading', error: null })
       }
@@ -269,7 +236,7 @@ export const useNavStore = create<NavState>((set, get) => {
         cache = { userId: user, data }
         persistOffline(user, data)
         set({
-          ...applyBootstrap(data),
+          ...applyBootstrap(get(), data),
           unlocks,
           ...(queueFailed ? { error: 'offline_queue' } : {}),
           ...(discarded ? { offlineDiscarded: discarded, offlineDiscardError: discardError } : {}),
@@ -290,7 +257,7 @@ export const useNavStore = create<NavState>((set, get) => {
       try {
         const data = await navApi.bootstrap(requestTokens(get().unlocks), offset)
         if (epoch !== loadEpoch || currentUserId() !== user) return
-        set(applyBootstrap(data, true))
+        set(applyBootstrap(get(), data, true))
       } catch (error) {
         if (epoch === loadEpoch && currentUserId() === user) {
           set({ loadMoreError: error instanceof Error ? error.message : 'load_failed' })
@@ -455,50 +422,7 @@ export const useNavStore = create<NavState>((set, get) => {
       const unlocks = requestTokens(get().unlocks)
       let result: NavBatchResult
       try {
-        result = await run(async () => {
-          if (body.action === 'delete') {
-            let deleted = 0
-            const failed: string[] = []
-            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
-              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
-              if (!('deleted' in page)) throw new Error('Unexpected batch response')
-              deleted += page.deleted
-              failed.push(...page.failed)
-            }
-            return { deleted, failed }
-          }
-          if (body.action === 'move') {
-            let moved = 0
-            const failed: string[] = []
-            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
-              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
-              if (!('moved' in page)) throw new Error('Unexpected batch response')
-              moved += page.moved
-              failed.push(...page.failed)
-            }
-            return { moved, failed }
-          }
-          if (body.action === 'tags') {
-            const tagged: string[] = []
-            const failed: string[] = []
-            for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
-              const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
-              if (!('tagged' in page)) throw new Error('Unexpected batch response')
-              tagged.push(...page.tagged)
-              failed.push(...page.failed)
-            }
-            return { tagged, failed }
-          }
-          const updated: Array<{ id: string; url: string }> = []
-          const failed: Array<{ id: string; error: string }> = []
-          for (let index = 0; index < body.ids.length; index += BATCH_CHUNK) {
-            const page = await navApi.batch({ ...body, ids: body.ids.slice(index, index + BATCH_CHUNK) }, unlocks)
-            if (!('updated' in page)) throw new Error('Unexpected batch response')
-            updated.push(...page.updated)
-            failed.push(...page.failed)
-          }
-          return { updated, failed }
-        })
+        result = await run(() => chunkedBatch(body, unlocks))
       } catch (error) {
         await get().load(true)
         throw error

@@ -1,4 +1,4 @@
-import { DEFAULT_NAV_SETTINGS, type NavCategory, type NavLink } from '@shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, type NavBootstrap, type NavCategory, type NavLink, type NavVisit } from '@shared/nav/model'
 
 export interface NavTotals {
   pinnedTotal: number | null
@@ -29,6 +29,28 @@ export function adjustTotals(state: NavTotals, pinnedBefore: boolean | null, pin
 
 export function collectTags(links: NavLink[]): string[] {
   return [...new Set(links.flatMap((link) => link.tags))].sort((left, right) => left.localeCompare(right))
+}
+
+export function applyBootstrap(current: { links: NavLink[]; visits: Record<string, NavVisit> }, data: NavBootstrap, append = false) {
+  const links = append
+    ? [...new Map([...current.links, ...data.links].map((link) => [link.id, link])).values()]
+    : data.links
+  return {
+    status: 'ready' as const,
+    error: null,
+    categories: data.categories,
+    links,
+    visits: { ...(append ? current.visits : {}), ...data.visits },
+    counts: data.counts,
+    tags: data.tags ?? [...new Set(links.flatMap((link) => link.tags))].sort(),
+    settings: data.settings,
+    nextOffset: data.nextOffset ?? null,
+    loadMoreError: null,
+    pinnedTotal: data.pinnedTotal ?? null,
+    normalTotal: data.normalTotal ?? null,
+    recentLinks: data.recentLinks ?? [],
+    frequentLinks: data.frequentLinks ?? [],
+  }
 }
 
 export function initialNavState() {

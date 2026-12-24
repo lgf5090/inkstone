@@ -10793,12 +10793,14 @@ const allowed = new Map([
     "// initial, and this row was painting the browser's torn-image glyph instead. Same rule, same fallback.",
     "/**\n * The link checker: every bookmark scanned in small batches, filtered and selectively acted on.\n *\n * The panel only holds what the reader is looking at — results live in a per-user cache keyed by link\n * id, so a refresh within a day brings the last verdicts back without touching the network.\n */",
   ]],
+  ["src/client/features/nav/nav-lifecycle.ts", [
+    "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
+    "// lifetime of this app and a second one after a full reload starts from a new module graph.",
+  ]],
   ["src/client/features/nav/nav-offline-sync.ts", [
     "/** Next position after the largest value in a collection, without spreading a large array into Math.max. */",
   ]],
   ["src/client/features/nav/nav-store.ts", [
-    "// The store is a module singleton, so this listener is intentionally never removed; a page is the",
-    "// lifetime of this app and a second one after a full reload starts from a new module graph.",
     "// Trimmed on write as well as on read, so the store can never hold more than the server reads back.",
     "// One sweep, shared with the shell's session-cleared listener: whichever path signs the reader out, the",
     "// same prefixes leave the same way.",
