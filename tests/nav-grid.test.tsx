@@ -13,6 +13,7 @@ afterEach(() => {
   rendered?.unmount()
   rendered = null
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('navigation grid windowing', () => {
@@ -110,6 +111,45 @@ describe('navigation grid windowing', () => {
       await nextFrame()
     })
     expect(measure).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps one ResizeObserver while rows report measured heights', async () => {
+    const observers: Array<{ callback: ResizeObserverCallback; observe: ReturnType<typeof vi.fn>; unobserve: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = []
+    class FakeObserver {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+      callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+        observers.push(this)
+      }
+    }
+    vi.stubGlobal('ResizeObserver', FakeObserver)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    function Harness() {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root}><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="measure" scrollRootRef={root} renderLink={(link) => <article key={link.id}>{link.title}</article>} /></main>
+    }
+    rendered = renderElement(<Harness />)
+    await act(async () => {})
+    const grid = rendered.container.querySelector<HTMLElement>('[role="grid"]')!
+    const row = grid.querySelector<HTMLElement>('[data-nav-grid-row="0"]')!
+    const observer = observers.find((candidate) => candidate.observe.mock.calls.some((call) => call[0] === row))!
+    expect(observer).toBeDefined()
+    const created = observers.length
+    await act(async () => {
+      observer.callback([{ target: row, borderBoxSize: [{ blockSize: 120 }] } as unknown as ResizeObserverEntry], observer as unknown as ResizeObserver)
+    })
+    expect(observers).toHaveLength(created)
+    expect(observer.disconnect).not.toHaveBeenCalled()
+    expect(grid.querySelector<HTMLElement>('[data-nav-grid-row="1"]')!.style.top).toBe('132px')
   })
 
   it('uses one column in list layout even when four columns are configured', async () => {

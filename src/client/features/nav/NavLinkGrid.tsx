@@ -65,6 +65,8 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
   const [viewport, setViewport] = useState({ top: 0, height: 0 })
   const [measurements, setMeasurements] = useState<Map<number, number>>(() => new Map())
   const advancedFocusRow = useRef<number | null>(null)
+  const rowObserverRef = useRef<ResizeObserver | null>(null)
+  const observedRowsRef = useRef<Set<HTMLElement>>(new Set())
   const virtualized = links.length > VIRTUAL_THRESHOLD
   const gap = detailed ? 12 : 8
   const estimatedRow = (detailed ? CARD_DETAILED_ROW_HEIGHT : CARD_SIMPLE_ROW_HEIGHT) + (sorting ? SORTING_ROW_HEIGHT : 0)
@@ -125,19 +127,47 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
     const observer = new ResizeObserver((entries) => {
       const changes = new Map<number, number>()
       for (const entry of entries) {
-        const row = Number((entry.target as HTMLElement).dataset.navGridRow)
-        const height = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).getBoundingClientRect().height)
-        if (Number.isInteger(row) && height > 0 && measurements.get(row) !== height) changes.set(row, height)
+        const target = entry.target as HTMLElement
+        const row = Number(target.dataset.navGridRow)
+        const height = Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height)
+        if (Number.isInteger(row) && height > 0) changes.set(row, height)
       }
-      if (changes.size) setMeasurements((current) => {
+      if (!changes.size) return
+      setMeasurements((current) => {
+        let changed = false
         const next = new Map(current)
-        for (const [row, height] of changes) next.set(row, height)
-        return next
+        for (const [row, height] of changes) {
+          if (next.get(row) === height) continue
+          next.set(row, height)
+          changed = true
+        }
+        return changed ? next : current
       })
     })
-    for (const element of node.querySelectorAll<HTMLElement>('[data-nav-grid-row]')) observer.observe(element)
-    return () => observer.disconnect()
-  }, [virtualized, range.start, range.end, measurements, columns])
+    rowObserverRef.current = observer
+    return () => {
+      observer.disconnect()
+      rowObserverRef.current = null
+      observedRowsRef.current.clear()
+    }
+  }, [virtualized, columns])
+
+  useLayoutEffect(() => {
+    const observer = rowObserverRef.current
+    const node = gridRef.current
+    if (!observer || !node) return
+    const rendered = new Set(node.querySelectorAll<HTMLElement>('[data-nav-grid-row]'))
+    for (const element of observedRowsRef.current) {
+      if (rendered.has(element)) continue
+      observer.unobserve(element)
+      observedRowsRef.current.delete(element)
+    }
+    for (const element of rendered) {
+      if (observedRowsRef.current.has(element)) continue
+      observer.observe(element)
+      observedRowsRef.current.add(element)
+    }
+  }, [virtualized, columns, resetKey, links, range.start, range.end])
 
   function keepFocusVisible(row: number): void {
     const root = scrollRootRef.current
