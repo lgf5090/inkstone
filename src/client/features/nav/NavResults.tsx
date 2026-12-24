@@ -97,7 +97,7 @@ export function NavResults() {
               columns={settings.display.columns}
               resetKey={`pinned:${pageKey}`}
               scrollRootRef={mainRef}
-              renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={sortingPinned} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+              renderLink={(link, virtualized) => <LinkCard key={link.id} link={link} detailed={detailed} virtualized={virtualized} openInNewTab={settings.display.openInNewTab} sorting={sortingPinned} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(pinned, item, direction, null, trigger)} onDropOn={(target) => dropOn(pinned, target, null)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
             />
             {hasMorePinned && (
               <div className="mt-3 flex justify-center">
@@ -130,7 +130,7 @@ export function NavResults() {
                 columns={settings.display.columns}
                 resetKey={`normal:${pageKey}`}
                 scrollRootRef={mainRef}
-                renderLink={(link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={sortingNormal} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
+                renderLink={(link, virtualized) => <LinkCard key={link.id} link={link} detailed={detailed} virtualized={virtualized} openInNewTab={settings.display.openInNewTab} sorting={sortingNormal} selected={selectedLinks.has(link.id)} onSelect={toggleLinkSelection} onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={(item, direction, trigger) => void moveWithin(normal, item, direction, normalScopeId, trigger)} onDropOn={(target) => dropOn(normal, target, normalScopeId)} onDragStart={(item) => setDragId(item.id)} onDragEnd={() => setDragId(null)} />}
               />
               {hasMoreNormal && (
                 <div ref={loadMoreRef} className="mt-3 flex justify-center">

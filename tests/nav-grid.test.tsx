@@ -36,6 +36,25 @@ describe('navigation grid windowing', () => {
     expect(navGridOffsets(0, new Map(), 86, 12)).toEqual([0])
   })
 
+  it('tells cards when they render inside a virtualized row', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const flags: boolean[] = []
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    function Harness() {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root}><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="flag" scrollRootRef={root} renderLink={(item, virtualized) => { flags.push(virtualized); return <article key={item.id}>{item.title}</article> }} /></main>
+    }
+    rendered = renderElement(<Harness />)
+    await act(async () => {})
+    expect(flags.length).toBeGreaterThan(0)
+    expect(flags.every(Boolean)).toBe(true)
+  })
+
   it('positions virtualized rows with the same vertical gap as the plain grid', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)

@@ -18,6 +18,7 @@ interface CardProps {
   visitCount?: number
   hidePinnedBadge?: boolean
   sorting: boolean
+  virtualized?: boolean
   selected?: boolean
   onSelect?: (link: NavLink) => void
   onOpen: (link: NavLink) => void
@@ -56,7 +57,7 @@ function LinkIcon({ link, size = 40 }: { link: NavLink; size?: number }) {
   )
 }
 
-export function LinkCard({ link, detailed, openInNewTab = true, visitCount, hidePinnedBadge = false, sorting, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
+export function LinkCard({ link, detailed, openInNewTab = true, visitCount, hidePinnedBadge = false, sorting, virtualized = false, selected, onSelect, onOpen, onEdit, onDelete, onMenu, onMove, onDropOn, onDragStart, onDragEnd }: CardProps) {
   const titleId = `nav-title-${link.id}`
   const anchorProps = isHttpUrl(link.url)
     ? { href: link.url, target: openInNewTab ? '_blank' : undefined, rel: openInNewTab ? 'noopener noreferrer' : undefined }
@@ -65,7 +66,8 @@ export function LinkCard({ link, detailed, openInNewTab = true, visitCount, hide
     <article
       draggable
       className={cn(
-        'group relative flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow,border-color,background-color] duration-[var(--dur-fast)] hover:-translate-y-0.5 hover:border-[var(--border-default)] hover:bg-[var(--bg-raised)] hover:shadow-[var(--shadow-soft)] [content-visibility:auto]',
+        'group relative flex min-w-0 flex-col rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow,border-color,background-color] duration-[var(--dur-fast)] hover:-translate-y-0.5 hover:border-[var(--border-default)] hover:bg-[var(--bg-raised)] hover:shadow-[var(--shadow-soft)]',
+        !virtualized && '[content-visibility:auto]',
         detailed ? CARD_DETAILED_CLASS : CARD_SIMPLE_CLASS,
         sorting && 'cursor-grab',
       )}

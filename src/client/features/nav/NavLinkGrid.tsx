@@ -57,7 +57,7 @@ interface NavLinkGridProps {
   columns: NavColumns
   resetKey: string
   scrollRootRef: RefObject<HTMLElement | null>
-  renderLink: (link: NavLink) => ReactNode
+  renderLink: (link: NavLink, virtualized: boolean) => ReactNode
 }
 
 export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferredColumns, resetKey, scrollRootRef, renderLink }: NavLinkGridProps) {
@@ -192,7 +192,7 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
         className={cn('grid items-stretch', !fixedColumns && '[grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}
         style={fixedColumns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
       >
-        {links.map(renderLink)}
+        {links.map((link) => renderLink(link, false))}
       </div>
     )
   }
@@ -211,7 +211,7 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
         className="absolute inset-x-0 grid items-stretch"
         style={{ top: offsets[row], gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap }}
       >
-        {items.map((link) => <div key={link.id} role="gridcell" className="min-w-0">{renderLink(link)}</div>)}
+        {items.map((link) => <div key={link.id} role="gridcell" className="min-w-0">{renderLink(link, true)}</div>)}
       </div>,
     )
   }
