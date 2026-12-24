@@ -126,6 +126,31 @@ describe('navigation offline library', () => {
     expect(visits.mock.calls[1]?.[1]).toEqual([{ linkId: link.id, count: 1 }])
   })
 
+  it('keeps pinned totals and tag filters in sync across offline creates, updates and deletes', async () => {
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(bootstrap)
+    await useNavStore.getState().load(true)
+    useNavStore.setState({ pinnedTotal: 0, normalTotal: 0 })
+
+    vi.spyOn(navApi, 'createLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const created = await useNavStore.getState().createLink({
+      title: 'Pinned offline', url: 'https://pinned.example/', categoryId: category.id, pinned: true, tags: ['alpha', 'beta'],
+    })
+    expect(useNavStore.getState().pinnedTotal).toBe(1)
+    expect(useNavStore.getState().normalTotal).toBe(0)
+    expect(useNavStore.getState().tags).toEqual(['alpha', 'beta'])
+
+    vi.spyOn(navApi, 'updateLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await useNavStore.getState().updateLink(created.id, { pinned: false, tags: ['gamma'] })
+    expect(useNavStore.getState().pinnedTotal).toBe(0)
+    expect(useNavStore.getState().normalTotal).toBe(1)
+    expect(useNavStore.getState().tags).toEqual(['gamma'])
+
+    vi.spyOn(navApi, 'deleteLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await useNavStore.getState().deleteLink(created.id)
+    expect(useNavStore.getState().normalTotal).toBe(0)
+    expect(useNavStore.getState().tags).toEqual([])
+  })
+
   it('treats a missing offline delete as already applied and replays on the online event', async () => {
     const link: NavLink = { ...createdLink(), categoryId: category.id }
     const data = { ...bootstrap, links: [link], counts: { total: 1, byCategory: { [category.id]: 1 } } }

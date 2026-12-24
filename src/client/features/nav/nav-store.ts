@@ -307,6 +307,9 @@ export const useNavStore = create<NavState>((set, get) => {
     return { pinnedTotal: nextPinned, normalTotal: nextNormal }
   }
 
+  const collectTags = (links: NavLink[]): string[] =>
+    [...new Set(links.flatMap((link) => link.tags))].sort((left, right) => left.localeCompare(right))
+
   const applyLinkUpsert = (link: NavLink): void => {
     const state = get()
     const existing = state.links.find((item) => item.id === link.id)
@@ -322,7 +325,7 @@ export const useNavStore = create<NavState>((set, get) => {
       byCategory[existing.categoryId] = Math.max(0, (byCategory[existing.categoryId] ?? 1) - 1)
       byCategory[link.categoryId] = (byCategory[link.categoryId] ?? 0) + 1
     }
-    const tags = [...new Set([...state.tags, ...link.tags])].sort((left, right) => left.localeCompare(right))
+    const tags = collectTags(links)
     const totals = existing && Boolean(existing.pinned) !== link.pinned
       ? adjustTotals(state, existing.pinned, link.pinned)
       : adjustTotals(state, null, existing ? null : link.pinned)
@@ -333,14 +336,16 @@ export const useNavStore = create<NavState>((set, get) => {
     const state = get()
     const removed = existing ?? state.links.find((item) => item.id === id)
     if (!removed) return
+    const links = state.links.filter((item) => item.id !== id)
     const byCategory = {
       ...state.counts.byCategory,
       [removed.categoryId]: Math.max(0, (state.counts.byCategory[removed.categoryId] ?? 1) - 1),
     }
     const totals = adjustTotals(state, removed.pinned, null)
     set({
-      links: state.links.filter((item) => item.id !== id),
+      links,
       counts: { total: Math.max(0, state.counts.total - 1), byCategory },
+      tags: collectTags(links),
       ...totals,
       ...(state.nextOffset !== null ? { nextOffset: Math.max(0, state.nextOffset - 1) } : {}),
     })
@@ -576,12 +581,7 @@ export const useNavStore = create<NavState>((set, get) => {
           createdAt: now,
           updatedAt: now,
         }
-        const state = get()
-        set({
-          links: [...state.links, link],
-          counts: { total: state.counts.total + 1, byCategory: { ...state.counts.byCategory, [categoryId]: (state.counts.byCategory[categoryId] ?? 0) + 1 } },
-          tags: [...new Set([...state.tags, ...link.tags])].sort(),
-        })
+        applyLinkUpsert(link)
         queueOffline(user, { kind: 'create', body: { ...data, id: link.id, title, url, tags: link.tags } })
         return link
       }
@@ -619,13 +619,7 @@ export const useNavStore = create<NavState>((set, get) => {
         if (patch.categoryId && patch.categoryId !== existing.categoryId) link.sortOrder = nextOrder(get().links.filter((item) => item.categoryId === link.categoryId), (item) => item.sortOrder)
         if (patch.pinned === true && !existing.pinned) link.pinnedOrder = nextOrder(get().links.filter((item) => item.pinned), (item) => item.pinnedOrder)
         if (patch.pinned === false) link.pinnedOrder = 0
-        const state = get()
-        const byCategory = { ...state.counts.byCategory }
-        if (existing.categoryId !== link.categoryId) {
-          byCategory[existing.categoryId] = Math.max(0, (byCategory[existing.categoryId] ?? 1) - 1)
-          byCategory[link.categoryId] = (byCategory[link.categoryId] ?? 0) + 1
-        }
-        set({ links: state.links.map((item) => item.id === id ? link : item), counts: { ...state.counts, byCategory }, tags: [...new Set([...state.tags, ...link.tags])].sort() })
+        applyLinkUpsert(link)
         queueOffline(user, { kind: 'update', id, body: patch })
         return link
       }
