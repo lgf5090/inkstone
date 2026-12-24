@@ -3,6 +3,7 @@ import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 import { NAV_LIMITS, normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry, type NavVisit } from '@shared/nav/model'
 import { rowToCategory } from './access'
+import { deleteNavLinkArtifacts } from './artifact-cleanup'
 import { rowToLink, type NavLinkRow } from './selectors'
 import { MAX_BATCH_STATEMENTS, inChunks, isConstraintFailure, sameSet } from './nav-store-support'
 import type { NavCategoryInput, NavLinkInput, NavLinkPatch } from './nav-store-support'
@@ -210,11 +211,8 @@ export abstract class NavStoreLinks extends NavStoreRead {
       : normalizeNavTags(patch.tags)
     if (patch.tags !== undefined) await this.setLinkTags(id, tags)
     if (patch.url !== undefined) {
-      await this.db.batch([
-        this.db.prepare('DELETE FROM nav_link_health WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-        this.db.prepare('DELETE FROM nav_archives WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-        this.db.prepare('DELETE FROM nav_archive_fts WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id),
-      ])
+      await this.db.prepare('DELETE FROM nav_link_health WHERE user_id = ?1 AND link_id = ?2').bind(this.userId, id).run()
+      await deleteNavLinkArtifacts(this.db, this.userId, [id])
     }
     return { ...rowToLink((await this.linkRow(id))!), tags }
   }

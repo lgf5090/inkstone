@@ -94,6 +94,17 @@ describe('navigation link artifact cleanup', () => {
     expect(sqlite.prepare('SELECT object_key FROM nav_icon_deletions').get()).toEqual({ object_key: archiveKey(link.id) })
   })
 
+  it('queues the stored archive object when a link URL changes', async () => {
+    const nav = new NavStore(env.DB, USER)
+    const { link } = await seedLink(nav)
+    seedArtifacts(link.id)
+
+    await nav.updateLink(link.id, { url: 'https://moved.example/' })
+
+    expect(artifactCounts()).toEqual({ archives: 0, fts: 0, highlights: 0, outbox: 1 })
+    expect(sqlite.prepare('SELECT object_key FROM nav_icon_deletions').get()).toEqual({ object_key: archiveKey(link.id) })
+  })
+
   it('clears every stored artifact and queues archive objects when a snapshot replaces the tree', async () => {
     const nav = new NavStore(env.DB, USER)
     const { category, link } = await seedLink(nav)
