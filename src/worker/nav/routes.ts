@@ -283,7 +283,7 @@ navDataRoutes.post('/categories/:id/unlock', async (c) => {
   await reserveUnlockAttempt(c.env.DB, user, id, clientIp, sharedSecret)
   const ok = await verifyCategoryPassword(category, input.password, c.env.NAV_DEFAULT_CATEGORY_PASSWORD)
   if (!ok) throw new ApiError(401, 'wrong_password', 'Wrong category password')
-  await clearUnlockFailures(c.env.DB, user, id, clientIp, sharedSecret)
+  await clearUnlockFailures(c.env.DB, user, id)
   const unlock = await createCategoryUnlock(c.env.DB, user, id)
   return c.json(unlock)
 })

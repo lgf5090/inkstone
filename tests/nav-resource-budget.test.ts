@@ -6,7 +6,7 @@ import { AssistantStore } from '../src/worker/assistant/store'
 import { streamUpstream } from '../src/worker/assistant/upstream'
 import { errorResponse } from '../src/worker/lib/errors'
 import { ApiError } from '../src/worker/lib/errors'
-import { reserveUnlockAttempt, verifyCategoryPassword } from '../src/worker/nav/access'
+import { clearUnlockFailures, reserveUnlockAttempt, verifyCategoryPassword } from '../src/worker/nav/access'
 import { navAiRoutes } from '../src/worker/nav/ai'
 import { NAV_SCHEMA_STATEMENTS } from '../src/worker/nav/schema'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
@@ -74,6 +74,19 @@ describe('navigation password attempt reservation', () => {
     }
 
     await expect(reserveUnlockAttempt(env.DB, user, category, ip, true)).resolves.toBeUndefined()
+  })
+
+  it('clears only the category counter after a successful unlock', async () => {
+    sqlite.exec('CREATE TABLE login_attempts (key TEXT PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, last_fail_at INTEGER NOT NULL, locked_until INTEGER)')
+    await reserveUnlockAttempt(env.DB, 'user-a', 'category-a', '192.0.2.9')
+    await reserveUnlockAttempt(env.DB, 'user-a', 'category-b', '192.0.2.9')
+
+    await clearUnlockFailures(env.DB, 'user-a', 'category-a')
+
+    expect(sqlite.prepare('SELECT key, fails FROM login_attempts ORDER BY key').all()).toEqual([
+      { key: 'nav-unlock-ip:192.0.2.9', fails: 2 },
+      { key: 'nav-unlock:user-a:category-b', fails: 1 },
+    ])
   })
 
   it('does not let many default-password users share a lockout bucket', async () => {

@@ -110,8 +110,10 @@ export async function recordUnlockFailure(db: D1Database, userId: string, catego
   await recordLoginFailure(db, unlockTargets(userId, categoryId, clientIp, sharedSecret))
 }
 
-export async function clearUnlockFailures(db: D1Database, userId: string, categoryId: string, clientIp: string, sharedSecret = false): Promise<void> {
-  await clearLoginFailures(db, unlockTargets(userId, categoryId, clientIp, sharedSecret))
+export async function clearUnlockFailures(db: D1Database, userId: string, categoryId: string): Promise<void> {
+  // Only the folder's own counter resets on success. Clearing the shared IP and default-password
+  // buckets here would let one known folder password reset the budget for every other folder.
+  await clearLoginFailures(db, [{ key: `nav-unlock:${userId}:${categoryId}`, freeFails: 5 }])
 }
 
 export async function verifyCategoryPassword(
