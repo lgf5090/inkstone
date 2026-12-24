@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { ChevronsDown, ChevronsUp, PanelLeftClose } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import { IconButton } from '../../components/primitives'
@@ -10,8 +11,11 @@ export function NavSidebar() {
     sidebarHidden, setSidebarHidden, sidebarWidth, setSidebarWidth, handleSidebarResizeKey,
     sidebarResizeRef, openCategoryMenu, categories, expanded, setExpanded,
   } = useNavApp()
+  const expandableRoots = useMemo(
+    () => categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id)),
+    [categories],
+  )
   if (sidebarHidden) return null
-  const expandableRoots = categories.filter((category) => !category.parentId && categories.some((item) => item.parentId === category.id))
   const allRootsExpanded = expandableRoots.length > 0 && expandableRoots.every((category) => expanded.has(category.id))
   return (
     <>

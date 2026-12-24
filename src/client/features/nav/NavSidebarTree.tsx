@@ -67,7 +67,6 @@ export function NavSidebarTree() {
       )}
       {sidebarTree.roots.map((root) => {
         const children = sidebarTree.children.get(root.id) ?? []
-        const fullChildren = categories.filter((category) => category.parentId === root.id)
         const open = sidebarTree.filtering || expanded.has(root.id)
         return (
           <div key={root.id}>
@@ -77,7 +76,7 @@ export function NavSidebarTree() {
               count={categoryCount(root)}
               active={selectedCategory === root.id && !selectedSubcategory}
               locked={isLocked(root)}
-              hasChildren={!sidebarTree.filtering && fullChildren.length > 0}
+              hasChildren={!sidebarTree.filtering && children.length > 0}
               expanded={open}
               onToggle={() => setExpanded((current) => { const next = new Set(current); if (next.has(root.id)) next.delete(root.id); else next.add(root.id); return next })}
               onSelect={() => chooseCategory(root)}

@@ -28,6 +28,7 @@ export function NavResults() {
     advancePinned, advanceNormal, pageLoading, subcategories, selectedRoot, showSmart,
     recent, frequent, navContext,
   } = useNavSearch()
+  const selectedSub = selectedSubcategory ? categories.find((category) => category.id === selectedSubcategory) : undefined
   const pinnedIds = new Set(pinned.map((link) => link.id))
   const recentVisible = recent.filter((link) => !pinnedIds.has(link.id))
   const recentIds = new Set(recentVisible.map((link) => link.id))
@@ -111,7 +112,7 @@ export function NavResults() {
         <section>
           <SectionTitle
             icon={<List size={14} />}
-            title={selectedSubcategory ? categoryDisplayName(categories.find((category) => category.id === selectedSubcategory)?.name ?? '', categories.find((category) => category.id === selectedSubcategory)?.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
+            title={selectedSub ? categoryDisplayName(selectedSub.name, selectedSub.kind) : selectedRoot?.name ? categoryDisplayName(selectedRoot.name, selectedRoot.kind) : t('nav.all')}
             count={displayNormalTotal}
             action={canSortNormal ? <Button size="sm" variant={sortingNormal ? 'primary' : 'ghost'} icon={<GripVertical size={13} />} onClick={() => setSortingNormal(!sortingNormal)}>{sortingNormal ? t('nav.sort_done') : t('nav.sort')}</Button> : undefined}
           />

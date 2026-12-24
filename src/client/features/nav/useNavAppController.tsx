@@ -205,43 +205,46 @@ export function useNavAppController() {
     return [...new Set(result.failed.map((item) => typeof item === 'string' ? item : item.id))]
   }
 
-  function finishBulk(result: NavBatchResult, successMessage: string): void {
+  function finishBulk(result: NavBatchResult, successMessage: string, requestedCount: number): void {
     const failed = failedBatchIds(result)
+    setSelectedLinks(new Set(failed))
     if (failed.length === 0) {
-      setSelectedLinks(new Set())
       toast({ title: successMessage, tone: 'success' })
       return
     }
-    setSelectedLinks(new Set(failed))
     toast({
-      title: t('nav.bulk.partial', { succeeded: Math.max(0, selectedLinks.size - failed.length), failed: failed.length }),
+      title: t('nav.bulk.partial', { succeeded: Math.max(0, requestedCount - failed.length), failed: failed.length }),
       tone: 'danger',
     })
   }
 
   async function bulkMove(): Promise<void> {
     if (!bulkCategory || selectedLinks.size === 0) return
+    const ids = [...selectedLinks]
     try {
-      const result = await useNavStore.getState().batch({ action: 'move', ids: [...selectedLinks], fallbackCategoryId: bulkCategory })
-      finishBulk(result, t('nav.bulk.moved'))
+      const result = await useNavStore.getState().batch({ action: 'move', ids, fallbackCategoryId: bulkCategory })
+      finishBulk(result, t('nav.bulk.moved'), ids.length)
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
   async function bulkTag(): Promise<void> {
     if (selectedLinks.size === 0) return
+    const ids = [...selectedLinks]
     try {
-      const result = await useNavStore.getState().batch({ action: 'tags', ids: [...selectedLinks], tags: normalizeNavTags(bulkTags.split(',')) })
+      const result = await useNavStore.getState().batch({ action: 'tags', ids, tags: normalizeNavTags(bulkTags.split(',')) })
       setBulkTags('')
-      finishBulk(result, t('nav.bulk.tagged'))
+      finishBulk(result, t('nav.bulk.tagged'), ids.length)
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
   async function bulkDelete(): Promise<void> {
     if (selectedLinks.size === 0) return
-    if (!(await confirm({ title: t('nav.bulk.delete_confirm'), description: t('nav.checker.selected', { count: selectedLinks.size }), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    const count = selectedLinks.size
+    if (!(await confirm({ title: t('nav.bulk.delete_confirm'), description: t('nav.checker.selected', { count }), confirmLabel: t('nav.delete'), tone: 'danger' }))) return
+    const ids = [...selectedLinks]
     try {
-      const result = await useNavStore.getState().batch({ action: 'delete', ids: [...selectedLinks] })
-      finishBulk(result, t('nav.bulk.deleted'))
+      const result = await useNavStore.getState().batch({ action: 'delete', ids })
+      finishBulk(result, t('nav.bulk.deleted'), ids.length)
     } catch (reason) { toast({ ...navErrorToast(reason), tone: 'danger' }) }
   }
 
