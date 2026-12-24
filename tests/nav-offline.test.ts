@@ -61,6 +61,28 @@ describe('navigation offline library', () => {
     expect(created.id).toBeTruthy()
   })
 
+  it('skips later mutations for a link once an earlier queued change is discarded', async () => {
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(bootstrap)
+    await useNavStore.getState().load(true)
+    const create = vi.spyOn(navApi, 'createLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const created = await useNavStore.getState().createLink({ title: 'Conflicted chain', url: 'https://chain.example/', categoryId: category.id })
+    const update = vi.spyOn(navApi, 'updateLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await useNavStore.getState().updateLink(created.id, { title: 'Renamed offline' })
+    const remove = vi.spyOn(navApi, 'deleteLink').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await useNavStore.getState().deleteLink(created.id)
+    expect(readOfflineQueue('user-1')).toHaveLength(3)
+    const updateCalls = update.mock.calls.length
+    const removeCalls = remove.mock.calls.length
+
+    create.mockRejectedValueOnce(new ApiError(409, 'conflict', 'Already exists'))
+    await useNavStore.getState().load(true)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(update).toHaveBeenCalledTimes(updateCalls)
+    expect(remove).toHaveBeenCalledTimes(removeCalls)
+    expect(readOfflineQueue('user-1')).toEqual([])
+    expect(useNavStore.getState().offlineDiscarded).toBe(1)
+  })
+
   it('replays later entries after a permanently failed head and backs off retryable failures', async () => {
     vi.spyOn(navApi, 'bootstrap').mockResolvedValue({ ...bootstrap, links: [createdLink()], counts: { total: 1, byCategory: { [category.id]: 1 } } })
     await useNavStore.getState().load(true)

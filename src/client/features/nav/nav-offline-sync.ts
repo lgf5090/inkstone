@@ -16,10 +16,15 @@ export function replayOfflineQueue(user: string, unlocks: string[], ignoreBackof
   const promise = (async (): Promise<OfflineReplayResult> => {
     const queue = readOfflineQueue(user)
     const remaining: typeof queue = []
+    const skippedIds = new Set<string>()
     let discarded = 0
     let discardError: string | null = null
     const now = Date.now()
     for (const mutation of queue) {
+      const linkId = mutation.kind === 'create'
+        ? (typeof mutation.body.id === 'string' ? mutation.body.id : null)
+        : mutation.id
+      if (linkId && skippedIds.has(linkId)) continue
       if (!ignoreBackoff && mutation.nextAttemptAt && mutation.nextAttemptAt > now) {
         remaining.push(mutation)
         continue
@@ -42,6 +47,7 @@ export function replayOfflineQueue(user: string, unlocks: string[], ignoreBackof
         }
         discarded += 1
         discardError = error instanceof Error ? error.message : String(error)
+        if (linkId) skippedIds.add(linkId)
       }
     }
     writeOfflineQueue(user, remaining)
