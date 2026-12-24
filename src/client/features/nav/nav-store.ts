@@ -80,6 +80,7 @@ export interface StoredUnlock {
 let cache: CacheEntry | null = null
 let visitTimer: ReturnType<typeof setTimeout> | null = null
 let pendingVisits = new Map<string, number>()
+let pendingVisitBatchId: string | null = null
 let listenersInstalled = false
 let loadEpoch = 0
 let visitEpoch = 0
@@ -96,6 +97,11 @@ interface OfflineReplayResult {
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
+}
+
+function newVisitBatchId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return `visit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 function unlockKey(userId: string): string {
@@ -771,7 +777,9 @@ export const useNavStore = create<NavState>((set, get) => {
       if (!user || !pendingVisits.size) return
       const visits = [...pendingVisits].map(([linkId, count]) => ({ linkId, count }))
       pendingVisits = new Map()
-      void navApi.visits(crypto.randomUUID(), visits, keepalive).then(() => {
+      const batchId = pendingVisitBatchId ?? (pendingVisitBatchId = newVisitBatchId())
+      void navApi.visits(batchId, visits, keepalive).then(() => {
+        if (pendingVisitBatchId === batchId) pendingVisitBatchId = null
         if (epoch === visitEpoch && currentUserId() === user) set({ sync: 'saved' })
       }).catch((error) => {
         if (epoch !== visitEpoch || currentUserId() !== user) return
@@ -806,6 +814,7 @@ export function clearNavSessionState(): void {
   if (visitTimer) clearTimeout(visitTimer)
   visitTimer = null
   pendingVisits = new Map()
+  pendingVisitBatchId = null
   cache = null
   offlineReplay = null
   useNavStore.setState({

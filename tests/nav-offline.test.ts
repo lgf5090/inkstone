@@ -151,6 +151,35 @@ describe('navigation offline library', () => {
     expect(useNavStore.getState().tags).toEqual([])
   })
 
+  it('retries a failed visit batch with the same id and falls back when randomUUID is missing', async () => {
+    const link = createdLink()
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue({ ...bootstrap, links: [link], counts: { total: 1, byCategory: { [category.id]: 1 } } })
+    await useNavStore.getState().load(true)
+    const visits = vi.spyOn(navApi, 'visits').mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ ok: true })
+    useNavStore.getState().recordVisit(link)
+    useNavStore.getState().flushVisits(false)
+    await vi.waitFor(() => expect(visits).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    useNavStore.getState().flushVisits(false)
+    await vi.waitFor(() => expect(visits).toHaveBeenCalledTimes(2))
+    expect(visits.mock.calls[1]?.[0]).toBe(visits.mock.calls[0]?.[0])
+    expect(visits.mock.calls[1]?.[1]).toEqual([{ linkId: link.id, count: 1 }])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const descriptor = Object.getOwnPropertyDescriptor(crypto, 'randomUUID')
+    Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
+    try {
+      visits.mockResolvedValueOnce({ ok: true })
+      useNavStore.getState().recordVisit(link)
+      useNavStore.getState().flushVisits(false)
+      await vi.waitFor(() => expect(visits).toHaveBeenCalledTimes(3))
+      expect(visits.mock.calls[2]?.[0]).toEqual(expect.stringMatching(/^visit-/))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    } finally {
+      if (descriptor) Object.defineProperty(crypto, 'randomUUID', descriptor)
+    }
+  })
+
   it('treats a missing offline delete as already applied and replays on the online event', async () => {
     const link: NavLink = { ...createdLink(), categoryId: category.id }
     const data = { ...bootstrap, links: [link], counts: { total: 1, byCategory: { [category.id]: 1 } } }
