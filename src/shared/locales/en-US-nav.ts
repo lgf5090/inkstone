@@ -138,6 +138,8 @@ export const EN_US_NAV = {
   'nav.refresh': 'Refresh',
   'nav.category.copied': 'Category name copied',
   'nav.category.collapse': 'Collapse',
+  'nav.category.collapse_named': 'Collapse {name}',
+  'nav.category.expand_named': 'Expand {name}',
   'nav.category.filter': 'Filter categories',
   'nav.category.no_match': 'No matching categories',
   'nav.category.friends': 'Friends',

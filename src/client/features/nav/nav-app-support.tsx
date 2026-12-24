@@ -187,7 +187,7 @@ export function CategoryRow({ label, icon, count, active, locked, small, expande
       {!small && (
         <span className="flex size-[var(--nav-category-arrow-slot)] shrink-0 items-center justify-center">
           {hasChildren ? (
-            <IconButton size="xs" label={expanded ? t('nav.collapse_sidebar') : t('nav.expand_sidebar')} onClick={onToggle} aria-expanded={expanded}>
+            <IconButton size="xs" label={t(expanded ? 'nav.category.collapse_named' : 'nav.category.expand_named', { name: label })} onClick={onToggle} aria-expanded={expanded}>
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             </IconButton>
           ) : null}

@@ -138,6 +138,8 @@ export const ZH_CN_NAV = {
   'nav.refresh': '刷新',
   'nav.category.copied': '分类名称已复制',
   'nav.category.collapse': '折叠',
+  'nav.category.collapse_named': '折叠「{name}」',
+  'nav.category.expand_named': '展开「{name}」',
   'nav.category.filter': '筛选分类',
   'nav.category.no_match': '没有匹配的分类',
   'nav.category.friends': '友链',

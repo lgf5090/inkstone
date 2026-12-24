@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { CategoryRow } from '../src/client/features/nav/nav-app-support'
+import { initI18n, t } from '../src/client/lib/i18n'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 
 let rendered: RenderedElement | null = null
+
+beforeAll(async () => {
+  await initI18n()
+})
 
 afterEach(() => {
   rendered?.unmount()
@@ -26,6 +31,12 @@ describe('navigation sidebar category row layout', () => {
     const slot = rendered.container.querySelector('button')!.previousElementSibling as HTMLElement | null
     expect(slot?.className).toContain('size-[var(--nav-category-arrow-slot)]')
     expect(slot?.textContent).toBe('')
+  })
+
+  it('names the expand control after its category instead of the sidebar', () => {
+    rendered = renderElement(<CategoryRow label="Alpha" icon="folder" count={2} active={false} locked={false} hasChildren expanded={false} onSelect={() => {}} onToggle={() => {}} />)
+    const toggle = rendered.container.querySelector('button[aria-expanded]')!
+    expect(toggle.getAttribute('aria-label')).toBe(t('nav.category.expand_named', { name: 'Alpha' }))
   })
 
   it('drops the arrow slot for indented child rows', () => {
