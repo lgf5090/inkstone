@@ -61,18 +61,18 @@ function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChil
         {count}
       </span>
       <div className="flex shrink-0 items-center gap-0.5">
-        <IconButton label={`${t('nav.move_up')} ${category.name}`} size="sm" className="size-9 md:size-6" disabled={disabled || first} onClick={onMoveUp}>
+        <IconButton label={`${t('nav.move_up')} ${displayName}`} size="sm" className="size-9 md:size-6" disabled={disabled || first} onClick={onMoveUp}>
           <ChevronUp size={13} />
         </IconButton>
-        <IconButton label={`${t('nav.move_down')} ${category.name}`} size="sm" className="size-9 md:size-6" disabled={disabled || last} onClick={onMoveDown}>
+        <IconButton label={`${t('nav.move_down')} ${displayName}`} size="sm" className="size-9 md:size-6" disabled={disabled || last} onClick={onMoveDown}>
           <ChevronDown size={13} />
         </IconButton>
-        <IconButton label={`${t('nav.edit')} ${category.name}`} size="sm" className="size-9 md:size-6" disabled={disabled} onClick={onEdit}>
+        <IconButton label={`${t('nav.edit')} ${displayName}`} size="sm" className="size-9 md:size-6" disabled={disabled} onClick={onEdit}>
           <Pencil size={13} />
         </IconButton>
         {onAddChild && (
           <IconButton
-            label={t('nav.category.add_child', { name: category.name })}
+            label={t('nav.category.add_child', { name: displayName })}
             size="sm" className="size-9 md:size-6"
             disabled={disabled}
             onClick={onAddChild}
@@ -81,7 +81,7 @@ function CategoryRow({ category, count, first, last, disabled, onEdit, onAddChil
           </IconButton>
         )}
         <IconButton
-          label={`${t('nav.delete')} ${category.name}`}
+          label={`${t('nav.delete')} ${displayName}`}
           size="sm"
           disabled={disabled}
           onClick={onDelete}

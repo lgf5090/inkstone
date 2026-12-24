@@ -231,11 +231,17 @@ describe('CategoryManagerModal', () => {
   })
 
   it('translates reserved blog category names without changing stored names', () => {
-    seed([makeCategory({ id: 'cat-friends', name: 'Friends', kind: 'friends' })], [])
+    seed([makeCategory({ id: 'cat-friends', name: 'Friends', kind: 'friends' }), makeCategory({ id: 'cat-raw', name: '@uncategorized' })], [])
     mountManager()
     const row = document.querySelector('[data-nav-category-id="cat-friends"]')
     expect(row?.textContent).toContain(categoryDisplayName('Friends', 'friends'))
     expect(useNavStore.getState().categories[0]?.name).toBe('Friends')
+    const display = categoryDisplayName('Friends', 'friends')
+    expect(row?.querySelector(`[aria-label="${t('nav.delete')} ${display}"]`)).not.toBeNull()
+    expect(row?.querySelector(`[aria-label="${t('nav.move_up')} ${display}"]`)).not.toBeNull()
+    const rawRow = document.querySelector('[data-nav-category-id="cat-raw"]')
+    expect(rawRow?.querySelector(`[aria-label="${t('nav.delete')} ${categoryDisplayName('@uncategorized')}"]`)).not.toBeNull()
+    expect(rawRow?.querySelector(`[aria-label="${t('nav.delete')} @uncategorized"]`)).toBeNull()
   })
 
   it('creates a root and then a child under a root', async () => {
