@@ -13,6 +13,7 @@ export const NAV_LIMITS = {
   normalizedUrl: 16_384,
   description: 500,
   categoryName: 60,
+  categories: 1000,
   searchSourceName: 40,
   searchSources: 20,
   iconBytes: 1024 * 1024,

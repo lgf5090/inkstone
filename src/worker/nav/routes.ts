@@ -204,6 +204,9 @@ navDataRoutes.post('/categories', async (c) => {
   // Filing a folder inside a locked one is a write into the lock's scope, and since those rows no longer
   // reach the client at all it would also be a write the reader could never see or undo.
   if (input.parentId && (await hiddenFor(c, nav)).has(input.parentId)) throw ApiError.notFound('Category not found')
+  if ((await nav.categories()).length >= NAV_LIMITS.categories) {
+    throw new ApiError(409, 'conflict', `This account already holds the maximum of ${NAV_LIMITS.categories} categories`)
+  }
   const password = await passwordFields(c, input)
   const category = await nav.createCategory({
     id: input.id,

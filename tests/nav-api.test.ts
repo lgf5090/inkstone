@@ -291,6 +291,16 @@ describe('category CRUD and ordering', () => {
     })).status).toBe(400)
   })
 
+  it('rejects creating categories beyond the per-account limit', async () => {
+    const insert = sqlite.prepare('INSERT INTO nav_categories (user_id, id, name, icon, parent_id, sort_order, kind, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)')
+    for (let index = 0; index < NAV_LIMITS.categories; index += 1) {
+      insert.run(USER_A, newNavId(), `Cat ${index}`, 'folder', index, 'normal', 1, 1)
+    }
+    const response = await call('POST', '/api/nav/categories', { body: { name: 'Overflow', icon: 'folder' } })
+    expect(response.status).toBe(409)
+    expect(await errorCode(response)).toBe('conflict')
+  })
+
   it('patches names, icons and password mode without exposing a hash', async () => {
     const category = await createCategory(USER_A, 'Original')
     const patched = await call('PATCH', `/api/nav/categories/${category.id}`, {
