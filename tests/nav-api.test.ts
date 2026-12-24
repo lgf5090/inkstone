@@ -2638,6 +2638,16 @@ describe('navigation pagination and server search', () => {
     expect(result.links.map((link) => link.title)).toEqual(['Target', 'Target extended', 'Alpha target'])
   })
 
+  it('applies category and tag filters to case-folded fallback searches', async () => {
+    const category = await createCategory(USER_A, 'Cyrillic')
+    const other = await createCategory(USER_A, 'Other')
+    const inside = await createLink(USER_A, category.id, 'Привет мир', { tags: ['news'] })
+    await createLink(USER_A, other.id, 'Привет другой', { tags: ['news'] })
+    await createLink(USER_A, category.id, 'Привет без тега')
+    const result = await json<NavSearchResult>(await call('GET', `/api/nav/search?q=${encodeURIComponent('ПРИВЕТ')}&categoryId=${category.id}&tag=news`))
+    expect(result.links.map((link) => link.id)).toEqual([inside.id])
+  })
+
   it('rejects invalid paging offsets instead of silently restarting at zero', async () => {
     await seedLargeLibrary()
     expect((await call('GET', '/api/nav?offset=-1')).status).toBe(400)

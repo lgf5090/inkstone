@@ -6,6 +6,8 @@ import { categoriesBehindLock, hiddenCategories, navSearchMatcher, navSearchRank
 import { archiveSearchMatches } from './archives'
 import { MAX_BATCH_STATEMENTS, inChunks, safeJson } from './nav-store-support'
 import { NavStoreBase } from './nav-store-base'
+const FALLBACK_SEARCH_LIMIT = 5000
+
 export abstract class NavStoreRead extends NavStoreBase {
 
   async categoryRows(): Promise<NavCategoryRow[]> {
@@ -196,11 +198,15 @@ export abstract class NavStoreRead extends NavStoreBase {
     for (const row of pinnedResult.results) if (Number(row.pinned) === 1) pinnedTotal = Number(row.n)
     const normalTotal = total - pinnedTotal
     if (total <= NAV_LIMITS.pageSize) {
-      const [rowResult, tagRows, visits, distinctResult] = await Promise.all([
-        this.db.prepare('SELECT * FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY created_at ASC, id ASC')
-          .bind(this.userId, lockedJson)
-          .all<NavLinkRow>(),
-        this.linkTagRows(),
+      const rowResult = await this.db.prepare('SELECT * FROM nav_links WHERE user_id = ?1 AND category_id NOT IN (SELECT value FROM json_each(?2)) ORDER BY created_at ASC, id ASC')
+        .bind(this.userId, lockedJson)
+        .all<NavLinkRow>()
+      const rows = rowResult.results
+      const ids = rows.map((row) => row.id)
+      const [tagRows, healthRows, archived, visits, distinctResult] = await Promise.all([
+        this.linkTagRowsByIds(ids),
+        this.linkHealthRowsByIds(ids),
+        this.archivedIdsByIds(ids),
         this.visits(),
         this.db.prepare(`SELECT DISTINCT tag FROM nav_link_tags t WHERE t.user_id = ?1 AND EXISTS (
           SELECT 1 FROM nav_links l WHERE l.user_id = ?1 AND l.id = t.link_id
@@ -208,9 +214,6 @@ export abstract class NavStoreRead extends NavStoreBase {
           .bind(this.userId, lockedJson)
           .all<{ tag: string }>(),
       ])
-      const rows = rowResult.results
-      const ids = rows.map((row) => row.id)
-      const [healthRows, archived] = await Promise.all([this.linkHealthRowsByIds(ids), this.archivedIdsByIds(ids)])
       const visible = this.withHealth(this.withTags(rows.map(rowToLink), tagRows), healthRows)
         .map((link) => archived.has(link.id) ? { ...link, archived: true } : link)
       return {
@@ -294,8 +297,10 @@ export abstract class NavStoreRead extends NavStoreBase {
   }
 
   async search(unlocked: ReadonlySet<string>, query: string, categoryId: string | null, includeChildren: boolean, offset = 0, tag: string | null = null): Promise<NavSearchResult> {
-    const categories = await this.categories()
-    const archiveMatches = await archiveSearchMatches(this.db, this.userId, query)
+    const [categories, archiveMatches] = await Promise.all([
+      this.categories(),
+      archiveSearchMatches(this.db, this.userId, query),
+    ])
     const scope = categoryId ? [categoryId, ...(includeChildren ? categories.filter((category) => category.parentId === categoryId).map((category) => category.id) : [])] : null
     const trimmed = query.trim()
     const regexQuery = /^\/(.+)\/([a-z]*)$/s.test(trimmed)
@@ -303,8 +308,30 @@ export abstract class NavStoreRead extends NavStoreBase {
     const fallbackScan = regexQuery || casedNonAscii
     let candidates: NavLinkRow[]
     if (fallbackScan) {
-      const locked = hiddenCategories(categories, unlocked)
-      candidates = (await this.linkRows()).filter((row) => !locked.has(row.category_id))
+      // SQLite LIKE folds ASCII only, so these queries still need JS matching, but scope, lock and tag filters
+      // are pushed into SQL and the scan is bounded so one search cannot load the whole library unbounded.
+      const lockedJson = JSON.stringify([...hiddenCategories(categories, unlocked)])
+      const args: unknown[] = [this.userId, lockedJson]
+      const where: string[] = ['user_id = ?1', 'category_id NOT IN (SELECT value FROM json_each(?2))']
+      if (scope) {
+        args.push(JSON.stringify(scope))
+        where.push(`category_id IN (SELECT value FROM json_each(?${args.length}))`)
+      }
+      if (tag) {
+        args.push(tag)
+        where.push(`EXISTS (SELECT 1 FROM nav_link_tags t WHERE t.user_id = ?1 AND t.link_id = nav_links.id AND t.tag = ?${args.length})`)
+      }
+      args.push(FALLBACK_SEARCH_LIMIT)
+      const startedAt = Date.now()
+      const result = await this.db
+        .prepare(`SELECT * FROM nav_links WHERE ${where.join(' AND ')} ORDER BY created_at ASC, id ASC LIMIT ?${args.length}`)
+        .bind(...args)
+        .all<NavLinkRow>()
+      const elapsed = Date.now() - startedAt
+      if (result.results.length >= FALLBACK_SEARCH_LIMIT || elapsed > 250) {
+        console.warn('[inkstone] Navigation fallback search scan', { rows: result.results.length, ms: elapsed, bounded: result.results.length >= FALLBACK_SEARCH_LIMIT })
+      }
+      candidates = result.results
     } else {
       const lockedJson = JSON.stringify([...hiddenCategories(categories, unlocked)])
       const args: unknown[] = [this.userId, lockedJson]
