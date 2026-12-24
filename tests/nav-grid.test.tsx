@@ -7,6 +7,8 @@ import type { NavLink } from '../src/shared/nav/model'
 
 let rendered: RenderedElement | null = null
 
+const nextFrame = (): Promise<void> => new Promise((resolve) => window.requestAnimationFrame(() => resolve()))
+
 afterEach(() => {
   rendered?.unmount()
   rendered = null
@@ -75,13 +77,39 @@ describe('navigation grid windowing', () => {
       return { top, bottom: top + 4000, left: 0, right: 1000, width: 1000, height: 4000, x: 0, y: top, toJSON: () => ({}) } as DOMRect
     })
     root.scrollTop = 1000
-    await act(async () => { root.dispatchEvent(new Event('scroll')) })
+    await act(async () => { root.dispatchEvent(new Event('scroll')); await nextFrame() })
     const lastRow = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')].at(-1)!
     const lastButton = lastRow.querySelector<HTMLButtonElement>('button')!
     await act(async () => { lastButton.focus() })
     expect(root.scrollTop).toBe(1098)
     const rowsAfter = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')]
     expect(Number(rowsAfter.at(-1)!.dataset.navGridRow)).toBeGreaterThan(Number(lastRow.dataset.navGridRow))
+  })
+
+  it('coalesces rapid scroll events into one measurement per animation frame', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    function Harness() {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root} data-testid="scroll-root"><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="throttle" scrollRootRef={root} renderLink={(link) => <article key={link.id}>{link.title}</article>} /></main>
+    }
+    rendered = renderElement(<Harness />)
+    await act(async () => {})
+    const root = rendered.container.querySelector<HTMLElement>('[data-testid="scroll-root"]')!
+    const grid = rendered.container.querySelector<HTMLElement>('[role="grid"]')!
+    const measure = vi.spyOn(grid, 'getBoundingClientRect')
+    await act(async () => {
+      root.dispatchEvent(new Event('scroll'))
+      root.dispatchEvent(new Event('scroll'))
+      root.dispatchEvent(new Event('scroll'))
+      await nextFrame()
+    })
+    expect(measure).toHaveBeenCalledTimes(1)
   })
 
   it('uses one column in list layout even when four columns are configured', async () => {
@@ -181,7 +209,7 @@ describe('navigation grid windowing', () => {
 
     Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -5000 }) })
     root.scrollTop = 5000
-    await act(async () => { root.dispatchEvent(new Event('scroll')) })
+    await act(async () => { root.dispatchEvent(new Event('scroll')); await nextFrame() })
     const ids = [...rendered.container.querySelectorAll<HTMLElement>('[data-link-id]')].map((node) => node.dataset.linkId)
     expect(ids.length).toBeLessThan(100)
     expect(ids).toContain(String(230).padStart(26, '0'))

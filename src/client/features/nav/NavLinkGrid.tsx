@@ -73,26 +73,41 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
     const node = gridRef.current
     const root = scrollRootRef.current
     if (!node || !root) return
-    const update = (): void => {
+    const measureColumns = (): void => {
       const width = node.clientWidth
       const fitted = Math.max(1, Math.floor((width + gap) / (MIN_CARD_WIDTH + gap)))
       setColumns(layout === 'list' ? 1 : preferredColumns === 'auto' ? fitted : Math.min(preferredColumns, fitted))
+    }
+    const measureViewport = (): void => {
       const measured = navGridViewport(node.getBoundingClientRect(), root.getBoundingClientRect())
       const height = measured.height > 0 ? measured.height : root.clientHeight
       setViewport((current) => current.top === measured.top && current.height === height ? current : { top: measured.top, height })
     }
+    const update = (): void => {
+      measureColumns()
+      if (virtualized) measureViewport()
+    }
+    let frame: number | null = null
+    const scheduleViewport = (): void => {
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(() => {
+        frame = null
+        measureViewport()
+      })
+    }
     update()
-    root.addEventListener('scroll', update, { passive: true })
+    if (virtualized) root.addEventListener('scroll', scheduleViewport, { passive: true })
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     observer?.observe(node)
     observer?.observe(root)
     window.addEventListener('resize', update)
     return () => {
-      root.removeEventListener('scroll', update)
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      if (virtualized) root.removeEventListener('scroll', scheduleViewport)
       observer?.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [scrollRootRef, gap, links.length, resetKey, layout, preferredColumns])
+  }, [scrollRootRef, gap, links.length, resetKey, layout, preferredColumns, virtualized])
 
   useLayoutEffect(() => { setMeasurements(new Map()) }, [resetKey, detailed, sorting, columns])
 
