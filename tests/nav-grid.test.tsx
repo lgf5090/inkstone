@@ -2,6 +2,7 @@
 import { act, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NavLinkGrid, navGridOffsets, navGridRange, navGridViewport } from '../src/client/features/nav/NavLinkGrid'
+import { cardGridClass, NAV_CARD_MIN_WIDTH } from '../src/client/features/nav/nav-app-support'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import type { NavLink } from '../src/shared/nav/model'
 
@@ -17,6 +18,13 @@ afterEach(() => {
 })
 
 describe('navigation grid windowing', () => {
+  it('shares the card minimum width between smart sections and the virtualized grid', () => {
+    expect(NAV_CARD_MIN_WIDTH).toBe(220)
+    expect(cardGridClass(true)).toContain('220px')
+    expect(cardGridClass(true)).toContain('gap-3')
+    expect(cardGridClass(false)).toContain('gap-2')
+  })
+
   it('computes a bounded row range with overscan', () => {
     const offsets = [0, 100, 200, 300, 400, 500]
     expect(navGridRange(offsets, 150, 100, 0)).toEqual({ start: 1, end: 3, total: 500 })

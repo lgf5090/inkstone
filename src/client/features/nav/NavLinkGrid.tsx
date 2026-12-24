@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '../../lib/cn'
 import type { NavColumns, NavLayout, NavLink } from '@shared/nav/model'
+import { NAV_CARD_MIN_WIDTH } from './nav-app-support'
 
 const VIRTUAL_THRESHOLD = 150
-const MIN_CARD_WIDTH = 220
+const MIN_CARD_WIDTH = NAV_CARD_MIN_WIDTH
 const OVERSCAN_ROWS = 2
 const CARD_DETAILED_ROW_HEIGHT = 86
 const CARD_SIMPLE_ROW_HEIGHT = 56

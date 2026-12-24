@@ -9,7 +9,7 @@ import { categoryDisplayName } from './api'
 import { NavIcon } from './nav-icons'
 import { LinkCard } from './NavLinkCard'
 import { NavLinkGrid } from './NavLinkGrid'
-import { SectionTitle } from './nav-app-support'
+import { cardGridClass, SectionTitle } from './nav-app-support'
 import { useNavApp } from './NavAppContext'
 import { useNavSearch } from './useNavSearch'
 
@@ -59,7 +59,7 @@ export function NavResults() {
         {showSmart && recentVisible.length > 0 && (
           <section className="mb-5">
             <SectionTitle icon={<History size={14} />} title={t('nav.recent')} count={recentVisible.length} />
-            <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
+            <div className={cardGridClass(detailed)}>
               {recentVisible.map((link) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} sorting={false} hidePinnedBadge onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
             </div>
           </section>
@@ -67,7 +67,7 @@ export function NavResults() {
         {showSmart && frequentVisible.length > 0 && (
           <section className="mb-5">
             <SectionTitle icon={<TrendingUp size={14} />} title={t('nav.frequent')} count={frequentVisible.length} />
-            <div className={cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')}>
+            <div className={cardGridClass(detailed)}>
               {frequentVisible.map(({ link, count }) => <LinkCard key={link.id} link={link} detailed={detailed} openInNewTab={settings.display.openInNewTab} visitCount={count} sorting={false} hidePinnedBadge onOpen={recordOpen} onEdit={openEditor} onDelete={(item) => void removeLink(item)} onMenu={openMenu} onMove={() => {}} onDropOn={() => {}} />)}
             </div>
           </section>

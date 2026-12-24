@@ -49,6 +49,12 @@ export const SIDEBAR_MAX_WIDTH = 360
 
 export const SIDEBAR_DEFAULT_WIDTH = 228
 
+export const NAV_CARD_MIN_WIDTH = 220
+
+export function cardGridClass(detailed: boolean): string {
+  return cn('grid items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr))]', detailed ? 'gap-3' : 'gap-2')
+}
+
 export function sidebarHiddenKey(userId: string): string {
   return `${SIDEBAR_HIDDEN_PREFIX}${userId}`
 }
