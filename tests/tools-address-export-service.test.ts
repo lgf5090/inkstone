@@ -22,7 +22,7 @@ beforeEach(async () => {
   store = new AddressExportStore(db, 'user-export')
 })
 
-function input(overrides: Partial<Parameters<AddressExportStore['createExport']>[1]> = {}) {
+function input(overrides: Partial<Parameters<AddressExportStore['createExport']>[1]> = {}): Parameters<AddressExportStore['createExport']>[1] {
   return {
     country: 'us' as const,
     displayMode: 'ui' as const,

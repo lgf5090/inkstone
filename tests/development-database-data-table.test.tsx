@@ -294,7 +294,7 @@ describe('DataTable search and count failures', () => {
 
     const dataCalls = query.mock.calls.filter(([sql]) => /LIMIT \d+/i.test(sql))
     expect(dataCalls).toHaveLength(2)
-    const [latestSql, latestParams] = dataCalls[1]!
+    const [latestSql, latestParams] = dataCalls[1] as unknown as [string, unknown[]]
     expect(latestSql).toMatch(/LIMIT 101\b/i)
     expect(latestSql).toMatch(/instr\(lower/i)
     expect(latestParams).toContain('needle')

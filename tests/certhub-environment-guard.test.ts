@@ -11,7 +11,7 @@ describe('certhub production override guard', () => {
   })
 
   it('rejects insecure ACME and custom endpoints in production builds', () => {
-    vi.stubEnv('PROD', 'true')
+    vi.stubEnv('PROD', true)
     expect(() => assertCerthubTestOverridesAllowed({ CERTHUB_ALLOW_INSECURE_ACME: '1' } as Env)).toThrow(/disabled in production/)
     expect(() => assertCerthubTestOverridesAllowed({ CERTHUB_DOH_ENDPOINT: 'https://doh.test' } as Env)).toThrow(/disabled in production/)
     expect(() => assertCerthubTestOverridesAllowed({ CERTHUB_ACME_DIRECTORY: 'https://acme.test' } as Env)).toThrow(/disabled in production/)

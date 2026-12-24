@@ -12,7 +12,7 @@ import { ProgrammerView } from '../src/client/features/tools/calculator/views/Pr
 
 const noop = () => {}
 
-function keyByLabel(container: ParentNode, label: string): HTMLElement {
+function keyByLabel(container: HTMLElement, label: string): HTMLElement {
   const button = [...container.querySelectorAll('button')].find((node) => node.getAttribute('aria-label') === label)
   expect(button, `button labelled ${label}`).toBeTruthy()
   return button as HTMLElement

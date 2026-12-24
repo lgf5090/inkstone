@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '../src/worker/env'
 import { pollGithubDeviceFlow, startGithubDeviceFlow } from '../src/worker/development/github/device-flow'
 
 const env = { GITHUB_OAUTH_CLIENT_ID: ' client-123 ' } as unknown as Env

@@ -89,7 +89,7 @@ async function upload(
 ): Promise<Response> {
   const form = new FormData()
   form.append('kind', kind)
-  const blob = new Blob([content], { type: mime })
+  const blob = new Blob([content as BlobPart], { type: mime })
   form.append('file', blob, filename)
   return app.fetch(
     new Request('http://localhost/api/tools/compare/assets', {
@@ -101,7 +101,7 @@ async function upload(
   )
 }
 
-async function uploadedAssetId(kind: string, filename: string, mime: string, content: string, user = USER): Promise<string> {
+async function uploadedAssetId(kind: string, filename: string, mime: string, content: string | Uint8Array, user = USER): Promise<string> {
   const response = await upload(kind, filename, mime, content, user)
   expect(response.status).toBe(200)
   const body = await response.json() as { data: { id: string } }

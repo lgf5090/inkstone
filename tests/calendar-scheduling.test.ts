@@ -188,13 +188,13 @@ describe('public booking quotas and page forms', () => {
     expect(booked.status).toBe(200)
     expect(await booked.text()).toContain('已预约')
     expect(send).toHaveBeenCalledTimes(1)
-    const message = send.mock.calls[0]![0] as {
+    const message = (send.mock.calls[0] as unknown as [{
       to: string
       from: string
       subject: string
       text: string
       attachments: Array<{ filename: string; type: string; content: string }>
-    }
+    }])[0]
     expect(message.to).toBe('dana@example.com')
     expect(message.from).toBe('calendar@example.com')
     expect(message.subject).toContain('预约确认')

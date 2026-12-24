@@ -37,6 +37,6 @@ describe('DnsPage loading states', () => {
       await Promise.resolve()
     })
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(rendered.container.textContent).toContain(t('development.certhub.dns.empty'))
+    expect(rendered!.container.textContent).toContain(t('development.certhub.dns.empty'))
   })
 })

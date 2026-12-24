@@ -40,7 +40,7 @@ function setInput(input: HTMLInputElement, value: string, eventName = 'input'): 
   input.dispatchEvent(new Event(eventName, { bubbles: true }))
 }
 
-function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
+function buttonByText(root: HTMLElement, text: string): HTMLButtonElement {
   const button = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((candidate) => candidate.textContent?.trim() === text)
   if (!button) throw new Error(`missing button ${text}`)
   return button

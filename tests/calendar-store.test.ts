@@ -544,7 +544,7 @@ describe('batch writes', () => {
       meta: { recurrenceRule: 'FREQ=WEEKLY', exdates: ['2026-11-02T09:00:00'] },
     })
     expect(copy.recurrenceRule).toBeNull()
-    expect(copy.meta.recurrenceRule).toBeUndefined()
+    expect(copy.meta?.recurrenceRule).toBeUndefined()
     const saved = await store.createEvent(copy)
     expect(saved.recurrenceRule).toBeNull()
     expect(saved.meta.recurrenceRule).toBeUndefined()

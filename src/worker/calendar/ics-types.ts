@@ -96,7 +96,7 @@ export interface IcsParseResult {
 }
 
 export interface IcsSerializableEvent extends CalendarEventInput {
-  attendees?: CalendarAttendeeDto[]
+  attendees?: readonly CalendarAttendeeDto[]
 }
 
 export interface IcsSerializeInput {

@@ -17,7 +17,7 @@ async function makeCertificate(options: { names: string[]; notBefore: Date; notA
     notAfter: options.notAfter,
     keys,
     extensions: [
-      new SubjectAlternativeNameExtension(options.names.map((value) => ({ type: 'dns', value }))),
+      new SubjectAlternativeNameExtension(options.names.map((value) => ({ type: 'dns' as const, value }))),
     ],
   })
   const privateKeyPem = toPem('PRIVATE KEY', await crypto.subtle.exportKey('pkcs8', keys.privateKey))

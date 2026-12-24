@@ -150,7 +150,7 @@ it('unregisters the service worker and drops Inkstone caches before the second r
     configurable: true,
     value: { getRegistrations: async () => [{ unregister }] },
   })
-  const remove = vi.fn(async () => true)
+  const remove = vi.fn(async (key: string) => { void key; return true })
   vi.stubGlobal('caches', {
     keys: async () => ['inkstone-shell-old', 'inkstone-assets-old', 'different-origin-cache'],
     delete: remove,

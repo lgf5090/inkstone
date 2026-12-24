@@ -12,7 +12,7 @@ export function useSnippetDraftSync({ detail, draft, dirty, saving, onDirtyChang
   setDraft: Dispatch<SetStateAction<Draft>>
   setActiveKey: Dispatch<SetStateAction<string>>
   setDirty: Dispatch<SetStateAction<boolean>>
-  setConflict: Dispatch<SetStateAction<boolean>>
+  setConflict: (next: boolean) => void
   syncedDetailRef: MutableRefObject<string>
   draftBaseRef: MutableRefObject<{ rev: number; rowVersion: number }>
   skipDraftPersistRef: MutableRefObject<boolean>

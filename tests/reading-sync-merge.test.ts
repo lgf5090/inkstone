@@ -99,7 +99,7 @@ describe('mergeRemoteLibrary', () => {
       .toBe(libraryFingerprint(base))
 
     const edited = structuredClone(base)
-    edited.highlights.b1[0]!.comment = 'changed'
+    ;(edited.highlights.b1[0] as { comment: string }).comment = 'changed'
     expect(libraryFingerprint(edited)).not.toBe(libraryFingerprint(base))
     const timed = structuredClone(base)
     timed.stats.b1.seconds = 45

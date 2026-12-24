@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { prepareChapter } from '../src/client/features/reading/engine/chapter'
-import type { EpubPackage, EpubSpineItem } from '../src/client/features/reading/engine/epub-package'
+import type { EpubPackage, SpineItem } from '../src/client/features/reading/engine/epub-package'
 import type { ZipArchive } from '../src/client/features/reading/engine/zip'
 
 function source(body: string) {
   const html = `<html><body>${body}</body></html>`
-  const item = (id: string, href: string): EpubSpineItem => ({
+  const item = (id: string, href: string): SpineItem => ({
     idref: id,
     item: { id, href, mediaType: 'application/xhtml+xml', properties: [] },
     linear: true,

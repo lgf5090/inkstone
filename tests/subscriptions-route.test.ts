@@ -660,7 +660,7 @@ describe('bulk actions', () => {
     expect(several.status).toBe(200)
     expect((await json<any>(several)).changed).toBe(2)
     const bundle = await json<any>(await send('GET', '/'))
-    const byName = new Map(bundle.items.map((item: any) => [item.name, item]))
+    const byName = new Map<string, any>(bundle.items.map((item: any) => [item.name, item]))
     expect(byName.get('Many first')?.category).toBe('影音')
     expect(byName.get('Many second')?.category).toBe('影音')
     expect(Date.parse(byName.get('Many first')?.updatedAt ?? '')).toBeGreaterThanOrEqual(before)

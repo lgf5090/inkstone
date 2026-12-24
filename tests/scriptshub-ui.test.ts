@@ -14,7 +14,7 @@ import { TagPickerDialog } from '../src/client/features/scriptshub/tag-picker'
 import { localDateInput, parseLocalDayEnd } from '../src/client/features/scriptshub/snippet-list-support'
 import { useScriptsHub } from '../src/client/features/scriptshub/store'
 import { useUi } from '../src/client/store/ui'
-import type { ScriptSnippetDetail, ScriptSnippetSummary } from '../src/shared/scriptshub/types'
+import type { ScriptPublicationPatch, ScriptSnippetDetail, ScriptSnippetSummary } from '../src/shared/scriptshub/types'
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -413,7 +413,11 @@ describe('ScriptsHub publish panel and tag picker', () => {
       files: [{ id: 'file-a', name: 'run.sh', language: 'shell', content: 'echo ok', position: 0, updatedAt: 1 }],
       publications: [publication],
     } as ScriptSnippetDetail
-    const updatePublication = vi.fn(async () => ({ ...publication, visibility: 'public' as const, hasToken: false, shortSlug: 'abc', shortlinkActive: true }))
+    const updatePublication = vi.fn(async (_id: string, _input: ScriptPublicationPatch) => {
+      void _id
+      void _input
+      return { ...publication, visibility: 'public' as const, hasToken: false, shortSlug: 'abc', shortlinkActive: true, snippetId: 'snippet-a', snippetTitle: 'Snippet A', fileName: 'run.sh', downloadCount: 0, uniqueVisitors: 0 }
+    })
     const original = useScriptsHub.getState().updatePublication
     useScriptsHub.setState({ updatePublication })
     try {

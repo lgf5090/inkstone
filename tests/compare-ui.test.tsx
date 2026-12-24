@@ -64,20 +64,20 @@ function chooseFile(input: HTMLInputElement, file: File): void {
   })
 }
 
-function fileInput(root: ParentNode, label: string): HTMLInputElement {
+function fileInput(root: HTMLElement, label: string): HTMLInputElement {
   const input = root.querySelector<HTMLInputElement>(`input[type="file"][aria-label="${label}"]`)
   if (!input) throw new Error(`missing file input ${label}`)
   return input
 }
 
-function sideSection(root: ParentNode, side: 'left' | 'right'): HTMLElement {
+function sideSection(root: HTMLElement, side: 'left' | 'right'): HTMLElement {
   const label = t(side === 'left' ? 'tools.compare.text.left' : 'tools.compare.text.right')
   const section = root.querySelector<HTMLElement>(`section[aria-label="${label}"]`)
   if (!section) throw new Error(`missing section ${label}`)
   return section
 }
 
-function buttonByText(root: ParentNode, text: string): HTMLButtonElement {
+function buttonByText(root: HTMLElement, text: string): HTMLButtonElement {
   const button = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((candidate) => candidate.textContent?.trim() === text)
   if (!button) throw new Error(`missing button ${text}`)
   return button
@@ -97,7 +97,7 @@ async function waitFor(check: () => boolean, timeout = 2000): Promise<void> {
   }
 }
 
-function utf16leBytes(text: string): Uint8Array {
+function utf16leBytes(text: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(2 + text.length * 2)
   bytes[0] = 0xff
   bytes[1] = 0xfe
@@ -431,7 +431,7 @@ describe('ProjectsView and StatsView (T-29)', () => {
           kind: 'image',
           left_label: 'L.png',
           right_label: 'R.png',
-          options: {},
+          options: DEFAULT_TEXT_OPTIONS,
           summary: { image: { width: 2, height: 2, differing: 1, total: 4, sizeMismatch: true } },
           left_asset: { id: 'la', kind: 'image', filename: 'L.png', mime: 'image/png', size: 4, encoding: null, sha256: null, created_at: 1 },
           right_asset: { id: 'ra', kind: 'image', filename: 'R.png', mime: 'image/png', size: 4, encoding: null, sha256: null, created_at: 1 },
@@ -514,6 +514,7 @@ describe('ProjectsView and StatsView (T-29)', () => {
 
   it('renders 90-day stats with identical rate and average duration', async () => {
     const stats: CompareStats = {
+      range: '90d',
       total: 4,
       identical: 1,
       byKind: { text: 2, image: 1, binary: 1, dir: 0 },
@@ -538,7 +539,7 @@ describe('ProjectsView and StatsView (T-29)', () => {
   })
 })
 
-async function waitForButton(root: ParentNode, text: string): Promise<HTMLButtonElement> {
+async function waitForButton(root: HTMLElement, text: string): Promise<HTMLButtonElement> {
   await waitFor(() => Array.from(root.querySelectorAll('button')).some((button) => button.textContent?.trim() === text))
   return buttonByText(root, text)
 }

@@ -14,7 +14,7 @@ import {
 } from '@shared/tools/compare/types'
 import { computeTextDiff, formatUnifiedPatch, regexProblem, diffSummaryLine } from '@shared/tools/compare/engine'
 import { CompareStore } from '../tools/compare/store'
-import { ToolError, type FieldSpec, type ToolContext, type ToolDefinition } from './tool-contract'
+import { ToolError, type FieldSpec, type ImmediateTool, type ToolContext } from './tool-contract'
 
 const MAX_COMPARE_CHARS = 60_000
 const MAX_PATCH_CHARS = 8_000
@@ -47,7 +47,7 @@ function optionsFrom(args: Record<string, unknown>): TextCompareOptions {
   })
 }
 
-export const COMPARE_TOOLS: ToolDefinition[] = [
+export const COMPARE_TOOLS: ImmediateTool[] = [
   {
     name: 'compare_texts',
     description: 'Compare two pieces of text line by line. Returns how many lines were added, removed and changed, and a unified diff of the first changes.',
