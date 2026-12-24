@@ -3,8 +3,16 @@ import { navApi } from './api'
 
 const BATCH_CHUNK = 500
 
+export interface NavBatchBody {
+  action: 'delete' | 'move' | 'rewrite' | 'tags'
+  ids: string[]
+  fallbackCategoryId?: string
+  template?: string
+  tags?: string[]
+}
+
 export async function chunkedBatch(
-  body: { action: 'delete' | 'move' | 'rewrite' | 'tags'; ids: string[]; fallbackCategoryId?: string; template?: string; tags?: string[] },
+  body: NavBatchBody,
   unlocks: readonly string[] | undefined,
 ): Promise<NavBatchResult> {
   if (body.action === 'delete') {

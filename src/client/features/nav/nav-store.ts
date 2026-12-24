@@ -8,7 +8,8 @@ import { buildOfflineLink, buildOfflineUpdate, replayOfflineQueue, resetOfflineR
 import { mergeUserUnlocks, requestTokens, trimUnlocks, writeUnlocks, type StoredUnlock } from './nav-unlock-storage'
 import { createVisitQueue } from './nav-visit-queue'
 import { chunkedBatch } from './nav-batch'
-import { applyBootstrap, adjustTotals, collectTags, initialNavState, sortCategories } from './nav-store-state'
+import { applyBatchResult, applyBootstrap, adjustTotals, collectTags, initialNavState, sortCategories } from './nav-store-state'
+import type { NavBatchBody } from './nav-batch'
 import { installNavListeners } from './nav-lifecycle'
 
 export { requestTokens, type StoredUnlock } from './nav-unlock-storage'
@@ -53,7 +54,7 @@ interface NavState {
   updateLink: (id: string, body: unknown) => Promise<NavLink>
   deleteLink: (id: string) => Promise<void>
   reorderLinks: (scope: 'pinned' | 'category', orderedIds: string[], categoryId?: string) => Promise<void>
-  batch: (body: { action: 'delete' | 'move' | 'rewrite' | 'tags'; ids: string[]; fallbackCategoryId?: string; template?: string; tags?: string[] }) => Promise<NavBatchResult>
+  batch: (body: NavBatchBody) => Promise<NavBatchResult>
   saveDisplay: (value: NavDisplaySettings) => Promise<void>
   saveSearch: (value: NavSearchSettings) => Promise<void>
   saveAiModel: (modelId: string) => Promise<void>
@@ -427,7 +428,9 @@ export const useNavStore = create<NavState>((set, get) => {
         await get().load(true)
         throw error
       }
-      await get().load(true)
+      const next = applyBatchResult(get(), body, result)
+      if (next) set(next)
+      else await get().load(true)
       return result
     },
 

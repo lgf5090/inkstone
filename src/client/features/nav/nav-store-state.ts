@@ -1,4 +1,5 @@
-import { DEFAULT_NAV_SETTINGS, type NavBootstrap, type NavCategory, type NavLink, type NavVisit } from '@shared/nav/model'
+import { DEFAULT_NAV_SETTINGS, type NavBatchResult, type NavBootstrap, type NavCategory, type NavCounts, type NavLink, type NavVisit } from '@shared/nav/model'
+import type { NavBatchBody } from './nav-batch'
 
 export interface NavTotals {
   pinnedTotal: number | null
@@ -51,6 +52,86 @@ export function applyBootstrap(current: { links: NavLink[]; visits: Record<strin
     recentLinks: data.recentLinks ?? [],
     frequentLinks: data.frequentLinks ?? [],
   }
+}
+
+export interface NavBatchStateView {
+  links: NavLink[]
+  counts: NavCounts
+  tags: string[]
+  pinnedTotal: number | null
+  normalTotal: number | null
+  nextOffset: number | null
+}
+
+export function applyBatchResult(
+  state: NavBatchStateView,
+  body: NavBatchBody,
+  result: NavBatchResult,
+): Partial<NavBatchStateView> | null {
+  const loaded = new Map(state.links.map((link) => [link.id, link]))
+  if (body.action === 'delete' && 'deleted' in result) {
+    const failed = new Set(result.failed)
+    const removedIds = [...new Set(body.ids)].filter((id) => !failed.has(id))
+    if (removedIds.length !== result.deleted || !removedIds.every((id) => loaded.has(id))) return null
+    const removed = new Set(removedIds)
+    const links = state.links.filter((link) => !removed.has(link.id))
+    const byCategory = { ...state.counts.byCategory }
+    let { pinnedTotal, normalTotal } = state
+    for (const id of removedIds) {
+      const link = loaded.get(id)!
+      byCategory[link.categoryId] = Math.max(0, (byCategory[link.categoryId] ?? 1) - 1)
+      if (link.pinned) pinnedTotal = pinnedTotal === null ? null : Math.max(0, pinnedTotal - 1)
+      else normalTotal = normalTotal === null ? null : Math.max(0, normalTotal - 1)
+    }
+    return {
+      links,
+      counts: { total: Math.max(0, state.counts.total - removedIds.length), byCategory },
+      tags: collectTags(links),
+      pinnedTotal,
+      normalTotal,
+      ...(state.nextOffset !== null ? { nextOffset: Math.max(0, state.nextOffset - removedIds.length) } : {}),
+    }
+  }
+  if (body.action === 'move' && 'moved' in result) {
+    const target = body.fallbackCategoryId
+    if (!target) return null
+    const failed = new Set(result.failed)
+    const movedIds = [...new Set(body.ids)].filter((id) => !failed.has(id))
+    if (movedIds.length !== result.moved || !movedIds.every((id) => loaded.has(id))) return null
+    const moved = new Set(movedIds)
+    const movedLinks = movedIds.map((id) => loaded.get(id)!)
+    const byCategory = { ...state.counts.byCategory }
+    for (const link of movedLinks) {
+      if (link.categoryId === target) continue
+      byCategory[link.categoryId] = Math.max(0, (byCategory[link.categoryId] ?? 1) - 1)
+      byCategory[target] = (byCategory[target] ?? 0) + 1
+    }
+    return {
+      links: state.links.map((link) => {
+        if (!moved.has(link.id) || link.categoryId === target) return link
+        return { ...link, categoryId: target }
+      }),
+      counts: { total: state.counts.total, byCategory },
+    }
+  }
+  if (body.action === 'tags' && 'tagged' in result) {
+    if (state.nextOffset !== null) return null
+    const tagged = new Set(result.tagged)
+    if (!result.tagged.every((id) => loaded.has(id))) return null
+    const tags = body.tags ?? []
+    const links = state.links.map((link) => tagged.has(link.id) ? { ...link, tags: [...tags] } : link)
+    return { links, tags: collectTags(links) }
+  }
+  if (body.action === 'rewrite' && 'updated' in result) {
+    const urls = new Map(result.updated.map((item) => [item.id, item.url]))
+    return {
+      links: state.links.map((link) => {
+        const url = urls.get(link.id)
+        return url && url !== link.url ? { ...link, url } : link
+      }),
+    }
+  }
+  return null
 }
 
 export function initialNavState() {
