@@ -32,7 +32,9 @@ export function useNavSearch() {
   const matcher = useMemo(() => createMatcher(validFilter), [validFilter, pinyinVersion])
   const effectiveQuery = validFilter.text.trim()
   const remoteFilter = Boolean(effectiveQuery || tagFilter)
-  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${validFilter.text}|${tagFilter ?? ''}`
+  const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
+  const unlockKey = Object.keys(unlocks).sort().join(',')
+  const pageKey = `${selectedCategory ?? ''}|${selectedSubcategory ?? ''}|${rootScope}|${validFilter.text}|${tagFilter ?? ''}|${unlockKey}|${paged ? 'paged' : 'local'}|${remoteFilter ? 'remote' : 'local'}`
   useLayoutEffect(() => {
     if (!compiledQuery.error) setValidFilter(compiledQuery)
   }, [compiledQuery])
@@ -43,7 +45,6 @@ export function useNavSearch() {
   }, [pageKey, setSelectedLinks, setSortingNormal, setSortingPinned])
   const selectedRoot = categories.find((category) => category.id === selectedCategory && !category.parentId) ?? null
   const subcategories = useMemo(() => selectedRoot ? categories.filter((category) => category.parentId === selectedRoot.id).sort((a, b) => a.sortOrder - b.sortOrder) : [], [categories, selectedRoot])
-  const paged = nextOffset !== null || pinnedTotal !== null || normalTotal !== null
   const [remoteLinks, setRemoteLinks] = useState<NavLink[]>([])
   const [remotePinnedTotal, setRemotePinnedTotal] = useState(0)
   const [remoteNormalTotal, setRemoteNormalTotal] = useState(0)

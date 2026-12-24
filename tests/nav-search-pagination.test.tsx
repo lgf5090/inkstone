@@ -18,6 +18,10 @@ const CATEGORY: NavCategory = {
   id: 'cat-a', name: 'Tools', icon: 'folder', parentId: null,
   hasPassword: false, passwordMode: 'none', sortOrder: 0, createdAt: 1,
 }
+const CHILD: NavCategory = {
+  id: 'cat-child', name: 'Sub', icon: 'star', parentId: 'cat-a',
+  hasPassword: false, passwordMode: 'none', sortOrder: 0, createdAt: 1,
+}
 
 function link(index: number, pinned: boolean): NavLink {
   return {
@@ -81,5 +85,31 @@ describe('navigation remote search pagination', () => {
     const buttonTexts = [...rendered.container.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '')
     expect(buttonTexts).toContain(t('nav.load_more', { shown: 7, total: 353 }))
     expect(buttonTexts).not.toContain(t('nav.load_more', { shown: 21, total: 21 }))
+  })
+
+  it('clears link selection when the category scope changes', async () => {
+    const rootLink = link(0, false)
+    const childLink: NavLink = { ...link(1, false), id: 'child-link', title: 'Child link', categoryId: CHILD.id }
+    const data: NavBootstrap = {
+      categories: [CATEGORY, CHILD], links: [rootLink, childLink], visits: {}, settings: DEFAULT_NAV_SETTINGS,
+      webdav: { url: '', username: '', hasPassword: false },
+      counts: { total: 2, byCategory: { [CATEGORY.id]: 1, [CHILD.id]: 1 } }, serverTime: 1,
+    }
+    vi.spyOn(navApi, 'bootstrap').mockResolvedValue(data)
+    useNavStore.setState({
+      status: 'ready', error: null, categories: data.categories, links: data.links, visits: {}, counts: data.counts,
+      settings: data.settings, sync: 'idle', unlocks: {}, selectedCategory: CATEGORY.id, selectedSubcategory: null, query: '',
+      nextOffset: null, loadingMore: false, loadMoreError: null, pinnedTotal: null, normalTotal: null, recentLinks: [], frequentLinks: [],
+    })
+    rendered = renderElement(<NavApp />)
+    await flush()
+    const checkbox = (): HTMLButtonElement => rendered!.container.querySelector<HTMLButtonElement>('button[role="checkbox"]')!
+    expect(checkbox().getAttribute('aria-checked')).toBe('false')
+    act(() => { checkbox().click() })
+    expect(checkbox().getAttribute('aria-checked')).toBe('true')
+    const scopeSelf = [...rendered.container.querySelectorAll<HTMLButtonElement>('button[role="radio"]')]
+      .find((button) => button.textContent?.includes(t('nav.category.scope_self')))!
+    act(() => { scopeSelf.click() })
+    expect(checkbox().getAttribute('aria-checked')).toBe('false')
   })
 })
