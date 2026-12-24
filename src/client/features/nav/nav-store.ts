@@ -1,20 +1,15 @@
 import { create } from 'zustand'
-import type {
-  NavBootstrap,
-  NavBatchResult,
-  NavCategory,
-  NavCounts,
-  NavDisplaySettings,
-  NavLink,
-  NavSearchSettings,
-  NavVisit,
-} from '@shared/nav/model'
-import { DEFAULT_NAV_SETTINGS, NAV_LIMITS, newNavId, normalizeLinkUrl, normalizeNavTags } from '@shared/nav/model'
-import { ApiError } from '../../lib/api'
+import type { NavBootstrap, NavBatchResult, NavCategory, NavCounts, NavDisplaySettings, NavLink, NavSearchSettings, NavVisit } from '@shared/nav/model'
 import { useSession } from '../../store/session'
 import { navApi } from './api'
 import { clearNavSessionStorage } from './session-storage'
-import { clearOfflineCache, isOfflineFailure, isRetryableOfflineError, queueEntry, readOfflineCache, readOfflineQueue, writeOfflineCache, writeOfflineQueue, type OfflineMutationInput } from './offline'
+import { clearOfflineCache, isOfflineFailure, queueEntry, readOfflineCache, readOfflineQueue, writeOfflineCache, writeOfflineQueue, type OfflineMutationInput } from './offline'
+import { buildOfflineLink, buildOfflineUpdate, replayOfflineQueue, resetOfflineReplay } from './nav-offline-sync'
+import { mergeUserUnlocks, requestTokens, trimUnlocks, writeUnlocks, type StoredUnlock } from './nav-unlock-storage'
+import { createVisitQueue } from './nav-visit-queue'
+import { adjustTotals, collectTags, initialNavState, sortCategories } from './nav-store-state'
+
+export { requestTokens, type StoredUnlock } from './nav-unlock-storage'
 
 export type NavSyncState = 'idle' | 'saving' | 'saved' | 'error'
 export type NavStatus = 'loading' | 'ready' | 'error'
@@ -71,94 +66,14 @@ interface CacheEntry {
   data: NavBootstrap
 }
 
-/** A persisted unlock, with the expiry the server answered with so a stale entry can be dropped on read. */
-export interface StoredUnlock {
-  token: string
-  expiresAt: number
-}
-
 let cache: CacheEntry | null = null
-let visitTimer: ReturnType<typeof setTimeout> | null = null
-let pendingVisits = new Map<string, number>()
-let pendingVisitBatchId: string | null = null
 let listenersInstalled = false
 let loadEpoch = 0
-let visitEpoch = 0
 let unlockUserId: string | null = null
-let visitUserId: string | null = null
 let loadingMore = false
-let offlineReplay: { userId: string; promise: Promise<OfflineReplayResult> } | null = null
-
-interface OfflineReplayResult {
-  done: boolean
-  discarded: number
-  discardError: string | null
-}
 
 function currentUserId(): string | null {
   return useSession.getState().user?.id ?? null
-}
-
-function newVisitBatchId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  return `visit-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-function unlockKey(userId: string): string {
-  return `inkstone.nav.unlocks.${userId}`
-}
-
-/**
- * The unlocks to keep, newest first and no more than the server will accept.
- *
- * `parseUnlockTokens` answers a longer list by taking the first `NAV_LIMITS.unlockTokens` entries, so a
- * client that stores more silently loses the ones it just granted — the folder reads as unlocked, shows no
- * lock, and then lists nothing. Trimming here keeps the store and the server agreeing on which twenty.
- */
-function trimUnlocks(entries: Record<string, StoredUnlock>): Record<string, StoredUnlock> {
-  const sorted = Object.entries(entries).sort((left, right) => right[1].expiresAt - left[1].expiresAt)
-  return Object.fromEntries(sorted.slice(0, NAV_LIMITS.unlockTokens))
-}
-
-function readUnlocks(userId: string): Record<string, StoredUnlock> {
-  if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.sessionStorage.getItem(unlockKey(userId))
-    const parsed = raw ? JSON.parse(raw) as unknown : null
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const now = Date.now()
-    const out: Record<string, StoredUnlock> = {}
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      // A token the server has already expired still reads as unlocked on this client, which is how a
-      // protected folder ends up looking empty rather than locked.
-      if (!value || typeof value !== 'object') continue
-      const entry = value as { token?: unknown; expiresAt?: unknown }
-      if (typeof entry.token !== 'string' || typeof entry.expiresAt !== 'number') continue
-      if (entry.expiresAt <= now) continue
-      out[key] = { token: entry.token, expiresAt: entry.expiresAt }
-    }
-    return trimUnlocks(out)
-  } catch (error) {
-    console.warn('[inkstone] Navigation unlocks could not be read:', error)
-    return {}
-  }
-}
-
-function writeUnlocks(userId: string, unlocks: Record<string, StoredUnlock>): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.sessionStorage.setItem(unlockKey(userId), JSON.stringify(unlocks))
-  } catch (error) {
-    console.warn('[inkstone] Navigation unlocks could not be persisted:', error)
-  }
-}
-
-/** The header value: at most the newest `NAV_LIMITS.unlockTokens` tokens, matching what is in the store. */
-export function requestTokens(unlocks: Record<string, StoredUnlock>): string[] {
-  return Object.values(unlocks)
-    .sort((left, right) => right.expiresAt - left.expiresAt)
-    .slice(0, NAV_LIMITS.unlockTokens)
-    .map((entry) => entry.token)
 }
 
 function installVisitFlush(): void {
@@ -198,15 +113,12 @@ function applyBootstrap(data: NavBootstrap, append = false): Partial<NavState> {
 
 const BATCH_CHUNK = 500
 
-/** Next position after the largest value in a collection, without spreading a large array into Math.max. */
-function nextOrder(links: readonly NavLink[], pick: (link: NavLink) => number): number {
-  let max = -1
-  for (const link of links) {
-    const value = pick(link)
-    if (value > max) max = value
-  }
-  return max + 1
-}
+const visitQueue = createVisitQueue({
+  currentUserId,
+  send: (batchId, visits, keepalive) => navApi.visits(batchId, visits, keepalive),
+  onStatus: (sync) => useNavStore.setState({ sync }),
+  flush: (keepalive) => useNavStore.getState().flushVisits(keepalive),
+})
 
 export const useNavStore = create<NavState>((set, get) => {
   const run = async <T>(task: () => Promise<T>): Promise<T> => {
@@ -241,50 +153,6 @@ export const useNavStore = create<NavState>((set, get) => {
     }
   }
 
-  const replayOffline = (user: string, unlocks: string[], ignoreBackoff: boolean): Promise<OfflineReplayResult> => {
-    if (offlineReplay?.userId === user) return offlineReplay.promise
-    const promise = (async (): Promise<OfflineReplayResult> => {
-      const queue = readOfflineQueue(user)
-      const remaining: typeof queue = []
-      let discarded = 0
-      let discardError: string | null = null
-      const now = Date.now()
-      for (const mutation of queue) {
-        if (!ignoreBackoff && mutation.nextAttemptAt && mutation.nextAttemptAt > now) {
-          remaining.push(mutation)
-          continue
-        }
-        try {
-          if (mutation.kind === 'create') await navApi.createLink(mutation.body, unlocks)
-          else if (mutation.kind === 'update') await navApi.updateLink(mutation.id, mutation.body, unlocks)
-          else await navApi.deleteLink(mutation.id, unlocks)
-        } catch (error) {
-          if (mutation.kind === 'delete' && error instanceof ApiError && error.status === 404) continue
-          if (isRetryableOfflineError(error)) {
-            const attempts = mutation.attempts + 1
-            remaining.push({
-              ...mutation,
-              attempts,
-              lastError: error instanceof Error ? error.message : String(error),
-              nextAttemptAt: Date.now() + Math.min(60_000 * 2 ** (attempts - 1), 30 * 60_000),
-            })
-            continue
-          }
-          discarded += 1
-          discardError = error instanceof Error ? error.message : String(error)
-        }
-      }
-      writeOfflineQueue(user, remaining)
-      return { done: remaining.length === 0, discarded, discardError }
-    })()
-    offlineReplay = { userId: user, promise }
-    void promise.then(
-      () => { if (offlineReplay?.promise === promise) offlineReplay = null },
-      () => { if (offlineReplay?.promise === promise) offlineReplay = null },
-    )
-    return promise
-  }
-
   const queueOffline = (user: string, mutation: OfflineMutationInput): void => {
     writeOfflineQueue(user, [...readOfflineQueue(user), queueEntry(mutation)])
     const base = cache?.userId === user ? cache.data : readOfflineCache(user)
@@ -295,12 +163,6 @@ export const useNavStore = create<NavState>((set, get) => {
     set({ sync: 'error' })
   }
 
-  const sortCategories = (categories: NavCategory[]): NavCategory[] =>
-    [...categories].sort((left, right) =>
-      Number(Boolean(left.parentId)) - Number(Boolean(right.parentId))
-      || left.sortOrder - right.sortOrder
-      || left.createdAt - right.createdAt)
-
   const applyCategoryUpsert = (category: NavCategory): void => {
     const state = get()
     const exists = state.categories.some((item) => item.id === category.id)
@@ -309,24 +171,6 @@ export const useNavStore = create<NavState>((set, get) => {
       : sortCategories([...state.categories, category])
     set({ categories })
   }
-
-  const adjustTotals = (state: NavState, pinnedBefore: boolean | null, pinnedAfter: boolean | null): Pick<NavState, 'pinnedTotal' | 'normalTotal'> => {
-    const { pinnedTotal, normalTotal } = state
-    let nextPinned = pinnedTotal
-    let nextNormal = normalTotal
-    if (pinnedBefore !== null && pinnedTotal !== null && normalTotal !== null) {
-      if (pinnedBefore) nextPinned = Math.max(0, pinnedTotal - 1)
-      else nextNormal = Math.max(0, normalTotal - 1)
-    }
-    if (pinnedAfter !== null && nextPinned !== null && nextNormal !== null) {
-      if (pinnedAfter) nextPinned += 1
-      else nextNormal += 1
-    }
-    return { pinnedTotal: nextPinned, normalTotal: nextNormal }
-  }
-
-  const collectTags = (links: NavLink[]): string[] =>
-    [...new Set(links.flatMap((link) => link.tags))].sort((left, right) => left.localeCompare(right))
 
   const applyLinkUpsert = (link: NavLink): void => {
     const state = get()
@@ -376,11 +220,7 @@ export const useNavStore = create<NavState>((set, get) => {
       set({ status: 'error', error: 'unauthenticated' })
       return false
     }
-    const now = Date.now()
-    const current = unlockUserId === user
-      ? Object.fromEntries(Object.entries(get().unlocks).filter(([, entry]) => entry.expiresAt > now))
-      : {}
-    const unlocks = { ...current, ...readUnlocks(user) }
+    const unlocks = mergeUserUnlocks(user, unlockUserId, get().unlocks)
     unlockUserId = user
     try {
       const data = await navApi.bootstrap(requestTokens(unlocks))
@@ -396,28 +236,7 @@ export const useNavStore = create<NavState>((set, get) => {
   }
 
   return {
-    status: 'loading',
-    error: null,
-    categories: [],
-    links: [],
-    visits: {},
-    counts: { total: 0, byCategory: {} },
-    tags: [],
-    settings: DEFAULT_NAV_SETTINGS,
-    sync: 'idle',
-    unlocks: {},
-    nextOffset: null,
-    loadingMore: false,
-    loadMoreError: null,
-    offlineDiscarded: 0,
-    offlineDiscardError: null,
-    pinnedTotal: null,
-    normalTotal: null,
-    recentLinks: [],
-    frequentLinks: [],
-    selectedCategory: null,
-    selectedSubcategory: null,
-    query: '',
+    ...initialNavState(),
 
     async load(force = false) {
       installVisitFlush()
@@ -427,11 +246,7 @@ export const useNavStore = create<NavState>((set, get) => {
         set({ status: 'error', error: 'unauthenticated' })
         return
       }
-      const now = Date.now()
-      const current = unlockUserId === user
-        ? Object.fromEntries(Object.entries(get().unlocks).filter(([, entry]) => entry.expiresAt > now))
-        : {}
-      const unlocks = { ...current, ...readUnlocks(user) }
+      const unlocks = mergeUserUnlocks(user, unlockUserId, get().unlocks)
       const tokens = requestTokens(unlocks)
       unlockUserId = user
       let queueFailed = false
@@ -444,7 +259,7 @@ export const useNavStore = create<NavState>((set, get) => {
       }
       try {
         if ((typeof navigator === 'undefined' || navigator.onLine !== false) && readOfflineQueue(user).length) {
-          const replay = await replayOffline(user, tokens, force)
+          const replay = await replayOfflineQueue(user, tokens, force)
           queueFailed = !replay.done
           discarded = replay.discarded
           discardError = replay.discardError
@@ -579,27 +394,11 @@ export const useNavStore = create<NavState>((set, get) => {
         ({ link } = await run(() => navApi.createLink(body, requestTokens(get().unlocks))))
       } catch (error) {
         if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
-        const data = body as Record<string, unknown>
-        const title = typeof data.title === 'string' ? data.title.trim() : ''
-        const url = typeof data.url === 'string' ? normalizeLinkUrl(data.url) : null
-        const categoryId = typeof data.categoryId === 'string' ? data.categoryId : ''
-        if (!title || !url || !get().categories.some((category) => category.id === categoryId)) throw error
-        const now = Date.now()
-        const pinned = data.pinned === true
-        link = {
-          id: newNavId(), title, url, categoryId,
-          icon: typeof data.icon === 'string' ? data.icon : null,
-          description: typeof data.description === 'string' ? data.description : null,
-          tags: normalizeNavTags(Array.isArray(data.tags) ? data.tags.filter((tag): tag is string => typeof tag === 'string') : []),
-          pinned,
-          pinnedOrder: pinned ? nextOrder(get().links.filter((item) => item.pinned), (item) => item.pinnedOrder) : 0,
-          sortOrder: nextOrder(get().links.filter((item) => item.categoryId === categoryId), (item) => item.sortOrder),
-          createdAt: now,
-          updatedAt: now,
-        }
-        applyLinkUpsert(link)
-        queueOffline(user, { kind: 'create', body: { ...data, id: link.id, title, url, tags: link.tags } })
-        return link
+        const built = buildOfflineLink(body, get())
+        if (!built) throw error
+        applyLinkUpsert(built.link)
+        queueOffline(user, built.mutation)
+        return built.link
       }
       applyLinkUpsert(link)
       return link
@@ -613,31 +412,11 @@ export const useNavStore = create<NavState>((set, get) => {
         ({ link } = await run(() => navApi.updateLink(id, body, requestTokens(get().unlocks))))
       } catch (error) {
         if (!get().settings.display.offlineLibrary || !isOfflineFailure(error)) throw error
-        const existing = get().links.find((item) => item.id === id)
-        if (!existing) throw error
-        const data = body as Record<string, unknown>
-        const patch: Partial<NavLink> = {}
-        if (typeof data.title === 'string') patch.title = data.title.trim()
-        if (typeof data.url === 'string') {
-          const url = normalizeLinkUrl(data.url)
-          if (!url) throw error
-          patch.url = url
-        }
-        if (typeof data.icon === 'string' || data.icon === null) patch.icon = data.icon
-        if (typeof data.description === 'string' || data.description === null) patch.description = data.description
-        if (Array.isArray(data.tags)) patch.tags = normalizeNavTags(data.tags.filter((tag): tag is string => typeof tag === 'string'))
-        if (typeof data.categoryId === 'string') {
-          if (!get().categories.some((category) => category.id === data.categoryId)) throw error
-          patch.categoryId = data.categoryId
-        }
-        if (typeof data.pinned === 'boolean') patch.pinned = data.pinned
-        link = { ...existing, ...patch, updatedAt: Date.now() }
-        if (patch.categoryId && patch.categoryId !== existing.categoryId) link.sortOrder = nextOrder(get().links.filter((item) => item.categoryId === link.categoryId), (item) => item.sortOrder)
-        if (patch.pinned === true && !existing.pinned) link.pinnedOrder = nextOrder(get().links.filter((item) => item.pinned), (item) => item.pinnedOrder)
-        if (patch.pinned === false) link.pinnedOrder = 0
-        applyLinkUpsert(link)
-        queueOffline(user, { kind: 'update', id, body: patch })
-        return link
+        const built = buildOfflineUpdate(id, body, get())
+        if (!built) throw error
+        applyLinkUpsert(built.link)
+        queueOffline(user, built.mutation)
+        return built.link
       }
       applyLinkUpsert(link)
       return link
@@ -752,42 +531,13 @@ export const useNavStore = create<NavState>((set, get) => {
     },
 
     recordVisit(link) {
-      const user = currentUserId()
-      if (!user) return
-      if (visitUserId && visitUserId !== user) {
-        visitEpoch += 1
-        pendingVisits = new Map()
-      }
-      visitUserId = user
+      if (!visitQueue.record(link.id)) return
       const previous = get().visits[link.id] ?? { lastVisitedAt: 0, visitCount: 0 }
-      const next = { lastVisitedAt: Date.now(), visitCount: previous.visitCount + 1 }
-      set({ visits: { ...get().visits, [link.id]: next } })
-      pendingVisits.set(link.id, (pendingVisits.get(link.id) ?? 0) + 1)
-      if (visitTimer) clearTimeout(visitTimer)
-      visitTimer = setTimeout(() => get().flushVisits(false), 2000)
+      set({ visits: { ...get().visits, [link.id]: { lastVisitedAt: Date.now(), visitCount: previous.visitCount + 1 } } })
     },
 
     flushVisits(keepalive = false) {
-      if (visitTimer) {
-        clearTimeout(visitTimer)
-        visitTimer = null
-      }
-      const user = visitUserId ?? currentUserId()
-      const epoch = visitEpoch
-      if (!user || !pendingVisits.size) return
-      const visits = [...pendingVisits].map(([linkId, count]) => ({ linkId, count }))
-      pendingVisits = new Map()
-      const batchId = pendingVisitBatchId ?? (pendingVisitBatchId = newVisitBatchId())
-      void navApi.visits(batchId, visits, keepalive).then(() => {
-        if (pendingVisitBatchId === batchId) pendingVisitBatchId = null
-        if (epoch === visitEpoch && currentUserId() === user) set({ sync: 'saved' })
-      }).catch((error) => {
-        if (epoch !== visitEpoch || currentUserId() !== user) return
-        for (const visit of visits) pendingVisits.set(visit.linkId, (pendingVisits.get(visit.linkId) ?? 0) + visit.count)
-        set({ sync: 'error' })
-        console.warn('[inkstone] Navigation visit sync failed; retrying', error instanceof Error ? error.message : error)
-        if (!visitTimer) visitTimer = setTimeout(() => get().flushVisits(false), 5000)
-      })
+      visitQueue.flush(keepalive)
     },
 
     clearOfflineQueue() {
@@ -808,39 +558,11 @@ export function clearNavSessionState(): void {
   // same prefixes leave the same way.
   clearNavSessionStorage()
   loadEpoch += 1
-  visitEpoch += 1
   unlockUserId = null
-  visitUserId = null
-  if (visitTimer) clearTimeout(visitTimer)
-  visitTimer = null
-  pendingVisits = new Map()
-  pendingVisitBatchId = null
+  visitQueue.reset()
   cache = null
-  offlineReplay = null
-  useNavStore.setState({
-    status: 'loading',
-    error: null,
-    categories: [],
-    links: [],
-    visits: {},
-    counts: { total: 0, byCategory: {} },
-    tags: [],
-    settings: DEFAULT_NAV_SETTINGS,
-    sync: 'idle',
-    unlocks: {},
-    nextOffset: null,
-    loadingMore: false,
-    loadMoreError: null,
-    offlineDiscarded: 0,
-    offlineDiscardError: null,
-    pinnedTotal: null,
-    normalTotal: null,
-    recentLinks: [],
-    frequentLinks: [],
-    selectedCategory: null,
-    selectedSubcategory: null,
-    query: '',
-  })
+  resetOfflineReplay()
+  useNavStore.setState(initialNavState())
 }
 
 if (typeof window !== 'undefined') {
