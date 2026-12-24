@@ -15,8 +15,11 @@ Thank you for helping improve Inkstone.
 
 ```bash
 npm ci
+npm run hooks:install
 npm run dev
 ```
+
+`npm run hooks:install` points Git at `.githooks`: `pre-commit` lints staged JS/TS files and `pre-push` runs `npm run build:types`. Hooks are a fast local warning, not a replacement for CI.
 
 The local application is available at `http://localhost:7712`. Wrangler stores local D1, R2, and Durable Object state under `.wrangler/state/`.
 
@@ -56,13 +59,19 @@ npm run test:file -- tests/email src/client/features/email
 Run the relevant focused tests while developing, then run the complete release gates before opening a pull request:
 
 ```bash
-npm run typecheck
-npm run i18n:check
-npm run comments:check
-npm run file-size:check
-npm run test:unit
-npm run build
+npm run gates:full
 ```
+
+`gates:full` runs `gates` (forced client/worker/test typechecks, i18n, comments, file size, hooks, a11y, cycles, Xget checks, ESLint, Stylelint), the full unit suite, and the production build.
+
+CI runs the same checks in `.github/workflows/gates.yml` on pull requests, pushes to `test`/`main`, and merge queue entries. Repository admins should make the `Static gates`, `Unit tests`, and `Production build` checks required and enable “Require branches to be up to date before merging” or a merge queue.
+
+## Before merging a branch
+
+- Sync the latest `test` into the branch (`git fetch origin && git merge origin/test`) and resolve conflicts before requesting final checks.
+- Do not hand-pick one side for conflict-prone shared files. Renumber conflicting database migrations, re-run `node scripts/check-i18n.mjs`, and rebuild `scripts/check-comments.mjs` with `INKSTONE_COMMENTS_UPDATE=1 node --max-old-space-size=4096 scripts/check-comments.mjs --update` when the comment allowlist is stale.
+- Re-run `npm run gates:full` after the sync; a branch that passed before merging `test` is not verified.
+- Keep module branches short-lived. Prefer small, frequently merged pull requests over long-lived review branches merged in a batch.
 
 Changes to Worker routes, persistence, synchronization, imports, exports, or backups should also run the isolated end-to-end suite described by `npm run test:e2e`.
 

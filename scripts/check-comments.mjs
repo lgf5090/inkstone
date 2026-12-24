@@ -18,13 +18,6 @@ const MAP_TAIL = '\n])\n'
 const ALLOWLIST_CJK = /[\p{Script=Han}\u3000-\u303f\uff00-\uffef]/u
 
 const allowed = new Map([
-  ["src/worker/development/icons/svg-sanitize.ts", [
-    "/** Reads the root geometry from an already-sanitized, canonical SVG string. */",
-  ]],
-  ["src/shared/development/icons/svg-policy.ts", [
-    "/**\n * Shared allowlist for SVG markup that Inkstone is willing to store, preview and re-emit.\n *\n * The server sanitizer and the client preview tree use the same maps so a tag or attribute cannot be\n * accepted on one side and dropped on the other. Keys are lowercase for case-insensitive matching;\n * values are the canonical SVG spellings the serializer writes back.\n */",
-    "/** Values that must never survive in an attribute or text node. */",
-  ]],
   ["scripts/check-a11y.mjs", [
     "/**\n * Static accessibility rules for the things a green suite cannot see.\n *\n * Round 2 found a status icon carrying `aria-label` on a bare `<svg>` — a name on an element the\n * accessibility tree may never surface — and a progress bar whose value was announced only once the scan\n * had already been cancelled. Neither is visible to `tsc`, and both survived every gate at the time.\n *\n * The icon rule is scoped to components imported from `lucide-react` on purpose: `<Input aria-label>` and\n * friends name themselves correctly without a role, and a rule that swept them up would have been\n * silenced on its first run.\n */",
     "/**\n * Findings outside the navigation app, registered so the rules can land without adjudicating nine other\n * features in the change that introduced them. Each is `file:line`, so editing the surrounding code\n * retires the entry and the site has to be looked at again.\n */",
@@ -7564,9 +7557,17 @@ const allowed = new Map([
     "// `role=\"menu\"`, not `role=\"dialog\"` — is covered too.",
     "/** The start page offers the three request kinds a new workspace can begin with. */",
     "// Another dialog owns the keyboard; opening a palette behind it would take the caret away.",
+    "// Xget links here with a prepared URL (and optional token header hint) so the reader can inspect",
+    "// the accelerated resource without rebuilding the request by hand. The query is cleared after",
+    "// the draft is created so refreshing does not duplicate the request node.",
+  ]],
+  ["src/client/features/development/api-tester/api.ts", [
+    "/**\n * Sends a request to the streaming relay and reports partial responses as NDJSON frames arrive.\n * SSE bodies grow in place, so the caller can render each event without waiting for the connection\n * to close. Falls back to the same error envelope shape when the relay rejects before streaming.\n */",
   ]],
   ["src/client/features/development/api-tester/components/AuthEditor.tsx", [
-    "/** The parent folder whose auth applies while this one stays `none`. */",
+    "/** Request headers, used to warn when the Auth panel overrides a manually written one. */",
+    "/** The parent folder whose auth applies while this request stays on `inherit`. */",
+    "/** Requests can inherit or explicitly disable auth; folders only choose no auth or a scheme. */",
   ]],
   ["src/client/features/development/api-tester/components/CodeBlock.tsx", [
     "/**\n * Codegen language ids are product names (`python-requests`, `javascript-fetch`); Prism knows the\n * language underneath them. Anything not listed here is already a Prism alias, and `plaintext` is\n * deliberately absent so it never waits on a grammar load.\n */",
@@ -7574,26 +7575,33 @@ const allowed = new Map([
     "// Show the escaped source immediately, then replace it once the grammar arrives. The fallback is",
     "// already HTML-escaped, so nothing from the response can become markup while highlighting loads.",
     "/*\n            The only HTML injected here comes from Prism (which escapes every token) or from\n            `escapeHtml` above. Raw response/request text never reaches this node.\n          */",
+    "// Very large responses would freeze the main thread inside Prism; the escaped source is already",
+    "// readable, so highlighting is the part worth dropping.",
   ]],
   ["src/client/features/development/api-tester/components/CollectionRow.tsx", [
     "/** The filtered tree the row is drawn from. */",
     "/** The complete tree, used for moves and reordering that must see hidden siblings. */",
     "/** The one row in the tree that answers to Tab; the rest are reached with the arrow keys. */",
     "/** Batch selection: rows grow a checkbox and the panel owns the chosen set. */",
+    "/** Prebuilt parentId → sorted children maps shared by every row in the tree. */",
   ]],
   ["src/client/features/development/api-tester/components/CollectionRunner.tsx", [
     "/** The inflight slot a run registers under, so a workspace switch cancels it like any tab send. */",
     "// The run reads the store on every step rather than the render-time snapshot: a workspace",
     "// switch cancels the run through inflight, and settings changed mid-run have to be honoured.",
-    "/** One iteration's result, kept for the exported report even though the list shows one row per request. */",
-    "/** A CSV cell reader that understands doubled quotes and quoted commas, which is what a data file holds. */",
-    "/**\n * A pasted data file: a JSON array of objects, or CSV with a header row.\n *\n * Each row becomes the variables of one iteration, which is what makes a run \"data driven\" rather than\n * the same request repeated.\n */",
     "/** Resolves on the timer or on abort, so a stop during the delay is immediate. */",
     "// Reset on the open transition only. `requests` is derived from the node list, and a run updates",
     "// that list as it goes (`lastStatus`), so keying the reset on it wiped the live run table.",
     "// A data file decides how many rounds there are; the iteration field can ask for more, and the",
     "// rows cycle when it does.",
     "// A data row becomes the variables of this iteration; an empty file means the environment alone.",
+    "/** Exponential backoff before a retry, bounded so a long run cannot stall on one request. */",
+    "// A run keeps script writes in memory and flushes them once at the end, so a 50-iteration run",
+    "// does not persist the workspace state, its history and the environment table on every request.",
+    "// Each lookup table keeps the same order: data row first, then folder/env/global. The",
+    "// environment record never holds data columns, so `pm.environment.get` and",
+    "// `pm.iterationData.get` answer from their own scope while `{{var}}` and",
+    "// `pm.variables.get` see the row win.",
   ]],
   ["src/client/features/development/api-tester/components/CollectionsPanel.tsx", [
     "/**\n * The sidebar's callbacks only close/open panes; the panel's real data arrives through its own\n * store subscriptions. A parent re-render from typing in the request editor therefore must not\n * re-render the whole collection tree.\n */",
@@ -7640,6 +7648,8 @@ const allowed = new Map([
     "// History no longer rides along with the workspace state: it is read when the dialog needs it.",
     "// The stored row had its credentials removed on the way in, so say so rather than hand back a",
     "// request that silently will not authenticate.",
+    "// Deep-copy the stored request so later edits in the restored node can never mutate the",
+    "// history snapshot (nested auth/oauth2/body/form fields would otherwise be shared).",
   ]],
   ["src/client/features/development/api-tester/components/ImportExportDialog.tsx", [
     "// The dialog stays mounted, so this used to serialise the whole workspace on every keystroke in the",
@@ -7688,11 +7698,16 @@ const allowed = new Map([
     "/**\n * The response body's own CSP, injected at the front of `srcdoc`. `sandbox=\"\"` already gives the\n * document an opaque origin; this stops it from loading scripts, network resources or fonts even if a\n * future browser relaxes the sandbox default. Inline styles and data/blob images are allowed so a\n * self-contained HTML report still renders.\n */",
     "// The relay refused to buffer it (over the size cap), so there is nothing to show and",
     "// loading `result.url` here would fetch straight from the target, outside the relay.",
+    "/** Large JSON stays unparsed until the reader switches to Pretty, so opening a response stays cheap. */",
+    "/** JSON above this many UTF-16 code units is parsed lazily in the Pretty view. */",
   ]],
   ["src/client/features/development/api-tester/components/ResponseBodyView.tsx", [
     "/** The body tab: view switch, content type, an optional JSON path, and the body itself. */",
     "// A path belongs to the response it was written against; the next response starts from the body.",
     "/* The clear button sits beside the field rather than in its `trailing` slot: that slot\n              changes the field's element tree, so the first keystroke would remount the input and\n              drop the caret. */",
+    "// Let the Raw view and the mode switch paint before parsing a megabyte-class JSON body.",
+    "// The filter only applies to the pretty JSON view; leaving it must drop the query and its stale",
+    "// syntax/no-match message instead of letting them show again the next time Pretty is picked.",
   ]],
   ["src/client/features/development/api-tester/components/ResponseHeadersView.tsx", [
     "/** The response's headers, as the wire sent them. */",
@@ -7712,7 +7727,8 @@ const allowed = new Map([
     "/* The relay stops at a cross-origin hop instead of forwarding credentials to a host the\n            reader never configured. Following it is a deliberate second request, not a retry. */",
   ]],
   ["src/client/features/development/api-tester/components/ScriptField.tsx", [
-    "/**\n * The script editor field behind the pre-request, tests and description tabs.\n *\n * Three tabs rendered the same hint-plus-textarea block with the same spell-check and font choices;\n * one component keeps them identical and gives the editor a single place to grow.\n */",
+    "/**\n * The script editor field behind the pre-request, tests and description tabs.\n *\n * Script tabs render a Prism-highlighted layer under a transparent textarea so the field stays a\n * real, keyboard- and screen-reader-native control while gaining syntax colour and `pm` snippets.\n */",
+    "/** `pre` and `tests` enable JavaScript highlighting and their pm snippet bar. */",
   ]],
   ["src/client/features/development/api-tester/components/SearchField.tsx", [
     "/** The sidebar's compact search field, with its own clear button. */",
@@ -7721,6 +7737,7 @@ const allowed = new Map([
     "// An imported node id is arbitrary text; an unescaped one closes the selector with a",
     "// SyntaxError instead of moving focus.",
     "/** A workspace save that failed leaves every open tab unsaved, so the strip says so. */",
+    "/** The workspace region the active request renders into. */",
   ]],
   ["src/client/features/development/api-tester/components/TagManagerDialog.tsx", [
     "/** Descendant count from one children map, so a deep tag tree is walked once per delete. */",
@@ -7733,11 +7750,32 @@ const allowed = new Map([
     "/* A secret is maskable in the editor, so printing it here would undo that. */",
     "/** A stored value shown while the working copy is empty. */",
     "/** A value the menu must mask rather than print. */",
+    "/** Renders a syntax-highlighted layer under a transparent multiline field (e.g. `json`). */",
   ]],
   ["src/client/features/development/api-tester/components/WebSocketPanel.tsx", [
     "// Follow new messages only while the reader is already at the bottom; a transcript yanked away from",
     "// someone scrolling back is worse than a missed line.",
     "// Sending into a socket that is not open fails silently; say why instead.",
+  ]],
+  ["src/client/features/development/api-tester/components/WorkspaceView.tsx", [
+    "// storage may be unavailable; the ratio still applies for this session",
+  ]],
+  ["src/client/features/development/api-tester/lib/api-docs.ts", [
+    "/** Flattens folders and REST/GraphQL requests into the ordered list the docs views render. */",
+    "/** Markdown documentation generated from the collection tree. */",
+    "/** Standalone HTML documentation that can be shared without the app. */",
+    "/** OpenAPI 3.0 document generated from the collection tree. */",
+    "// Keep the raw text as the example when it is not valid JSON yet.",
+  ]],
+  ["src/client/features/development/api-tester/lib/auth-signing.ts", [
+    "/**\n * Pure request-authentication signers used by the client before a request reaches the relay.\n *\n * Every helper is deterministic and WebCrypto-based (plus a small MD5 for legacy Digest servers)\n * so it can run in the browser and in unit tests without any server secret.\n */",
+    "/** WebCrypto's BufferSource overloads reject `ArrayBufferLike`; copies always own an `ArrayBuffer`. */",
+    "// ---------------------------------------------------------------------------",
+    "// JWT Bearer (HS256 / HS384 / HS512)",
+    "// AWS Signature Version 4",
+    "/** Multipart/file bodies cannot be hashed here; S3 accepts the literal UNSIGNED-PAYLOAD. */",
+    "// HTTP Digest (RFC 2617 / RFC 7616, MD5 and SHA-256)",
+    "// Compact RFC 1321 MD5; Digest is the one legacy scheme WebCrypto does not offer.",
   ]],
   ["src/client/features/development/api-tester/lib/codegen-helpers.ts", [
     "/** Pure request normalization and escaping helpers shared by code generators. */",
@@ -7753,6 +7791,7 @@ const allowed = new Map([
     "// Go prefers raw backtick strings; fall back to a double-quoted string when it contains one.",
     "// javascript-fetch / javascript-axios / node-http / java-* / rust-reqwest",
     "// csharp-httpclient / swift-urlsession / kotlin-okhttp / dart-http / clojure-cljhttp",
+    "/** Names the file parts a generated snippet still has to attach by hand. */",
   ]],
   ["src/client/features/development/api-tester/lib/codegen-languages-java.ts", [
     "/** Java HTTP client request generators. */",
@@ -7801,6 +7840,9 @@ const allowed = new Map([
     "// Invalid variables are a user mistake, not a generator failure: send the raw text as null.",
     "// A real multipart body: the previous `k=v` text with a `multipart/form-data` header and no",
     "// boundary was not a multipart request at all, and every server rejected it.",
+    "// The URL owns the query string, exactly like the request pipeline; reading `request.params`",
+    "// directly produced stale or duplicate parameters when the reader edited or pasted a URL.",
+    "/**\n * Shapes the request and fills in signing headers that can be computed locally.\n *\n * JWT and AWS SigV4 signatures are concrete request headers, so the snippet is immediately usable;\n * Digest needs the server's 401 challenge and stays a runtime notice.\n */",
   ]],
   ["src/client/features/development/api-tester/lib/codegen-types.ts", [
     "/** Request and generator contracts for HTTP code generation. */",
@@ -7816,10 +7858,16 @@ const allowed = new Map([
     "// stable id, e.g. 'curl'",
     "// display name, e.g. 'cURL'",
     "// grouping in the language picker",
+    "// OAuth2 token type prefix; defaults to Bearer",
+    "/** Structured multipart fields so generators that can upload files natively emit real uploads. */",
+    "/** A comment the aggregator adds when credentials need a runtime step or are incomplete. */",
   ]],
   ["src/client/features/development/api-tester/lib/codegen.ts", [
     "// Generate code for a language id. Unknown ids return an empty string.",
     "/** Multi-language HTTP request code generator aggregator. */",
+    "// cURL, HTTPie and the Python generators emit real file uploads from `formFields`; every other",
+    "// target keeps the multipart text body and gets a comment naming the files the reader still has",
+    "// to attach.",
   ]],
   ["src/client/features/development/api-tester/lib/collection-drag.ts", [
     "/** The drag in flight, shared between rows so only the dragged row and its drop target react. */",
@@ -7847,6 +7895,8 @@ const allowed = new Map([
     "/**\n * Keeps the jar bounded without discarding the rows the user is still relying on.\n *\n * Expired rows go first; past that the oldest write loses. The previous `slice(0, MAX)` dropped the\n * cookies learned most recently — the ones a live session had just refreshed — which made a jar at its\n * ceiling shed exactly the wrong half.\n */",
     "// RFC 6265bis §5.4.7: `SameSite=None` without `Secure` is refused by every browser, so a jar that",
     "// keeps it would send a cookie the real client never would.",
+    "// The relay already drops pairs outside the RFC 6265 grammar; checking again keeps an older",
+    "// relay response or a hand-edited one from putting control characters into the Cookie header.",
   ]],
   ["src/client/features/development/api-tester/lib/curl-export.ts", [
     "/** A file name a shell script can be saved under without surprising the reader. */",
@@ -7857,20 +7907,18 @@ const allowed = new Map([
     "// Inside double quotes only $ ` \" \\ and newline are escapable; single quotes keep the backslash.",
     "// URL: the first bare http(s) token. Other bare tokens are accepted below as a fallback.",
     "// Invalid base64: leave the auth configuration untouched.",
-    "// A repeated header replaces the earlier one, case-insensitively.",
     "// These flags do not change the request structure.",
     "// These flags do not affect the request, but their argument must be consumed.",
     "// Form fields always imply form-data, even if a flag combination skipped the branch above.",
     "// An empty raw body is not a body.",
-    "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n * - `invalid_method`: `-X` named something that is not an HTTP method, so the default was kept.\n * - `file_field_unsupported`: `-F name=@path` names a local file that has to be picked in the app.\n */",
     "// `-X` is unchecked text in a pasted command. Casting it to `HttpMethod` put a value the",
     "// store would reject on the next load into the request, where it silently became GET.",
-    "// `curl -d` is a POST unless `-X` already named another method. Leaving the default GET",
-    "// produced a GET with a body, which the relay now refuses outright.",
     "// A local path cannot be read from the browser, so the field keeps the path and the reader",
-    "// is told to pick the file. Silently sending `@/tmp/a.png` as text looked like it worked.",
     "// No argument: `-O` means \"write the body to a file named after the URL\". Treating it as one",
     "// swallowed the URL that followed and produced a request with no destination.",
+    "/**\n * Warnings are returned as stable codes instead of localized text: the UI owns the translation.\n *\n * - `missing_flag_arg`: a flag that needs a value sits at the end of the command.\n * - `unknown_flag`: a dash-prefixed token is not one of the flags handled below.\n * - `invalid_method`: `-X` named something that is not an HTTP method, so the default was kept.\n * - `file_field_unsupported`: `-F name=@path` or `-T path` names a local file that has to be picked in the app.\n * - `proxy_unsupported`: `-x/--proxy` is not supported by the relay and was ignored.\n */",
+    "// is told to pick the file. `--form-string` treats the value literally and never warns.",
+    "// `-G/--get` turns accumulated data into query parameters instead of a body.",
   ]],
   ["src/client/features/development/api-tester/lib/description-markdown.ts", [
     "/**\n * The request description is Markdown, and the editor's hint says so.\n *\n * This is deliberately not the note renderer: a description is documentation attached to a request,\n * so it gets headings, lists, code, tables and links, and nothing that needs a vault behind it. Raw\n * HTML is off, and the result is sanitized again — the description is imported with a workspace, so\n * it arrives from a file the reader may not have written.\n */",
@@ -7881,18 +7929,45 @@ const allowed = new Map([
     "/**\n * Handing bytes to the reader as a file.\n *\n * Three surfaces download (a conflict copy, an import/export file, a response body, a run report), and\n * each had grown its own object-URL dance. The one rule that matters is the revoke: without it every\n * download pins the whole blob for the life of the page.\n */",
     "/** `<name>-YYYY-MM-DD.json`, the shape every API Tester export uses. */",
   ]],
+  ["src/client/features/development/api-tester/lib/environment-io.ts", [
+    "/** A single environment file that round-trips through this app without losing secret flags or defaults. */",
+    "/**\n * Reads our own single-environment file and Postman's environment export shape (`values[]`).\n * Returns `null` when the document is neither shape, so callers can tell a wrong file from an empty one.\n */",
+  ]],
   ["src/client/features/development/api-tester/lib/files.ts", [
     "/** Every uploaded file a request points at, across its body and multipart fields. */",
   ]],
-  ["src/client/features/development/api-tester/lib/importers.ts", [
-    "/**\n * Readers for the collection formats other clients export.\n *\n * Everything here answers the same two questions — is this file one of the formats we read, and what\n * does it become in this module's own shape — so the dialog can accept a file without asking the\n * reader which client it came from. `normalizeState` still has the last word: whatever a reader\n * produces here is treated as untrusted input on the way in.\n */",
+  ["src/client/features/development/api-tester/lib/graphql-schema.ts", [
+    "/** Standard GraphQL introspection document used by the schema browser. */",
+    "/** Parses a GraphQL introspection response into the compact shape the schema browser renders. */",
+    "/** Root Query/Mutation fields available to complete at the top level of an operation. */",
+    "/** Fields whose names match the token the reader is typing; empty prefix lists every field. */",
+  ]],
+  ["src/client/features/development/api-tester/lib/import-openapi.ts", [
+    "/** Resolves local JSON pointers (`#/components/schemas/...`, `#/definitions/...`) with a cycle guard. */",
+    "// Operation parameters override path-level parameters with the same name and location.",
+  ]],
+  ["src/client/features/development/api-tester/lib/import-readers.ts", [
+    "/**\n * Format-specific readers. Each one turns a client export into this module's nodes/environments and\n * records any source fields it could not represent in `warnings`; `normalizeState` remains the final\n * trust boundary for the produced values.\n */",
+    "/** Environment values may be numbers, booleans or nested objects in imported files. */",
     "/** A header/query entry in either `{ key, value, disabled }` or `{ name, value }` spelling. */",
     "/** The query a URL already carries becomes the URL; the table is derived from it at render time. */",
+    "/** Reads Postman `event` entries (`{ listen, script: { exec } }`) into node scripts. */",
+    "// `inherit` is Postman's spelling for \"take the folder auth\"; a request left at the module's",
+    "// default `inherit` follows the same rule. `noauth` is an explicit override to send no auth.",
     "// The raw string already spells the query, so appending the structured list too would send every",
     "// parameter twice.",
+    "// Collection-level scripts have no single request to attach to; keep them on a dedicated folder.",
+    "// Folders are linked in a second pass because a nested group can precede its parent.",
+    "// Plain GraphQL documents are not JSON; keep them verbatim.",
+  ]],
+  ["src/client/features/development/api-tester/lib/importers.ts", [
+    "/**\n * Readers for the collection formats other clients export.\n *\n * Everything here answers the same two questions — is this file one of the formats we read, and what\n * does it become in this module's own shape — so the dialog can accept a file without asking the\n * reader which client it came from. `normalizeState` still has the last word: whatever a reader\n * produces here is treated as untrusted input on the way in.\n */",
     "/** Which format a parsed file is, or `null` when it is none of the ones this module reads. */",
     "/** The module's own state for a parsed file of any supported format. */",
     "/** A Postman v2.1 collection for the current state, so an export can be opened elsewhere. */",
+    "/** Source fields the importer could not represent, shown to the reader after the import. */",
+    "/** Parses JSON first, then YAML (OpenAPI specifications are commonly YAML). */",
+    "/** Imports any supported format and reports the source fields that had no equivalent here. */",
   ]],
   ["src/client/features/development/api-tester/lib/inflight.ts", [
     "/** One in-flight controller per tab, so a send in one tab cannot abort a send in another. */",
@@ -7931,12 +8006,11 @@ const allowed = new Map([
     "// 2000-01-01 through 2030-01-01",
     "/** Generate one mock value. */",
     "/**\n * Replace `{{mock:type}}` placeholders in a template.\n *\n * String values are inserted as-is; numbers, booleans and arrays become bare JSON values. This\n * matches the reference implementation and is intended for non-JSON templates.\n */",
-    "/**\n * JSON-aware replacement: quoted string placeholders keep valid JSON quoting, while numeric,\n * boolean and array placeholders become bare values.\n */",
-    "// Quoted placeholder: replace the whole quoted span.",
-    "// Unquoted placeholder: a string value gets quotes, everything else stays a bare value.",
     "/** Example template shown by the mock generator dialog. */",
     "/** Ceilings for the numeric placeholders: `{{mock:array:word:100000000}}` used to freeze the tab. */",
     "/**\n * A numeric placeholder argument, bounded.\n *\n * `Number(arg) || fallback` read a deliberate `0` as \"absent\" and let any figure through, so a huge\n * array count was allocated before anything could refuse it.\n */",
+    "/**\n * JSON-aware replacement: quoted string placeholders keep valid JSON quoting, while numeric,\n * boolean and array placeholders become bare values. A placeholder mixed with literal text inside\n * a string (`\"Hello {{mock:name}}\"`) is filled in place instead of being left as template text.\n */",
+    "// The template is not valid JSON yet (often an unquoted placeholder); patch it textually below.",
   ]],
   ["src/client/features/development/api-tester/lib/relay-client.ts", [
     "// fetch writes the multipart boundary; forwarding a user Content-Type would break it.",
@@ -7948,6 +8022,19 @@ const allowed = new Map([
     "// be sent. Dropping it here keeps a configured-but-unused body from failing the whole request.",
     "// Sending `null` where the user wrote variables would look like a successful query against a",
     "// different document; refusing is the only answer that tells them the truth.",
+    "/** Receives snapshots while an event-stream response is still growing. */",
+    "// Auth headers take precedence over a manually written header of the same name (the Auth editor",
+    "// warns about that); a manual Cookie header suppresses cookies injected from the jar.",
+    "// The stream toggle promises an event-stream response even when the caller did not type the",
+    "// header by hand. It must land before JWT/SigV4 signing so the signature covers the real headers.",
+    "// The unauthenticated probe is a plain request; only the signed retry may open a stream.",
+  ]],
+  ["src/client/features/development/api-tester/lib/runner-data.ts", [
+    "/** One-based try number when a failed request is retried. */",
+    "/**\n * Splits CSV text into rows and cells following RFC 4180: a doubled quote is a literal quote, and a\n * quoted cell may contain commas and line breaks. A leading BOM is stripped so spreadsheet exports\n * do not turn the first header into `\\uFEFFname`.\n */",
+    "/**\n * A pasted or chosen data file: a JSON array of objects, or CSV with a header row.\n *\n * Each row becomes the variables of one iteration, which is what makes a run \"data driven\" rather than\n * the same request repeated.\n */",
+    "/** Whether one request attempt counts as passed: HTTP success, no transport error, no failing test. */",
+    "/** Builds a JUnit XML suite so CI systems can ingest the run without bespoke JSON parsing. */",
   ]],
   ["src/client/features/development/api-tester/lib/script-sandbox.ts", [
     "/** Drops the worker and everything still waiting on it, so the next run starts from a healthy one. */",
@@ -7962,6 +8049,13 @@ const allowed = new Map([
     "/**\n * How much a script may log before the sandbox stops recording. A script that loops on `console.log`\n * would otherwise grow the collected result without bound and take the 16 MiB heap with it.\n */",
     "/** Keys pm.environment.set named; the environment snapshot alone cannot tell them from untouched keys. */",
     "/** Keys pm.environment.unset named; a snapshot that merely lacks a key is not a deletion. */",
+    "/** The raw body after `pm.request.body.update`; the host keeps it only when the script changed it. */",
+    "/** Keys pm.globals.set named; same contract as envSetKeys for the workspace globals table. */",
+    "/** Keys pm.globals.unset named; same contract as envUnsetKeys for the workspace globals table. */",
+    "/** Keys pm.collectionVariables.set named. */",
+    "/** Keys pm.collectionVariables.unset named. */",
+    "/** Keys pm.variables.set named; these are local to the current run/request. */",
+    "/** Keys pm.variables.unset named. */",
   ]],
   ["src/client/features/development/api-tester/lib/shortcut.ts", [
     "/**\n * Cmd/Ctrl+Enter sends the active request from anywhere in the module.\n *\n * The URL field's own Enter handler answers the bare key only, so the two paths cannot both fire\n * for one keystroke. An IME frame is excluded the same way every other bare-key handler here is.\n */",
@@ -7982,6 +8076,7 @@ const allowed = new Map([
     "// folder lands after its siblings and its children keep the order they had. A single `Date.now()`",
     "// for every copy made siblings tie and depend on array position.",
     "/** The nodes the reader pinned, plus every ancestor needed to draw them where they live. */",
+    "/** Groups and sorts every sibling list once so a rendered tree never rescans the whole node array per row. */",
   ]],
   ["src/client/features/development/api-tester/lib/uploads.ts", [
     "/**\n * Deletes a server-side upload only when no remaining request still points at it.\n *\n * Duplicating a binary/multipart request copies the file id, so deleting the file from one copy\n * would otherwise break the other.\n */",
@@ -8006,7 +8101,8 @@ const allowed = new Map([
   ["src/client/features/development/api-tester/lib/variables.ts", [
     "/** A stored value used while `value` is empty, so the working copy can differ from what is shared. */",
     "/** A value the interface must not print, only mask. */",
-    "/** What a variable resolves to: its working copy, or the stored value it starts from. */",
+    "/**\n * What a variable resolves to: its working copy, or the stored value it starts from.\n *\n * An empty working copy is treated as \"not overridden yet\", so the stored `initialValue` wins.\n * Clearing a variable to an empty string therefore cannot mask a non-empty initial value; the\n * variable row hint explains this to the reader.\n */",
+    "/**\n * One lookup table for script APIs.\n *\n * Resolution takes the first match, so this does too: a later variable with the same key must not\n * silently shadow the earlier one, or `{{var}}` and `pm.variables.get('var')` would disagree about\n * which of two same-named variables won.\n */",
   ]],
   ["src/client/features/development/api-tester/persistence.ts", [
     "/** The page is going away: one last keepalive write, under the browser's 64 KiB limit. */",
@@ -8027,6 +8123,7 @@ const allowed = new Map([
     "/**\n   * Resolve a conflict in favour of the local copy.\n   *\n   * The caller has just read the revision the server holds; writing the local snapshot against that\n   * revision is what turns the blocked conflict into an ordinary save. Nothing here fabricates a\n   * revision: a wrong one simply conflicts again, which is the correct outcome.\n   */",
     "// The write is deliberately not awaited — the page is leaving — but its rejection still has to",
     "// land somewhere: an unhandled one is noise the reader can never act on and hides the failure.",
+    "/** Serialized state for the current edit epoch, reused by retries and the keepalive fallback. */",
   ]],
   ["src/client/features/development/api-tester/send.ts", [
     "/** One toast per outage, not one per request: a failing history endpoint would otherwise shout every send. */",
@@ -8037,9 +8134,37 @@ const allowed = new Map([
     "/**\n * Writes what a script asked for into the active environment, and nothing else.\n *\n * The sandbox hands back a whole environment snapshot, and a snapshot that merely lacks a key says\n * nothing: the snapshot only ever holds the enabled variables, so reading absence as a deletion would\n * drop every disabled variable on the first send that runs a script. Only the keys `pm.environment.set`\n * and `pm.environment.unset` named are treated as intent.\n */",
     "/**\n * One node's whole pipeline: pre-request script, OAuth refresh, the relay call, the cookie jar and the\n * test script.\n *\n * Both the single send and the collection runner go through here. A runner that assembled its own\n * pipeline silently skipped the OAuth refresh, the history entry and `lastStatus`, so a run could fail\n * on an expired token and leave no trace of what it did.\n */",
     "/** Appends the history entry the send produced, locally first and then on the server. */",
-    "/** Header names whose value is a credential, so a history row keeps the name and drops the secret. */",
     "/**\n * Strips every credential out of a request before it becomes a history row.\n *\n * History is kept for a hundred sends and has no expiry, and a row is one click away from being\n * restored into a new request — so a token written there is a token stored twice, in a place nobody\n * thinks of as a secret. The shape stays intact so a restored request is still a request; only the\n * values a reader has to type again are gone, and the restore dialog says so.\n */",
     "// A per-request timeout overrides the workspace setting; the message below names whichever applied.",
+    "/** Every client-side refusal the relay layer raises, mapped explicitly so none falls back to \"cancelled\". */",
+    "/** Enabled workspace globals in the same lookup shape the sandbox receives. */",
+    "/** Enabled workspace collection variables in the same lookup shape the sandbox receives. */",
+    "/** Whether a script left the params table exactly as it received it. */",
+    "/**\n * Writes the workspace globals `pm.globals.set` / `pm.globals.unset` named. The snapshot carries\n * disabled rows too, so only the named keys are treated as intent, mirroring the environment table.\n */",
+    "/** Writes the workspace collection variables `pm.collectionVariables.set` / `unset` named. */",
+    "/**\n * Name fragments that mark a header, query parameter or form field as carrying a credential.\n *\n * A fixed list only catches the spellings the author thought of: `X-Token`, `x-access-token`,\n * `x-session-id` or `x-amz-security-token` carry secrets just as much as `Authorization` does. The\n * boundaries keep ordinary names such as `monkey` or `design` out of the match.\n */",
+    "/** What a redacted query value is replaced with; the key stays so a restored request says what to fill in. */",
+    "/** Names that match the pattern but describe a credential's shape rather than its value. */",
+    "/** Blanks credential-looking values in an `a=1&b=2` list without touching the pairs around them. */",
+    "// A key that is not valid percent-encoding is compared as written.",
+    "/**\n * Blanks credential-looking query values in a URL while keeping the rest of it byte for byte.\n *\n * Leaving the query to `URLSearchParams` would re-encode the pairs nobody asked to change, so the\n * pairs are walked in place: `?token=abc&page=2` becomes `?token=••••&page=2`, and a fragment that\n * carries its own `k=v` list (implicit-flow tokens land there) is redacted the same way.\n */",
+    "/** Keys a script scope touched during one pipeline, folded so a later write wins over an earlier one. */",
+    "/** Environment writes the pipeline made or deferred, depending on `persist`. */",
+    "/** Global writes the pipeline made or deferred, depending on `persist`. */",
+    "/** Collection-variable writes the pipeline made or deferred, depending on `persist`. */",
+    "/** Local (`pm.variables`) writes, which never persist beyond the request/run. */",
+    "/** In-memory workspace globals for batched collection runs; defaults to the store snapshot. */",
+    "/** In-memory collection variables for batched collection runs; defaults to the store snapshot. */",
+    "/** The current data-file row in a collection run, exposed as `pm.iterationData`. */",
+    "/** Zero-based run iteration exposed as `pm.info.iteration`. */",
+    "/** Total run iterations exposed as `pm.info.iterationCount`. */",
+    "/**\n     * When false, script writes to environments and globals are reported on the outcome instead of\n     * being stored per request; the collection runner batches them once at the end of a run.\n     */",
+    "/** Receives partial results while an event-stream response is arriving. */",
+    "// The params table is only a view of the URL's query, so the script starts from what the URL",
+    "// actually carries. A script that edits the table rewrites the query; one that leaves it alone",
+    "// must not normalise a URL it never touched.",
+    "// A cancel is the reader's own decision, not a failure: the tab already cleared its result when",
+    "// the send began, so leaving it empty is the honest outcome instead of painting a red error.",
   ]],
   ["src/client/features/development/api-tester/store.ts", [
     "// The workspace may have been switched while the request was in flight.",
@@ -8064,7 +8189,6 @@ const allowed = new Map([
     "// live connection counting against the account's ceiling with nothing on screen to close it.",
     "// The revision the server holds now is the only safe base for the local copy; without reading",
     "// it back, \"keep mine\" would just be the same conflict again.",
-    "/**\n   * Rewrites one parent's children to a dense `1..n`.\n   *\n   * Deleting or moving a node leaves a hole in the parent it left; the tree only sorts by `order`, so\n   * a hole is harmless until the next copy or insert reuses the number. Renumbering at the edit keeps\n   * the invariant instead of repairing it on every load.\n   */",
     "/** Replaces the whole workspace state, dropping tabs and results whose nodes no longer exist. */",
     "/** The tab strip a workspace was left with, so a reload lands where the reader was. */",
     "/** Writes the tab strip for the active workspace; a reload reads it back through `readStoredTabs`. */",
@@ -8083,6 +8207,7 @@ const allowed = new Map([
     "/** Re-opens an unexpected close with a doubling delay, up to the retry budget. */",
     "// An explicit connect supersedes any retry that was waiting: the reader has taken over.",
     "/** Sends bytes; the transcript records the frame's size, never its contents. */",
+    "/** The close frame's code, kept so a server-side close is distinguishable from a local disconnect. */",
   ]],
   ["src/client/features/development/certhub/CerthubAccountsPage.tsx", [
     "/** Cert hub accounts page. */",
@@ -8092,16 +8217,10 @@ const allowed = new Map([
     "// A provider that covers the typed domain is the one the automatic path can actually write to.",
     "// The fill only touches rows the reader has not pinned: choosing the manual option explicitly is a",
     "// decision, and a later keystroke in the name must not silently undo it.",
-    "// Reject a bad domain here rather than travelling to the server for the same answer: the server still",
-    "// validates (a crafted request must not get past it), this is only the first gate.",
     "/** Certificate application page and domain application rows. */",
   ]],
   ["src/client/features/development/certhub/CerthubCertificatesPage.tsx", [
     "/**\n * Downloads the issued chain without asking for a password: the list has no private key to protect,\n * and `/download?kind=fullchain` only requires the session the list already has.\n */",
-    "// Only the private key and the bundles that carry it need the re-auth gate; a certificate alone",
-    "// is public material and asking for a password made the \"Certificate\" button look broken.",
-    "// An event row can outlive the order it describes; a raw identifier is worse than nothing.",
-    "/** Certificate list, details, events, and download helpers. */",
   ]],
   ["src/client/features/development/certhub/CerthubDnsPage.tsx", [
     "// Deletion is refused server-side while an unfinished order still points at this provider; say so",
@@ -8138,6 +8257,7 @@ const allowed = new Map([
   ["src/client/features/development/database/CompareDialog.tsx", [
     "// A timed unlock from the sidebar must also unlock compare/apply; the server allows writes",
     "// until unlockedUntil, so the client guard follows the same rule.",
+    "// Chunked reads can fail against inconsistent snapshots; keep the safe capped probe instead.",
   ]],
   ["src/client/features/development/database/DataTable.tsx", [
     "/** Stable key (connection + table) used to persist the grid layout. */",
@@ -8414,11 +8534,20 @@ const allowed = new Map([
   ]],
   ["src/client/features/development/xget/XgetApp.tsx", [
     "// The address is the source of truth, so a refresh, a shared link and the back button all land",
-    "// on the same category, view and open platform.",
+    "// `beforeunload` cannot use the app dialog because the browser owns the prompt; register it",
+    "// only while the settings form is dirty so ordinary tab closes stay silent.",
+    "// on the same category, view and open platform. A dirty settings form holds the route change",
+    "// until the reader confirms, then restores the settings address if they cancel.",
+  ]],
+  ["src/client/features/development/xget/components/ConverterBar.tsx", [
+    "// Typing pauses are recorded only after a longer idle window so partial URLs do not",
+    "// flood history; prependXgetHistory deduplicates repeated conversions of the same URL.",
   ]],
   ["src/client/features/development/xget/components/SettingsPanel.tsx", [
     "// 24 random bytes become 32 base64url characters, above the 24-character minimum and",
     "// within the token charset the server accepts.",
+    "// A token save reload can return a fresh settings object while the engine form still has",
+    "// unsaved edits; only adopt the server copy when the form is clean.",
   ]],
   ["src/client/features/development/xget/components/StatsView.tsx", [
     "// The chart must never describe one range while the control says another.",
@@ -8426,6 +8555,7 @@ const allowed = new Map([
   ["src/client/features/development/xget/lib/history.ts", [
     "/** True when a credential-bearing query parameter or URL userinfo was removed before storage. */",
     "/**\n * Signed download URLs routinely carry their credential in the query string. The history is a\n * convenience, not a vault, so the value that reaches localStorage must not contain one.\n */",
+    "/** Pinned history entries are kept at the top and never trimmed first. */",
   ]],
   ["src/client/features/development/xget/routes.ts", [
     "/**\n * Read the module address. `/development/xget/stats` and `/settings` are views, every other\n * segment is a category; `q` and `platform` live in the query so a refresh keeps the screen.\n */",
@@ -8436,6 +8566,11 @@ const allowed = new Map([
     "// platform needs a path, so the earlier rejection moved into this check.",
     "// Reverse detection reads the platform prefix out of the path, but only where an instance can sit:",
     "// behind a path segment literally named xget, or on a host that names itself after the instance.",
+    "/**\n * Quote one shell argument for POSIX shells. URLs may contain `$()`, backticks, semicolons or\n * quotes; double quotes do not neutralise command substitution, so every generated argument is\n * wrapped in single quotes with embedded single quotes escaped as `'\\''`.\n */",
+    "/** Convert one URL per non-empty line; invalid lines stay in the table with a reason. */",
+  ]],
+  ["src/client/features/development/xget/utils/platform-extras.ts", [
+    "/**\n * Copy-ready client snippets for platforms whose consumers configure a base URL rather than a\n * package registry command: OpenAI-compatible AI endpoints and the root Docker entry.\n */",
   ]],
   ["src/client/features/development/xget/utils/platform-guides.ts", [
     "/**\n * Providers whose endpoint or auth header is not the OpenAI-compatible default. They still use the\n * same `/ip/<provider>` prefix, but a Bearer + chat/completions template would be wrong for them.\n */",
@@ -23958,6 +24093,7 @@ const allowed = new Map([
     "/**\n * Push an address, naming a screen rather than leaving one.\n *\n * A pushed entry is the promise that the back button goes somewhere the reader actually stood, so it is\n * for the state that changes on a deliberate move: a tab, a view, a screen. `search` is the query without\n * its leading `?`.\n */",
     "/**\n * Change the address without giving the reader another back button.\n *\n * For state that moves as fast as they type: a search box that pushed would turn three keystrokes into\n * three presses of back, and a reader who returns to the app lands on a screen they never chose.\n */",
     "/** Listen for the address changing by anything other than the reader leaving the page. */",
+    "/**\n * Let a screen keep the reader on the page until unsaved changes are dealt with.\n *\n * The guard is intentionally synchronous: returning false cancels the move, and the screen that\n * registered it is responsible for retrying the move after the reader confirms. Keeping it here\n * covers every writer (tabs, sidebars, in-module buttons) instead of each of them having to know\n * about a form's dirty state.\n */",
   ]],
   ["src/client/lib/asset-base.ts", [
     "/**\n * Where the app's own vendor files live.\n *\n * The app serves `/vendor/…` from its own origin. A reading runtime hosted on another site (the blog)\n * receives the files through a proxy, so the loader has to be told the prefix instead of assuming the\n * page origin. An empty base keeps every existing surface on its current absolute path.\n */",
@@ -35407,13 +35543,24 @@ const allowed = new Map([
     "/** The one whitespace policy for note passwords: surrounding whitespace is never key material. */",
     "/**\n * The sealed-note primitives shared by the notebook and Memos.\n *\n * Memos keeps its original one-field wire format, with an implicit 150,000-round work factor:\n *\n *   memoenc:v1:<base64url(salt)>:<base64url(iv)>:<base64url(ciphertext)>\n *\n * Notes use a versioned, context-bound format instead:\n *\n *   memoenc:v2:<iterations>:<base64url(salt)>:<base64url(iv)>:<base64url(ciphertext)>\n *\n * PBKDF2-SHA256 derives a 256-bit AES-GCM key. Note ciphertext additionally authenticates the note id\n * and field as AAD, so moving either field to another note or swapping title and body fails closed.\n * Attachments reuse that key with a binary envelope bound to both the note and attachment ids.\n */",
   ]],
+  ["src/shared/development/api-tester/cookies.ts", [
+    "/**\n * RFC 6265 cookie-name and cookie-value grammar.\n *\n * A `Set-Cookie` pair that survives parsing is later sent back in a `Cookie` header. Control\n * characters or separators there would split that header or make the relay refuse the next request\n * with a generic error, so a cookie outside the grammar is dropped at both ends of the wire.\n */",
+    "/** Accepts both `*cookie-octet` and the quoted `DQUOTE *cookie-octet DQUOTE` spelling. */",
+  ]],
   ["src/shared/development/api-tester/limits.ts", [
     "/** A response may carry at most this many headers and this many bytes of them. */",
     "/** Set-Cookie rows one response may contribute to the jar. */",
     "/** Reading a workspace history decrypts up to a hundred rows, and clearing it deletes them. */",
+    "/** Pinned entries are never trimmed by the rolling limit, but their own count stays bounded. */",
+    "/** Only the most recent tab results stay in memory; older tabs re-run on demand. */",
+    "/** Cross-account ceiling per target host so one relayed service cannot be flooded by many callers. */",
   ]],
   ["src/shared/development/api-tester/mock-data.ts", [
     "// The zh/en data pools are data, not interface copy: they stay out of the client i18n gate.",
+  ]],
+  ["src/shared/development/api-tester/mock-template.ts", [
+    "/**\n * Matches a request path against a mock pattern. `:name` captures one decoded segment, and a\n * trailing `*` captures the rest. Returns the captured parameters or null when nothing matches.\n */",
+    "/**\n * Replaces `{{mock:*}}` generators and `{{param}}` / `{{params.name}}` path placeholders in a mock\n * response. Unknown expressions are left verbatim so a typo is visible instead of silently blank.\n */",
   ]],
   ["src/shared/development/api-tester/redirect.ts", [
     "/**\n * RFC 9110: a 303 always makes the follow a GET, while 301/302 do it only for a POST — the same\n * rule browsers apply. 307/308 keep the method and body. The relay and the explicit cross-origin\n * follow share this so a redirected POST is never replayed as a POST where it should not be.\n */",
@@ -35424,11 +35571,11 @@ const allowed = new Map([
   ["src/shared/development/api-tester/state.ts", [
     "/**\n * Breaks parent cycles and over-deep chains in imported or older data.\n *\n * The renderers walk these edges recursively, so one cycle would otherwise hang the sidebar and\n * one very long chain would overflow the stack.\n */",
     "/** Every uploaded file a saved workspace still points at, so deletion can clean the objects too. */",
-    "/**\n * How a stored state is brought up to `API_TESTER_STATE_VERSION`.\n *\n * Keyed by the version being replaced, applied in order. Version 1 is the first schema, so the table\n * is empty; it exists so that adding version 2 is a change here rather than in every reader, and so a\n * gap in the chain is something a reader can see instead of guess at.\n */",
     "/** The `version` a raw payload declares. A payload without one is taken to be current. */",
     "/**\n * Truncates text to at most `maxBytes` of UTF-8 without splitting a code point.\n *\n * `MAX_TEXT_BODY_BYTES` names bytes, while `String.slice` counts UTF-16 units: a body of that many CJK\n * characters is three times the ceiling once encoded, which is enough to push an otherwise valid\n * workspace past the JSON budget on its next save.\n */",
     "// Even three bytes per unit fits: the encoder is only worth building when it cannot.",
     "/**\n * Gives every parent a dense `1..n` order over its children.\n *\n * The tree only ever sorts by `order`, so gaps and duplicate values (a copied folder and its source\n * can share one, and a `Date.now()` seed does not sort the way it looks) make sibling order depend on\n * array position. Sorting stably by the stored value first keeps the visible order the reader had.\n */",
+    "/**\n * How a stored state is brought up to `API_TESTER_STATE_VERSION`.\n *\n * Keyed by the version being replaced, applied in order. Version 2 split `none` into `inherit`\n * (follow the parent folder) and `none` (explicitly send no auth); before that every `none` on a\n * request meant \"inherit\", so version 1 requests are converted accordingly.\n */",
   ]],
   ["src/shared/development/api-tester/types.ts", [
     "/** One multipart/form-data field after variable resolution. File fields carry an owned file id. */",
@@ -35444,6 +35591,21 @@ const allowed = new Map([
     "/** Folder-level settings: a request inside inherits these unless it sets its own. */",
     "/** One redirect the relay saw: what it answered, where it pointed. */",
     "/** Each 30x the relay followed or stopped at, in order; absent when there was none. */",
+    "/** `inherit` follows the parent folder; `none` is an explicit \"send no auth\" override. */",
+    "/** Lifetime in seconds; `0` omits the `exp` claim. */",
+    "/** Optional STS session token, sent as `x-amz-security-token`. */",
+    "/** Challenge algorithm family; the server's `WWW-Authenticate` wins when it names one. */",
+    "/** Use the streaming relay and auto-add Accept: text/event-stream when no SSE Accept is set. */",
+    "/** Comma-separated WebSocket subprotocols offered during the handshake. */",
+    "/** A test the script skipped with `pm.test.skip`; it counts as neither passed nor failed. */",
+    "/** Workspace-wide globals, readable and writable through `pm.globals`. */",
+    "/** Workspace collection variables, readable and writable through `pm.collectionVariables`. */",
+    "/** One row of a collection run's data file; empty outside a data-driven run. */",
+    "/** Run metadata exposed as `pm.info`. */",
+    "/** Pinned entries sort first and survive the rolling history limit. */",
+    "/** True while event-stream chunks are still arriving; the panel keeps its tab instead of resetting. */",
+    "/** Path pattern starting with `/`; `:param` segments and a trailing `*` are supported. */",
+    "/** Unguessable workspace token used by the public mock URL. */",
   ]],
   ["src/shared/development/certhub/provider-match.ts", [
     "/**\n * Which provider owns the zone that contains a requested domain.\n *\n * A provider is matched by its configured zone name, not its label: the label is free text, while the\n * zone name is what the token is allowed to write to. The longest matching zone wins, so a provider\n * for `sub.example.com` is preferred over one for `example.com`. The wildcard prefix is dropped before\n * matching because `*.example.com` lives inside the `example.com` zone.\n *\n * Both the request form and the worker's repair path use this: a stored order has to be bound with\n * exactly the same rule the form would have applied, or the two disagree about which zone owns a name.\n */",
@@ -35459,6 +35621,9 @@ const allowed = new Map([
     "/** Set only after the user confirmed a destructive platform action on a production connection. */",
     "/** The DDL text could not be parsed; columns came from SQLite pragmas and edits stay read-only. */",
     "/** Tables whose DDL could not be parsed; their columns were read from pragmas. */",
+  ]],
+  ["src/shared/development/github/validation.ts", [
+    "/** Shared GitHub identifier and gist filename validation used by client and worker. */",
   ]],
   ["src/shared/development/icons/builtins.ts", [
     "/**\n * The collections a fresh personal library starts with.\n *\n * They are imported by the worker into the reader's own R2/D1 space the first time the library is\n * opened, so the grid shows real icons instead of an empty state. The list is shared with the client\n * so the import dialog can describe every library before a single request goes out.\n */",
@@ -35479,11 +35644,18 @@ const allowed = new Map([
   ["src/shared/development/icons/schemas.ts", [
     "/** `seed` tops a collection up to its announced seed target; it never claims to be a full import. */",
   ]],
+  ["src/shared/development/icons/svg-policy.ts", [
+    "/**\n * Shared allowlist for SVG markup that Inkstone is willing to store, preview and re-emit.\n *\n * The server sanitizer and the client preview tree use the same maps so a tag or attribute cannot be\n * accepted on one side and dropped on the other. Keys are lowercase for case-insensitive matching;\n * values are the canonical SVG spellings the serializer writes back.\n */",
+    "/** Values that must never survive in an attribute or text node. */",
+  ]],
   ["src/shared/development/icons/types.ts", [
     "/** `queue` when a consumer will run it; `browser` when the client converts and uploads the outputs. */",
     "/** Iconify's own count for the whole set. */",
     "/** Rows actually present in D1 for this account and collection. */",
     "/** Names skipped because their body matched another name in the set (aliases). */",
+  ]],
+  ["src/shared/development/xget/catalog.ts", [
+    "/** Resolve a pathname such as `/gh/owner/repo` to its catalog platform key. */",
   ]],
   ["src/shared/development/xget/constants.ts", [
     "// A token is a shared secret checked against a fast hash on every proxy request. Twenty-four",
@@ -35491,6 +35663,9 @@ const allowed = new Map([
   ]],
   ["src/shared/development/xget/path-transforms.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-transformers.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+  ]],
+  ["src/shared/development/xget/types.ts", [
+    "/** Present only in the display-only demo backend. */",
   ]],
   ["src/shared/email/authentication.ts", [
     "/**\n * The address a `From` display name claims while the message came from another one.\n *\n * A name such as `\"Billing <billing@paypa1.com>\" <notice@paypal.com>` is the cheapest spoof there\n * is; the reader marks it instead of hiding the message.\n */",
@@ -44885,6 +45060,13 @@ const allowed = new Map([
     "// Link lifecycle used to stamp slug.disabled_at whenever the link was disabled. Now the two",
     "// switches are independent; clear the stale stamps on links that are not active while keeping",
     "// deliberate per-alias disables on active links.",
+    "// Renewals retry with backoff; the attempt counter lives on the source certificate so a failed",
+    "// renewal child no longer causes a new order on every cron tick.",
+    "// An idempotency key may only replay the same request; storing its digest lets a conflicting",
+    "// payload be rejected instead of silently returning the old order.",
+    "// Revocation now claims the order with a revoking status before calling the CA, so a concurrent",
+    "// action can no longer leave a revoked certificate visible as issued. SQLite cannot widen a CHECK",
+    "// constraint in place, so the table is rebuilt with the same columns plus the new status.",
   ]],
   ["src/worker/db/schema-migrations-5a.ts", [
     "// Relation targets, formulas and role restrictions live beside the property rather than in four",
@@ -44964,6 +45146,7 @@ const allowed = new Map([
     "// carries them) has them re-added instead of losing them here.",
     "// The default test length becomes a stored account preference; 15 seconds keeps a run bounded on",
     "// a metered connection while still long enough to reach a steady reading.",
+    "// Online mock server routes and the per-workspace public token that guards them.",
   ]],
   ["src/worker/db/schema-migrations.ts", [
     "/** Migration application, column repair and final schema assertions. */",
@@ -45082,6 +45265,12 @@ const allowed = new Map([
     "/**\n * Removes uploaded objects and rows for a workspace that is being deleted. Best effort by design.\n *\n * A state may name thousands of file ids, and one query plus one delete per id is a subrequest\n * budget the request cannot survive. The rows are read and deleted in one statement each, the\n * objects in one R2 call, and the list is capped at what a reader can actually own — anything past\n * the cap expires on its own rather than being chased here.\n */",
     "/**\n * The bytes of a file the caller owns, for a relay request body.\n *\n * `budgetBytes` is checked against the recorded size before the object is fetched, so a multipart body\n * that is already over its ceiling is refused without pulling megabytes out of R2 first.\n */",
   ]],
+  ["src/worker/development/api-tester/mock.ts", [
+    "// Exact methods win over ANY; more literal segments win over patterns, preserving declaration order on ties.",
+    "// A header value the platform refuses is skipped rather than failing the whole mock response.",
+    "// Browsers preflight a cross-origin call before the real method; answer it even when the route",
+    "// only exists for GET or POST.",
+  ]],
   ["src/worker/development/api-tester/oauth.ts", [
     "/** OAuth token endpoints answer quickly; a hung one must not hold the Worker open. */",
     "/**\n * The token endpoint this exchange may call.\n *\n * The URL comes from the request, so it is judged like any relay target: only http(s), no embedded\n * credentials, and no literal private or internal address. The platform's public-fetch rule is the\n * hard boundary underneath, but refusing the obvious cases here keeps the error intelligible.\n */",
@@ -45115,6 +45304,10 @@ const allowed = new Map([
     "// The remaining ceiling goes in with the read, so an oversized part is refused on its recorded",
     "// size instead of after the whole object has been pulled out of R2.",
     "/**\n * The response headers, bounded.\n *\n * The body already has a ceiling, but a hostile upstream could still answer with thousands of headers\n * and make the envelope the reader has to hold far larger than the body it was capped for.\n */",
+    "// A pair outside the RFC 6265 grammar would be echoed into a later `Cookie` header; dropping",
+    "// it here keeps a hostile upstream from injecting control characters into the jar.",
+    "/** A streamed request that failed before any chunk arrived is reported as a one-meta-frame stream. */",
+    "/**\n * Proxy for `text/event-stream` callers: the upstream bytes are passed through as NDJSON frames\n * (meta, chunk*, end) instead of being buffered into one JSON envelope. The same target checks,\n * redirect policy, host rate limits and size ceiling apply as on `/proxy`.\n */",
   ]],
   ["src/worker/development/api-tester/schema.ts", [
     "/**\n * One row per live relay socket.\n *\n * The row is inserted when the upgrade is accepted and deleted when the pair closes; `expires_at`\n * is the crash safety net (the same idle window the socket itself honours). Counting these rows is\n * how a single account is kept from parking dozens of long-lived Worker connections.\n */",
@@ -45126,6 +45319,7 @@ const allowed = new Map([
     "// pass a read-then-delete check and leave the reader with none.",
     "// The `WHERE` on the conflict branch makes a row that already belongs to another workspace a",
     "// silent no-op. Without this check the reader is told the entry was stored when nothing was.",
+    "/** Pins or unpins one entry; pinned entries do not count toward the rolling limit but stay capped. */",
   ]],
   ["src/worker/development/api-tester/ws.ts", [
     "/** A WebSocket handshake is a header exchange; a target that stalls it must not pin the request. */",
@@ -45178,7 +45372,6 @@ const allowed = new Map([
     "/** Grouped order counts, scoped to one reader or to the whole deployment for the admin overview. */",
     "/** Orders that expire inside the window the overview counts. */",
     "/** Failed orders touched inside the admin's rolling window. */",
-    "/** The admin order list, newest first. */",
     "/** The account an order belongs to, for admin routes that then read it through that account. */",
     "/** Cert hub provider, token, and admin statistics methods. */",
   ]],
@@ -45221,21 +45414,11 @@ const allowed = new Map([
   ]],
   ["src/worker/development/certhub/state-machine.ts", [
     "/**\n   * Why the order did not move. A blocked result is a finished answer, not an error: the queue treats\n   * it as \"ask again later\" while the interactive action surfaces it as a refusal the reader can act on.\n   */",
-    "/** A waiting order may be re-checked often; its `updated_at` moves at most this slowly. */",
-    "/** The missing-provider event repeats at most this slowly, so a stuck order cannot flood the log. */",
-    "/** The DNS-01 domains that still have no provider to write their TXT record. */",
-    "/**\n * Moves `updated_at` so a waiting order does not look frozen in the list, without touching `version`.\n *\n * The heartbeat is throttled: the poller wakes every few minutes, and rewriting the row on every wake\n * would turn an idle order into constant D1 writes. No event is written here — the pending-DNS event\n * already explains the wait, and one such row per tick would bury the rest of the history.\n */",
-    "/**\n * Records that this order cannot be written automatically, at most once an hour.\n *\n * The queue touches the same condition every five minutes; an event per wake would fill the ten-row\n * detail view with the same line and force older events out of the retention window.\n */",
     "// The names are resolved but nothing can write the TXT record: the reader has to bind a",
     "// provider, or add the record by hand before this order can move. The queue still retries,",
     "// because the manual path becomes valid the moment the record appears in DNS.",
     "// The retry job keeps the manual path alive: a record added by hand is noticed on the next tick",
     "// even when the reader never presses the button again.",
-    "/** The order states in which a domain may still change its provider: everything before the CA decides. */",
-    "/**\n * Binds (or changes, or clears) the DNS provider of one domain, then re-queues the order.\n *\n * The order goes back to `queued` so the next advance re-reads the authorizations and writes the\n * record through the newly bound provider; the domain's own record fields are cleared because the\n * record that was attached to the previous provider no longer describes where the value lives.\n *\n * Only the stored `dns_record_id` is deleted on the way out. Two orders for `example.com` and\n * `*.example.com` share `_acme-challenge.example.com` but hold different values, and deleting by id\n * removes this domain's value while leaving the other order's TXT in place.\n */",
-    "/** A retryable failure is reported at most this slowly; retries themselves are unaffected. */",
-    "/**\n * Binds every waiting DNS-01 domain that a stored provider's zone covers.\n *\n * The request form applies this rule to new orders; an order created before that rule existed still\n * carries an empty provider, and the queue is the only place that revisits it. Binding here also\n * forces the order back to `queued` so the next step re-reads the authorizations and writes the TXT\n * record through the provider it just chose. A domain no provider covers is left untouched, which\n * keeps the explicit \"missing provider\" block for the cases it describes.\n */",
-    "/**\n * Reports a retryable failure at most twice an hour.\n *\n * The queue wakes every minute; writing one row per wake buried the real history under copies of\n * the same line, which is how \"a transient DNS error\" came to look like \"this has failed forever\".\n */",
     "// A DNS failure is recoverable once the token or zone is fixed: the reader's retry puts the order",
     "// back in the queue instead of forcing a brand-new application. Other failures stay terminal.",
     "// A stored order can predate the form's default provider, and no surface revisits it. The queue is",
@@ -45389,6 +45572,9 @@ const allowed = new Map([
   ["src/worker/development/icons/sprite.ts", [
     "/** The children of an outer `<svg>` element, with declarations, comments and the wrapper removed. */",
   ]],
+  ["src/worker/development/icons/svg-sanitize.ts", [
+    "/** Reads the root geometry from an already-sanitized, canonical SVG string. */",
+  ]],
   ["src/worker/development/xget/audit.ts", [
     "/** Run the retention delete at most once an hour per database instead of only on settings writes. */",
     "/**\n * A denied request is attacker-controlled, so one audit row per attempt turns a token probe into a\n * D1 write flood. One row per actor and action per minute keeps the trail without the amplification.\n */",
@@ -45409,6 +45595,10 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/protocols/docker.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/protocols/docker.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Token realms are third-party hosts that receive the caller's Authorization header. Each registry",
+    "// platform has an explicit allow-list so a forged WWW-Authenticate challenge cannot forward",
+    "// credentials to an arbitrary public host.",
+    "// Invalid catalog entries are ignored; the explicit allow-list still applies.",
   ]],
   ["src/worker/development/xget/lib/protocols/git.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/protocols/git.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -45420,6 +45610,10 @@ const allowed = new Map([
     "// Derived from Xget (AGPL-3.0-only) src/response/finalize-response.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
     "// A streaming response can still be rewritten, but only by buffering up to the limit first: past it",
     "// the collected chunks are replayed and the rest of the stream passes through untouched.",
+    "// Workers may expose an already-decoded body while retaining the header.",
+    "// Upstream error bodies can contain stack traces, internal hostnames or credentials. Return a",
+    "// stable envelope instead of echoing them to the caller.",
+    "// The rewritten payload no longer matches the upstream validators or encoding.",
   ]],
   ["src/worker/development/xget/lib/routing/platform-index.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/platform-index.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -45429,9 +45623,12 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/routing/resolve-target.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/routing/resolve-target.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "// Purging cached entries happens by advancing the generation, which changes the cache key",
+    "// while keeping the upstream URL sent to the origin untouched.",
   ]],
   ["src/worker/development/xget/lib/upstream/cache-policy.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/cache-policy.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "/** Platforms whose rewritten responses embed the caller-facing proxy origin. */",
   ]],
   ["src/worker/development/xget/lib/upstream/cache.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/cache.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -45442,7 +45639,32 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/upstream/fetch-upstream.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/upstream/fetch-upstream.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
-    "// The probe only needed the header; dropping the stream keeps a large body off the wire.",
+    "// A HEAD request is one upstream call. The old ranged-GET fallback doubled traffic for every",
+    "// upstream that omits Content-Length without changing what the caller can do with the answer.",
+  ]],
+  ["src/worker/development/xget/lib/upstream/outbound.ts", [
+    "// 0.0.0.0/8 \"this network\"",
+    "// 10.0.0.0/8 private",
+    "// 100.64.0.0/10 carrier-grade NAT",
+    "// 127.0.0.0/8 loopback",
+    "// 169.254.0.0/16 link-local / cloud metadata",
+    "// 172.16.0.0/12 private",
+    "// 192.0.0.0/24 IETF protocol assignments",
+    "// 192.0.2.0/24 documentation",
+    "// 192.88.99.0/24 deprecated 6to4 relay",
+    "// 192.168.0.0/16 private",
+    "// 198.18.0.0/15 benchmarking",
+    "// 198.51.100.0/24 documentation",
+    "// 203.0.113.0/24 documentation",
+    "// 224.0.0.0/4 multicast",
+    "// 240.0.0.0/4 reserved / limited broadcast",
+    "// ::, ::1, and deprecated IPv4-compatible addresses (::a.b.c.d).",
+    "// Teredo",
+    "// documentation",
+    "// unique local fc00::/7",
+    "// link-local fe80::/10",
+    "// deprecated site-local fec0::/10",
+    "// multicast ff00::/8",
   ]],
   ["src/worker/development/xget/lib/utils/headers.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -45452,6 +45674,7 @@ const allowed = new Map([
   ]],
   ["src/worker/development/xget/lib/utils/rewrite.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/rewrite.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
+    "/** Request an identity body for small text endpoints that may be rewritten in place. */",
   ]],
   ["src/worker/development/xget/lib/utils/security.ts", [
     "// Derived from Xget (AGPL-3.0-only) src/utils/security.js, via mpages functions/_lib/development/xget, with Inkstone adaptations.",
@@ -45464,10 +45687,14 @@ const allowed = new Map([
   ["src/worker/development/xget/schema.ts", [
     "// Cache outcomes are kept apart from the platform counters: their cardinality is three rows a day,",
     "// and folding them into development_xget_stats would need a fourth key column on an applied table.",
+    "// Cache outcomes gain a category dimension so a filtered stats view no longer reports the site-wide",
+    "// hit rate. The legacy table is copied as `unknown` once and kept readable for older exports.",
   ]],
   ["src/worker/development/xget/settings.ts", [
-    "/**\n * The proxy reads settings on every request, but they change only when the owner saves them. Five\n * seconds keeps a burst of downloads on one isolate from paying a D1 read each time, and every\n * writer below invalidates the entry so the owner's save is visible immediately.\n */",
     "/** Drop the cached row after any write, including a direct one outside this module. */",
+    "/**\n * The proxy reads settings on every request, but they change only when the owner saves them. Five\n * seconds keeps a burst of downloads on one isolate from paying a D1 read each time. The token hash\n * uses a shorter, separate TTL so a revoked token stops working quickly across isolates, and every\n * writer below invalidates both entries so the owner's save is visible immediately on this isolate.\n */",
+    "/** Read the row version directly from D1 for optimistic concurrency checks. */",
+    "/**\n * Write overrides only when the row is still at `expectedVersion`. Returns false when another\n * writer won the race so the route can surface a conflict instead of silently losing edits.\n */",
   ]],
   ["src/worker/development/xget/stats.ts", [
     "/** A stats export is assembled from pages of this size, so a long history is never held whole. */",
@@ -45478,6 +45705,8 @@ const allowed = new Map([
     "// Four grouped reads in one batch: SQLite sums every figure, the batch shares one snapshot, and a",
     "// decade of daily rows never crosses the wire. Reading the rows and adding them up in this isolate",
     "// is what made `all` a full scan whose cost grew with every day the proxy had ever run.",
+    "/**\n * Flush this isolate's buffered counters as one D1 batch. A proxy hit no longer waits on two D1\n * writes: counters accumulate in memory and leave in batches, and a failed flush is re-queued so the\n * next attempt can succeed instead of silently dropping the sample.\n */",
+    "/** Queue both counters for a proxy call and flush at most once for the pair. */",
   ]],
   ["src/worker/durable/credential-vault.ts", [
     "/**\n * A channel bundle is not a fixed key list: which fields exist is what the channel definition says, and\n * the nine of them share no vocabulary at all (`botToken`/`chatId`, `serverUrl`/`appToken`, `sendKey`…).\n * So the policy is structural — bounded field names, string or boolean values — rather than a whitelist\n * that would have to be edited in step with every channel form. The switch fields are booleans because\n * the settings screen reads them back as booleans; forcing them to `\"true\"` would make the form lie.\n */",
@@ -45491,6 +45720,8 @@ const allowed = new Map([
   ]],
   ["src/worker/durable/shared-limiter.ts", [
     "/** True on the request that crossed the limit, so callers can audit a block once. */",
+    "// Raw keys can be client IPs or session identifiers; persist only a digest in Durable Object storage.",
+    "// Alarm scheduling is best-effort cleanup; the bucket still expires lazily on read.",
   ]],
   ["src/worker/email/agent.ts", [
     "/** Email agent entry re-exporting its view, inspect, organize, message, send, manage and settings modules. */",
@@ -45648,6 +45879,7 @@ const allowed = new Map([
     "/**\n   * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or\n   * `silent`. Unset or unknown values keep warnings and errors.\n   */",
     "/** Set only when the request authenticated with a navigation API token. */",
     "/** Opt-in switches for unofficial content sources; unset keeps them disabled. */",
+    "/** GitHub OAuth App client id used for Device Flow; unset hides the flow. */",
   ]],
   ["src/worker/folders/store.ts", [
     "/**\n * Every read and write the folder HTTP routes make against D1.\n *\n * The shape follows `notes/store.ts` and `assistant/store.ts`: a store built per request from the\n * account it serves, methods that take already-validated input and hand back rows or the record the\n * route needs to answer with, and nothing in between that knows about HTTP. Two rules hold throughout:\n *  - every statement carries `user_id`, so one account's tree can never be read, moved or deleted\n *    through another's ids. The single exception is the id-collision probe, which answers a\n *    client-supplied id and is only meaningful across accounts;\n *  - a mutation's statements stay in one D1 batch. Folder writes are guarded on `updated_at`, and the\n *    recursive `ancestors`/`descendants` clauses inside them read the same rows they are about to\n *    change, so splitting a batch into sequential runs would let a concurrent move slip between the\n *    depth check and the update and produce a cycle the guard was written to refuse.\n *\n * The hierarchy rules themselves — parent validation, depth, subtree height, the name a new folder\n * gets, where a reordered folder lands — stay with the route, because they are decisions about the\n * request, and the errors they raise belong to the response.\n */",
@@ -46396,6 +46628,7 @@ const allowed = new Map([
     "/**\n * How stale `users.last_seen_at` may get before a request writes a fresh one.\n *\n * A reader's every request would otherwise take a write to the `users` row, so the bump is rate-limited\n * to one per interval; the same number is the guard in the `UPDATE` so two concurrent requests cannot\n * both decide they were the one that crossed the interval.\n */",
     "/** The public AI gateway is a bearer-key data plane, not a cookie-authenticated browser API. */",
     "/** Project API tokens are machine clients: they carry no browser identification header. */",
+    "/** Online mock endpoints are called by external HTTP clients; their unguessable URL token is the grant. */",
   ]],
   ["src/worker/music/assistant-context.ts", [
     "/**\n * The music screen, read from a turn's body and written into its prompt.\n *\n * This is the trust boundary for the music context: the client is not allowed to decide what the\n * model sees. Only a page the app actually has, bounded strings and one enumerated cloud source get\n * through, and anything else is dropped rather than passed along as an empty value the prompt would\n * have to interpret.\n */",
@@ -48381,8 +48614,6 @@ const allowed = new Map([
     "// silently drop them. Refusing is the only answer that keeps the newer copy intact.",
   ]],
   ["src/worker/routes/development-certhub.ts", [
-    "// A disabled provider is skipped by auto-binding and refused on explicit binding; enabling it makes",
-    "// it selectable again without claiming the old health result still holds.",
     "// The zone read inside this helper accepts both user tokens and account API tokens (`cfat_`);",
     "// `/user/tokens/verify` is only consulted for the former, as an extra diagnostic.",
   ]],
@@ -48414,6 +48645,7 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/development-github-support.ts", [
     "/** GitHub route budgets, validation schemas, and request parsing helpers. */",
+    "/**\n * Buckets anonymous GitHub requests by trusted platform IP, falling back to\n * client hints. Never falls back to a global shared bucket.\n */",
   ]],
   ["src/worker/routes/development-xget.ts", [
     "// The probe runs through the same engine an external client hits, so a green result covers DNS,",
@@ -48421,6 +48653,9 @@ const allowed = new Map([
     "// The first page is read before the response starts, so a rejected query still answers with a",
     "// status line instead of a half-written file. Every later page is fetched inside the stream, which",
     "// keeps one export in bounded memory however long the history has grown.",
+    "// Never persist or transmit the raw client IP to audits or the Durable Object limiter.",
+    "// Without waitUntil the runtime cannot finish a background flush, so pay the batch inline.",
+    "/**\n * Root-level Docker Registry entry: `docker pull <host>/library/nginx` reaches `/v2/...` without the\n * `/api/development/xget` prefix. Docker Hub is the default platform; `/v2/cr/<platform>/...` keeps\n * the explicit registry selection and `/v2/auth` maps onto the Docker Hub token endpoint. The request\n * still goes through the same token gate, limiter, audit and statistics as the prefixed route.\n */",
   ]],
   ["src/worker/routes/email-route-accounts.ts", [
     "/** Email config and account route registration. */",
@@ -54548,6 +54783,9 @@ const allowed = new Map([
     "// The object is sealed: an export or a response body routinely carries tokens, and R2 keeps",
     "// whatever it is handed in the clear.",
   ]],
+  ["tests/development-apitester-history-redaction.test.ts", [
+    "// New entries are prepended, so the newest row is at the front.",
+  ]],
   ["tests/development-apitester-log-hygiene.test.ts", [
     "/**\n * A raw `Error` handed to `console.warn` puts its message — which for a fetch or a D1 failure carries\n * the URL, a token or the statement — straight into the log. `errorLogContext` is the project's own\n * scrubber for that, so the rule is that no file in this module bypasses it.\n */",
     "// The scrubber takes the error as its own argument, so a bare identifier after the label is",
@@ -54555,6 +54793,7 @@ const allowed = new Map([
   ]],
   ["tests/development-apitester-mock.test.ts", [
     "// `Number(arg) || fallback` read the explicit zero as \"absent\" and produced three items.",
+    "// A template that is not valid JSON yet still fills both quoted and bare placeholders.",
   ]],
   ["tests/development-apitester-relay-client.test.ts", [
     "// The row the URL already carries is not sent a second time, and the resolved space is encoded.",
@@ -54586,6 +54825,7 @@ const allowed = new Map([
   ["tests/development-apitester-runner.test.tsx", [
     "// The modal renders through a portal, so fields live on `document`, not inside the mount container.",
     "// The mock replaces `executeRequest`, so the assertion is on the variables it was handed.",
+    "// First request is tried twice (initial + 1 retry), then the run stops before the second request.",
   ]],
   ["tests/development-apitester-sandbox-fallback.test.ts", [
     "// The main-thread fallback: without a `Worker` the sandbox runs the script inline, and both public",
@@ -54640,15 +54880,15 @@ const allowed = new Map([
     "// draft instead of blocking the navigation or asking the in-app discard dialog.",
     "// Save As rebinds the storage pointers instead of rebuilding the Studio session.",
   ]],
-  ["tests/development-database-local-persistence.test.ts", [
-    "// The failed OPFS write must not become the storage source: reopening reads the direct file.",
-  ]],
   ["tests/development-icons-counts.test.ts", [
     "/**\n * A D1-shaped facade over Node's built-in SQLite.\n *\n * The counting bug this guards against was a data-shape bug — the rail, the facet chips and the grid\n * each asked the database a different question — so the test runs the real SQL over a real database\n * rather than mocking the store.\n */",
     "// Remix carries both outline and `-fill` names; simple-icons is a brand set.",
     "// Five rows were used long ago: the rail used to call these \"recent\" while the grid counted them, and",
     "// the other way around after the window moved.",
     "// The five rows used 40 days ago sit outside the 30-day window in both places.",
+  ]],
+  ["tests/development-xget-store.test.ts", [
+    "// Simulate another isolate changing the row without this isolate's invalidation hook.",
   ]],
   ["tests/development-xget-upstream.test.ts", [
     "// The second call is the token request and is also answered with 401.",

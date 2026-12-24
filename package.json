@@ -33,7 +33,7 @@
     "deploy:check:kv": "npm run build:kv && npx wrangler deploy --dry-run --config dist/inkstone/wrangler.json",
     "deploy:demo": "npm run build:demo && npx wrangler deploy --config wrangler.demo.toml",
     "typecheck": "tsc -b",
-    "typecheck:force": "tsc -b --force",
+    "typecheck:force": "node --max-old-space-size=8092 node_modules/typescript/bin/tsc -b --force",
     "typecheck:tests": "tsc -b tsconfig.tests.json",
     "test:unit": "vitest run --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.config.ts --coverage tests/development-apitester",
@@ -56,13 +56,15 @@
     "lint": "npm run lint:eslint && npm run lint:stylelint",
 "gates": "npm run typecheck:force && npm run typecheck:tests:force && npm run i18n:check && npm run database-english:check && npm run comments:check && npm run file-size:check && npm run hooks:check && npm run a11y:check && npm run check:chat-cycles && npm run check:xget-platforms && npm run check:xget-drift && npm run lint",
     "gates:full": "npm run gates && npm run test:unit && npm run build",
+    "hooks:install": "node scripts/install-git-hooks.mjs",
+    "lint:staged": "node scripts/gate-staged.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "test:e2e:icons": "node scripts/e2e-icons.mjs",
     "fixture:blog-e2e": "node scripts/fixture-blog-e2e.mjs",
     "cf-typegen": "wrangler types",
     "cf-typegen:kv": "wrangler types --config wrangler.kv.toml",
     "postinstall": "node scripts/patch-excalidraw.mjs",
-    "typecheck:tests:force": "tsc -b tsconfig.tests.json --force"
+    "typecheck:tests:force": "node --max-old-space-size=8092 node_modules/typescript/bin/tsc -b tsconfig.tests.json --force"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "0.10.2",
