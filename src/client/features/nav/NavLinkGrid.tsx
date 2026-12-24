@@ -40,6 +40,14 @@ export function navGridOffsets(rowCount: number, measurements: ReadonlyMap<numbe
   return values
 }
 
+export function navGridViewport(node: { top: number; bottom?: number }, root: { top: number; bottom?: number }): { top: number; height: number } {
+  const rootBottom = Number.isFinite(root.bottom) ? root.bottom! : root.top
+  const nodeBottom = Number.isFinite(node.bottom) ? node.bottom! : node.top
+  const visibleTop = Math.max(root.top, node.top)
+  const visibleBottom = Math.min(rootBottom, nodeBottom)
+  return { top: Math.max(0, root.top - node.top), height: Math.max(0, visibleBottom - visibleTop) }
+}
+
 interface NavLinkGridProps {
   links: NavLink[]
   detailed: boolean
@@ -69,7 +77,9 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
       const width = node.clientWidth
       const fitted = Math.max(1, Math.floor((width + gap) / (MIN_CARD_WIDTH + gap)))
       setColumns(layout === 'list' ? 1 : preferredColumns === 'auto' ? fitted : Math.min(preferredColumns, fitted))
-      setViewport({ top: Math.max(0, -node.getBoundingClientRect().top), height: root.clientHeight })
+      const measured = navGridViewport(node.getBoundingClientRect(), root.getBoundingClientRect())
+      const height = measured.height > 0 ? measured.height : root.clientHeight
+      setViewport((current) => current.top === measured.top && current.height === height ? current : { top: measured.top, height })
     }
     update()
     root.addEventListener('scroll', update, { passive: true })
@@ -121,10 +131,11 @@ export function NavLinkGrid({ links, detailed, sorting, layout, columns: preferr
     const backward = row === range.start && viewport.top > 0
     if (!forward && !backward) return
     advancedFocusRow.current = row
-    // Move just one estimated row so the next overscan row mounts without jumping a whole viewport.
-    const top = Math.max(0, viewport.top + (forward ? estimatedRow : -estimatedRow))
-    root.scrollTop = top
-    setViewport((current) => ({ ...current, top }))
+    // Step relative to the current scroll offset so the grid's position inside the scroll container never shifts the jump.
+    const pitch = estimatedRow + gap
+    const step = forward ? pitch : -pitch
+    root.scrollTop = Math.max(0, root.scrollTop + step)
+    setViewport((current) => ({ ...current, top: Math.max(0, current.top + step) }))
   }
 
   if (!virtualized) {

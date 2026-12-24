@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { NavLinkGrid, navGridOffsets, navGridRange } from '../src/client/features/nav/NavLinkGrid'
+import { NavLinkGrid, navGridOffsets, navGridRange, navGridViewport } from '../src/client/features/nav/NavLinkGrid'
 import { renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import type { NavLink } from '../src/shared/nav/model'
 
@@ -44,6 +44,44 @@ describe('navigation grid windowing', () => {
     expect(rows[0]!.style.top).toBe('0px')
     expect(rows[1]!.style.top).toBe('98px')
     expect(grid.style.height).toBe(`${40 * 86 + 39 * 12}px`)
+  })
+
+  it('measures the visible window inside the scroll root instead of the browser viewport', () => {
+    expect(navGridViewport({ top: -1440, bottom: 10_000 }, { top: 60, bottom: 660 })).toEqual({ top: 1500, height: 600 })
+    expect(navGridViewport({ top: 360, bottom: 4000 }, { top: 60, bottom: 660 })).toEqual({ top: 0, height: 300 })
+    expect(navGridViewport({ top: 2000, bottom: 3000 }, { top: 60, bottom: 660 })).toEqual({ top: 0, height: 0 })
+    expect(navGridViewport({ top: -5000 }, { top: 0, bottom: 0 })).toEqual({ top: 5000, height: 0 })
+  })
+
+  it('advances focus scroll relative to the current offset when the grid sits below a pinned section', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    const links: NavLink[] = Array.from({ length: 160 }, (_, index) => ({
+      id: String(index).padStart(26, '0'), title: `Link ${index}`, url: `https://example.com/${index}`,
+      icon: null, description: null, categoryId: 'a'.repeat(26), tags: [], pinned: false, pinnedOrder: 0,
+      sortOrder: index, createdAt: index + 1, updatedAt: index + 1,
+    }))
+    function Harness() {
+      const root = useRef<HTMLElement>(null)
+      return <main ref={root} data-testid="scroll-root"><NavLinkGrid links={links} detailed sorting={false} layout="grid" columns={4} resetKey="focus" scrollRootRef={root} renderLink={(link) => <article key={link.id}><button type="button">{link.title}</button></article>} /></main>
+    }
+    rendered = renderElement(<Harness />)
+    await act(async () => {})
+    const root = rendered.container.querySelector<HTMLElement>('[data-testid="scroll-root"]')!
+    const grid = rendered.container.querySelector<HTMLElement>('[role="grid"]')!
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ top: 60, bottom: 660, left: 0, right: 600, width: 600, height: 600, x: 0, y: 60, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(grid, 'getBoundingClientRect').mockImplementation(() => {
+      const top = 360 - root.scrollTop
+      return { top, bottom: top + 4000, left: 0, right: 1000, width: 1000, height: 4000, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+    })
+    root.scrollTop = 1000
+    await act(async () => { root.dispatchEvent(new Event('scroll')) })
+    const lastRow = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')].at(-1)!
+    const lastButton = lastRow.querySelector<HTMLButtonElement>('button')!
+    await act(async () => { lastButton.focus() })
+    expect(root.scrollTop).toBe(1098)
+    const rowsAfter = [...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')]
+    expect(Number(rowsAfter.at(-1)!.dataset.navGridRow)).toBeGreaterThan(Number(lastRow.dataset.navGridRow))
   })
 
   it('uses one column in list layout even when four columns are configured', async () => {
@@ -139,7 +177,7 @@ describe('navigation grid windowing', () => {
     await act(async () => { lastButton.focus() })
     expect(lastButton.isConnected).toBe(true)
     expect(Number([...grid.querySelectorAll<HTMLElement>('[data-nav-grid-row]')].at(-1)!.dataset.navGridRow)).toBeGreaterThan(Number(lastRow.dataset.navGridRow))
-    expect(root.scrollTop).toBe(86)
+    expect(root.scrollTop).toBe(98)
 
     Object.defineProperty(grid, 'getBoundingClientRect', { configurable: true, value: () => ({ top: -5000 }) })
     root.scrollTop = 5000
