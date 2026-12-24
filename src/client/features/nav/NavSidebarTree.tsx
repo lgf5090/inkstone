@@ -63,7 +63,7 @@ export function NavSidebarTree() {
       </div>
       <CategoryRow label={t('nav.all')} icon="layout-grid" count={counts.total} active={!selectedCategory} locked={false} onSelect={() => chooseCategory(null)} onContextMenu={(event) => openCategoryMenu(event, null)} onMenuAt={(point) => setCategoryMenu({ category: null, point })} />
       {sidebarTree.roots.length === 0 && sidebarTree.filtering && (
-        <p className="px-2 py-3 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('nav.category.no_match')}</p>
+        <p className="mt-2 px-2 py-3 text-center text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t('nav.category.no_match')}</p>
       )}
       {sidebarTree.roots.map((root) => {
         const children = sidebarTree.children.get(root.id) ?? []

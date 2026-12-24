@@ -123,6 +123,17 @@ afterEach(() => {
 })
 
 describe('navigation focus and accessible names', () => {
+  it('separates the empty category filter message from the all-links row', async () => {
+    mountNavApp([LINK])
+    await flush()
+    const filter = document.querySelector<HTMLInputElement>(`input[aria-label="${t('nav.category.filter')}"]`)
+    if (!filter) throw new Error('No category filter')
+    setInputValue(filter, 'nothing-here')
+    await flush()
+    const empty = [...document.querySelectorAll('p')].find((node) => node.textContent === t('nav.category.no_match'))
+    expect(empty?.className).toContain('mt-2')
+  })
+
   it('resizes the sidebar with the keyboard and persists the chosen width', async () => {
     mountNavApp([LINK])
     await flush()
