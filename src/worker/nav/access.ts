@@ -1,5 +1,5 @@
 import { ApiError } from '../lib/errors'
-import { assertAttemptBudget, assertNotLocked, clearLoginFailures, recordLoginFailure, ThrottleError, type AttemptBudgetTarget } from '../lib/throttle'
+import { assertAttemptBudget, clearLoginFailures, ThrottleError, type AttemptBudgetTarget } from '../lib/throttle'
 import { hashPassword, verifyPassword } from '../lib/password'
 import { sha256Hex, timingSafeEqual, toBase64Url } from '../lib/encoding'
 import { NAV_LIMITS, type NavCategory, type NavPasswordMode } from '@shared/nav/model'
@@ -41,17 +41,6 @@ export function rowToCategory(row: NavCategoryRow): NavCategory {
 export const UNLOCK_TTL_MS = 12 * 60 * 60 * 1000
 
 const UNLOCK_BUDGET_WINDOW_MS = 60 * 60 * 1000
-
-function unlockTargets(userId: string, categoryId: string, clientIp: string, sharedSecret: boolean) {
-  return [
-    { key: `nav-unlock:${userId}:${categoryId}`, freeFails: 5 },
-    { key: `nav-unlock-ip:${clientIp}`, freeFails: 20 },
-    // A `default` folder is opened by the deployment's own password, which every such folder shares. The
-    // per-category budget would let that one secret be tried against folder after folder; this counter is
-    // the one that has to answer for it.
-    ...(sharedSecret ? [{ key: `nav-unlock-default:${userId}:${clientIp}`, freeFails: 30 }] : []),
-  ]
-}
 
 function unlockBudgets(userId: string, categoryId: string, clientIp: string, sharedSecret: boolean): AttemptBudgetTarget[] {
   const windowMs = UNLOCK_BUDGET_WINDOW_MS
@@ -100,14 +89,6 @@ export async function reserveUnlockAttempt(
     })
     if (denied) throw new ThrottleError(UNLOCK_BUDGET_WINDOW_MS)
   }, 'Too many category password attempts')
-}
-
-export async function assertUnlockAllowed(db: D1Database, userId: string, categoryId: string, clientIp: string, sharedSecret = false): Promise<void> {
-  await assertAttemptBudget(() => assertNotLocked(db, unlockTargets(userId, categoryId, clientIp, sharedSecret)))
-}
-
-export async function recordUnlockFailure(db: D1Database, userId: string, categoryId: string, clientIp: string, sharedSecret = false): Promise<void> {
-  await recordLoginFailure(db, unlockTargets(userId, categoryId, clientIp, sharedSecret))
 }
 
 export async function clearUnlockFailures(db: D1Database, userId: string, categoryId: string): Promise<void> {
