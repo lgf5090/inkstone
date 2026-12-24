@@ -439,7 +439,7 @@ export const SCHEMA_MIGRATIONS_3_B: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE chat_projects ADD COLUMN tools TEXT NOT NULL DEFAULT '[]'`],
   },
   {
-    version: 231,
+    version: 622,
     statements: DEVELOPMENT_GITHUB_PREFERENCES_SCHEMA_STATEMENTS,
   }
 ]

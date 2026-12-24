@@ -449,14 +449,14 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
   {
     // Renewals retry with backoff; the attempt counter lives on the source certificate so a failed
     // renewal child no longer causes a new order on every cron tick.
-    version: 610,
+    version: 623,
     skipIfColumnExists: { table: 'development_certhub_orders', column: 'renew_attempts' },
     statements: ['ALTER TABLE development_certhub_orders ADD COLUMN renew_attempts INTEGER NOT NULL DEFAULT 0'],
   },
   {
     // An idempotency key may only replay the same request; storing its digest lets a conflicting
     // payload be rejected instead of silently returning the old order.
-    version: 611,
+    version: 624,
     skipIfColumnExists: { table: 'development_certhub_orders', column: 'request_hash' },
     statements: ["ALTER TABLE development_certhub_orders ADD COLUMN request_hash TEXT NOT NULL DEFAULT ''"],
   },
@@ -464,7 +464,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     // Revocation now claims the order with a revoking status before calling the CA, so a concurrent
     // action can no longer leave a revoked certificate visible as issued. SQLite cannot widen a CHECK
     // constraint in place, so the table is rebuilt with the same columns plus the new status.
-    version: 612,
+    version: 625,
     statements: [
       `CREATE TABLE development_certhub_orders_revoking (
         user_id TEXT NOT NULL,
@@ -547,7 +547,8 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 613,
+    version: 626,
+    skipIfColumnExists: { table: 'development_certhub_orders', column: 'tags_json' },
     statements: [
       "ALTER TABLE development_certhub_orders ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'",
       "ALTER TABLE development_certhub_orders ADD COLUMN note TEXT NOT NULL DEFAULT ''",
@@ -557,7 +558,7 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 614,
+    version: 627,
     statements: [
       `CREATE TABLE IF NOT EXISTS development_certhub_api_logs (
         user_id TEXT NOT NULL,
@@ -576,7 +577,8 @@ export const SCHEMA_MIGRATIONS_4_B: readonly SchemaMigration[] = [
     ],
   },
   {
-    version: 615,
+    version: 628,
+    skipIfColumnExists: { table: 'development_certhub_settings', column: 'deploy_webhook_url' },
     statements: [
       "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_url TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE development_certhub_settings ADD COLUMN deploy_webhook_ciphertext TEXT NOT NULL DEFAULT ''",

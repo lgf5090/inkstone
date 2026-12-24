@@ -618,11 +618,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     statements: [`ALTER TABLE calculator_settings ADD COLUMN graph_trig_mode TEXT NOT NULL DEFAULT 'rad'`],
   },
   {
-    version: 610,
+    version: 629,
     statements: DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS,
   },
   {
-    version: 611,
+    version: 630,
     skipIfColumnExists: { table: 'development_apitester_history', column: 'pinned' },
     statements: [
       `ALTER TABLE development_apitester_history ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
@@ -630,7 +630,7 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
   },
   {
     // Online mock server routes and the per-workspace public token that guards them.
-    version: 612,
+    version: 631,
     statements: DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS,
   },
   {

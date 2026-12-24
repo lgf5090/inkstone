@@ -32,14 +32,14 @@ describe('the Xget proxy path boundary', () => {
 })
 
 describe('the Xget tables', () => {
-  it('are registered as migrations 188, 350 and 573 and required by the final schema', () => {
+  it('are registered as migrations 188, 350, 573 and 629 and required by the final schema', () => {
     const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 188)
     expect(migration?.statements).toEqual(DEVELOPMENT_XGET_SCHEMA_STATEMENTS)
     const auditMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 350)
     expect(auditMigration?.statements).toEqual(DEVELOPMENT_XGET_AUDIT_SCHEMA_STATEMENTS)
     const cacheMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 573)
     expect(cacheMigration?.statements).toEqual(DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS)
-    const categoryMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 610)
+    const categoryMigration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 629)
     expect(categoryMigration?.statements).toEqual(DEVELOPMENT_XGET_CACHE_CATEGORY_SCHEMA_STATEMENTS)
     for (const table of DEVELOPMENT_XGET_REQUIRED_TABLES) expect(REQUIRED_TABLES).toContain(table)
   })
