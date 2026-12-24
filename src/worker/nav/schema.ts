@@ -39,6 +39,7 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
     pinned INTEGER NOT NULL DEFAULT 0,
     pinned_order INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    semantic_key TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -51,6 +52,10 @@ export const NAV_SCHEMA_STATEMENTS: readonly string[] = [
   // creation, not by category: without this index that ORDER BY runs in a temporary B-tree.
   `CREATE INDEX IF NOT EXISTS idx_nav_links_user_created
      ON nav_links(user_id, created_at, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_links_user_semantic
+     ON nav_links(user_id, semantic_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_nav_links_user_url
+     ON nav_links(user_id, url)`,
 
   `CREATE TABLE IF NOT EXISTS nav_link_visits (
     user_id TEXT NOT NULL,
@@ -239,7 +244,7 @@ export const NAV_REQUIRED_TABLES = [
 
 export const NAV_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   nav_categories: ['id', 'user_id', 'name', 'icon', 'parent_id', 'password_hash', 'use_default_password', 'sort_order', 'kind', 'created_at', 'updated_at'],
-  nav_links: ['id', 'user_id', 'title', 'url', 'icon', 'description', 'category_id', 'pinned', 'pinned_order', 'sort_order', 'created_at', 'updated_at'],
+  nav_links: ['id', 'user_id', 'title', 'url', 'icon', 'description', 'category_id', 'pinned', 'pinned_order', 'sort_order', 'semantic_key', 'created_at', 'updated_at'],
   nav_link_visits: ['user_id', 'link_id', 'last_visited_at', 'visit_count'],
   nav_visit_batches: ['user_id', 'batch_id', 'created_at'],
   nav_settings: ['user_id', 'key', 'value', 'updated_at'],
@@ -263,6 +268,8 @@ export const NAV_REQUIRED_INDEXES = [
   'idx_nav_links_user_cat',
   'idx_nav_links_user_pin',
   'idx_nav_links_user_created',
+  'idx_nav_links_user_semantic',
+  'idx_nav_links_user_url',
   'idx_nav_visits_user_time',
   'idx_nav_icons_user',
   'idx_nav_icon_deletions_created',

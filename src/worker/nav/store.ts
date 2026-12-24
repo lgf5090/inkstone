@@ -39,10 +39,10 @@ export class NavStore extends NavStoreLinks {
     const categoryId = await this.category(entry.link.categoryId) ? entry.link.categoryId : fallbackCategoryId
     if (!categoryId || !(await this.category(categoryId))) throw ApiError.conflict('Choose an existing category')
     const link = { ...entry.link, categoryId }
-    await this.db.prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-      ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at`)
-      .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, Date.now())
+    await this.db.prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at, semantic_key)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+      ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at, semantic_key = excluded.semantic_key`)
+      .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, Date.now(), semanticUrlKey(link.url) ?? link.url)
       .run()
     await this.setLinkTags(link.id, link.tags)
     if (entry.visit) {
@@ -152,13 +152,15 @@ export class NavStore extends NavStoreLinks {
       updated.push({ id, url: normalized })
     }
     const entries = [...planned.entries()]
-    for (const chunk of inChunks(entries, 30)) {
-      const cases = chunk.map((_, index) => `WHEN ?${index * 2 + 1} THEN ?${index * 2 + 2}`).join(' ')
-      const idOffset = chunk.length * 2 + 2
-      const ids = chunk.map((_, index) => `?${idOffset + index + 1}`).join(', ')
+    for (const chunk of inChunks(entries, 24)) {
+      const cases = chunk.map((_, index) => `WHEN ?${index * 3 + 1} THEN ?${index * 3 + 2}`).join(' ')
+      const keyCases = chunk.map((_, index) => `WHEN ?${index * 3 + 1} THEN ?${index * 3 + 3}`).join(' ')
+      const updatedAtParam = chunk.length * 3 + 1
+      const userParam = chunk.length * 3 + 2
+      const ids = chunk.map((_, index) => `?${userParam + index + 1}`).join(', ')
       await this.db
-        .prepare(`UPDATE nav_links SET url = CASE id ${cases} ELSE url END, updated_at = ?${chunk.length * 2 + 1} WHERE user_id = ?${chunk.length * 2 + 2} AND id IN (${ids}) RETURNING id, url`)
-        .bind(...chunk.flatMap(([id, url]) => [id, url]), now, this.userId, ...chunk.map(([id]) => id))
+        .prepare(`UPDATE nav_links SET url = CASE id ${cases} ELSE url END, semantic_key = CASE id ${keyCases} ELSE semantic_key END, updated_at = ?${updatedAtParam} WHERE user_id = ?${userParam} AND id IN (${ids}) RETURNING id, url`)
+        .bind(...chunk.flatMap(([id, url]) => [id, url, semanticUrlKey(url) ?? url]), now, this.userId, ...chunk.map(([id]) => id))
         .all<{ id: string; url: string }>()
     }
     return { updated, failed }
@@ -167,9 +169,10 @@ export class NavStore extends NavStoreLinks {
   async findDuplicateLink(rawUrl: string, hiddenCategoryIds?: ReadonlySet<string>): Promise<{ id: string; title: string; url: string } | null> {
     const key = semanticUrlKey(rawUrl)
     if (!key) return null
+    await this.ensureSemanticKeys()
     const { results } = await this.db
-      .prepare('SELECT id, title, url, category_id FROM nav_links WHERE user_id = ?1 ORDER BY created_at ASC, id ASC')
-      .bind(this.userId)
+      .prepare('SELECT id, title, url, category_id FROM nav_links WHERE user_id = ?1 AND semantic_key = ?2 ORDER BY created_at ASC, id ASC')
+      .bind(this.userId, key)
       .all<{ id: string; title: string; url: string; category_id: string }>()
     for (const row of results) {
       if (hiddenCategoryIds?.has(row.category_id)) continue
@@ -221,9 +224,13 @@ export class NavStore extends NavStoreLinks {
     linkIdMap: Record<string, string>
   }> {
     if (checkMergedNesting) await this.assertTwoLevelTree(categories)
-    const existingUrls = skipExisting
-      ? new Set([...await this.existingLinkUrls()].map((url) => semanticDedup ? semanticUrlKey(url) ?? url : url))
-      : new Set<string>()
+    const existingUrls = new Set(skipExisting
+      ? (await this.existingLinkMatches(
+        [],
+        links.map((link) => semanticDedup ? semanticUrlKey(link.url) ?? link.url : link.url),
+        semanticDedup,
+      )).keys
+      : [])
     const foreignCategories = await this.idsOwnedByAnotherUser('nav_categories', categories.map((category) => category.id))
     const foreignLinks = await this.idsOwnedByAnotherUser('nav_links', links.map((link) => link.id))
     const categoryIdMap: Record<string, string> = Object.fromEntries([...foreignCategories].map((id) => [id, newId()]))
@@ -283,10 +290,10 @@ export class NavStore extends NavStoreLinks {
     })
     for (const chunk of inChunks(keep, MAX_BATCH_STATEMENTS)) {
       await this.db.batch(chunk.map((link) => this.db
-        .prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
-          ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at`)
-        .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, now)))
+        .prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at, semantic_key)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+          ON CONFLICT(user_id, id) DO UPDATE SET title = excluded.title, url = excluded.url, icon = excluded.icon, description = excluded.description, category_id = excluded.category_id, pinned = excluded.pinned, pinned_order = excluded.pinned_order, sort_order = excluded.sort_order, updated_at = excluded.updated_at, semantic_key = excluded.semantic_key`)
+        .bind(link.id, this.userId, link.title, link.url, link.icon, link.description, link.categoryId, link.pinned ? 1 : 0, link.pinnedOrder, link.sortOrder, link.createdAt, now, semanticUrlKey(link.url) ?? link.url)))
     }
     for (const chunk of inChunks(keep.map((link) => link.id), 90)) {
       const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')

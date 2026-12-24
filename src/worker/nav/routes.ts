@@ -23,7 +23,7 @@ import {
   NavSearchSettingsSchema,
   NavWebdavSettingsPutSchema,
 } from '@shared/nav/validation'
-import { NAV_LIMITS, isNavId, normalizeLinkUrl, normalizeNavTag } from '@shared/nav/model'
+import { NAV_LIMITS, isNavId, normalizeLinkUrl, normalizeNavTag, semanticUrlKey } from '@shared/nav/model'
 import { NavStore } from './store'
 import { navDuplicateGroups } from './duplicates'
 import { hiddenCategories } from './selectors'
@@ -385,16 +385,19 @@ navDataRoutes.post('/import', async (c) => {
   // The account-wide cap the parsers honour is enforced here too: the server is the boundary, and a client
   // that chunks 200 at a time can otherwise walk the collection past any number the UI promises.
   const held = await nav.countLinks()
-  const [existingUrls, existingIds] = await Promise.all([nav.existingLinkUrls(), nav.existingLinkIds()])
-  const seenUrls = new Set(existingUrls)
-  const seenIds = new Set(existingIds)
+  const semanticDedup = input.semanticDedup === true
+  const keyOf = (url: string): string => semanticDedup ? semanticUrlKey(url) ?? url : url
+  const matches = await nav.existingLinkMatches(links.map((link) => link.id), links.map((link) => keyOf(link.url)), semanticDedup)
+  const seenUrls = matches.keys
+  const seenIds = matches.ids
   let growth = 0
   for (const link of links) {
     if (seenIds.has(link.id)) continue
-    if (input.skipExisting !== false && seenUrls.has(link.url)) continue
+    const urlKey = keyOf(link.url)
+    if (input.skipExisting !== false && seenUrls.has(urlKey)) continue
     growth += 1
     seenIds.add(link.id)
-    seenUrls.add(link.url)
+    seenUrls.add(urlKey)
   }
   if (held + growth > NAV_LIMITS.importMaxLinks) {
     throw new ApiError(413, 'nav_import_limit', `This account holds ${held} bookmarks and the limit is ${NAV_LIMITS.importMaxLinks}; ${growth} more would not fit`)

@@ -1,7 +1,7 @@
 /** Category and link mutation methods for NavStore. */
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
-import { NAV_LIMITS, normalizeNavTags, type NavCategory, type NavLink, type NavTrashEntry, type NavVisit } from '@shared/nav/model'
+import { NAV_LIMITS, normalizeNavTags, semanticUrlKey, type NavCategory, type NavLink, type NavTrashEntry, type NavVisit } from '@shared/nav/model'
 import { rowToCategory } from './access'
 import { deleteNavLinkArtifacts } from './artifact-cleanup'
 import { rowToLink, type NavLinkRow } from './selectors'
@@ -143,12 +143,12 @@ export abstract class NavStoreLinks extends NavStoreRead {
     // a link at the same moment otherwise both observe the same MAX and both claim it.
     try {
       await this.db
-        .prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at)
+        .prepare(`INSERT INTO nav_links (id, user_id, title, url, icon, description, category_id, pinned, pinned_order, sort_order, created_at, updated_at, semantic_key)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
           CASE WHEN ?8 = 1 THEN (SELECT COALESCE(MAX(pinned_order), -1) + 1 FROM nav_links WHERE user_id = ?2 AND pinned = 1) ELSE 0 END,
           (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM nav_links WHERE user_id = ?2 AND category_id = ?7),
-          ?9, ?9)`)
-        .bind(id, this.userId, input.title, input.url, input.icon, input.description, input.categoryId, input.pinned ? 1 : 0, now)
+          ?9, ?9, ?10)`)
+        .bind(id, this.userId, input.title, input.url, input.icon, input.description, input.categoryId, input.pinned ? 1 : 0, now, semanticUrlKey(input.url) ?? input.url)
         .run()
     } catch (error) {
       if (isConstraintFailure(error)) throw ApiError.conflict('Link already exists')
@@ -178,7 +178,10 @@ export abstract class NavStoreLinks extends NavStoreRead {
       args.push(value)
     }
     if (patch.title !== undefined) push('title', patch.title)
-    if (patch.url !== undefined) push('url', patch.url)
+    if (patch.url !== undefined) {
+      push('url', patch.url)
+      push('semantic_key', semanticUrlKey(patch.url) ?? patch.url)
+    }
     if (patch.icon !== undefined) push('icon', patch.icon)
     if (patch.description !== undefined) push('description', patch.description)
     if (patch.categoryId !== undefined && patch.categoryId !== existing.category_id) {
@@ -292,21 +295,41 @@ export abstract class NavStoreLinks extends NavStoreRead {
     return Number(row?.n ?? 0)
   }
 
-  async existingLinkIds(): Promise<Set<string>> {
+  async ensureSemanticKeys(): Promise<void> {
     const { results } = await this.db
-      .prepare('SELECT id FROM nav_links WHERE user_id = ?1')
+      .prepare('SELECT id, url FROM nav_links WHERE user_id = ?1 AND semantic_key IS NULL')
       .bind(this.userId)
-      .all<{ id: string }>()
-    return new Set(results.map((row) => row.id))
+      .all<{ id: string; url: string }>()
+    if (!results.length) return
+    const statements = results.map((row) => this.db
+      .prepare('UPDATE nav_links SET semantic_key = ?1 WHERE user_id = ?2 AND id = ?3 AND semantic_key IS NULL')
+      .bind(semanticUrlKey(row.url) ?? row.url, this.userId, row.id))
+    for (const chunk of inChunks(statements, MAX_BATCH_STATEMENTS)) await this.db.batch(chunk)
   }
 
-  /** Only the stored URLs, for the dedup set an import needs — one column instead of twelve per row. */
-  async existingLinkUrls(): Promise<Set<string>> {
-    const { results } = await this.db
-      .prepare('SELECT url FROM nav_links WHERE user_id = ?1')
-      .bind(this.userId)
-      .all<{ url: string }>()
-    return new Set(results.map((row) => row.url))
+  /** Whether these ids or normalized URL keys already exist, read by key instead of scanning the account. */
+  async existingLinkMatches(ids: readonly string[], keys: readonly string[], bySemanticKey: boolean): Promise<{ ids: Set<string>; keys: Set<string> }> {
+    if (bySemanticKey) await this.ensureSemanticKeys()
+    const matchedIds = new Set<string>()
+    for (const chunk of inChunks([...new Set(ids)], 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT id FROM nav_links WHERE user_id = ?1 AND id IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ id: string }>()
+      for (const row of results) matchedIds.add(row.id)
+    }
+    const column = bySemanticKey ? 'semantic_key' : 'url'
+    const matchedKeys = new Set<string>()
+    for (const chunk of inChunks([...new Set(keys)], 90)) {
+      const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ')
+      const { results } = await this.db
+        .prepare(`SELECT DISTINCT ${column} AS key FROM nav_links WHERE user_id = ?1 AND ${column} IN (${placeholders})`)
+        .bind(this.userId, ...chunk)
+        .all<{ key: string }>()
+      for (const row of results) matchedKeys.add(row.key)
+    }
+    return { ids: matchedIds, keys: matchedKeys }
   }
 
   async recordVisits(batchId: string, entries: readonly { linkId: string; count: number }[], hiddenCategoryIds?: ReadonlySet<string>): Promise<void> {

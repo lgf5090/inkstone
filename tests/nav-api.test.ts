@@ -2601,6 +2601,34 @@ describe('navigation pagination and server search', () => {
     expect(unlocked.link?.id).toBe(secret.id)
   })
 
+  it('backfills semantic keys for legacy rows and keeps them in step with URL edits', async () => {
+    const category = await createCategory(USER_A, 'Legacy')
+    const link = await createLink(USER_A, category.id, 'Legacy item', { url: 'https://legacy.example.com/page?utm_source=feed' })
+    sqlite.prepare('UPDATE nav_links SET semantic_key = NULL WHERE id = ?').run(link.id)
+    const found = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=http%3A%2F%2Flegacy.example.com%2Fpage'))
+    expect(found.link?.id).toBe(link.id)
+    const row = sqlite.prepare('SELECT semantic_key FROM nav_links WHERE id = ?').get(link.id) as { semantic_key: string }
+    expect(row.semantic_key).toBe('http://legacy.example.com/page')
+
+    const duplicateImport = await call('POST', '/api/nav/import', {
+      body: {
+      categories: [],
+      links: [{ id: newNavId(), title: 'Imported', url: 'https://legacy.example.com/page?utm_medium=x', icon: null, description: null, categoryId: category.id, pinned: false, pinnedOrder: 0, sortOrder: 0, createdAt: 0 }],
+      skipExisting: true,
+      semanticDedup: true,
+    },
+    })
+    expect(await json(duplicateImport)).toMatchObject({ imported: 0, skipped: 1 })
+    expect(count('nav_links')).toBe(1)
+
+    const patched = await call('PATCH', `/api/nav/links/${link.id}`, { body: { url: 'https://moved.example.com/new' } })
+    expect(patched.status).toBe(200)
+    const moved = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=http%3A%2F%2Fmoved.example.com%2Fnew'))
+    expect(moved.link?.id).toBe(link.id)
+    const oldKey = await json<{ link: { id: string } | null }>(await call('GET', '/api/nav/links/duplicate?url=http%3A%2F%2Flegacy.example.com%2Fpage'))
+    expect(oldKey.link).toBeNull()
+  })
+
   it('ranks exact and prefix title matches ahead of description matches', async () => {
     const category = await createCategory(USER_A, 'Relevance')
     await createLink(USER_A, category.id, 'Alpha target', { description: 'target' })

@@ -46,8 +46,8 @@ export abstract class NavStoreBase {
   abstract reorderLinks(scope: 'pinned' | 'category', orderedIds: readonly string[], categoryId?: string, hiddenCategoryIds?: ReadonlySet<string>): Promise<void>;
   abstract linksByIds(ids: readonly string[]): Promise<NavLinkRow[]>;
   abstract countLinks(): Promise<number>;
-  abstract existingLinkIds(): Promise<Set<string>>;
-  abstract existingLinkUrls(): Promise<Set<string>>;
+  abstract ensureSemanticKeys(): Promise<void>;
+  abstract existingLinkMatches(ids: readonly string[], keys: readonly string[], bySemanticKey: boolean): Promise<{ ids: Set<string>; keys: Set<string> }>;
   abstract recordVisits(batchId: string, entries: readonly { linkId: string; count: number }[], hiddenCategoryIds?: ReadonlySet<string>): Promise<void>;
   abstract deleteLinks(ids: readonly string[]): Promise<{ deleted: number; failed: string[] }>;
   abstract parseTrash(row: { link_id: string; payload: string; deleted_at: number }): NavTrashEntry | null;

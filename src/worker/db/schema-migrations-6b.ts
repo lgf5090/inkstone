@@ -634,6 +634,16 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     statements: DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS,
   },
   {
+    // Normalized URL key so duplicate checks and import dedup can seek an index instead of scanning the list.
+    version: 632,
+    skipIfColumnExists: { table: 'nav_links', column: 'semantic_key' },
+    statements: [
+      `ALTER TABLE nav_links ADD COLUMN semantic_key TEXT`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_links_user_semantic ON nav_links(user_id, semantic_key)`,
+      `CREATE INDEX IF NOT EXISTS idx_nav_links_user_url ON nav_links(user_id, url)`,
+    ],
+  },
+  {
     version: 616,
     statements: [
       `CREATE TABLE IF NOT EXISTS development_database_preferences (
