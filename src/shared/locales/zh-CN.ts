@@ -4520,6 +4520,7 @@ const ZH_CORE_MESSAGES = {
     "workspace.note_embed": "笔记嵌入",
     "workspace.open_a_note_from_the_list_or_press_shortcut_to_create_one": "左侧列表点一下就能打开；按 {shortcut} 新建",
     "workspace.remote_image": "网络图片",
+    "workspace.resize_outline": "调整大纲宽度",
     "workspace.resize_editor_and_preview_panes": "调整编辑与预览宽度",
     "workspace.right_note_pane": "右侧笔记窗格",
     "workspace.restore_this_version": "恢复到这个版本？",

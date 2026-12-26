@@ -4527,6 +4527,7 @@ const CORE_MESSAGES = {
     "workspace.note_embed": "Note embed",
     "workspace.open_a_note_from_the_list_or_press_shortcut_to_create_one": "Open a note from the list, or press {shortcut} to create one",
     "workspace.remote_image": "Remote image",
+    "workspace.resize_outline": "Resize outline",
     "workspace.resize_editor_and_preview_panes": "Resize editor and preview panes",
     "workspace.right_note_pane": "Right note pane",
     "workspace.restore_this_version": "Restore this version?",

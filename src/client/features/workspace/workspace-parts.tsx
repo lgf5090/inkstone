@@ -1,3 +1,5 @@
+import { Resizer } from '../shell/Resizer';
+import { OUTLINE_MAX_WIDTH, OUTLINE_MIN_WIDTH } from '../preview/outline-width';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { EditorLayout, Folder, NoteSummary } from '@shared/types';
@@ -331,4 +333,14 @@ export function WorkspaceEditorMenu(props: WorkspaceEditorMenuProps) {
         previewScroller={props.previewScroller}
         {...props.contextMenu}
       />);
+}
+
+/** Drag handle for the docked outline column; the parent owns the persisted width. */
+export function WorkspaceOutlineResizer({ label, value, onChange, onReset }: {
+    label: string;
+    value: number;
+    onChange: (next: number) => void;
+    onReset: () => void;
+}) {
+    return <Resizer label={label} value={value} min={OUTLINE_MIN_WIDTH} max={OUTLINE_MAX_WIDTH} invert onChange={onChange} onReset={onReset} className="bg-transparent"/>;
 }

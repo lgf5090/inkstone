@@ -14108,6 +14108,10 @@ const allowed = new Map([
     "/** Parent chain of `index`, nearest ancestor first. Empty for a root row or a bad index. */",
     "/**\n * The inline markdown behind an ATX heading line, or `null` when the line is not one.\n * Setext titles and a missing body both return `null`, so the row keeps the parsed plain text.\n */",
   ]],
+  ["src/client/features/preview/outline-width.ts", [
+    "// Best-effort preference read: private mode or disabled storage falls back to the default width.",
+    "// Best-effort preference write: a full or blocked storage must not break resizing.",
+  ]],
   ["src/client/features/preview/panel-source.ts", [
     "/**\n * The source edits behind a layout block's settings toolbar.\n *\n * A block keeps its whole configuration on one header line, so most edits are a rewrite of that line\n * with the content below left byte-identical. Changing the column count is the one edit that also has\n * to touch the body: the number of columns a note holds is the number of `::` separators it carries,\n * and a header that disagrees with its own body is a block the reader cannot fix by looking at it.\n */",
     "/** The block, its body's extent and its separators — or null when the line is not a column block. */",
@@ -23765,6 +23769,7 @@ const allowed = new Map([
     "/** The note pane's status bar: counts, folder chain, tags and creation time. */",
     "/** The note pane while its body is still loading (or failed to load and can be retried). */",
     "/** The editor's context menu, mounted only while the editor reported an open point. */",
+    "/** Drag handle for the docked outline column; the parent owns the persisted width. */",
   ]],
   ["src/client/features/youtube/address.ts", [
     "/** The tab's address, read from the browser and answered with the same parser the tests use. */",

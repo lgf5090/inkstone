@@ -266,11 +266,12 @@ function restoreOutlineFold(tree: OutlineNode[], noteId: string | undefined, lev
     return pruneCollapsed(tree, new Set(stored.slugs));
 }
 
-export function Outline({ headings, onSelect, scrollerRef, className, noteId, defaultLevel = 6, showProgress = true, activeOverride, keepSearch = false, content, onContentChange, dragEdits = false, autoExpand = 'off', tooltipSide = 'left', truncateLength = 0, markdownLabels = false, showReadingTime = false, readingSpeed = DEFAULT_READING_SPEED_WPM, wordCount = 0, hoverPeek = false, textDirection = 'system', }: {
+export function Outline({ headings, onSelect, scrollerRef, className, width, noteId, defaultLevel = 6, showProgress = true, activeOverride, keepSearch = false, content, onContentChange, dragEdits = false, autoExpand = 'off', tooltipSide = 'left', truncateLength = 0, markdownLabels = false, showReadingTime = false, readingSpeed = DEFAULT_READING_SPEED_WPM, wordCount = 0, hoverPeek = false, textDirection = 'system', }: {
     headings: Heading[];
     onSelect: (heading: Heading) => void;
     scrollerRef?: RefObject<HTMLElement | null>;
     className?: string;
+    width?: number;
     noteId?: string;
     defaultLevel?: number;
     showProgress?: boolean;
@@ -577,7 +578,7 @@ export function Outline({ headings, onSelect, scrollerRef, className, noteId, de
     };
 
     if (headings.length === 0) {
-        return (<nav className={cn('sticky top-0 flex max-h-full w-[168px] shrink-0 flex-col self-start overflow-hidden py-5 pr-3', className)} aria-label={t('common.outline')}>
+        return (<nav style={width === undefined ? undefined : { width }} className={cn('sticky top-0 flex max-h-full w-[220px] shrink-0 flex-col self-start overflow-hidden py-5 pl-4 pr-3', className)} aria-label={t('common.outline')}>
           <div className="mb-1 flex shrink-0 items-center gap-1.5 px-2">
             <ListTree size={11} className="shrink-0 text-[var(--text-quaternary)]"/>
             <span className="min-w-0 flex-1 truncate text-[length:var(--text-10-5)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">{t('common.outline')}</span>
@@ -587,7 +588,7 @@ export function Outline({ headings, onSelect, scrollerRef, className, noteId, de
     }
 
     return (<>
-      <nav className={cn('sticky top-0 flex max-h-full w-[168px] shrink-0 flex-col self-start overflow-hidden py-5 pr-3', className)} aria-label={t('common.outline')}>
+      <nav style={width === undefined ? undefined : { width }} className={cn('sticky top-0 flex max-h-full w-[220px] shrink-0 flex-col self-start overflow-hidden py-5 pl-4 pr-3', className)} aria-label={t('common.outline')}>
       <div className="mb-1 flex shrink-0 items-center gap-1.5 px-2">
         <ListTree size={11} className="shrink-0 text-[var(--text-quaternary)]"/>
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-10-5)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">{t('common.outline')}</span>

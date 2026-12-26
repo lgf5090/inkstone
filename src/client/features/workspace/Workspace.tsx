@@ -1,3 +1,5 @@
+import { WorkspaceOutlineResizer } from './workspace-parts';
+import { loadOutlineWidth, OUTLINE_DEFAULT_WIDTH, saveOutlineWidth } from '../preview/outline-width';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { cn } from '../../lib/cn';
@@ -48,7 +50,6 @@ import { NoNoteSelected, WorkspaceEditorMenu, WorkspaceLoadingNote, WorkspaceNot
 const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
-const OUTLINE_WIDTH = 168;
 const OUTLINE_MIN_CONTAINER = 680;
 /** How long scrolling in a note must settle before its reading position is written. */
 const READING_POSITION_SAVE_MS = 180;
@@ -223,6 +224,11 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);
     const [exportMenuOpen, setExportMenuOpen] = useState(false);
     const [mobileOutlineOpen, setMobileOutlineOpen] = useState(false);
+    const [outlineWidth, setOutlineWidth] = useState(loadOutlineWidth);
+    useEffect(() => {
+        const timer = window.setTimeout(() => saveOutlineWidth(outlineWidth), 200);
+        return () => window.clearTimeout(timer);
+    }, [outlineWidth]);
     const [containerWidth, setContainerWidth] = useState(0);
     const [outlineHovered, setOutlineHovered] = useState(false);
     const [cursorLine, setCursorLine] = useState<number | null>(null);
@@ -282,7 +288,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         if (opening && paneActive && !outlineIsFloating && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER)
             toast({ title: t('outline.drawer_fallback'), tone: 'default' });
     };
-    const defaultOutlineWidth = outlineVisible ? OUTLINE_WIDTH : 0;
+    const defaultOutlineWidth = outlineVisible ? outlineWidth : 0;
     const defaultContentWidth = Math.max(0, containerWidth - SPLIT_HANDLE_WIDTH - PREVIEW_BORDER_WIDTH - defaultOutlineWidth);
     const defaultEditorWidth = defaultContentWidth / 2;
     const defaultPreviewWidth = PREVIEW_BORDER_WIDTH + defaultOutlineWidth + defaultEditorWidth;
@@ -546,7 +552,9 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             />
         );
     }
+    const outlineResizer = <WorkspaceOutlineResizer label={t('workspace.resize_outline')} value={outlineWidth} onChange={setOutlineWidth} onReset={() => setOutlineWidth(OUTLINE_DEFAULT_WIDTH)}/>;
     const outlineCommon = {
+        width: outlineWidth,
         headings, onSelect: jumpToHeading, noteId: note.id, defaultLevel: outlineDefaultLevel, showProgress: outlineShowProgress,
         keepSearch: outlineKeepSearch, activeOverride: outlineCursorActive, content, onContentChange: onChange,
         dragEdits: outlineDragEdits, autoExpand: outlineAutoExpand, tooltipSide: outlineTooltipSide, truncateLength: outlineTruncateLength,
@@ -578,7 +586,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
       {editorSettings.showToolbar && showEditor && (<EditorToolbar runCommand={runEditorCommand} mobile={isMobile} showEmoji={editorSettings.emojiToolbarButton} onPickImage={() => pickWithFileInput('image')}/>)}
 
       <div ref={containerRef} className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")} data-editor-layout={layout} onMouseEnter={() => outlineMode === 'floating-hover' && setOutlineHovered(true)} onMouseLeave={() => outlineMode === 'floating-hover' && setOutlineHovered(false)}>
-        <div hidden={!showEditor} inert={!showEditor} className="min-h-0 min-w-0" style={{ width: showSplit && !isMobile ? editorWidth : outlineVisible ? `calc(100% - ${OUTLINE_WIDTH}px)` : '100%', flex: isMobile ? 1 : undefined }}>
+        <div hidden={!showEditor} inert={!showEditor} className="min-h-0 min-w-0" style={{ width: showSplit && !isMobile ? editorWidth : outlineVisible ? `calc(100% - ${outlineWidth}px)` : '100%', flex: isMobile ? 1 : undefined }}>
             <DeferredCodeEditor
               key={note.id} visible={showEditor} value={content} noteId={note.id} noteTitle={note.title}
               live={showEditor && layout === 'live' && livePreviewEnabled}
@@ -604,9 +612,9 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
               onInitialRender={(scroller) => restoreReading(scroller, readingKey)}
               onScroll={(scroller) => saveReadingPosition(scroller, readingKey)}
               className="min-w-0 flex-1" contextMenu={previewSettings.contextMenu ? contextMenu : undefined}/>
-            {outlineVisible && <Outline {...outlineCommon} scrollerRef={previewScrollerRef}/>}
+            {outlineVisible && <>{outlineResizer}<Outline {...outlineCommon} scrollerRef={previewScrollerRef}/></>}
           </div>)}
-        {!showPreview && outlineVisible && <Outline {...outlineCommon}/>}
+        {!showPreview && outlineVisible && <>{outlineResizer}<Outline {...outlineCommon}/></>}
         {outlineFloatingVisible && (<FloatingOutline {...outlineCommon} scrollerRef={previewScrollerRef} collapsible={outlineMode === 'floating-circle'} containerRef={containerRef}/>)}
         {canvasOpen && paneActive && !note.isEncrypted && <CanvasPanel/>}
       </div>
