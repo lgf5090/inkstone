@@ -14,6 +14,7 @@ import { AppRail } from './AppRail'
 import { AppTabPlaceholder } from './AppTabPlaceholder'
 import { AppShell } from './AppShell'
 import { LoadingBlock } from '../../components/feedback'
+import { useBreakpoint } from '../../lib/hooks'
 
 /**
  * The reading app is lazy on purpose: it is the only container that pulls in a PDF engine, and a reader
@@ -64,13 +65,15 @@ const CONTAINERS: Partial<Record<AppTabId, ComponentType>> = {
 export function AppTabHost() {
   useSyncEngine()
   const pathname = usePathname()
+  const breakpoint = useBreakpoint()
+  const showRail = breakpoint !== 'mobile'
   // A task's own screen is still the to-do app: the container that owns an address says so itself, because
   // the shape of `/todo/<task id>` belongs to it and not to the table of tab paths.
   const tabId = isTodoPath(pathname) ? 'todo' : tabIdForPath(pathname)
   const Container = CONTAINERS[tabId]
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
-      <AppRail />
+      {showRail && <AppRail />}
       {/* The column an app is drawn in, and the only container that is always there: it is where the caret
           lands when a dialog closes over a control that has left the document (`returnCaret` in
           `components/overlay.tsx`). Focusable, and left with its own ring — a reader who loses the row a

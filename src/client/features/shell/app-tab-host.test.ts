@@ -133,6 +133,18 @@ describe('the tab host', () => {
     expect(view.container.querySelector('nav a[href="/reading"][aria-current="page"]')).not.toBeNull()
   })
 
+  it('hides the rail on a phone-width viewport but keeps the active container', () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { value: 375, configurable: true })
+    try {
+      view = renderElement(createElement(AppTabHost))
+      expect(view.container.querySelector('nav')).toBeNull()
+      expect(notebook()).not.toBeNull()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: originalWidth, configurable: true })
+    }
+  })
+
   it('renders the rail it is described by', () => {
     view = renderElement(createElement(AppRail))
     expect(view.container.querySelectorAll('nav a[href]').length).toBe(APP_TABS.length)

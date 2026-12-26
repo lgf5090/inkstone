@@ -161,6 +161,7 @@ const CORE_MESSAGES = {
     "navigation.close_list": "Close note list",
     "navigation.searching": "Searching…",
     "navigation.local_search_only": "Search is unavailable. Local matches cover titles and previews only.",
+    "mobile.apps": "Apps",
     "mobile.account": "Me",
     "mobile.view": "View",
     "mobile.back_to_account": "Back to Me",

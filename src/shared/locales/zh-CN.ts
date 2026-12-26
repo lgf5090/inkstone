@@ -154,6 +154,7 @@ const ZH_CORE_MESSAGES = {
     "navigation.close_list": "收起笔记列表",
     "navigation.searching": "正在搜索…",
     "navigation.local_search_only": "搜索暂不可用，本地只能匹配标题和摘要。",
+    "mobile.apps": "应用",
     "mobile.account": "我的",
     "mobile.view": "查看",
     "mobile.back_to_account": "返回我的",

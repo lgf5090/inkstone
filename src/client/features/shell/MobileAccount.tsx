@@ -8,6 +8,31 @@ import { useUi } from '../../store/ui';
 import { SECTIONS, SettingsPage } from '../settings/SettingsPanel';
 import { AppearanceSettings } from '../settings/AppearanceSettings';
 import { warmSettingsSection, type SettingsSection } from '../settings/sections';
+import { cn } from '../../lib/cn';
+import { navigateToPath, usePathname } from '../../lib/app-history';
+import { APP_TABS, tabIdForPath } from './app-tabs';
+
+function MobileAccountApps() {
+    const activeId = tabIdForPath(usePathname());
+    return (<div className="mt-4">
+        <h2 className="px-1 pb-2 text-[length:var(--text-12)] font-semibold text-[var(--text-tertiary)]">{t('mobile.apps')}</h2>
+        <div className="grid grid-cols-2 gap-2">
+          {APP_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const label = t(tab.labelKey);
+            const active = tab.id === activeId;
+            return (<a key={tab.id} href={tab.path} aria-current={active ? 'page' : undefined} onClick={(event) => {
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                navigateToPath(tab.path);
+            }} className={cn('flex min-h-11 items-center gap-2 rounded-xl border px-3 text-left text-sm', active ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'border-[var(--border-subtle)] bg-[var(--bg-base)] active:bg-[var(--bg-active)]')}>
+              <Icon size={16}/>
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            </a>);
+          })}
+        </div>
+      </div>);
+}
 
 export function MobileAccount() {
     const user = useSession((s) => s.user);
@@ -27,6 +52,7 @@ export function MobileAccount() {
             <Avatar src={user.avatarUrl} name={user.name || user.username} size={56}/>
             <div className="min-w-0"><p className="truncate text-lg font-semibold">{user.name || user.username}</p><p className="truncate text-sm text-[var(--text-tertiary)]">@{user.username}</p></div>
         </div>}
+        <MobileAccountApps/>
         <div className="shrink-0 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)]">
             {SECTIONS.map((item) => <button key={item.id} type="button" onClick={() => { warmSettingsSection(item.id); setSection(item.id); }} className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-sm active:bg-[var(--bg-active)]"><span aria-hidden="true" className="text-[var(--accent)]">{item.icon}</span><span className="flex-1">{item.label()}</span><ChevronRight size={16} aria-hidden="true" className="text-[var(--text-tertiary)]"/></button>)}
             <button type="button" onClick={() => useUi.getState().openPanel('graph')} className="flex min-h-14 w-full items-center gap-3 px-4 text-left text-sm active:bg-[var(--bg-active)]"><Waypoints size={16} aria-hidden="true"/><span className="flex-1">{t('common.graph')}</span><ChevronRight size={16} aria-hidden="true"/></button>
