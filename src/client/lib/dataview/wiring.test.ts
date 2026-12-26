@@ -76,7 +76,7 @@ vi.mock('../tasks/service', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../tasks/service')>()),
     toggleTaskLine: async (id: string, line: number, text: string) => {
         state.toggles.push(`${id}:${line}:${text}`)
-        return state.toggleResult as 'written' | 'conflict' | 'missing'
+        return state.toggleResult as 'written' | 'conflict' | 'offline' | 'missing' | 'error'
     },
 }))
 

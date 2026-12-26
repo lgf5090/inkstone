@@ -79,7 +79,7 @@ function TaskEditorForm({ request, source }: FormProps) {
     const result = await editTaskInNote(request.noteId, request.line, request.text, edit)
     if (result !== 'written') {
       useUi.getState().toast({
-        title: t(result === 'conflict' ? 'dataview.task_moved' : 'dataview.task_unavailable'),
+        title: t(result === 'conflict' ? 'dataview.task_moved' : result === 'offline' ? 'notes.remote_edit_offline' : 'dataview.task_unavailable'),
         tone: 'warning',
       })
       // Rejecting keeps the form open with what the reader typed still in it.

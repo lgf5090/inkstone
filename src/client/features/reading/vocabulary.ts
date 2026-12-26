@@ -20,7 +20,7 @@ export async function ensureVocabularyNote(entry: string): Promise<string | null
   const target = linked ?? Object.values(notes.notes).find((summary) => summary.title === title && !summary.deletedAt)
   if (target) {
     const result = await notes.editRemoteContent(target.id, (content) => appendEntry(content, entry))
-    if (result !== 'written') return null
+    if (result.status !== 'written') return null
     if (!library.notes.vocabulary) library.linkVocabulary(target.id)
     return target.id
   }

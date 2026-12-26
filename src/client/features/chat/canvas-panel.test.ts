@@ -440,7 +440,7 @@ describe('a draft linked to a note', () => {
     vi.useFakeTimers()
     const notesOriginal = useNotes.getState()
     const editRemoteContent = vi.fn(async (_id: string, transform: (server: string) => string | null) =>
-      (transform('the note body') === null ? 'conflict' : 'written'))
+      (transform('the note body') === null ? { status: 'conflict' } : { status: 'written' }))
     useNotes.setState({ notes: {}, contents: {}, editRemoteContent })
     try {
       await show({ activeId: 'c1', artifacts: [LINKED], artifactsReady: true, activeArtifactId: LINKED.id })
@@ -477,7 +477,7 @@ describe('a draft linked to a note', () => {
   it('says the note could not be read, rather than that it is gone, and asks again', async () => {
     const notesOriginal = useNotes.getState()
     const editRemoteContent = vi.fn(async (_id: string, transform: (server: string) => string | null) =>
-      (transform('the note body') === null ? 'conflict' : 'written'))
+      (transform('the note body') === null ? { status: 'conflict' } : { status: 'written' }))
     useNotes.setState({ notes: {}, contents: {}, editRemoteContent })
     const toast = vi.spyOn(useUi.getState(), 'toast')
     try {
@@ -637,7 +637,7 @@ describe('the draft preview', () => {
   it('draws the draft once the body it failed on has been replaced', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const notesOriginal = useNotes.getState()
-    useNotes.setState({ notes: {}, contents: {}, editRemoteContent: vi.fn(async () => 'written' as const) })
+    useNotes.setState({ notes: {}, contents: {}, editRemoteContent: vi.fn(async () => ({ status: 'written' as const })) })
     try {
       preview.seen.className = ''
       useAssistant.setState({

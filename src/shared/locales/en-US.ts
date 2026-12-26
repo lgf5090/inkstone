@@ -1745,6 +1745,8 @@ const CORE_MESSAGES = {
     "notes.clear_filters": "Clear filters",
     "notes.clearing_failed": "Clearing failed",
     "notes.trash_partially_emptied": "Permanently deleted {value0} notes; {value1} still remain in the trash and can be cleared again",
+    "notes.remote_edit_offline": "You're offline. Connect to the internet before editing this note and try again",
+    "notes.remote_edit_not_synced": "This note still has unsynced local changes; try again shortly",
     "notes.comfortable_list": "Comfortable list",
     "notes.compact_list": "Compact list",
     "notes.content_too_large": "This note is too large to save: its body exceeds the 1.9 MB limit. Your text stays on this device.",

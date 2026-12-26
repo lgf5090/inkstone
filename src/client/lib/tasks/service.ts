@@ -1,5 +1,6 @@
 import { useSession } from '../../store/session'
 import { useNotes } from '../../store/notes'
+import type { RemoteEditResult } from '../../store/notes-types'
 import { applyTaskToggle, taskWords, type ToggleSettings } from './toggle'
 import { parseTaskLine, toMarkdownLine } from './model/task'
 import { unknownPosition } from './model/task-location'
@@ -55,7 +56,7 @@ export function taskSettings() {
   return useSession.getState().settings.tasks
 }
 
-export type TaskToggleResult = 'written' | 'conflict' | 'missing'
+export type TaskToggleResult = RemoteEditResult['status']
 
 /**
  * Advance one checkbox in a note the reader may not be editing.
@@ -66,7 +67,8 @@ export type TaskToggleResult = 'written' | 'conflict' | 'missing'
  */
 export async function toggleTaskLine(noteId: string, line: number, text: string): Promise<TaskToggleResult> {
   const settings = toggleSettings()
-  return useNotes.getState().editRemoteContent(noteId, (content) => applyTaskToggle(content, { line, text }, settings, new Date()))
+  const outcome = await useNotes.getState().editRemoteContent(noteId, (content) => applyTaskToggle(content, { line, text }, settings, new Date()))
+  return outcome.status
 }
 
 /**
@@ -159,10 +161,11 @@ export async function editTaskInNote(
   edit: TaskEdit,
   now: Date = new Date(),
 ): Promise<TaskToggleResult> {
-  return useNotes.getState().editRemoteContent(noteId, (content) => {
-    const outcome = editTaskInSource(content, line, edit, now, text ?? undefined)
-    return outcome.ok ? outcome.source : null
+  const outcome = await useNotes.getState().editRemoteContent(noteId, (content) => {
+    const editResult = editTaskInSource(content, line, edit, now, text ?? undefined)
+    return editResult.ok ? editResult.source : null
   })
+  return outcome.status
 }
 
 /** Why an edit did not land, so the form can say which field to look at. */

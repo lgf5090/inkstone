@@ -19,7 +19,7 @@ import { compactOptimisticPatch, hasOwnContent } from './notes-helpers';
 import { t } from "../lib/i18n";
 import { newLocalEntityId, noteContentTooLarge, warnOversizedContent, type NoteMetaPatch } from './notes-outbox';
 
-import type { NotesState, SetNotesState } from './notes-types';
+import type { NotesState, RemoteEditResult, SetNotesState } from './notes-types';
 import { captureWorkspaceState, currentFolderId, dirty, EMPTY_TRASH_BATCHES_PER_REQUEST, EMPTY_TRASH_MAX_REQUESTS, notifyNoteCreated, offlineCreates, pendingNoteCreates, requireOnlineMutation, restoreWorkspaceState, scheduleShellSave, toastError, withContentsEntry, workspaceContainsNote } from './notes-runtime-state';
 import { adoptNote, advanceDirtyRevision, beginNoteMutation, commitPendingSummaryDerivation, discardNoteRuntimeState, enqueueNoteWrite, finishNoteMutation, markNotesOptimisticallyPurged, queueNoteMetaPatch, recoverNoteMutation, restoreOptimisticallyPurgedNotes, restoreVersionSnapshot, rollbackNoteMutation, runNoteMutation, saveDirtyBeforeDestructiveMutation, stageNoteTextWrite } from './notes-mutation-runtime';
 import { showOfflineRecoveryToast } from './notes-outbox-runtime';
@@ -510,36 +510,59 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
      */
     async editRemoteContent(id, transform) {
         if (get().notes[id]?.isEncrypted)
-            return 'conflict';
+            return { status: 'conflict' };
+        if (!get().online)
+            return { status: 'offline' };
         try {
-            if (!(await saveDirtyBeforeDestructiveMutation(id, set, get)))
-                return 'missing';
-            return await enqueueNoteWrite(id, async () => {
+            if (!(await saveDirtyBeforeDestructiveMutation(id, set, get))) {
+                // The note still has local edits the outbox could not flush; writing against the
+                // server copy now would race them, so report the failure instead of "missing".
+                if (!get().online)
+                    return { status: 'offline' };
+                return { status: 'error', message: t("notes.remote_edit_not_synced") };
+            }
+            return await enqueueNoteWrite(id, async (): Promise<RemoteEditResult> => {
                 let current: Note;
                 try {
                     current = await api.notes.get(id);
                 }
-                catch {
-                    return 'missing';
+                catch (err) {
+                    if (err instanceof ApiError && err.status === 404)
+                        return { status: 'missing' };
+                    if (err instanceof ApiError && err.isOffline)
+                        return { status: 'offline' };
+                    if (err instanceof ApiError && err.status === 409)
+                        return { status: 'conflict', server: (err.details as { server?: NoteSummary } | undefined)?.server };
+                    console.warn('[inkstone] Remote note read failed before edit:', id, err);
+                    return { status: 'error', message: err instanceof Error ? err.message : String(err) };
                 }
                 const next = transform(current.content ?? '');
                 if (next === null)
-                    return 'conflict';
+                    return { status: 'conflict' };
                 if (next === current.content)
-                    return 'written';
+                    return { status: 'written' };
                 try {
                     const saved = await api.notes.patch(id, { rev: current.rev, content: next });
                     adoptNote(saved, set, get);
-                    return 'written';
+                    return { status: 'written' };
                 }
-                catch {
-                    return 'missing';
+                catch (err) {
+                    if (err instanceof ApiError && err.status === 409)
+                        return { status: 'conflict', server: (err.details as { server?: NoteSummary } | undefined)?.server };
+                    if (err instanceof ApiError && err.isOffline)
+                        return { status: 'offline' };
+                    if (err instanceof ApiError && err.status === 404)
+                        return { status: 'missing' };
+                    console.warn('[inkstone] Remote note save failed:', id, err);
+                    return { status: 'error', message: err instanceof Error ? err.message : String(err) };
                 }
             });
         }
         catch (err) {
-            toastError(err, t("common.action_failed"));
-            return 'missing';
+            if (err instanceof ApiError && err.isOffline)
+                return { status: 'offline' };
+            console.warn('[inkstone] Remote edit of note failed before writing:', id, err);
+            return { status: 'error', message: err instanceof Error ? err.message : String(err) };
         }
     },
     async purgeNote(id) {

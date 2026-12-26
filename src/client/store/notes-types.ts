@@ -4,6 +4,16 @@ import type { Folder, Note, NoteSummary, SyncResponse, Tag } from '@shared/types
 import type { OutboxItem } from '../lib/db';
 import type { WorkspacePane } from './ui';
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'synced' | 'offline';
+/**
+ * Outcome of rewriting a note the reader is not looking at. Every failure mode is named so callers
+ * can tell an offline device from a note that vanished or a concurrent edit instead of guessing.
+ */
+export type RemoteEditResult =
+    | { status: 'written' }
+    | { status: 'conflict'; server?: NoteSummary }
+    | { status: 'offline' }
+    | { status: 'missing' }
+    | { status: 'error'; message: string };
 export interface NotesState {
     notes: Record<string, NoteSummary>;
     contents: Record<string, string>;
@@ -37,7 +47,7 @@ export interface NotesState {
     /** Send a decrypted title/body back, turning the note into an ordinary plaintext note. */
     openNoteRecord: (id: string, opened: { title: string; content: string }, rev?: number) => Promise<Note>;
     /** Compute a closed note's next body from its current server copy; null refuses the write. */
-    editRemoteContent: (id: string, transform: (content: string) => string | null) => Promise<'written' | 'conflict' | 'missing'>;
+    editRemoteContent: (id: string, transform: (content: string) => string | null) => Promise<RemoteEditResult>;
     flush: (options?: {
         immediate?: boolean;
     }) => Promise<void>;

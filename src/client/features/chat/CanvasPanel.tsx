@@ -284,10 +284,14 @@ function ArtifactEditor({ artifact, onSave, onRemove }: {
       useUi.getState().toast({ title: t('assistant.canvas.synced'), tone: 'success' })
       return
     }
-    useUi.getState().toast({
-      title: t(result === 'conflict' ? 'assistant.canvas.sync_conflict' : 'assistant.canvas.note_missing'),
-      tone: 'warning',
-    })
+    const failure = result === 'conflict'
+      ? 'assistant.canvas.sync_conflict'
+      : result === 'offline'
+        ? 'notes.remote_edit_offline'
+        : result === 'missing'
+          ? 'assistant.canvas.note_missing'
+          : 'common.action_failed'
+    useUi.getState().toast({ title: t(failure), tone: 'warning' })
   }
 
   // A linked draft no longer opens on the note. The draft may be an assistant edit written while the panel
@@ -391,7 +395,13 @@ function ArtifactEditor({ artifact, onSave, onRemove }: {
         // to Load, because there is nothing here to compare it against.
         if (result === 'conflict' && showNoteConflict(snapshot.content)) return
         useUi.getState().toast({
-          title: t(result === 'conflict' ? 'assistant.canvas.sync_conflict' : 'assistant.canvas.note_missing'),
+          title: t(result === 'conflict'
+            ? 'assistant.canvas.sync_conflict'
+            : result === 'offline'
+              ? 'notes.remote_edit_offline'
+              : result === 'missing'
+                ? 'assistant.canvas.note_missing'
+                : 'common.action_failed'),
           tone: 'warning',
         })
       } catch (error) {
@@ -732,7 +742,15 @@ function ArtifactEditor({ artifact, onSave, onRemove }: {
     // as its diff rather than as a sentence the reader can only read.
     if (result === 'conflict' && showNoteConflict(content)) return
     useUi.getState().toast({
-      title: t(result === 'ok' ? 'assistant.canvas.synced' : result === 'conflict' ? 'assistant.canvas.sync_conflict' : 'assistant.canvas.note_missing'),
+      title: t(result === 'ok'
+        ? 'assistant.canvas.synced'
+        : result === 'conflict'
+          ? 'assistant.canvas.sync_conflict'
+          : result === 'offline'
+            ? 'notes.remote_edit_offline'
+            : result === 'missing'
+              ? 'assistant.canvas.note_missing'
+              : 'common.action_failed'),
       tone: result === 'ok' ? 'success' : 'warning',
     })
   }

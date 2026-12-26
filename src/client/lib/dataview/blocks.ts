@@ -698,7 +698,7 @@ async function toggleTaskRow(box: HTMLInputElement): Promise<void> {
     delete box.dataset.dataviewBusy
     if (result !== 'written') {
         box.checked = payload.completed === true
-        await notice(result === 'conflict' ? 'dataview.task_moved' : 'dataview.task_unavailable')
+        await notice(result === 'conflict' ? 'dataview.task_moved' : result === 'offline' ? 'notes.remote_edit_offline' : 'dataview.task_unavailable')
         return
     }
     // A tick is a step along the reader's status cycle, not a flip to checked. `[/]` still reads as

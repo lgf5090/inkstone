@@ -32,6 +32,7 @@ const ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz10'
 const OTHER_ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz11'
 const THIRD_ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz12'
 const FOURTH_ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz13'
+const FIFTH_ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz18'
 const RELOADED_ARTIFACT_ID = '01hzzzzzzzzzzzzzzzzzzzzz14'
 // The open-note conflict cases need ids of their own: the module's baseline map outlives a case, so
 // reusing one would hand the next test a record it never read.
@@ -89,7 +90,7 @@ describe('a note that is open in the notebook', () => {
 
 describe('a note that is closed', () => {
   it('reads the note and writes it back when nothing else touched it', async () => {
-    editRemoteContent.mockResolvedValueOnce('written')
+    editRemoteContent.mockResolvedValueOnce({ status: 'written' })
     expect(await loadLinkedNote(OTHER_ARTIFACT_ID, NOTE_ID)).toEqual({ status: 'ok', content: 'from the server' })
     expect(await pushToNote(OTHER_ARTIFACT_ID, NOTE_ID, 'panel text')).toBe('ok')
     const transform = editRemoteContent.mock.calls[0]![1] as (content: string) => string | null
@@ -103,9 +104,19 @@ describe('a note that is closed', () => {
   })
 
   it('reports a conflict and keeps the note as it was', async () => {
-    editRemoteContent.mockResolvedValueOnce('conflict')
+    editRemoteContent.mockResolvedValueOnce({ status: 'conflict' })
     await loadLinkedNote(FOURTH_ARTIFACT_ID, NOTE_ID)
     expect(await pushToNote(FOURTH_ARTIFACT_ID, NOTE_ID, 'panel text')).toBe('conflict')
+  })
+
+  it('reports an offline device and a failed write without calling the note missing', async () => {
+    editRemoteContent.mockResolvedValueOnce({ status: 'offline' })
+    await loadLinkedNote(FIFTH_ARTIFACT_ID, NOTE_ID)
+    expect(await pushToNote(FIFTH_ARTIFACT_ID, NOTE_ID, 'panel text')).toBe('offline')
+
+    editRemoteContent.mockResolvedValueOnce({ status: 'error', message: 'boom' })
+    await loadLinkedNote(FIFTH_ARTIFACT_ID, NOTE_ID)
+    expect(await pushToNote(FIFTH_ARTIFACT_ID, NOTE_ID, 'panel text')).toBe('error')
   })
 
   /**
@@ -143,7 +154,7 @@ describe('a note that is closed', () => {
  */
 describe('the panel after a reload', () => {
   it('keeps what it last saw, so the first push is a write and not a conflict', async () => {
-    editRemoteContent.mockResolvedValue('written')
+    editRemoteContent.mockResolvedValue({ status: 'written' })
     await loadLinkedNote(RELOADED_ARTIFACT_ID, NOTE_ID)
     expect(await pushToNote(RELOADED_ARTIFACT_ID, NOTE_ID, 'panel text')).toBe('ok')
 
@@ -151,14 +162,14 @@ describe('the panel after a reload', () => {
     vi.resetModules()
     const [sync, notes] = await Promise.all([import('./canvas-sync'), import('../../store/notes')])
     const remote = vi.fn(async (_id: string, transform: (server: string) => string | null) =>
-      (transform('panel text') === null ? 'conflict' : 'written'))
+      (transform('panel text') === null ? { status: 'conflict' } : { status: 'written' }))
     notes.useNotes.setState({ notes: {}, contents: {}, editRemoteContent: remote })
     expect(await sync.pushToNote(RELOADED_ARTIFACT_ID, NOTE_ID, 'newer panel text')).toBe('ok')
 
     // And the remembered body is still a real guard: a note that moved elsewhere in the meantime is a
     // conflict, not a write that happens to have found a record.
     const moved = vi.fn(async (_id: string, transform: (server: string) => string | null) =>
-      (transform('edited in the notebook') === null ? 'conflict' : 'written'))
+      (transform('edited in the notebook') === null ? { status: 'conflict' } : { status: 'written' }))
     notes.useNotes.setState({ editRemoteContent: moved })
     expect(await sync.pushToNote(RELOADED_ARTIFACT_ID, NOTE_ID, 'too late')).toBe('conflict')
   })

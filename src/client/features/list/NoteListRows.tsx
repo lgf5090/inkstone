@@ -445,8 +445,8 @@ export function BulkBar() {
                         const next = addTagToNoteContent(content, tag);
                         return next === content ? null : next;
                     })));
-                written += outcomes.filter((outcome) => outcome === 'written').length;
-                skipped += outcomes.filter((outcome) => outcome !== 'written').length;
+                written += outcomes.filter((outcome) => outcome.status === 'written').length;
+                skipped += outcomes.filter((outcome) => outcome.status !== 'written').length;
             }
             toast({
                 title: t('notes.bulk_tag_result', { value0: written, value1: skipped }),

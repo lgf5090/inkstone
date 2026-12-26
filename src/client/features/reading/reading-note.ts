@@ -182,7 +182,8 @@ export async function ensureReadingNote(
     const targetId = plan.noteId
     const result = await notes.editRemoteContent(targetId, (content) =>
       refreshReadingProperties(spliceNote(content, section), highlights.length, fraction))
-    if (result === 'conflict') useUi.getState().toast({ title: t('reading.note_conflict'), tone: 'warning' })
+    if (result.status === 'conflict') useUi.getState().toast({ title: t('reading.note_conflict'), tone: 'warning' })
+    else if (result.status === 'offline') useUi.getState().toast({ title: t('notes.remote_edit_offline'), tone: 'warning' })
     return targetId
   }
   const folderId = settings.notesFolder

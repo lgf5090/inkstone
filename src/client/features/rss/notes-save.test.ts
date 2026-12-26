@@ -16,7 +16,7 @@ const rewritten: Array<{ id: string, content: string }> = []
 const moved: Array<{ id: string, folderId: string | null }> = []
 let dailyExists = false
 let dailyBody = ''
-let editOutcome: 'written' | 'conflict' = 'written'
+let editOutcome: 'written' | 'conflict' | 'offline' | 'missing' | 'error' = 'written'
 const notes: Record<string, { id: string, title: string, folderId: string, deletedAt: number | null }> = {
   n1: { id: 'n1', title: 'Alpha', folderId: 'f-a', deletedAt: null },
 }
@@ -42,7 +42,7 @@ vi.mock('../../store/notes', () => ({
       editRemoteContent: vi.fn(async (id: string, transform: (current: string) => string | null) => {
         const next = transform(dailyBody)
         if (next !== null) rewritten.push({ id, content: next })
-        return editOutcome
+        return { status: editOutcome }
       }),
       patchNote: vi.fn(async (id: string, patch: { folderId?: string | null }) => {
         moved.push({ id, folderId: patch.folderId ?? null })

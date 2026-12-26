@@ -126,7 +126,7 @@ export async function loadLinkedNote(artifactId: string, noteId: string): Promis
   return read
 }
 
-export type NoteWrite = 'ok' | 'conflict' | 'missing'
+export type NoteWrite = 'ok' | 'conflict' | 'missing' | 'offline' | 'error'
 
 /**
  * Write the panel's body into the note.
@@ -164,11 +164,14 @@ export async function pushToNote(
   // blind overwrite — so it is refused, and the caller reads the note first.
   if (baseline === null) return 'conflict'
   const result = await store.editRemoteContent(noteId, (server) => (server === baseline ? content : null))
-  if (result === 'written') {
+  if (result.status === 'written') {
     remember(artifactId, noteId, content)
     return 'ok'
   }
-  return result
+  if (result.status === 'conflict') return 'conflict'
+  if (result.status === 'offline') return 'offline'
+  if (result.status === 'missing') return 'missing'
+  return 'error'
 }
 
 /**

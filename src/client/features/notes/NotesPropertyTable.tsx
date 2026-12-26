@@ -160,8 +160,15 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     setSaving(requestKey)
     try {
       const outcome = await editRemoteContent(row.note.id, (content) => setFrontMatterValue(content, key, frontMatterValue(value)))
-      if (outcome !== 'written') {
-        toast({ title: t('notes.table_conflict'), tone: 'warning' })
+      if (outcome.status !== 'written') {
+        const title = outcome.status === 'conflict'
+          ? t('notes.table_conflict')
+          : outcome.status === 'offline'
+            ? t('notes.remote_edit_offline')
+            : outcome.status === 'error'
+              ? outcome.message
+              : t('notes.table_failed')
+        toast({ title, tone: 'warning' })
         return
       }
       setRows((current) => current.map((entry) => entry.note.id === row.note.id

@@ -32236,9 +32236,6 @@ const allowed = new Map([
     "// The reader may have typed since the host read the note; that is the race, and the buffer wins.",
     "// `null` from the transform is the store's own refusal, and it is reached only when the text the server",
     "// holds is not the text the host read: the same race, seen from the side that can actually compare it.",
-    "// `missing` covers both a read that failed and a patch that did, and the store keeps them together. A note",
-    "// that vanished between the host's read and this call is rare; a refusal that could not be sure would be",
-    "// worse, so the answer stays honest about not knowing.",
     "// A rename on screen goes through `editTitle`, which keeps the front matter's `title:` property in step",
     "// with the row — the same rule the editor applies, and the one an API patch would leave behind.",
     "// `editTitle` rewrote the body's `title:` property into the buffer, so the row the host gets back carries",
@@ -32270,6 +32267,8 @@ const allowed = new Map([
     "// writes ten notes indexes the library once instead of ten times. See `./page-host.ts`'s `indexFor`.",
     "// The gallery's own rule: a name matched after trimming and case-folding, and an id accepted as well, so",
     "// a template that carries a row id from `tp.config.template_file` reads the same row back.",
+    "// A vanished note, an offline device, and a transport failure all mean the server copy was not",
+    "// confirmed, so the host is told the write failed rather than being given a guess.",
   ]],
   ["src/client/lib/templater/host/trigger.test.ts", [
     "/**\n * The trigger answers one question — which template, or why not — so every case here is a pair: the state\n * that should produce a match, and the state that outranks it.\n *\n * Settings are built through `mergeSettings` rather than as literals, because that is the block the caller\n * actually holds: the ceilings and the row-dropping are then the real ones instead of a fixture that flatters\n * the module. The one exception is the last case, which hands over a row the sanitizer would have deleted,\n * since the type allows it and a second reader of this module may not run the sanitizer first.\n */",
@@ -33755,6 +33754,8 @@ const allowed = new Map([
     "// The frozen scope (deleted_at <= cutoff) is fully processed. A local snapshot inside it",
     "// that was not reported as purged was already gone on the server; one trashed after the",
     "// cutoff was never in scope and belongs back in the local trash view.",
+    "// The note still has local edits the outbox could not flush; writing against the",
+    "// server copy now would race them, so report the failure instead of \"missing\".",
   ]],
   ["src/client/store/notes-outbox-runtime.ts", [
     "/** Coordinates the note cache, offline write-ahead log, optimistic updates, and server synchronization. */",
@@ -33870,6 +33871,7 @@ const allowed = new Map([
     "/** Compute a closed note's next body from its current server copy; null refuses the write. */",
     "/** Caret offset for an explicitly supplied `content`; ignored when the template builds it. */",
     "/**\n         * Whether a template run is what made this note.\n         *\n         * The file-creation trigger must not fire on it, and this is the only place that can say so: the\n         * trigger listens for created notes, and a template that files a note through the ordinary path would\n         * otherwise trigger on its own output — the recursion upstream guards with a pending-template set.\n         */",
+    "/**\n * Outcome of rewriting a note the reader is not looking at. Every failure mode is named so callers\n * can tell an offline device from a note that vanished or a concurrent edit instead of guessing.\n */",
   ]],
   ["src/client/store/notes-view-filter.ts", [
     "/**\n * A second note under a name another note already carries.\n *\n * `[[name]]` resolves to one of them, and which one is a fact about the vault rather than about the\n * link, so the reader is told once per name at the moment they create the collision. The rename is\n * never blocked: two notes may legitimately share a title, and only the link is ambiguous.\n */",

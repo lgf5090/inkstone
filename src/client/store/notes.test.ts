@@ -701,7 +701,7 @@ describe('optimistic note writes when flushing dirty text throws', () => {
 
   it('answers linkMention and editRemoteContent with a failure instead of rejecting', async () => {
     await expect(withFailingFlush(() => useNotes.getState().linkMention('01targetnote', note.id))).resolves.toBe('error')
-    await expect(withFailingFlush(() => useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))).resolves.toBe('missing')
+    await expect(withFailingFlush(() => useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))).resolves.toMatchObject({ status: 'error' })
   })
 })
 
@@ -741,11 +741,13 @@ describe('emptyTrash', () => {
 })
 
 describe('editRemoteContent', () => {
+  const quietWarn = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
   it('writes a note the store has never held a body for', async () => {
     useNotes.setState({ contents: {} })
     mocks.get.mockResolvedValue({ ...note, rev: 4, content: 'a\nb' })
     mocks.patch.mockResolvedValue({ ...note, rev: 5, content: 'a\nB', excerpt: 'a B' })
-    expect(await useNotes.getState().editRemoteContent(note.id, (text) => text.toUpperCase())).toBe('written')
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => text.toUpperCase())).toEqual({ status: 'written' })
     expect(mocks.get).toHaveBeenCalledWith(note.id)
     expect(mocks.patch).toHaveBeenCalledWith(note.id, { rev: 4, content: 'A\nB' })
     expect(useNotes.getState().contents[note.id]).toBe('a\nB')
@@ -754,30 +756,62 @@ describe('editRemoteContent', () => {
 
   it('refuses without sending anything when the transform says the line moved', async () => {
     mocks.get.mockResolvedValue({ ...note, rev: 2, content: 'somebody else' })
-    expect(await useNotes.getState().editRemoteContent(note.id, () => null)).toBe('conflict')
+    expect(await useNotes.getState().editRemoteContent(note.id, () => null)).toEqual({ status: 'conflict' })
     expect(mocks.patch).not.toHaveBeenCalled()
     expect(useNotes.getState().contents[note.id]).toBe('old')
   })
 
   it('sends nothing when the transform produces the same text', async () => {
     mocks.get.mockResolvedValue({ ...note, rev: 2, content: 'old' })
-    expect(await useNotes.getState().editRemoteContent(note.id, (text) => text)).toBe('written')
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => text)).toEqual({ status: 'written' })
     expect(mocks.patch).not.toHaveBeenCalled()
   })
 
-  it('reports a note that cannot be read or saved as missing', async () => {
-    mocks.get.mockRejectedValue(new ApiError(404, 'not_found', 'gone'))
-    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toBe('missing')
+  it('reports an offline device without touching the network', async () => {
+    useNotes.setState({ online: false })
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toEqual({ status: 'offline' })
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.patch).not.toHaveBeenCalled()
+  })
+
+  it('names a note the server no longer has as missing and carries the server copy on conflict', async () => {
+    mocks.get.mockRejectedValueOnce(new ApiError(404, 'not_found', 'gone'))
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toEqual({ status: 'missing' })
+    const server = { ...note, rev: 3, content: 'edited elsewhere' }
+    mocks.get.mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', { server }))
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))
+      .toEqual({ status: 'conflict', server })
     mocks.get.mockResolvedValue({ ...note, rev: 2, content: 'old' })
-    mocks.patch.mockRejectedValue(new ApiError(409, 'conflict', 'conflict'))
-    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toBe('missing')
+    mocks.patch.mockRejectedValueOnce(new ApiError(409, 'conflict', 'conflict', { server }))
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))
+      .toEqual({ status: 'conflict', server })
+  })
+
+  it('keeps a server failure distinct from a deleted note', async () => {
+    const warn = quietWarn()
+    try {
+      mocks.get.mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'))
+      expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))
+        .toEqual({ status: 'error', message: 'boom' })
+      mocks.get.mockResolvedValue({ ...note, rev: 2, content: 'old' })
+      mocks.patch.mockRejectedValueOnce(new ApiError(500, 'internal', 'save failed'))
+      expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`))
+        .toEqual({ status: 'error', message: 'save failed' })
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('reports an offline read as offline rather than as a missing note', async () => {
+    mocks.get.mockRejectedValueOnce(new ApiError(0, 'offline', 'The request did not reach the server'))
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toEqual({ status: 'offline' })
   })
 
   it('flushes what the editor still holds before reading the server copy', async () => {
     useNotes.getState().editContent(note.id, 'typed locally')
     mocks.get.mockResolvedValue({ ...note, rev: 2, content: 'typed locally' })
     mocks.patch.mockResolvedValue({ ...note, rev: 3, content: 'typed locally!', excerpt: 'typed locally!' })
-    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toBe('written')
+    expect(await useNotes.getState().editRemoteContent(note.id, (text) => `${text}!`)).toEqual({ status: 'written' })
     expect(mocks.patch).toHaveBeenCalledWith(note.id, { rev: 2, content: 'typed locally!' })
     expect(mocks.get).toHaveBeenCalled()
   })

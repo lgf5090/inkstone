@@ -122,14 +122,13 @@ export async function storeWriteBody(id: string, content: string, expected: Note
   // `null` from the transform is the store's own refusal, and it is reached only when the text the server
   // holds is not the text the host read: the same race, seen from the side that can actually compare it.
   const outcome = await useNotes.getState().editRemoteContent(id, (current) => current === expected.content ? content : null)
-  if (outcome === 'written') {
+  if (outcome.status === 'written') {
     const row = rowOf(id, content)
     return row ? written(row) : refused('failed')
   }
-  if (outcome === 'conflict') return refused('conflict')
-  // `missing` covers both a read that failed and a patch that did, and the store keeps them together. A note
-  // that vanished between the host's read and this call is rare; a refusal that could not be sure would be
-  // worse, so the answer stays honest about not knowing.
+  if (outcome.status === 'conflict') return refused('conflict')
+  // A vanished note, an offline device, and a transport failure all mean the server copy was not
+  // confirmed, so the host is told the write failed rather than being given a guess.
   return refused('failed')
 }
 

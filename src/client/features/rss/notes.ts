@@ -140,7 +140,7 @@ export async function saveArticleAsNote(
   const wanted = options?.folderId
   if (existing && !existing.deletedAt) {
     const outcome = await notes.editRemoteContent(existing.id, current => (current === content ? current : content))
-    if (outcome !== 'written') return { ok: false, error: t('rss.save_failed') }
+    if (outcome.status !== 'written') return { ok: false, error: t('rss.save_failed') }
     if (wanted !== undefined && wanted !== existing.folderId) await notes.patchNote(existing.id, { folderId: wanted })
     return { ok: true, noteId: existing.id, title: existing.title }
   }
@@ -221,7 +221,7 @@ export async function appendToDailyNote(entry: RssEntry, feed: RssFeed | undefin
     changed = true
     return lines.join('\n')
   })
-  if (outcome === 'conflict') return 'conflict'
-  if (outcome === 'missing') return 'missing'
+  if (outcome.status === 'conflict') return 'conflict'
+  if (outcome.status !== 'written') return 'missing'
   return changed ? 'added' : 'already'
 }
