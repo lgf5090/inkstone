@@ -1,5 +1,20 @@
 import type { EditorLayout, Folder, NoteSummary } from '@shared/types'
 import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note'
+import type { Heading } from '../../lib/markdown/renderer'
+
+/** Headings arrive in document order, so the cursor's heading is the last one at or above it. */
+export function outlineActiveSlug(headings: readonly Heading[], cursorLine: number | null): string | null {
+  if (cursorLine === null || headings.length === 0) return null
+  let low = 0
+  let high = headings.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (headings[middle]!.line <= cursorLine) { found = middle; low = middle + 1 }
+    else { high = middle - 1 }
+  }
+  return found >= 0 ? headings[found]!.slug : headings[0]!.slug
+}
 
 export function folderChainFor(folderId: string | null | undefined, folders: readonly Folder[]): Folder[] {
   const chain: Folder[] = []

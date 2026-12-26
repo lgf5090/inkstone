@@ -1,23 +1,15 @@
-import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
-import { ArrowLeft, ChevronRight, Columns2, Download, Eye, FolderClosed, Globe, Hash, History, Link as LinkIcon, ListTree, MoreHorizontal, PanelRightClose, Paperclip, Pencil, Presentation, Share2, Sparkles, Star, Waypoints, X } from 'lucide-react'
 import { cn } from '../../lib/cn';
 import { insertRenderedTemplate, insertText } from '../../editor/commands';
-import { countText, readingMinutes } from '@shared/markdown-utils';
+import { countText } from '@shared/markdown-utils';
 import { LIMITS } from '@shared/constants';
 import type { EditorLayout } from '@shared/types';
-import { fullTime } from '../../lib/time';
 import { useBreakpoint, useRelativeTime } from '../../lib/hooks';
 
-import { isImeComposing } from '../../lib/ime';
 import { templaterUserScripts } from '../templater/script-completion';
-import { Button, IconButton } from '../../components/primitives';
-import { Drawer, Menu, Tooltip } from '../../components/overlay'
-import { EditorContextMenu } from './context-menu/EditorContextMenu';
+import { Drawer, Menu } from '../../components/overlay'
 import type { ContextMenuHost, EditorContext } from './context-menu/types';
-import { Segmented } from '../../components/form';
-import { EditorSkeleton } from '../../components/feedback'
 import { DeferredCodeEditor, type EditorSelectionInfo } from '../../editor/CodeEditor';
 import { EditorSelectionBar } from './EditorSelectionBar';
 import { useLinterDrives } from '../../lib/linter/idle-drive';
@@ -39,22 +31,20 @@ import { CanvasPanel } from '../chat/CanvasPanel';
 import { QuickAskPanel } from '../chat/QuickAskPanel';
 import { openQuickAskFromLocation, useQuickAsk } from '../chat/quick-ask-store';
 import { useAssistant } from '../chat/assistant-store';
-import { SaveIndicator } from '../shell/SaveIndicator';
 import type { Heading } from '../../lib/markdown/renderer';
 import { useUi, type WorkspacePane } from '../../store/ui';
 import { useSession } from '../../store/session';
 import { createContextualNote, useNotes } from '../../store/notes';
 import { useActiveNote } from '../../store/notes-selectors';
 import { adoptedFrontMatterTitle, syncTitleIntoFrontMatter } from '../../store/new-note';
-import { openFolderView } from '../../lib/folders';
 import { useSyncScroll } from './sync-scroll';
 import { captureReadingPosition, readReadingPosition, readingPositionKey, restoreReadingPosition, writeReadingPosition } from './reading-position';
 import { getLocale, t, useLocale } from "../../lib/i18n";
 import { preferredScrollBehavior } from '../../lib/motion';
 import { standaloneNoteKind, WorkspaceStandaloneNote } from './workspace-standalone-note';
-import { exportWorkspaceNote, folderChainFor } from './workspace-helpers';
+import { exportWorkspaceNote, folderChainFor, outlineActiveSlug } from './workspace-helpers';
 import { buildWorkspaceMenus } from './workspace-menus';
-import { NoNoteSelected } from './workspace-parts';
+import { NoNoteSelected, WorkspaceEditorMenu, WorkspaceLoadingNote, WorkspaceNoteHeader, WorkspaceStatusBar } from './workspace-parts';
 const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
@@ -457,19 +447,10 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         clearNoteInsert();
     }, [noteInsert, view, note?.id, clearNoteInsert]);
     const invalidateSyncAnchors = useSyncScroll(view, previewScrollerRef, previewSettings.syncScroll && showSplit);
-    // Headings arrive in document order, so the cursor's heading is the last one at or above it.
-    const outlineCursorActive = useMemo(() => {
-        if (!outlineLocateByCursor || !showEditor || cursorLine === null || headings.length === 0) return null;
-        let low = 0;
-        let high = headings.length - 1;
-        let found = -1;
-        while (low <= high) {
-            const middle = (low + high) >> 1;
-            if (headings[middle]!.line <= cursorLine) { found = middle; low = middle + 1; }
-            else { high = middle - 1; }
-        }
-        return found >= 0 ? headings[found]!.slug : headings[0]!.slug;
-    }, [outlineLocateByCursor, showEditor, cursorLine, headings]);
+    const outlineCursorActive = useMemo(
+        () => outlineLocateByCursor && showEditor ? outlineActiveSlug(headings, cursorLine) : null,
+        [outlineLocateByCursor, showEditor, cursorLine, headings],
+    );
 
     const jumpToHeading = useCallback((heading: Heading) => {
         if (view && showEditor) {
@@ -498,18 +479,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     if (!note)
         return <NoNoteSelected onCreate={() => void createContextualNote()}/>;
     if (!loaded) {
-        return (<div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-editor)]" aria-busy={!loadError}>
-        <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1">
-          {isMobile && onMobileBack && <IconButton label={t("workspace.back_to_notes")} size="sm" onClick={onMobileBack}><ArrowLeft size={16}/></IconButton>}
-          <span className="min-w-0 flex-1 truncate text-[length:var(--text-14)] font-semibold">{note.title || t("common.untitled_note")}</span>
-          {grouped && pane === 'secondary' && <IconButton label={t("workspace.close_right_note")} size="sm" onClick={closeSecondaryNote}><X size={15}/></IconButton>}
-        </header>
-        <div role="status" className="flex items-center gap-3 px-5 py-4 text-[length:var(--text-13)] text-[var(--text-secondary)]">
-          <span>{loadError || t("workspace.loading_note_content")}</span>
-          {loadError && <Button size="sm" variant="secondary" onClick={() => void useNotes.getState().openNote(note.id, pane === 'active' ? undefined : { pane, activate: paneActive })}>{t("common.retry")}</Button>}
-        </div>
-        {!loadError && <div className="min-h-0 flex-1 overflow-hidden"><EditorSkeleton /></div>}
-      </div>);
+        return <WorkspaceLoadingNote note={note} loadError={loadError} isMobile={isMobile} grouped={grouped} pane={pane} paneActive={paneActive} onMobileBack={onMobileBack} closeSecondaryNote={closeSecondaryNote}/>;
     }
     // The status bar used to show the whole path behind one button, which truncates somewhere in the
     // middle of a deep tree and gives no way back to a parent. Each ancestor is its own stop instead.
@@ -561,168 +531,68 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             />
         );
     }
-    return (<div role={grouped ? 'region' : undefined} aria-label={grouped ? (pane === 'secondary' ? t("workspace.right_note_pane") : t("workspace.left_note_pane")) : undefined} data-workspace-pane={grouped ? pane : undefined} onPointerDownCapture={activatePane} onFocusCapture={activatePane} className={cn('flex h-full min-h-0 flex-col bg-[var(--bg-editor)]', grouped && paneActive && 'shadow-[inset_0_2px_0_var(--accent)]')}>
-      <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1">
-        {isMobile && onMobileBack && (<Tooltip label={t("workspace.back_to_notes")} side="right">
-            <IconButton label={t("workspace.back_to_notes")} size="sm" onClick={onMobileBack}>
-              <ArrowLeft size={16}/>
-            </IconButton>
-          </Tooltip>)}
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <input
-            ref={titleInputRef}
-            type="text"
-            value={note.title}
-            readOnly={isMobile && mobilePane === 'preview'}
-            maxLength={LIMITS.titleMaxLength}
-            aria-label={t("workspace.note_title")}
-            placeholder={t("common.untitled_note")}
-            className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[length:var(--text-14)] font-semibold tracking-[-0.01em] text-[var(--text-primary)] outline-none transition-colors placeholder:font-medium placeholder:text-[var(--text-quaternary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] focus:border-[var(--accent)] focus:bg-[var(--bg-surface)]"
-            onChange={(event) => editTitle(note.id, event.target.value)}
-            onBlur={(event) => editTitle(note.id, event.currentTarget.value.trim())}
-            onKeyDown={(event) => {
-                if (isImeComposing(event)) return;
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                if (view) view.focus();
-                else event.currentTarget.blur();
-            }}
-          />
-          {note.isStarred && <Star size={11} className="shrink-0 fill-current text-[var(--warning)]"/>}
-          {!grouped && (<span className="hidden shrink-0 text-[length:var(--text-11)] text-[var(--text-quaternary)] md:inline">
-              {updatedTime}
-            </span>)}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {layout === 'live' && (<button
-            type="button"
-            role="switch"
-            aria-label={t("workspace.live_preview")}
-            aria-checked={livePreviewEnabled}
-            onClick={() => void updateSettings({ editor: { livePreview: !livePreviewEnabled } })}
-            className="mr-1 inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[length:var(--text-11)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] md:h-7"
-          >
-            <span>{t("workspace.live_preview")}</span>
-            <span aria-hidden="true" className={cn('relative h-3.5 w-6 shrink-0 rounded-full transition-colors', livePreviewEnabled ? 'bg-[var(--accent)]' : 'bg-[var(--border-strong)]')}>
-              <span className={cn('absolute left-0.5 top-0.5 size-2.5 rounded-full bg-white transition-transform', livePreviewEnabled && 'translate-x-2.5')}/>
-            </span>
-          </button>)}
-          <Tooltip label={t("common.more_actions")} side="left">
-            <IconButton ref={moreButtonRef} label={t("common.more_actions")} size="sm" onClick={() => setMoreMenuOpen(true)}>
-              <MoreHorizontal size={16}/>
-            </IconButton>
-          </Tooltip>
-          {grouped ? (<>
-            <div className="mr-1 hidden 2xl:block">
-              <Segmented label={t("workspace.layout")} size="sm" value={layout} onChange={setEditorLayout} options={[
-            { value: 'live', label: <Pencil size={12.5}/>, title: t("workspace.editing_mode") },
-                { value: 'split', label: <Columns2 size={12.5}/>, title: t("workspace.split_view") },
-                { value: 'preview', label: <Eye size={12.5}/>, title: t("workspace.reading_mode") },
-              ]}/>
-            </div>
-            {pane === 'secondary' && (<Tooltip label={t("workspace.close_right_note")} side="left">
-                <IconButton label={t("workspace.close_right_note")} size="sm" onClick={closeSecondaryNote}>
-                  <X size={15}/>
-                </IconButton>
-              </Tooltip>)}
-          </>) : (<>
-          <span className="mr-1 inline-flex">
-            {note.isEncrypted
-              ? <span role="status" className="px-1 text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                  {t(encryptedSaveState === 'saving' ? 'notelock.saving'
-                    : encryptedSaveState === 'saved' ? 'notelock.saved'
-                      : encryptedSaveState === 'conflict' ? 'notelock.save_conflict'
-                        : encryptedSaveState === 'failed' ? 'notelock.save_failed'
-                          : encryptedDraft ? 'notelock.editing' : 'notelock.unlocked_badge')}
-                </span>
-              : <SaveIndicator />}
-          </span>
-          <div className={isMobile ? 'hidden' : 'mr-1'}>
-            <Segmented label={t("workspace.layout")} size="sm" value={layout} onChange={setEditorLayout} options={[
-            { value: 'live', label: <Pencil size={12.5}/>, title: t("workspace.editing_mode") },
-            { value: 'split', label: <Columns2 size={12.5}/>, title: t("workspace.split_view") },
-            { value: 'preview', label: <Eye size={12.5}/>, title: t("workspace.reading_mode") },
-        ]}/>
-          </div>
-          {!isMobile && <>{!note.isEncrypted && <Tooltip label={t("workspace.presentation_mode")} combo={APP_SHORTCUTS.present}>
-            <IconButton label={t("workspace.presentation_mode")} size="sm" onClick={startPresentation}>
-              <Presentation size={14}/>
-            </IconButton>
-          </Tooltip>}
-          <Tooltip label={note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} combo={APP_SHORTCUTS.star}>
-            <IconButton label={note.isStarred ? t("common.remove_from_favorites") : t("navigation.favorites")} size="sm" active={note.isStarred} onClick={() => void patchNote(note.id, { isStarred: !note.isStarred })}>
-              <Star size={14} className={note.isStarred ? 'fill-current' : undefined}/>
-            </IconButton>
-          </Tooltip>
-          {!note.isEncrypted && <Tooltip label={t("attachments.manage")}>
-            <IconButton label={t("attachments.manage")} size="sm" onClick={() => useUi.getState().setAttachmentHub('notes')}>
-              <Paperclip size={14}/>
-            </IconButton>
-          </Tooltip>}
-          {!note.isEncrypted && <Tooltip label={t("common.backlinks")}>
-            <IconButton label={t("common.backlinks")} size="sm" active={backlinksOpen} onClick={toggleBacklinks}>
-              <LinkIcon size={14}/>
-            </IconButton>
-          </Tooltip>}
-          {!note.isEncrypted && <Tooltip label={t("graph.local_graph")}>
-            <IconButton label={t("graph.local_graph")} size="sm" active={localGraphOpen} onClick={toggleLocalGraph}>
-              <Waypoints size={14}/>
-            </IconButton>
-          </Tooltip>}
-          {paneActive && (<Tooltip label={t("assistant.dock.toggle")}>
-            <IconButton label={t("assistant.dock.toggle")} size="sm" active={assistantDockOpen} onClick={toggleAssistantDock}>
-              <Sparkles size={14}/>
-            </IconButton>
-          </Tooltip>)}
-          </>}
-          {!isMobile && !note.isEncrypted && (<Tooltip label={t("common.version_history")}>
-              <IconButton label={t("common.version_history")} size="sm" onClick={() => openPanel('versions')}>
-                <History size={14}/>
-              </IconButton>
-            </Tooltip>)}
-          {!isMobile && (<>
-              <Tooltip label={t("workspace.export")}>
-                <IconButton ref={exportMenuRef} label={t("workspace.export")} size="sm" onClick={() => setExportMenuOpen(true)}>
-                  <Download size={14}/>
-                </IconButton>
-              </Tooltip>
-              <Menu anchor={exportMenuRef} open={exportMenuOpen} onClose={() => setExportMenuOpen(false)} items={exportMenuItems} align="end" width={200}/>
-            </>)}
-          {!isMobile && !note.isEncrypted && (<Tooltip label={t("workspace.share")}>
-              <IconButton label={t("workspace.share")} size="sm" onClick={() => openPanel('share')}>
-                <Share2 size={14}/>
-              </IconButton>
-            </Tooltip>)}
-          {!isMobile && !note.isEncrypted && (<Tooltip label={t("share.hub_title")}>
-              <IconButton label={t("share.hub_title")} size="sm" onClick={() => openPanel('share-hub')}>
-                <Globe size={14}/>
-              </IconButton>
-            </Tooltip>)}
-          {(<Tooltip label={t("common.outline")} combo={isMobile ? undefined : APP_SHORTCUTS.outline}>
-              <IconButton label={t("common.outline")} size="sm" active={isMobile ? mobileOutlineOpen : outlineOpen} onClick={() => isMobile ? setMobileOutlineOpen((open) => !open) : toggleOutline()}>
-                {(isMobile ? mobileOutlineOpen : outlineOpen) ? <PanelRightClose size={14}/> : <ListTree size={14}/>}
-              </IconButton>
-            </Tooltip>)}
-          </>)}
-        </div>
-      </header>
+    const outlineCommon = {
+        headings, onSelect: jumpToHeading, noteId: note.id, defaultLevel: outlineDefaultLevel, showProgress: outlineShowProgress,
+        keepSearch: outlineKeepSearch, activeOverride: outlineCursorActive, content, onContentChange: onChange,
+        dragEdits: outlineDragEdits, autoExpand: outlineAutoExpand, tooltipSide: outlineTooltipSide, truncateLength: outlineTruncateLength,
+        markdownLabels: outlineMarkdownLabels, showReadingTime: outlineShowReadingTime, readingSpeed: outlineReadingSpeed,
+        wordCount: note.wordCount, hoverPeek: outlineHoverPeek, textDirection: outlineTextDirection,
+    };
+    return (<div
+        role={grouped ? 'region' : undefined}
+        aria-label={grouped ? (pane === 'secondary' ? t("workspace.right_note_pane") : t("workspace.left_note_pane")) : undefined}
+        data-workspace-pane={grouped ? pane : undefined}
+        onPointerDownCapture={activatePane}
+        onFocusCapture={activatePane}
+        className={cn('flex h-full min-h-0 flex-col bg-[var(--bg-editor)]', grouped && paneActive && 'shadow-[inset_0_2px_0_var(--accent)]')}>
+      <WorkspaceNoteHeader
+        note={note} grouped={grouped} pane={pane} paneActive={paneActive} isMobile={isMobile}
+        onMobileBack={onMobileBack} closeSecondaryNote={closeSecondaryNote}
+        titleInputRef={titleInputRef} editTitle={editTitle} editorView={view} updatedTime={updatedTime} layout={layout}
+        livePreviewEnabled={livePreviewEnabled} updateSettings={updateSettings} moreButtonRef={moreButtonRef}
+        setMoreMenuOpen={setMoreMenuOpen} setEditorLayout={setEditorLayout}
+        encryptedSaveState={encryptedSaveState} encryptedDraft={encryptedDraft} startPresentation={startPresentation}
+        toggleStar={() => void patchNote(note.id, { isStarred: !note.isStarred })}
+        backlinksOpen={backlinksOpen} toggleBacklinks={toggleBacklinks} localGraphOpen={localGraphOpen} toggleLocalGraph={toggleLocalGraph}
+        assistantDockOpen={assistantDockOpen} toggleAssistantDock={toggleAssistantDock}
+        openPanel={openPanel} exportMenuRef={exportMenuRef} exportMenuOpen={exportMenuOpen}
+        setExportMenuOpen={setExportMenuOpen} exportMenuItems={exportMenuItems}
+        mobileOutlineOpen={mobileOutlineOpen} setMobileOutlineOpen={setMobileOutlineOpen} outlineOpen={outlineOpen} toggleOutline={toggleOutline}
+      />
 
       {editorSettings.showToolbar && showEditor && (<EditorToolbar runCommand={runEditorCommand} mobile={isMobile} showEmoji={editorSettings.emojiToolbarButton} onPickImage={() => pickWithFileInput('image')}/>)}
 
       <div ref={containerRef} className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")} data-editor-layout={layout} onMouseEnter={() => outlineMode === 'floating-hover' && setOutlineHovered(true)} onMouseLeave={() => outlineMode === 'floating-hover' && setOutlineHovered(false)}>
         <div hidden={!showEditor} inert={!showEditor} className="min-h-0 min-w-0" style={{ width: showSplit && !isMobile ? editorWidth : outlineVisible ? `calc(100% - ${OUTLINE_WIDTH}px)` : '100%', flex: isMobile ? 1 : undefined }}>
-            <DeferredCodeEditor key={note.id} visible={showEditor} value={content} noteId={note.id} noteTitle={note.title} live={showEditor && layout === 'live' && livePreviewEnabled} onHeadings={setHeadings} onChange={onChange} settings={editorSettings} sources={sources} handlers={handlers} onReady={onEditorReady} onCursorLine={setCursorLine} onSelectionChange={setEditorSelection} templaterHighlight={isMobile ? templaterSettings.syntaxHighlightingMobile : templaterSettings.syntaxHighlighting} templaterIntellisenseRender={templaterSettings.intellisenseRender} templaterUserScripts={templaterUserScripts} tabCompletion={assistantSettings ? { enabled: assistantSettings.tabCompletionEnabled, modelId: assistantSettings.tabCompletionModelId, constraint: assistantSettings.tabCompletionConstraint } : undefined} quickAskTrigger={assistantSettings?.quickAskEnabled === false ? undefined : (assistantSettings?.quickAskTrigger ?? '@')} onQuickAskTrigger={({ from, to, whole, rect }) => useQuickAsk.getState().openPanel({ noteId: note.id, noteTitle: note.title, selection: '', whole, from, to }, { top: rect.top + 20, left: rect.left })} onRequestContextMenu={previewSettings.contextMenu ? setEditorMenu : undefined}/>
+            <DeferredCodeEditor
+              key={note.id} visible={showEditor} value={content} noteId={note.id} noteTitle={note.title}
+              live={showEditor && layout === 'live' && livePreviewEnabled}
+              onHeadings={setHeadings} onChange={onChange} settings={editorSettings} sources={sources} handlers={handlers}
+              onReady={onEditorReady} onCursorLine={setCursorLine} onSelectionChange={setEditorSelection}
+              templaterHighlight={isMobile ? templaterSettings.syntaxHighlightingMobile : templaterSettings.syntaxHighlighting}
+              templaterIntellisenseRender={templaterSettings.intellisenseRender} templaterUserScripts={templaterUserScripts}
+              tabCompletion={assistantSettings ? { enabled: assistantSettings.tabCompletionEnabled, modelId: assistantSettings.tabCompletionModelId, constraint: assistantSettings.tabCompletionConstraint } : undefined}
+              quickAskTrigger={assistantSettings?.quickAskEnabled === false ? undefined : (assistantSettings?.quickAskTrigger ?? '@')}
+              onQuickAskTrigger={({ from, to, whole, rect }) => useQuickAsk.getState().openPanel({ noteId: note.id, noteTitle: note.title, selection: '', whole, from, to }, { top: rect.top + 20, left: rect.left })}
+              onRequestContextMenu={previewSettings.contextMenu ? setEditorMenu : undefined}
+            />
           </div>
 
         {showSplit && !isMobile && (<SplitResizer label={t("workspace.resize_editor_and_preview_panes")} containerRef={containerRef} ratio={effectiveSplitRatio} onChange={(splitRatio) => setLayout({ splitRatio })} onReset={() => setLayout({ splitRatio: null })}/>)}
 
-        {showPreview && (<div className={cn('relative flex min-h-0 min-w-0 overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-editor)]', isMobile && layout === 'split' && 'flex-1 border-l-0 border-t', layout === 'preview' && 'flex-1 border-l-0')} style={{ width: layout === 'split' && !isMobile ? previewWidth : '100%' }}>
-            <Preview key={note.id} content={content} noteId={note.id} noteTitle={note.title} encryptedAttachments={Boolean(note.isEncrypted)} onHeadings={setHeadings} scrollerRef={previewScrollerRef} onRendered={invalidateSyncAnchors} onInitialRender={(scroller) => restoreReading(scroller, readingKey)} onScroll={(scroller) => saveReadingPosition(scroller, readingKey)} className="min-w-0 flex-1" contextMenu={previewSettings.contextMenu ? contextMenu : undefined}/>
-            {outlineVisible && (<Outline headings={headings} onSelect={jumpToHeading} scrollerRef={previewScrollerRef} noteId={note.id} defaultLevel={outlineDefaultLevel} showProgress={outlineShowProgress} keepSearch={outlineKeepSearch} activeOverride={outlineCursorActive} content={content} onContentChange={onChange} dragEdits={outlineDragEdits} autoExpand={outlineAutoExpand} tooltipSide={outlineTooltipSide} truncateLength={outlineTruncateLength} markdownLabels={outlineMarkdownLabels} showReadingTime={outlineShowReadingTime} readingSpeed={outlineReadingSpeed} wordCount={note.wordCount} hoverPeek={outlineHoverPeek} textDirection={outlineTextDirection}/>)}
+        {showPreview && (<div
+            className={cn('relative flex min-h-0 min-w-0 overflow-hidden border-l border-[var(--border-subtle)] bg-[var(--bg-editor)]', isMobile && layout === 'split' && 'flex-1 border-l-0 border-t', layout === 'preview' && 'flex-1 border-l-0')}
+            style={{ width: layout === 'split' && !isMobile ? previewWidth : '100%' }}>
+            <Preview
+              key={note.id} content={content} noteId={note.id} noteTitle={note.title} encryptedAttachments={Boolean(note.isEncrypted)}
+              onHeadings={setHeadings} scrollerRef={previewScrollerRef} onRendered={invalidateSyncAnchors}
+              onInitialRender={(scroller) => restoreReading(scroller, readingKey)}
+              onScroll={(scroller) => saveReadingPosition(scroller, readingKey)}
+              className="min-w-0 flex-1" contextMenu={previewSettings.contextMenu ? contextMenu : undefined}/>
+            {outlineVisible && <Outline {...outlineCommon} scrollerRef={previewScrollerRef}/>}
           </div>)}
-        {!showPreview && outlineVisible && <Outline headings={headings} onSelect={jumpToHeading} noteId={note.id} defaultLevel={outlineDefaultLevel} showProgress={outlineShowProgress} keepSearch={outlineKeepSearch} activeOverride={outlineCursorActive} content={content} onContentChange={onChange} dragEdits={outlineDragEdits} autoExpand={outlineAutoExpand} tooltipSide={outlineTooltipSide} truncateLength={outlineTruncateLength} markdownLabels={outlineMarkdownLabels} showReadingTime={outlineShowReadingTime} readingSpeed={outlineReadingSpeed} wordCount={note.wordCount} hoverPeek={outlineHoverPeek} textDirection={outlineTextDirection}/>}
-        {outlineFloatingVisible && (<FloatingOutline headings={headings} onSelect={jumpToHeading} scrollerRef={previewScrollerRef} noteId={note.id} defaultLevel={outlineDefaultLevel} showProgress={outlineShowProgress} keepSearch={outlineKeepSearch} activeOverride={outlineCursorActive} content={content} onContentChange={onChange} dragEdits={outlineDragEdits} autoExpand={outlineAutoExpand} tooltipSide={outlineTooltipSide} truncateLength={outlineTruncateLength} markdownLabels={outlineMarkdownLabels} showReadingTime={outlineShowReadingTime} readingSpeed={outlineReadingSpeed} wordCount={note.wordCount} hoverPeek={outlineHoverPeek} textDirection={outlineTextDirection} collapsible={outlineMode === 'floating-circle'} containerRef={containerRef}/>)}
+        {!showPreview && outlineVisible && <Outline {...outlineCommon}/>}
+        {outlineFloatingVisible && (<FloatingOutline {...outlineCommon} scrollerRef={previewScrollerRef} collapsible={outlineMode === 'floating-circle'} containerRef={containerRef}/>)}
         {canvasOpen && paneActive && !note.isEncrypted && <CanvasPanel/>}
       </div>
 
@@ -743,27 +613,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             }}/>
         </Drawer>)}
 
-      <footer className="flex h-[var(--statusbar-h)] shrink-0 items-center gap-2 overflow-hidden border-t border-[var(--border-subtle)] px-3 text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-        <span className="tabular">{note.wordCount}{t("common.words")}</span>
-        <span className="hidden tabular sm:inline">{note.charCount}{t("workspace.characters")}</span>
-        <span className="hidden tabular md:inline">{t("common.about")}{readingMinutes(note.wordCount, outlineReadingSpeed)}{t("common.min")}</span>
-        {noteFolderChain.length > 0 && (<span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
-            {noteFolderChain.map((folder, index) => (<span key={folder.id} className="flex min-w-0 items-center gap-0.5">
-                {index > 0 && <ChevronRight size={9} className="shrink-0 text-[var(--text-quaternary)]"/>}
-                <button type="button" onClick={() => openFolderView(folders, folder.id)} title={folder.name} className="inline-flex min-w-0 max-w-28 items-center gap-1 truncate rounded px-1 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
-                  <FolderClosed size={11} className="shrink-0" style={{ color: folder.color ?? undefined }}/>
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              </span>))}
-          </span>)}
-        {note.tags.length > 0 && (<span className="flex min-w-0 items-center gap-0.5 overflow-hidden">
-            {note.tags.slice(0, isMobile ? 2 : 4).map((name) => (<button key={name} type="button" onClick={() => useUi.getState().openView('tag', { tag: name })} className="inline-flex min-w-0 items-center gap-0.5 rounded px-1 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
-                <Hash size={9} className="shrink-0" style={{ color: tagColors.get(name) ?? undefined }}/><span className="truncate">{name}</span>
-              </button>))}
-          </span>)}
-        <span className="flex-1"/>
-        <span className={cn('hidden', grouped ? '2xl:inline' : 'lg:inline')}>{t("common.created")}{fullTime(note.createdAt)}</span>
-      </footer>
+      <WorkspaceStatusBar note={note} folderChain={noteFolderChain} folders={folders} isMobile={isMobile} grouped={grouped} tagColors={tagColors} readingSpeed={outlineReadingSpeed}/>
 
       <input ref={fileInputRef} type="file" multiple hidden accept={pendingFileKind.current === 'image' ? 'image/*' : undefined} onChange={async (event) => {
             const files = [...(event.target.files ?? [])];
@@ -771,24 +621,20 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             if (view && files.length)
                 await insertFiles(view, files, handlers);
         }}/>
-      {editorMenu && (
-        <EditorContextMenu
-          point={editorMenu}
-          onClose={() => setEditorMenu(null)}
-          editorView={view}
-          editor={editorMenu.editor}
-          preview={null}
-          content={content}
-          noteId={note.id}
-          onEditContent={(next) => editContent(note.id, next)}
-          onOpenNote={(id) => void useNotes.getState().openNote(id, pane === 'active' ? undefined : { pane, activate: paneActive })}
-          onCreateNote={(input) => void useNotes.getState().createNote(input)}
-          onToast={toast}
-          onLightbox={setLightbox}
-          onBlockAction={() => undefined}
-          previewScroller={previewScrollerRef.current}
-          {...contextMenu}
-        />
-      )}
+      {editorMenu && (<WorkspaceEditorMenu
+        point={editorMenu}
+        editor={editorMenu.editor}
+        editorView={view}
+        content={content}
+        noteId={note.id}
+        pane={pane}
+        paneActive={paneActive}
+        onClose={() => setEditorMenu(null)}
+        onEditContent={(next) => editContent(note.id, next)}
+        toast={toast}
+        onLightbox={setLightbox}
+        previewScroller={previewScrollerRef.current}
+        contextMenu={contextMenu}
+      />)}
     </div>);
 }

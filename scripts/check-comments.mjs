@@ -17202,6 +17202,12 @@ const allowed = new Map([
     "/**\n * The row's title, with the part a filter query reached marked out. A reading-based hit has no\n * letters in the label to mark, so it comes back plain rather than underlining the wrong ones.\n */",
     "// A sealed title is an envelope, not a name: sorting it would order notes by ciphertext.",
   ]],
+  ["src/client/features/sidebar/FolderRow.tsx", [
+    "/**\n * The folder's own name, with the letters the query reached underlined.\n *\n * A reading-based hit (the pinyin initials of a Chinese name) has no letters in the label to\n * mark, so it renders as plain text rather than underlining the wrong characters.\n */",
+    "/** What the folder filter leaves on screen, in the shape every row of the tree reads. */",
+    "// A folder the query named shows what it holds; one the query only walks through shows the note",
+    "// it walked through, and nothing else.",
+  ]],
   ["src/client/features/sidebar/FolderSection.tsx", [
     "/**\n * How long a folder keeps its \"just created\" mark.\n *\n * The mark is what plays the row's entry animation and draws the folder icon, and the draw is the slow\n * of them — `ink-draw` runs 760ms with a 90ms delay on the second stroke in `app.css`. So this outlives\n * the animations rather than timing them: cleared at the draw's own length the mark would vanish while\n * the icon was still being traced, and the row would spend the rest of the second looking like every\n * other row without having finished saying it is new.\n */",
     "// A third of the panel is not a full-width row: \"Favorites\" beside a 14px icon asks for more than",
@@ -17211,10 +17217,6 @@ const allowed = new Map([
     "/* Everything that decides or frames what the tree shows is one pinned block: the toolbar, the\n          filter box, the view entries and the calendar and inbox folders. They stay put while the\n          folder tree itself scrolls, because a reader reaching for one of them has to reach it from\n          wherever in the tree they are. */",
     "// Enter opens what the reader was about to click: the first row the filter has.",
     "/* The phone's own header already carries this entry, so the row is the desktop's. */",
-    "/**\n * The folder's own name, with the letters the query reached underlined.\n *\n * A reading-based hit (the pinyin initials of a Chinese name) has no letters in the label to\n * mark, so it renders as plain text rather than underlining the wrong characters.\n */",
-    "/** What the folder filter leaves on screen, in the shape every row of the tree reads. */",
-    "// A folder the query named shows what it holds; one the query only walks through shows the note",
-    "// it walked through, and nothing else.",
   ]],
   ["src/client/features/sidebar/Sidebar.tsx", [
     "// The graph canvas and its scene maths are only needed once a reader opens that tab, and the",
@@ -23573,7 +23575,6 @@ const allowed = new Map([
     "// would be called on some renders and skipped on others, and React aborts the tree over that.",
     "// The row lists below are rebuilt every render anyway, so a stable identity bought nothing here.",
     "// The show lives in its own chunk, so this call is the first thing that asks for the deck splitter.",
-    "// Headings arrive in document order, so the cursor's heading is the last one at or above it.",
     "// A jump has to leave the pane visible: in reading mode the editor is hidden, and moving a cursor",
     "// nobody can see would read as the menu having done nothing at all.",
     "// The context menu is handed to `Preview`, which is memoised, so its host object has to keep its",
@@ -23752,6 +23753,15 @@ const allowed = new Map([
   ]],
   ["src/client/features/workspace/versions-diff.test.ts", [
     "/** The pre-change implementation: materialize every line, then truncate the array. */",
+  ]],
+  ["src/client/features/workspace/workspace-helpers.ts", [
+    "/** Headings arrive in document order, so the cursor's heading is the last one at or above it. */",
+  ]],
+  ["src/client/features/workspace/workspace-parts.tsx", [
+    "/** The note pane's title row: title input, save state, layout switch and the action icon row. */",
+    "/** The note pane's status bar: counts, folder chain, tags and creation time. */",
+    "/** The note pane while its body is still loading (or failed to load and can be retried). */",
+    "/** The editor's context menu, mounted only while the editor reported an open point. */",
   ]],
   ["src/client/features/youtube/address.ts", [
     "/** The tab's address, read from the browser and answered with the same parser the tests use. */",

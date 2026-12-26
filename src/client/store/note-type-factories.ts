@@ -37,7 +37,7 @@ export interface InkNoteSettings {
 }
 
 export interface NoteTypeFactoryContext {
-    notes: Record<string, Pick<NoteSummary, 'id' | 'title'> & Partial<Pick<NoteSummary, 'content'>>>;
+    notes: Record<string, Pick<NoteSummary, 'id' | 'title'> & { content?: string }>;
     contents: Record<string, string | undefined>;
     folders: readonly Pick<Folder, 'id' | 'name'>[];
     untitledMindmap: string;
