@@ -30161,6 +30161,9 @@ const allowed = new Map([
     "/** Fallback idle slot when the browser offers no `requestIdleCallback`, so a warm-up still yields. */",
     "/**\n * How long an idle task may be held before the browser runs it anyway.\n *\n * Idle is a courtesy, not a promise: a page that never goes idle would otherwise never derive the\n * readings the search needs. The ceiling is what turns \"when there is room\" into \"when there is room,\n * or when the reader has waited this long for an answer\".\n */",
   ]],
+  ["src/client/lib/property-markup.ts", [
+    "/** CSS-masked 12px line icon used by the static reading mirror; the live panel draws the lucide equivalent. */",
+  ]],
   ["src/client/lib/property-view.ts", [
     "// Only the bounded front matter prefix enters the parser, so cost stays independent of",
     "// how large the note body is.",

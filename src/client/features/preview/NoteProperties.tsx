@@ -1,7 +1,7 @@
 import { useDeferredValue, useRef, useState } from 'react';
 import { lazy, Suspense } from 'react';
 import type { CSSProperties } from 'react';
-import { ChevronDown, Eye, EyeOff, ImagePlus, Palette, Plus, Sparkles, X } from 'lucide-react';
+import { Calendar, ChevronDown, Eye, EyeOff, Hash, ImagePlus, Palette, Plus, Sparkles, Tag, ToggleLeft, Type, X } from 'lucide-react';
 import { deleteFrontMatterValue, renameFrontMatterValue, replaceTagInContent, setFrontMatterValue } from '@shared/markdown-utils';
 import type { FrontMatterValue } from '@shared/markdown-utils';
 import type { MenuItem } from '../../components/overlay';
@@ -39,6 +39,7 @@ import {
     PP_SHELL,
     PP_SHELL_QUIET,
     PP_SWITCH,
+    PP_SWITCH_HIT,
     PP_SWITCH_KNOB,
     PP_SWITCH_KNOB_OFF,
     PP_SWITCH_KNOB_ON,
@@ -47,7 +48,6 @@ import {
     PP_TITLE,
     PP_VALUE,
     PP_VALUE_INNER,
-    propertyKindGlyph,
     propertyRowCount,
 } from '../../lib/property-markup';
 import { encodeDataValue } from '../../lib/markdown/data-attr';
@@ -203,8 +203,10 @@ export function NoteProperties({ noteId, onLightbox }: {
                       <span className={PP_KEY}>{t('notes.is_published_property')}</span>
                     </span>
                     <div className={PP_VALUE}>
-                      <button type="button" role="switch" aria-label={t('notes.is_published')} aria-checked={published} disabled={readOnly || publishing} onClick={() => void togglePublished()} className={cn(PP_SWITCH, published ? PP_SWITCH_ON : PP_SWITCH_OFF, publishing && 'opacity-60')}>
-                        <span className={cn(PP_SWITCH_KNOB, published ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF)}/>
+                      <button type="button" role="switch" aria-label={t('notes.is_published')} aria-checked={published} disabled={readOnly || publishing} onClick={() => void togglePublished()} className={cn(PP_SWITCH_HIT, publishing && 'opacity-60')}>
+                        <span aria-hidden="true" className={cn(PP_SWITCH, published ? PP_SWITCH_ON : PP_SWITCH_OFF)}>
+                          <span className={cn(PP_SWITCH_KNOB, published ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF)}/>
+                        </span>
                       </button>
                     </div>
                   </div>)}
@@ -269,14 +271,14 @@ function PropertyRow({ row, readOnly, settings, handlers, onValue, onRename, onD
                 {row.key}
               </button>}
         {row.hiddenReason && !readOnly && (<Tooltip label={row.hiddenReason === 'empty' ? t('properties.hide_when_empty') : t('properties.unhide')} side="top">
-            <button type="button" onClick={onToggleHidden} aria-label={t('properties.unhide')} className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]">
+            <button type="button" onClick={onToggleHidden} aria-label={t('properties.unhide')} className="flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)]">
               <Eye size={11}/>
             </button>
           </Tooltip>)}
       </div>
       <div className={PP_VALUE}>
         <ValueArea row={row} readOnly={readOnly} settings={settings} handlers={handlers} onValue={onValue} onTagRemove={onTagRemove} onOpenMenu={onOpenMenu}/>
-        {!readOnly && row.kind !== 'object' ? (<button type="button" aria-label={t('properties.delete')} onClick={onDelete} className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/row:opacity-100">
+        {!readOnly && row.kind !== 'object' ? (<button type="button" aria-label={t('properties.delete')} onClick={onDelete} className="flex size-6 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/row:opacity-100">
             <X size={11}/>
           </button>) : null}
       </div>
@@ -327,8 +329,10 @@ function BooleanValue({ row, readOnly, onValue }: {
     onValue: (next: FrontMatterValue) => void;
 }) {
     const on = Boolean(row.value);
-    return (<button type="button" role="switch" aria-label={row.key} aria-checked={on} disabled={readOnly} onClick={() => onValue(!on)} className={cn(PP_SWITCH, on ? PP_SWITCH_ON : PP_SWITCH_OFF)}>
-        <span className={cn(PP_SWITCH_KNOB, on ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF)}/>
+    return (<button type="button" role="switch" aria-label={row.key} aria-checked={on} disabled={readOnly} onClick={() => onValue(!on)} className={PP_SWITCH_HIT}>
+        <span aria-hidden="true" className={cn(PP_SWITCH, on ? PP_SWITCH_ON : PP_SWITCH_OFF)}>
+          <span className={cn(PP_SWITCH_KNOB, on ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF)}/>
+        </span>
       </button>);
 }
 
@@ -537,7 +541,8 @@ function InlineInput({ 'aria-label': ariaLabel, initial, placeholder, className,
 function KindGlyph({ row }: {
     row: ResolvedProperty;
 }) {
-    return <span aria-hidden="true" className={PP_KIND}>{propertyKindGlyph(row)}</span>;
+    const Icon = row.kind === 'boolean' ? ToggleLeft : row.kind === 'tags' || row.kind === 'array' ? Tag : row.kind === 'number' ? Hash : row.dateShape ? Calendar : Type;
+    return <span aria-hidden="true" className={PP_KIND}><Icon size={12} strokeWidth={1.75}/></span>;
 }
 
 function GlyphMenu({ request, onClose, onPick }: {

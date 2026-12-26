@@ -4,7 +4,7 @@ import type Token from 'markdown-it/lib/token.mjs'
 import type { PropertyImageValue } from '@shared/property-decorations'
 import { ACCENT_COLOR_TOKEN, propertyColorCss, propertyPillCss } from '@shared/property-style'
 import type { ResolvedProperty, ResolvedPropertyItem } from '@shared/property-style'
-import { PP_PILL, PP_PILL_HASH, PP_PILL_TEXT, PP_PILL_THEME, PP_SWITCH, PP_SWITCH_KNOB, PP_SWITCH_KNOB_OFF, PP_SWITCH_KNOB_ON, PP_SWITCH_OFF, PP_SWITCH_ON } from '../property-markup'
+import { PP_PILL, PP_PILL_HASH, PP_PILL_TEXT, PP_PILL_THEME, PP_SWITCH, PP_SWITCH_HIT, PP_SWITCH_KNOB, PP_SWITCH_KNOB_OFF, PP_SWITCH_KNOB_ON, PP_SWITCH_OFF, PP_SWITCH_ON } from '../property-markup'
 import { getLocale, t } from '../i18n'
 import { encodeDataValue, escapeAttr, escapeHtml } from './data-attr'
 export const HEX_ONLY = /^#[0-9a-f]{6}$/i;
@@ -41,7 +41,7 @@ export function prettyPaint(role: 'color' | 'background-color', stored: string |
 
 export function prettySwitch(row: ResolvedProperty): string {
     const on = Boolean(row.value);
-    return `<span aria-hidden="true" class="${PP_SWITCH} ${on ? PP_SWITCH_ON : PP_SWITCH_OFF}"><span class="${PP_SWITCH_KNOB} ${on ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF}"></span></span>`;
+    return `<span class="${PP_SWITCH_HIT}"><span aria-hidden="true" class="${PP_SWITCH} ${on ? PP_SWITCH_ON : PP_SWITCH_OFF}"><span class="${PP_SWITCH_KNOB} ${on ? PP_SWITCH_KNOB_ON : PP_SWITCH_KNOB_OFF}"></span></span></span>`;
 }
 
 export function prettyProgress(row: ResolvedProperty): string {

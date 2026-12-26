@@ -83,7 +83,7 @@ describe('renderMarkdown pretty properties', () => {
     expect(html).toContain('pp-shell')
     expect(html).toContain('data-property-key="status"')
     expect(html).toContain('data-property-key="due"')
-    expect(html).toContain(`class="${PP_KIND}">D<`)
+    expect(html).toContain(`class="${PP_KIND}"><span class="pp-kind-icon pp-kind-date"`)
   })
 
   it('keeps the plain fold when the feature is off', () => {
