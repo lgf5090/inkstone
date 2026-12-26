@@ -1737,6 +1737,7 @@ const ZH_CORE_MESSAGES = {
     "notes.clear_day_filter": "清除日期筛选",
     "notes.clear_filters": "清除筛选",
     "notes.clearing_failed": "清空失败",
+    "notes.trash_partially_emptied": "已永久删除 {value0} 篇，仍有 {value1} 篇留在回收站，可再次清空",
     "notes.comfortable_list": "舒适列表",
     "notes.compact_list": "紧凑列表",
     "notes.content_too_large": "笔记过大，无法保存：正文超过 1.9 MB 上限，内容仍保留在本设备。",

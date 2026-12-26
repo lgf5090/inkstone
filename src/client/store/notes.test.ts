@@ -706,33 +706,37 @@ describe('optimistic note writes when flushing dirty text throws', () => {
 })
 
 describe('emptyTrash', () => {
-  it('keeps calling the server until it reports no more trash remains', async () => {
+  it('keeps calling the server with the frozen cutoff and cursor until no more trash remains', async () => {
     const trashed = { ...note, id: '01trashednote', deletedAt: 5 }
     useNotes.setState({ notes: { [trashed.id]: trashed }, contents: { [trashed.id]: 'old' } })
     mocks.emptyTrash
-      .mockResolvedValueOnce({ purged: 500, hasMore: true, cursor: 'c1' })
-      .mockResolvedValueOnce({ purged: 12, hasMore: false, cursor: null })
+      .mockResolvedValueOnce({ purged: 500, purgedIds: [], hasMore: true, cursor: 'c1', cutoff: 777, remaining: 12 })
+      .mockResolvedValueOnce({ purged: 1, purgedIds: [trashed.id], hasMore: false, cursor: null, cutoff: 777, remaining: 0 })
 
     const total = await useNotes.getState().emptyTrash()
 
-    expect(total).toBe(512)
+    expect(total).toBe(501)
     expect(mocks.emptyTrash).toHaveBeenCalledTimes(2)
-    expect(mocks.emptyTrash).toHaveBeenLastCalledWith({ maxBatches: 10 })
+    expect(mocks.emptyTrash).toHaveBeenNthCalledWith(1, { maxBatches: 10 })
+    expect(mocks.emptyTrash).toHaveBeenNthCalledWith(2, { maxBatches: 10, cutoff: 777, cursor: 'c1' })
     expect(useNotes.getState().notes[trashed.id]).toBeUndefined()
   })
 
-  it('restores the optimistic removal when a follow-up request fails', async () => {
-    const trashed = { ...note, id: '01trashedagain', deletedAt: 5 }
-    useNotes.setState({ notes: { [trashed.id]: trashed }, contents: { [trashed.id]: 'old' } })
+  it('restores only the unconfirmed snapshots when a follow-up request fails', async () => {
+    const gone = { ...note, id: '01trashedgone', deletedAt: 5 }
+    const left = { ...note, id: '01trashedleft', deletedAt: 6 }
+    useNotes.setState({ notes: { [gone.id]: gone, [left.id]: left }, contents: { [gone.id]: 'a', [left.id]: 'old' } })
     mocks.emptyTrash
-      .mockResolvedValueOnce({ purged: 500, hasMore: true, cursor: 'c1' })
+      .mockResolvedValueOnce({ purged: 1, purgedIds: [gone.id], hasMore: true, cursor: 'c1', cutoff: 777, remaining: 1 })
       .mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'))
 
     const total = await useNotes.getState().emptyTrash()
 
     expect(total).toBeNull()
-    expect(useNotes.getState().notes[trashed.id]).toBeDefined()
-    expect(useNotes.getState().contents[trashed.id]).toBe('old')
+    expect(useNotes.getState().notes[gone.id]).toBeUndefined()
+    expect(useNotes.getState().contents[gone.id]).toBeUndefined()
+    expect(useNotes.getState().notes[left.id]).toBeDefined()
+    expect(useNotes.getState().contents[left.id]).toBe('old')
   })
 })
 

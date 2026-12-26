@@ -289,15 +289,32 @@ export abstract class NotesStoreReading extends NotesStoreBase {
   // ------------------------------------------------------------ trash, restore
 
   /** The next page of trashed ids, keyset-paged: a bulk purge must never hold the whole trash. */
-  async trashedNoteIdsAfter(afterId: string, limit: number): Promise<string[]> {
-    const { results } = await this.db
-      .prepare(
-        `SELECT id FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND id > ?2
-          ORDER BY id ASC LIMIT ?3`,
-      )
-      .bind(this.userId, afterId, limit)
-      .all<{ id: string }>()
+  async trashedNoteIdsAfter(afterId: string, limit: number, cutoff?: number): Promise<string[]> {
+    const { results } = cutoff === undefined
+      ? await this.db
+        .prepare(
+          `SELECT id FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND id > ?2
+            ORDER BY id ASC LIMIT ?3`,
+        )
+        .bind(this.userId, afterId, limit)
+        .all<{ id: string }>()
+      : await this.db
+        .prepare(
+          `SELECT id FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2 AND id > ?3
+            ORDER BY id ASC LIMIT ?4`,
+        )
+        .bind(this.userId, cutoff, afterId, limit)
+        .all<{ id: string }>()
     return (results ?? []).map((row) => row.id)
+  }
+
+  /** Trashed notes at or before a frozen cutoff; used to report what remains after a bounded empty-trash run. */
+  async trashedNoteCountUpTo(cutoff: number): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) AS n FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND deleted_at <= ?2`)
+      .bind(this.userId, cutoff)
+      .first<{ n: number }>()
+    return Number(row?.n ?? 0)
   }
 
   /**

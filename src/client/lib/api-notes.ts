@@ -38,8 +38,8 @@ export const notesApi = {
       request<Note>(`/api/notes/${id}/duplicate`, { method: 'POST', body }),
     merge: (id: string, body: import('@shared/types').MergeNotesBody) =>
       request<{ note: Note; merged: number }>(`/api/notes/${id}/merge`, { method: 'POST', body }),
-    emptyTrash: (body: { maxBatches?: number } = {}) =>
-      request<{ purged: number; hasMore: boolean; cursor: string | null }>('/api/notes/trash/empty', { method: 'POST', body }),
+    emptyTrash: (body: { maxBatches?: number; cutoff?: number; cursor?: string } = {}) =>
+      request<{ purged: number; purgedIds?: string[]; hasMore: boolean; cursor: string | null; cutoff?: number; remaining?: number }>('/api/notes/trash/empty', { method: 'POST', body }),
     versions: (id: string, signal?: AbortSignal) =>
       request<{ versions: NoteVersionMeta[] }>(`/api/notes/${id}/versions`, { signal }),
     version: (id: string, versionId: string, signal?: AbortSignal) =>

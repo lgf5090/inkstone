@@ -87,40 +87,55 @@ notesRoutes.get('/', async (c) => {
 notesRoutes.post('/trash/empty', async (c) => {
   const userId = c.get('userId')
   const s = store(c)
-  const body = await readOptionalJson<{ maxBatches?: unknown }>(c, JSON_BODY_LIMITS.small, {})
+  const body = await readOptionalJson<{ maxBatches?: unknown; cutoff?: unknown; cursor?: unknown }>(c, JSON_BODY_LIMITS.small, {})
   if (body.maxBatches !== undefined && (typeof body.maxBatches !== 'number' || !Number.isFinite(body.maxBatches))) {
     throw ApiError.badRequest('maxBatches must be a number')
+  }
+  if (body.cutoff !== undefined && (typeof body.cutoff !== 'number' || !Number.isFinite(body.cutoff) || body.cutoff <= 0)) {
+    throw ApiError.badRequest('cutoff must be a positive timestamp')
+  }
+  if (body.cursor !== undefined && (typeof body.cursor !== 'string' || body.cursor.length > 64 || (body.cursor !== '' && !/^[A-Za-z0-9._:-]+$/.test(body.cursor)))) {
+    throw ApiError.badRequest('cursor is not valid')
   }
   const maxBatches = body.maxBatches === undefined
     ? TRASH_EMPTY_DEFAULT_BATCHES
     : Math.min(TRASH_EMPTY_MAX_BATCHES, Math.max(1, Math.trunc(body.maxBatches as number)))
+  // Freeze the empty-trash scope on the first request: a note deleted after this cutoff stays in
+  // the trash even if it lands while the client is still paging through earlier batches.
+  const cutoff = body.cutoff === undefined ? Date.now() : Math.trunc(body.cutoff as number)
   let purged = 0
   let deletionCursor: number | undefined
+  const purgedIds: string[] = []
 
   // One statement per dependent table, over 500 ids at a time. The old shape inlined the same
   // unbounded `SELECT id FROM notes WHERE deleted_at IS NOT NULL` into 8 statements, so a 20k
   // note trash walked 8×20k rows inside a single D1 request and hit its CPU ceiling. Each request
   // also caps the number of batches and reports whether more trash remains, so the client can
   // come back for the rest instead of one Worker call running out of budget halfway through.
-  let cursor = ''
+  let cursor = typeof body.cursor === 'string' ? body.cursor : ''
   let batches = 0
   let exhausted = false
   for (; batches < maxBatches; batches++) {
-    const ids = await s.trashedNoteIdsAfter(cursor, TRASH_EMPTY_BATCH)
+    const ids = await s.trashedNoteIdsAfter(cursor, TRASH_EMPTY_BATCH, cutoff)
     if (!ids.length) { exhausted = true; break }
     cursor = ids[ids.length - 1]!
     const batchResults = await s.purgeTrashed(ids, Date.now())
+    const confirmed = (batchResults.at(-2)?.results ?? []) as Array<{ id?: unknown }>
+    for (const row of confirmed) {
+      if (typeof row.id === 'string') purgedIds.push(row.id)
+    }
     purged += batchResults.at(-1)?.meta.changes ?? 0
     if (ids.length < TRASH_EMPTY_BATCH) { exhausted = true; break }
   }
-  const hasMore = !exhausted && cursor !== '' && (await s.trashedNoteIdsAfter(cursor, 1)).length > 0
+  const hasMore = !exhausted && cursor !== '' && (await s.trashedNoteIdsAfter(cursor, 1, cutoff)).length > 0
+  const remaining = await s.trashedNoteCountUpTo(cutoff)
   if (purged) {
     deletionCursor = await s.latestChangeSeq()
     scheduleFtsDrain(c)
   }
   await pruneOrphanTags(c.env.DB, userId)
   await broadcastCursor(c, deletionCursor)
-  return c.json({ purged, hasMore, cursor: hasMore ? cursor : null })
+  return c.json({ purged, purgedIds, hasMore, cursor: hasMore ? cursor : null, cutoff, remaining })
 })
 
 notesRoutes.get('/webhooks', async (c) => c.json({ webhooks: await listNoteWebhooks(c.env.DB, c.get('userId')) }))

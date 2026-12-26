@@ -98,6 +98,28 @@ describe('notes routes', () => {
     expect((await call('POST', '/trash/empty', { maxBatches: 'many' })).status).toBe(400)
   })
 
+  it('freezes the empty-trash scope to the first cutoff and reports confirmed ids', async () => {
+    const insert = (id: string, deletedAt: number) => db.prepare(
+      `INSERT INTO notes (id, user_id, folder_id, title, content, excerpt, rev, word_count, char_count,
+         is_pinned, is_starred, is_archived, position, content_hash, created_at, updated_at, deleted_at)
+       VALUES (?1, ?2, NULL, ?3, '', '', 1, 0, 0, 0, 0, 0, 0, 'hash', ?4, ?4, ?5)`,
+    ).bind(id, USER, id, deletedAt, deletedAt)
+    await insert('01aaaaaaaaaaaaaaaaaaaaaaaa', 1_000).run()
+    await insert('01bbbbbbbbbbbbbbbbbbbbbbbb', 2_000).run()
+
+    const first = await (await call('POST', '/trash/empty', { cutoff: 1_500, maxBatches: 10 })).json() as {
+      purged: number; purgedIds: string[]; hasMore: boolean; cursor: string | null; cutoff: number; remaining: number
+    }
+    expect(first.purged).toBe(1)
+    expect(first.purgedIds).toEqual(['01aaaaaaaaaaaaaaaaaaaaaaaa'])
+    expect(first.cutoff).toBe(1_500)
+    expect(first.hasMore).toBe(false)
+    expect(first.remaining).toBe(0)
+    expect((await call('GET', '/01bbbbbbbbbbbbbbbbbbbbbbbb')).status).toBe(200)
+    expect((await call('POST', '/trash/empty', { cutoff: -1 })).status).toBe(400)
+    expect((await call('POST', '/trash/empty', { cursor: 'bad cursor!' })).status).toBe(400)
+  })
+
   it('refuses a body over the content ceiling', async () => {
     const response = await call('POST', '/', { title: 'Huge', content: 'x'.repeat(2_100_000) })
 

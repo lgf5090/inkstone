@@ -39,7 +39,8 @@ export abstract class NotesStoreBase {
     now: number
   }): Promise<void>;
   abstract hasOtherNoteWithTitle(title: string, exceptId: string): Promise<boolean>;
-  abstract trashedNoteIdsAfter(afterId: string, limit: number): Promise<string[]>;
+  abstract trashedNoteIdsAfter(afterId: string, limit: number, cutoff?: number): Promise<string[]>;
+  abstract trashedNoteCountUpTo(cutoff: number): Promise<number>;
   abstract latestChangeSeq(): Promise<number | undefined>;
   abstract purgeTrashed(ids: string[], now: number): Promise<D1Result<unknown>[]>;
   abstract trash(input: NoteTrashInput): Promise<NoteMutationResult>;

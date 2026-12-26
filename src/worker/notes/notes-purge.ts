@@ -197,6 +197,11 @@ export function trashPurgeStatements(
        SELECT ?1, 'note', id, 'delete', ?3
          FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND id ${inTrash}`,
     ).bind(userId, idsJson, now),
+    // Snapshot which ids are actually leaving the trash so callers can reconcile their local
+    // copies per batch instead of guessing from a row count; the DELETE below removes exactly these.
+    db.prepare(
+      `SELECT id FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND id ${inTrash}`,
+    ).bind(userId, idsJson),
     db.prepare(
       `DELETE FROM notes WHERE user_id = ?1 AND deleted_at IS NOT NULL AND id ${inTrash}`,
     ).bind(userId, idsJson),

@@ -1744,6 +1744,7 @@ const CORE_MESSAGES = {
     "notes.clear_day_filter": "Clear day filter",
     "notes.clear_filters": "Clear filters",
     "notes.clearing_failed": "Clearing failed",
+    "notes.trash_partially_emptied": "Permanently deleted {value0} notes; {value1} still remain in the trash and can be cleared again",
     "notes.comfortable_list": "Comfortable list",
     "notes.compact_list": "Compact list",
     "notes.content_too_large": "This note is too large to save: its body exceeds the 1.9 MB limit. Your text stays on this device.",

@@ -629,29 +629,79 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
             });
             return null;
         }
+        // The server empties the trash in bounded batches against a cutoff frozen on the first request
+        // and reports which ids actually left. Each batch reconciles only those local snapshots;
+        // anything still pending stays restorable if a later request fails or the budget runs out.
+        const pending = new Map(snapshots.map((snapshot) => [snapshot.note.id, snapshot]));
+        let purged = 0;
         try {
-            // The server empties the trash in bounded batches and reports whether more remain, so a
-            // large trash is cleared across several requests instead of one call running out of budget.
-            let purged = 0;
+            const confirmDeleted = (deletedIds: string[]): number => {
+                let confirmed = 0;
+                for (const id of deletedIds) {
+                    if (!pending.delete(id))
+                        continue;
+                    confirmed++;
+                    discardNoteRuntimeState(id);
+                    void localDb.dropContent(id);
+                }
+                return confirmed;
+            };
             let hasMore = true;
+            let cutoff: number | undefined;
+            let cursor: string | undefined;
+            let remaining = pending.size;
             for (let request = 0; hasMore && request < EMPTY_TRASH_MAX_REQUESTS; request++) {
-                const result = await api.notes.emptyTrash({ maxBatches: EMPTY_TRASH_BATCHES_PER_REQUEST });
+                const result = await api.notes.emptyTrash({
+                    maxBatches: EMPTY_TRASH_BATCHES_PER_REQUEST,
+                    ...(cutoff === undefined ? {} : { cutoff }),
+                    ...(cursor === undefined ? {} : { cursor }),
+                });
+                cutoff = result.cutoff ?? cutoff;
+                cursor = result.cursor ?? undefined;
                 purged += result.purged;
+                confirmDeleted(result.purgedIds ?? []);
+                remaining = result.remaining ?? pending.size;
                 hasMore = result.hasMore === true;
             }
-            if (hasMore)
-                throw new Error(t("notes.clearing_failed"));
-            for (const id of ids) {
-                discardNoteRuntimeState(id);
-                void localDb.dropContent(id);
+            if (!hasMore) {
+                // The frozen scope (deleted_at <= cutoff) is fully processed. A local snapshot inside it
+                // that was not reported as purged was already gone on the server; one trashed after the
+                // cutoff was never in scope and belongs back in the local trash view.
+                for (const [id, snapshot] of [...pending]) {
+                    if (snapshot.note.deletedAt !== null && cutoff !== undefined && snapshot.note.deletedAt <= cutoff) {
+                        pending.delete(id);
+                        discardNoteRuntimeState(id);
+                        void localDb.dropContent(id);
+                    }
+                }
             }
+            const left = [...pending.values()];
+            if (left.length)
+                restoreOptimisticallyPurgedNotes(left, set, get);
+            if (hasMore) {
+                const remainingCount = Math.max(remaining, left.length);
+                if (remainingCount > 0) {
+                    useUi.getState().toast({
+                        title: t("notes.trash_partially_emptied", { value0: purged, value1: remainingCount }),
+                        tone: 'warning',
+                    });
+                }
+            }
+            if (left.length)
+                restoreWorkspaceState(workspaceBefore);
             void get().pull().catch(() => { });
             return purged;
         }
         catch (err) {
-            restoreOptimisticallyPurgedNotes(snapshots, set, get);
-            restoreWorkspaceState(workspaceBefore);
-            toastError(err, t("notes.clearing_failed"));
+            const left = [...pending.values()];
+            if (left.length) {
+                restoreOptimisticallyPurgedNotes(left, set, get);
+                restoreWorkspaceState(workspaceBefore);
+            }
+            if (purged > 0)
+                toastError(new Error(t("notes.trash_partially_emptied", { value0: purged, value1: left.length })), t("notes.clearing_failed"));
+            else
+                toastError(err, t("notes.clearing_failed"));
             return null;
         }
     },
