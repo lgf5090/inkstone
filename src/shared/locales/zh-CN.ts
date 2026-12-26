@@ -1919,6 +1919,8 @@ const ZH_CORE_MESSAGES = {
     "outline.expand_to_level": "显示到 {level} 级标题",
     "outline.expand_panel": "展开大纲",
     "outline.peek_label": "「{title}」下方的正文",
+    "outline.drawer_fallback": "当前宽度不足以停靠大纲，已改用侧边抽屉显示",
+    "outline.empty_hint": "本文还没有标题，输入 # 创建标题后自动显示大纲",
     "outline.filter_placeholder": "筛选标题…",
     "outline.match_count": "匹配 {count} 条",
     "outline.no_matches": "没有匹配的标题",

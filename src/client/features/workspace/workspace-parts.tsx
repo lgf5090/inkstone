@@ -78,13 +78,13 @@ export interface WorkspaceNoteHeaderProps {
     exportMenuItems: MenuItem[];
     mobileOutlineOpen: boolean;
     setMobileOutlineOpen: Dispatch<SetStateAction<boolean>>;
-    outlineOpen: boolean;
+    outlineShown: boolean;
     toggleOutline: () => void;
 }
 
 export function WorkspaceNoteHeader(props: WorkspaceNoteHeaderProps) {
     const { note, grouped, pane, paneActive, isMobile, onMobileBack, closeSecondaryNote } = props;
-    const outlineShown = isMobile ? props.mobileOutlineOpen : props.outlineOpen;
+    const outlineShown = props.outlineShown;
     return (<header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-1">
         {isMobile && onMobileBack && (<Tooltip label={t("workspace.back_to_notes")} side="right">
             <IconButton label={t("workspace.back_to_notes")} size="sm" onClick={onMobileBack}>

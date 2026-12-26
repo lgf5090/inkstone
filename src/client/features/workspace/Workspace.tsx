@@ -49,6 +49,7 @@ const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) =
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
 const OUTLINE_WIDTH = 168;
+const OUTLINE_MIN_CONTAINER = 680;
 /** How long scrolling in a note must settle before its reading position is written. */
 const READING_POSITION_SAVE_MS = 180;
 /** How many most-recently-edited notes are offered as link targets under the editor. */
@@ -264,9 +265,23 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const outlineTextDirection = previewSettings.outlineTextDirection;
     const outlineLocateByCursor = previewSettings.outlineLocateByCursor;
     const outlineIsFloating = outlineMode === 'floating-always' || outlineMode === 'floating-hover' || outlineMode === 'floating-circle';
-    const outlineVisible = !isMobile && outlineOpen && paneActive && headings.length > 0 && !outlineIsFloating && containerWidth >= 680;
-    const outlineFloatingVisible = !isMobile && outlineOpen && paneActive && headings.length > 0 && outlineIsFloating
+    const outlineDocked = !isMobile && outlineOpen && paneActive && !outlineIsFloating && containerWidth >= OUTLINE_MIN_CONTAINER;
+    const outlineDrawerOpen = !isMobile && outlineOpen && paneActive && !outlineIsFloating
+        && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER;
+    const outlineFloatingVisible = !isMobile && outlineOpen && paneActive && outlineIsFloating
         && (outlineMode === 'floating-always' || outlineMode === 'floating-circle' || outlineHovered);
+    const outlineVisible = outlineDocked;
+    const outlineShown = outlineDocked || outlineDrawerOpen || outlineFloatingVisible;
+    const handleToggleOutline = () => {
+        if (isMobile) {
+            setMobileOutlineOpen((open) => !open);
+            return;
+        }
+        const opening = !outlineOpen;
+        toggleOutline();
+        if (opening && paneActive && !outlineIsFloating && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER)
+            toast({ title: t('outline.drawer_fallback'), tone: 'default' });
+    };
     const defaultOutlineWidth = outlineVisible ? OUTLINE_WIDTH : 0;
     const defaultContentWidth = Math.max(0, containerWidth - SPLIT_HANDLE_WIDTH - PREVIEW_BORDER_WIDTH - defaultOutlineWidth);
     const defaultEditorWidth = defaultContentWidth / 2;
@@ -557,7 +572,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         assistantDockOpen={assistantDockOpen} toggleAssistantDock={toggleAssistantDock}
         openPanel={openPanel} exportMenuRef={exportMenuRef} exportMenuOpen={exportMenuOpen}
         setExportMenuOpen={setExportMenuOpen} exportMenuItems={exportMenuItems}
-        mobileOutlineOpen={mobileOutlineOpen} setMobileOutlineOpen={setMobileOutlineOpen} outlineOpen={outlineOpen} toggleOutline={toggleOutline}
+        mobileOutlineOpen={mobileOutlineOpen} setMobileOutlineOpen={setMobileOutlineOpen} outlineShown={outlineShown} toggleOutline={handleToggleOutline}
       />
 
       {editorSettings.showToolbar && showEditor && (<EditorToolbar runCommand={runEditorCommand} mobile={isMobile} showEmoji={editorSettings.emojiToolbarButton} onPickImage={() => pickWithFileInput('image')}/>)}
@@ -606,10 +621,13 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         <EditorSelectionBar selection={editorSelection} onDone={() => setEditorSelection(null)}/>
       )}
       <QuickAskPanel/>
-      {isMobile && (<Drawer open={mobileOutlineOpen} onClose={() => setMobileOutlineOpen(false)} side="right" width={320} title={t("common.outline")}>
+      {(isMobile || outlineDrawerOpen) && (<Drawer open={isMobile ? mobileOutlineOpen : outlineDrawerOpen} onClose={() => isMobile ? setMobileOutlineOpen(false) : toggleOutline()} side="right" width={320} title={t("common.outline")}>
           <Outline headings={headings} scrollerRef={previewScrollerRef} noteId={note.id} defaultLevel={outlineDefaultLevel} showProgress={outlineShowProgress} keepSearch={outlineKeepSearch} className="max-h-none w-full self-stretch py-3" onSelect={(heading) => {
                 jumpToHeading(heading);
-                setMobileOutlineOpen(false);
+                if (isMobile)
+                    setMobileOutlineOpen(false);
+                else
+                    toggleOutline();
             }}/>
         </Drawer>)}
 

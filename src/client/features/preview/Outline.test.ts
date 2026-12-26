@@ -144,9 +144,11 @@ describe('Outline heading typography and icon mapping', () => {
 });
 
 describe('Outline rendering', () => {
-    it('returns null when headings array is empty', () => {
+    it('renders an empty-state hint when headings array is empty', () => {
         const { container, unmount } = renderOutline([]);
-        expect(container.firstChild).toBeNull();
+        const nav = container.querySelector('nav[aria-label]');
+        expect(nav).not.toBeNull();
+        expect(nav?.querySelector('[data-outline-empty]')).not.toBeNull();
         unmount();
     });
 

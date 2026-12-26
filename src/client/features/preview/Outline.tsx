@@ -576,8 +576,15 @@ export function Outline({ headings, onSelect, scrollerRef, className, noteId, de
         applyLines(next);
     };
 
-    if (headings.length === 0)
-        return null;
+    if (headings.length === 0) {
+        return (<nav className={cn('sticky top-0 flex max-h-full w-[168px] shrink-0 flex-col self-start overflow-hidden py-5 pr-3', className)} aria-label={t('common.outline')}>
+          <div className="mb-1 flex shrink-0 items-center gap-1.5 px-2">
+            <ListTree size={11} className="shrink-0 text-[var(--text-quaternary)]"/>
+            <span className="min-w-0 flex-1 truncate text-[length:var(--text-10-5)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">{t('common.outline')}</span>
+          </div>
+          <p data-outline-empty className="px-2 py-1 text-[length:var(--text-10-5)] leading-relaxed text-[var(--text-quaternary)]">{t('outline.empty_hint')}</p>
+        </nav>);
+    }
 
     return (<>
       <nav className={cn('sticky top-0 flex max-h-full w-[168px] shrink-0 flex-col self-start overflow-hidden py-5 pr-3', className)} aria-label={t('common.outline')}>

@@ -1926,6 +1926,8 @@ const CORE_MESSAGES = {
     "outline.expand_to_level": "Show headings down to level {level}",
     "outline.expand_panel": "Open the outline",
     "outline.peek_label": "Content under \u201c{title}\u201d",
+    "outline.drawer_fallback": "This width is too narrow to dock the outline, so it opens in a side drawer.",
+    "outline.empty_hint": "No headings yet. Type # to create one and the outline appears automatically.",
     "outline.filter_placeholder": "Filter headings…",
     "outline.match_count": "{count} matching",
     "outline.no_matches": "No heading matches",
