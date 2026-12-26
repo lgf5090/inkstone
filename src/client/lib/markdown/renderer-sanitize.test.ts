@@ -15,4 +15,14 @@ describe('document sanitizer hooks', () => {
     expect(html).toContain('rel="noopener noreferrer"')
     expect(html).not.toContain('<script')
   })
+
+  it('strips nested form and orphaned end tags that could reassemble markup', () => {
+    const html = sanitizeRenderedHtml(
+      '<form><form><math><mtext></form><form><mglyph><style></math><img src=x onerror=alert(1)>',
+    )
+
+    expect(html).not.toContain('<form')
+    expect(html).not.toContain('<style')
+    expect(html).not.toContain('onerror')
+  })
 })
