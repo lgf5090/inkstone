@@ -109,7 +109,20 @@ export type ViewKind =
   | 'tag'
 
 /** Which panel the sidebar's tab strip is showing. One panel owns the full height. */
-export type SidebarTab = 'library' | 'tags' | 'recent' | 'graph' | 'backlinks' | 'outlinks' | 'history'
+export type SidebarTab = 'library' | 'tags' | 'recent' | 'graph' | 'backlinks' | 'outlinks' | 'history' | 'bookmarks'
+
+export type BookmarkKind = 'note' | 'folder' | 'heading' | 'block' | 'search' | 'graph'
+
+export interface NoteBookmark {
+  id: string
+  kind: BookmarkKind
+  ref: string
+  title: string
+  groupName: string
+  orderKey: string
+  createdAt: number
+  available: boolean
+}
 
 export type SortKey = 'updated' | 'created' | 'title'
 

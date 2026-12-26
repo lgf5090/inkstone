@@ -6,6 +6,8 @@ import { t } from '../../lib/i18n'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { removeNoteSearch, saveNoteSearch } from './saved-searches'
+import { searchBookmarkRef } from '@shared/bookmarks'
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions'
 
 export function SavedSearchMenu() {
   const anchorRef = useRef<HTMLButtonElement>(null)
@@ -66,6 +68,17 @@ export function SavedSearchMenu() {
       separatorBefore: true,
       disabled: !query.trim(),
       onSelect: () => void saveCurrent(),
+    },
+    {
+      id: 'bookmark-search',
+      label: t('notes.save_search_as_bookmark'),
+      icon: <Bookmark size={13}/>,
+      disabled: !query.trim(),
+      onSelect: () => void createBookmarkWithFeedback({
+        kind: 'search',
+        ref: searchBookmarkRef(query.trim()),
+        title: query.trim(),
+      }),
     },
     ...(saved.length ? [{
       id: 'delete-saved',

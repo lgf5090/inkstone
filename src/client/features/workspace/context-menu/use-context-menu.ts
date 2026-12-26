@@ -1,5 +1,8 @@
-import { useCallback, useMemo } from 'react'
+import { createElement, useCallback, useMemo } from 'react'
 import type { EditorView } from '@codemirror/view'
+import { Bookmark } from 'lucide-react'
+import { blockBookmarkRef } from '@shared/bookmarks'
+import { createBookmarkWithFeedback } from '../../../lib/bookmark-actions'
 import { EditorSelection } from '@codemirror/state'
 import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import type { EditorLayout } from '@shared/types'
@@ -23,7 +26,7 @@ import {
   buildTaskItems,
   buildWikiLinkItems,
 } from './items-inline'
-import type { ContextKind, EditorContext, MenuCtx, PreviewContext } from './types'
+import { menuLine, type ContextKind, type EditorContext, type MenuCtx, type PreviewContext } from './types'
 
 /**
  * The menu's state, assembled once per open.
@@ -93,6 +96,28 @@ export function copyTextFor(ctx: { editor: EditorContext | null; preview: Previe
     case 'task': return ''
     default: return ''
   }
+}
+
+function bookmarkBlockTarget(ctx: MenuCtx): { id: string; title: string } | null {
+  if (!ctx.noteId) return null
+  const host = ctx.preview?.target.closest?.('[data-block-id]')
+  const previewId = host?.getAttribute('data-block-id')?.trim()
+  if (previewId) {
+    const title = (ctx.preview?.selectedText ?? host?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 120)
+    return { id: previewId, title: title || previewId }
+  }
+  const line = menuLine(ctx)
+  if (line === null) return null
+  const lines = ctx.content.split(/\r?\n/)
+  for (let index = Math.max(0, line); index < Math.min(lines.length, line + 6); index++) {
+    const raw = lines[index] ?? ''
+    if (index > line && (!raw.trim() || /^ {0,3}#{1,6}\s/.test(raw))) break
+    const match = /(?:^|\s)\^([A-Za-z0-9_-]{1,100})[ \t]*$/.exec(raw)
+    if (!match) continue
+    const title = (ctx.editor?.selectedText ?? raw.replace(/(?:^|\s)\^[A-Za-z0-9_-]{1,100}[ \t]*$/, '')).trim().replace(/\s+/g, ' ').slice(0, 120)
+    return { id: match[1]!, title: title || match[1]! }
+  }
+  return null
 }
 
 export function useContextMenuState(props: EditorContextMenuProps): { ctx: MenuCtx; items: MenuItem[]; toolbarCopy: () => string } {
@@ -210,8 +235,23 @@ export function useContextMenuState(props: EditorContextMenuProps): { ctx: MenuC
       ?? buildInlineItems(kind, ctx)
       ?? null
     const canvas = buildCanvasItems(ctx)
-    if (!own || own.length === 0) return canvas
-    return [...own, ...canvas.map((item, index) => (index === 0 ? { ...item, separatorBefore: true } : item))]
+    const blockTarget = bookmarkBlockTarget(ctx)
+    const bookmarkItem: MenuItem[] = ctx.noteId && blockTarget
+      ? [{
+          id: 'bookmark-block',
+          label: t('contextmenu.bookmark_block'),
+          icon: createElement(Bookmark, { size: 14 }),
+          separatorBefore: true,
+          onSelect: () => void createBookmarkWithFeedback({
+            kind: 'block',
+            ref: blockBookmarkRef(ctx.noteId!, blockTarget.id),
+            title: blockTarget.title,
+          }),
+        }]
+      : []
+    if (!own || own.length === 0) return [...bookmarkItem, ...canvas]
+    const trailing = [...bookmarkItem, ...canvas]
+    return [...own, ...trailing.map((item, index) => (index === 0 ? { ...item, separatorBefore: true } : item))]
   }, [ctx, editor, preview])
 
   return { ctx, items, toolbarCopy: () => copyTextFor(ctx) }

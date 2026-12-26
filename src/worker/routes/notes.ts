@@ -24,6 +24,7 @@ import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterConte
 import { consumeNoteWriteBudget, type NoteWriteBucket } from '../notes/note-rate-limit'
 import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
 import { extractNoteRoute, mergeIntoNewRoute } from './notes-composer'
+import { notesBookmarksRoutes } from './notes-bookmarks'
 import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
 export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
 
@@ -47,6 +48,8 @@ notesRoutes.use('*', async (c, next) => {
   await consumeNoteWriteBudget(c.env.DB, c.get('userId'), bucket)
   return next()
 })
+
+notesRoutes.route('/', notesBookmarksRoutes)
 
 const SNAPSHOT_DIFF_THRESHOLD = 400
 

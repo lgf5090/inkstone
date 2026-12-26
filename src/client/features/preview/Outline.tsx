@@ -10,6 +10,7 @@ import {
     ChevronRight,
     ChevronDown,
     ChevronUp,
+    Bookmark,
     Copy,
     Pencil,
     Trash2,
@@ -62,6 +63,8 @@ import {
 import { publishOutlineHeadings } from './outline-registry';
 import { DEFAULT_READING_SPEED_WPM, readingMinutes } from '@shared/markdown-utils';
 import { useUi } from '../../store/ui';
+import { headingBookmarkRef } from '@shared/bookmarks';
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions';
 
 const ACTIVE_BAR_W = 'w-[var(--sp-0-625)]';
 
@@ -521,6 +524,20 @@ export function Outline({ headings, onSelect, scrollerRef, className, width, not
         if (editable) items.push({ id: 'rename', label: t('outline.rename'), icon: <Pencil size={13}/>, onSelect: () => setRenamingIndex(index) });
         items.push({ id: 'copy', label: t('outline.copy_heading'), icon: <Copy size={13}/>, onSelect: () => copyText(node.heading.text) });
         items.push({ id: 'copy-line', label: t('outline.copy_heading_line'), icon: <Copy size={13}/>, onSelect: () => copyText(lines[range.start] ?? '') });
+        if (noteId) {
+            items.push({
+                id: 'bookmark',
+                label: t('outline.bookmark_heading'),
+                icon: <Bookmark size={13}/>,
+                onSelect: () => {
+                    void createBookmarkWithFeedback({
+                        kind: 'heading',
+                        ref: headingBookmarkRef(noteId, node.heading.slug),
+                        title: node.heading.text,
+                    });
+                },
+            });
+        }
         if (node.hasChildren) {
             items.push({ id: 'copy-children', label: t('outline.copy_with_children'), icon: <Copy size={13}/>, onSelect: () => copyText(headingLines([index, ...descendants])) });
             items.push({ id: 'copy-content', label: t('outline.copy_with_content'), icon: <Copy size={13}/>, onSelect: () => copyText(lines.slice(range.start, range.end).join('\n')) });

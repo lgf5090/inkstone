@@ -178,6 +178,21 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_versions_note ON note_versions(note_id, created_at DESC, id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_versions_user ON note_versions(user_id)`,
 
+  `CREATE TABLE IF NOT EXISTS note_bookmarks (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT '',
+    order_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(user_id, kind, ref),
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_user ON note_bookmarks(user_id, group_name, order_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_ref ON note_bookmarks(user_id, kind, ref)`,
+
   `CREATE TABLE IF NOT EXISTS note_webhooks (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,

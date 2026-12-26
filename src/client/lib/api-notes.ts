@@ -1,6 +1,8 @@
 /** Notes, folders, tags, search, graph, sync and files API methods. */
 import { request, toQuery } from './api-core'
-import type { Attachment, AttachmentWithUsage, Backlink, ExtractNoteBody, ExtractNoteResponse, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteSummary, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
+import type { Attachment, AttachmentWithUsage, Backlink, ExtractNoteBody, ExtractNoteResponse, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteBookmark, NoteSummary, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
+
+export const BOOKMARKS_CHANGED_EVENT = 'inkstone:bookmarks-changed'
 
 export const notesApi = {
   notes: {
@@ -19,6 +21,16 @@ export const notesApi = {
       remove: (id: string) => request<{ ok: true }>(`/api/notes/webhooks/${id}`, { method: 'DELETE' }),
       regenerateSecret: (id: string) =>
         request<import('@shared/types').NoteWebhookCreateResult>(`/api/notes/webhooks/${id}/secret`, { method: 'POST' }),
+    },
+    bookmarks: {
+      list: (signal?: AbortSignal) => request<{ bookmarks: NoteBookmark[] }>('/api/notes/bookmarks', { signal }),
+      create: (body: { kind: import('@shared/types').BookmarkKind; ref: string; title: string; groupName?: string; orderKey?: string }) =>
+        request<{ bookmark: NoteBookmark }>('/api/notes/bookmarks', { method: 'POST', body }),
+      update: (id: string, body: { title?: string; groupName?: string; orderKey?: string }) =>
+        request<{ bookmark: NoteBookmark }>(`/api/notes/bookmarks/${id}`, { method: 'PATCH', body }),
+      reorder: (ids: readonly string[]) =>
+        request<{ ok: true; updated: number }>('/api/notes/bookmarks/reorder', { method: 'PATCH', body: { ids: [...ids] } }),
+      remove: (id: string) => request<{ ok: true }>(`/api/notes/bookmarks/${id}`, { method: 'DELETE' }),
     },
     get: (id: string) => request<Note>(`/api/notes/${id}`),
     create: (body: { id?: string; content?: string; title?: string; folderId?: string | null; isStarred?: boolean; isPinned?: boolean }) =>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowRight,
+  Bookmark,
   CornerDownRight,
   CircleDot,
   Download,
@@ -30,6 +31,8 @@ import { Menu, Tooltip, useDialogFocus, useEscape, useLockScroll, type MenuItem 
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
+import { graphBookmarkRef } from '@shared/bookmarks'
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions'
 import { t } from '../../lib/i18n'
 import { usePinyinVersion } from '../../lib/pinyin'
 import { useDebounced } from '../../lib/hooks'
@@ -487,6 +490,11 @@ export function GraphPanel({ onClose }: { onClose: () => void }) {
         <Tooltip label={t('common.zoom_in')}><IconButton label={t('common.zoom_in')} size="sm" disabled={!hasGraph} onClick={() => controlsRef.current?.zoomIn()}><Plus size={14}/></IconButton></Tooltip>
         <Tooltip label={t('graph.export_png')}><IconButton label={t('graph.export_png')} size="sm" disabled={!hasGraph || exportActions.isExporting} onClick={exportActions.exportPng}><ImageDown size={14}/></IconButton></Tooltip>
         <Tooltip label={t('graph.export_svg')}><IconButton label={t('graph.export_svg')} size="sm" disabled={!hasGraph || exportActions.isExporting} onClick={exportActions.exportSvg}><Download size={14}/></IconButton></Tooltip>
+        <Tooltip label={t('graph.bookmark_graph')}><IconButton label={t('graph.bookmark_graph')} size="sm" disabled={!hasGraph} onClick={() => {
+          const center = prefs.mode === 'local' ? centerId : undefined
+          const title = center ? (useNotes.getState().notes[center]?.title || t('graph.local_graph')) : t('common.graph')
+          void createBookmarkWithFeedback({ kind: 'graph', ref: graphBookmarkRef(center ?? null), title })
+        }}><Bookmark size={14}/></IconButton></Tooltip>
         <Tooltip label={isFullscreen ? t('graph.exit_fullscreen') : t('graph.fullscreen')}>
           <IconButton label={isFullscreen ? t('graph.exit_fullscreen') : t('graph.fullscreen')} size="sm" active={isFullscreen} onClick={toggleFullscreen}>
             {isFullscreen ? <Minimize size={13}/> : <Expand size={13}/>}

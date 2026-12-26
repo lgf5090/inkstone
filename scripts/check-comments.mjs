@@ -24152,6 +24152,9 @@ const allowed = new Map([
     "/** One oscillator, a shaped envelope, and a stop time a few tens of milliseconds out. */",
     "/** The same shape twice over: two partials sharing one decay, which is what reads as a bell. */",
   ]],
+  ["src/client/lib/bookmark-actions.ts", [
+    "/** Shared client helper that creates a generalized bookmark with toast feedback and list refresh. */",
+  ]],
   ["src/client/lib/boot.ts", [
     "/**\n * The start-up overlay belongs to the document, and so does the code that answers a failed boot:\n * `public/boot.js` runs before any module, which is the only way to still be running when the module\n * graph itself is what failed to load. These two calls are its client-side seam — a rejection out of\n * `start()` is reported instead of dying as an unhandled rejection that leaves the overlay pulsing\n * forever, and a rendered app releases the reload guard so the next deploy can recover the same way.\n */",
     "// Nothing is rendered and the overlay has no room for detail, so the console is the record of why.",
@@ -35330,6 +35333,9 @@ const allowed = new Map([
     "/** The zone a blog uses when its stored setting is absent or not an IANA name. */",
     "/** The `YYYY` / `MM` a published instant belongs to on the site's calendar. */",
     "/**\n * The half-open instant range `[start, end)` covering a whole calendar year in `timeZone`.\n *\n * A post published at 2025-12-31T16:00Z is already 2026-01-01 in Asia/Shanghai, and the filter has\n * to answer with the same year the archive grouped it under. Computing the two wall-clock\n * boundaries through the shared DST-aware conversion keeps that true even in zones that shift.\n */",
+  ]],
+  ["src/shared/bookmarks.ts", [
+    "/** Shared bookmark ref formats and validation for generalized note bookmarks. */",
   ]],
   ["src/shared/byte-format.ts", [
     "/**\n * The one place a byte count is turned into the text a reader reads.\n *\n * Four copies of this lived on the worker side alone, each rounding differently: one kept bytes,\n * one printed `Math.ceil` of KB and MB, two printed `toFixed(1)` of MB only, and the interface had\n * two more. A quota warning and the row beside it could therefore disagree about the same number.\n * This is the version the interface already used for attachments, versions and storage stats, so a\n * server-side limit and the client-side bar under it say the same thing.\n */",
@@ -47362,6 +47368,9 @@ const allowed = new Map([
     "// A count of what is locked away is itself a disclosure (\"13 entries in that folder\"), so this reports",
     "// only that something is hidden.",
   ]],
+  ["src/worker/notes/bookmarks.ts", [
+    "/** User-scoped generalized note bookmarks with groups, ordering and dangling-ref tolerance. */",
+  ]],
   ["src/worker/notes/note-rate-limit.ts", [
     "/**\n * Per-account write budgets for the note routes.\n *\n * Every mutating request under `/api/notes` spends one attempt in its bucket through the shared\n * `login_attempts` ledger, keyed by account so one user's burst cannot exhaust another's and a\n * leaked session cannot loop creates, edits, purges or webhook changes without limit. A refusal is\n * the shared 429 with `details.retryAfter` and a `Retry-After` header. The client's offline outbox\n * already classifies 429 as retryable (`outboxFailureOptions`), so a replay that meets the budget\n * backs off and resumes once the window clears instead of turning the queued write into a failure.\n */",
   ]],
@@ -49073,6 +49082,9 @@ const allowed = new Map([
     "// it does not own with its own 404 before the next router saw the request, so every router gets a",
     "// prefix and discovery is the only app left at the root, registered last.",
     "/**\n * Match one local song's title and complete artist set against the online catalogue, then cache the\n * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics\n * never unlocks audio, downloads or any paid provider capability.\n */",
+  ]],
+  ["src/worker/routes/notes-bookmarks.ts", [
+    "/** HTTP adapter for generalized note bookmarks. */",
   ]],
   ["src/worker/routes/notes-composer.ts", [
     "/** HTTP adapters for Note Composer routes; the atomic write service lives in notes/notes-composer.ts. */",

@@ -1,7 +1,7 @@
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { PenLine } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
-import { Archive, BookOpen, Brush, CheckSquare2, Columns2, Copy, CopyPlus, FileCode, FileDown, FileText, FolderInput, Link2, Lock, Merge, MoreHorizontal, Network, Newspaper, Pin, PictureInPicture2, PinOff, Plus, RotateCcw, Sparkles, Star, StarOff, Tag, Trash2, Undo2, X } from 'lucide-react';
+import { Archive, Bookmark, BookOpen, Brush, CheckSquare2, Columns2, Copy, CopyPlus, FileCode, FileDown, FileText, FolderInput, Link2, Lock, Merge, MoreHorizontal, Network, Newspaper, Pin, PictureInPicture2, PinOff, Plus, RotateCcw, Sparkles, Star, StarOff, Tag, Trash2, Undo2, X } from 'lucide-react';
 import { isMindmapDocumentTitle } from '../../lib/markdown/mindmap/document';
 import { isInkNoteTitle } from '../../lib/inkpad/document';
 import type { NoteSummary } from '@shared/types';
@@ -26,6 +26,8 @@ import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../no
 import { t, useLocale } from "../../lib/i18n";
 import { removeTagFromNote } from '../tags/tagMutations';
 import { addTagToNoteContent } from '../tags/bulk-tag';
+import { noteBookmarkRef } from '@shared/bookmarks';
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions';
 import { blogStatusKey, useBlogNoteStatus } from '../../store/blog-note-status';
 
 export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, onRangeSelect, }: {
@@ -193,6 +195,13 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 icon: note.isStarred ? <StarOff size={13}/> : <Star size={13}/>,
                 combo: active ? APP_SHORTCUTS.star : undefined,
                 onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }),
+            },
+            {
+                id: 'bookmark',
+                label: t("notes.add_bookmark"),
+                icon: <Bookmark size={13}/>,
+                ...offlineGate,
+                onSelect: () => void createBookmarkWithFeedback({ kind: 'note', ref: noteBookmarkRef(note.id), title: note.title || t('common.untitled_note') }),
             },
             ...(role === 'owner' ? [
                 {

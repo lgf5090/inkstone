@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Clock, FolderClosed, History, Link, Link2, Tags, Waypoints } from 'lucide-react';
+import { Bookmark, Clock, FolderClosed, History, Link, Link2, Tags, Waypoints } from 'lucide-react';
 import type { SidebarTab } from '@shared/types';
 import { SIDEBAR_TABS } from '@shared/constants';
 import { cn } from '../../lib/cn';
@@ -31,6 +31,7 @@ const TAB_SPECS: TabSpec[] = [
     { id: 'backlinks', labelKey: 'common.backlinks', icon: <Link2 size={14}/> },
     { id: 'outlinks', labelKey: 'sidebar.tab_outlinks', icon: <Link size={14}/> },
     { id: 'history', labelKey: 'sidebar.tab_history', icon: <History size={14}/> },
+    { id: 'bookmarks', labelKey: 'sidebar.tab_bookmarks', icon: <Bookmark size={14}/> },
 ];
 
 /** What the strip actually offers; the store's `SIDEBAR_TABS` is the wider legal-value set. */

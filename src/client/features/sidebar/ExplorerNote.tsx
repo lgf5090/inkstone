@@ -1,5 +1,5 @@
 import { memo, useRef, useState } from 'react';
-import { Archive, Brush, CloudDownload, Columns2, FileText, FolderInput, Lock, MoreHorizontal, Network, PenLine, Star, Trash2 } from 'lucide-react';
+import { Archive, Bookmark, Brush, CloudDownload, Columns2, FileText, FolderInput, Lock, MoreHorizontal, Network, PenLine, Star, Trash2 } from 'lucide-react';
 import type { Folder, NoteSummary } from '@shared/types';
 import { isMindmapDocumentTitle } from '../../lib/markdown/mindmap/document';
 import { isInkNoteTitle } from '../../lib/inkpad/document';
@@ -23,6 +23,8 @@ import { splitByRanges } from '../../lib/fuzzy';
 import { queryMatches, type Query } from '../../lib/query-match';
 import { useCanHover } from '../../lib/hooks';
 import { useSidebarDensity } from './sidebar-density';
+import { noteBookmarkRef } from '@shared/bookmarks';
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions';
 
 export function groupExplorerNotes(notes: Record<string, NoteSummary>, folders: Folder[], locale: string): Map<string | null, NoteSummary[]> {
     const folderIds = new Set(folders.map((folder) => folder.id));
@@ -89,6 +91,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     const items: MenuItem[] = [
         ...(canOpenToSide ? [{ id: 'side', label: t('notes.open_to_side'), icon: <Columns2 size={13}/>, onSelect: () => open(true) }] : []),
         { id: 'star', label: note.isStarred ? t('common.remove_from_favorites') : t('navigation.favorites'), icon: <Star size={13}/>, onSelect: () => void patchNote(note.id, { isStarred: !note.isStarred }) },
+        { id: 'bookmark', label: t('notes.add_bookmark'), icon: <Bookmark size={13}/>, ...offlineGate, onSelect: () => void createBookmarkWithFeedback({ kind: 'note', ref: noteBookmarkRef(note.id), title: note.title || t('common.untitled_note') }) },
         { id: 'new-drawing', label: t('common.new_drawing'), icon: <Brush size={13}/>, onSelect: () => void useNotes.getState().createExcalidrawNote(note.folderId) },
         { id: 'new-ink', label: t('common.new_ink'), icon: <PenLine size={13}/>, onSelect: () => void useNotes.getState().createInkNote(note.folderId) },
         { id: 'new-mindmap', label: t('common.new_mindmap'), icon: <Network size={13}/>, onSelect: () => void useNotes.getState().createMindmapNote(note.folderId) },

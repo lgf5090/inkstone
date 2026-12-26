@@ -15,6 +15,7 @@ import { SidebarTags } from '../tags/SidebarTags';
 import { SidebarRecent } from './SidebarRecent';
 import { SidebarVersions } from './SidebarVersions';
 import { SidebarOutlinks } from './SidebarOutlinks';
+import { SidebarBookmarks } from './SidebarBookmarks';
 import { BacklinksPanel } from '../workspace/BacklinksPanel';
 import { SIDEBAR_PANEL_ID, SidebarTabStrip, tabId } from './SidebarTabs';
 import { t } from "../../lib/i18n";
@@ -73,6 +74,7 @@ export function Sidebar({ collapsed = false, onCollapse, density = 'compact', }:
           : <NoNotePanel label={t("common.backlinks")} message={t("sidebar.links_no_note")}/>)}
         {sidebarTab === 'outlinks' && <SidebarOutlinks />}
         {sidebarTab === 'history' && <SidebarVersions />}
+        {sidebarTab === 'bookmarks' && <SidebarBookmarks />}
         {sidebarTab === 'graph' && (activeNoteId ? (<Suspense fallback={<PanelLoading/>}><LocalGraphPanel noteId={activeNoteId} fill onOpenFullGraph={() => openPanel('graph')}/></Suspense>) : <NoNotePanel label={t("graph.local_graph")} message={t("sidebar.graph_no_note")}/>)}
       </div>
 

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Archive, ArrowDown, ArrowUp, ArrowUpDown, Brush, ChevronRight, CornerUpLeft, Download, FilePlus2, FolderInput, FolderPlus, Inbox, KeyRound, Lock, MoreHorizontal, Network, Palette, Pencil, PenLine, Settings2, Smile, SortAsc, Sparkles, Trash2, WandSparkles } from 'lucide-react';
+import { Archive, ArrowDown, Bookmark, ArrowUp, ArrowUpDown, Brush, ChevronRight, CornerUpLeft, Download, FilePlus2, FolderInput, FolderPlus, Inbox, KeyRound, Lock, MoreHorizontal, Network, Palette, Pencil, PenLine, Settings2, Smile, SortAsc, Sparkles, Trash2, WandSparkles } from 'lucide-react';
 import { LIMITS } from '@shared/constants';
 import type { NoteSummary } from '@shared/types';
 import { cn } from '../../lib/cn';
@@ -31,6 +31,8 @@ import { IS_DEMO_MODE } from '../../lib/runtime';
 import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
 import { useCanHover } from '../../lib/hooks';
 import { useSidebarDensity } from './sidebar-density';
+import { folderBookmarkRef } from '@shared/bookmarks';
+import { createBookmarkWithFeedback } from '../../lib/bookmark-actions';
 
 /**
  * The folder's own name, with the letters the query reached underlined.
@@ -173,6 +175,7 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
     };
     const menuItems: MenuItem[] = [
         { id: 'rename', label: t("sidebar.rename"), icon: <Pencil size={13}/>, ...offlineGate, onSelect: () => onStartRename(node.id) },
+        { id: 'bookmark', label: t('notes.add_bookmark'), icon: <Bookmark size={13}/>, ...offlineGate, onSelect: () => void createBookmarkWithFeedback({ kind: 'folder', ref: folderBookmarkRef(node.id), title: node.name }) },
         { id: 'new-note', label: t("sidebar.create_new_note_here"), icon: <FilePlus2 size={13}/>, onSelect: () => {
             useUi.getState().openExplorer(node.id);
             useUi.getState().expandFolder(node.id);

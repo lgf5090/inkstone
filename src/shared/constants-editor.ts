@@ -33,7 +33,7 @@ export const PROSE_WIDTH_CH: Record<string, string> = {
 
 export const VIEW_KINDS: ViewKind[] = ['all', 'recent', 'starred', 'pinned', 'unfiled', 'untagged', 'archived', 'trash', 'folder', 'tag']
 
-export const SIDEBAR_TABS: SidebarTab[] = ['library', 'tags', 'recent', 'graph', 'backlinks', 'outlinks', 'history']
+export const SIDEBAR_TABS: SidebarTab[] = ['library', 'tags', 'recent', 'graph', 'backlinks', 'outlinks', 'history', 'bookmarks']
 
 export const PINNED_WINDOW_PRESETS: Record<'small' | 'medium' | 'large', { width: number, height: number }> = {
   small: { width: 340, height: 380 },

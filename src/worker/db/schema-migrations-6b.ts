@@ -728,4 +728,25 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
          ON mcp_operations(user_id, created_at)`,
     ],
   },
+  {
+    version: 636,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS note_bookmarks (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT '',
+    order_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(user_id, kind, ref),
+    PRIMARY KEY (user_id, id)
+  )`,
+      `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_user
+         ON note_bookmarks(user_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_note
+         ON note_bookmarks(user_id, note_id)`,
+    ],
+  },
 ]

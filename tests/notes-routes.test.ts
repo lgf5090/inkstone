@@ -468,4 +468,85 @@ describe('title and front matter stay in step on every server write path', () =>
     expect(adopted.title).toBe('Front title')
     expect(adopted.content).toBe('---\ntitle: Front title\n---\nolder body')
   })
+
+  it('supports all six bookmark kinds, grouping, reorder, dangling state and purge survival', async () => {
+    const note = await (await call('POST', '/', { title: 'Original', content: 'body' })).json() as { id: string }
+    const folderId = 'f'.repeat(26)
+    await db.prepare(
+      `INSERT INTO folders (id, user_id, parent_id, name, icon, color, position, created_at, updated_at, deleted_at)
+       VALUES (?1, ?2, NULL, 'Reading', NULL, NULL, 0, 1, 1, NULL)`,
+    ).bind(folderId, USER).run()
+
+    const noteBm = await call('POST', '/bookmarks', { kind: 'note', ref: `note:${note.id}`, title: '' })
+    expect(noteBm.status).toBe(201)
+    expect((await noteBm.json() as { bookmark: { title: string; kind: string } }).bookmark).toMatchObject({ kind: 'note', title: 'Original' })
+
+    const heading = await call('POST', '/bookmarks', { kind: 'heading', ref: `heading:${note.id}#intro`, title: 'Intro', groupName: 'Reading', orderKey: '000000000002' })
+    expect(heading.status).toBe(201)
+    const block = await call('POST', '/bookmarks', { kind: 'block', ref: `block:${note.id}#^blk-1`, title: 'Block quote', groupName: 'Reading', orderKey: '000000000001' })
+    expect(block.status).toBe(201)
+    expect((await call('POST', '/bookmarks', { kind: 'search', ref: 'search: tag:foo ', title: 'tag:foo' })).status).toBe(201)
+    const graph = await call('POST', '/bookmarks', { kind: 'graph', ref: `graph:${note.id}`, title: '' })
+    expect(graph.status).toBe(201)
+    expect((await graph.json() as { bookmark: { title: string } }).bookmark.title).toBe('Original')
+    expect((await call('POST', '/bookmarks', { kind: 'folder', ref: `folder:${folderId}`, title: '' })).status).toBe(201)
+    expect((await call('POST', '/bookmarks', { kind: 'note', ref: `note:${note.id}`, title: 'Duplicate' })).status).toBe(409)
+
+    const listed = await (await call('GET', '/bookmarks')).json() as { bookmarks: Array<{ id: string; kind: string; title: string; groupName: string }> }
+    expect(listed.bookmarks).toHaveLength(6)
+    const reading = listed.bookmarks.filter((item) => item.groupName === 'Reading')
+    expect(reading.map((item) => item.kind)).toEqual(['block', 'heading'])
+
+    const blockBookmark = reading[0]!
+    const patched = await (await call('PATCH', `/bookmarks/${blockBookmark.id}`, { title: 'Renamed block', groupName: 'Archive' })).json() as { bookmark: { title: string; groupName: string } }
+    expect(patched.bookmark).toMatchObject({ title: 'Renamed block', groupName: 'Archive' })
+    const reordered = await call('PATCH', '/bookmarks/reorder', { ids: [reading[1]!.id, blockBookmark.id] })
+    expect(reordered.status).toBe(200)
+
+    const noteBookmark = listed.bookmarks.find((item) => item.kind === 'note')!
+    expect((await call('DELETE', `/bookmarks/${noteBookmark.id}`)).status).toBe(200)
+    expect((await call('DELETE', `/bookmarks/${noteBookmark.id}`)).status).toBe(404)
+
+    await call('DELETE', `/${note.id}`)
+    const trashed = await (await call('GET', '/bookmarks')).json() as { bookmarks: Array<{ kind: string; available: boolean }> }
+    for (const kind of ['heading', 'block', 'graph']) {
+      expect(trashed.bookmarks.find((item) => item.kind === kind)?.available).toBe(false)
+    }
+    expect(trashed.bookmarks.find((item) => item.kind === 'search')?.available).toBe(true)
+    expect(trashed.bookmarks.find((item) => item.kind === 'folder')?.available).toBe(true)
+    await call('DELETE', `/${note.id}/purge`)
+    expect((await (await call('GET', '/bookmarks')).json() as { bookmarks: unknown[] }).bookmarks).toHaveLength(5)
+  })
+
+  it('validates bookmark refs, isolates accounts and enforces the bookmark limit', async () => {
+    const note = await (await call('POST', '/', { title: 'Mine', content: 'body' })).json() as { id: string }
+    expect((await call('POST', '/bookmarks', { kind: 'bogus', ref: `note:${note.id}`, title: 'x' })).status).toBe(400)
+    expect((await call('POST', '/bookmarks', { kind: 'heading', ref: `note:${note.id}`, title: 'x' })).status).toBe(400)
+    expect((await call('POST', '/bookmarks', { kind: 'block', ref: `block:${note.id}#^bad id`, title: 'x' })).status).toBe(400)
+    expect((await call('POST', '/bookmarks', { kind: 'search', ref: 'search:', title: 'x' })).status).toBe(400)
+    expect((await call('POST', '/bookmarks', { kind: 'heading', ref: `heading:${note.id}#h`, title: '' })).status).toBe(400)
+
+    const otherNote = 'zzzzzzzzzzzzzzzzzzzzzzzzzz'
+    await db.prepare(
+      `INSERT INTO notes (id, user_id, folder_id, title, content, excerpt, rev, word_count, char_count,
+         is_pinned, is_starred, is_archived, position, content_hash, created_at, updated_at, deleted_at)
+       VALUES (?1, 'other-user', NULL, 'Other', 'body', '', 1, 1, 4, 0, 0, 0, 0, 'hash', 1, 1, NULL)`,
+    ).bind(otherNote).run()
+    expect((await call('POST', '/bookmarks', { kind: 'note', ref: `note:${otherNote}`, title: 'Other' })).status).toBe(404)
+    await db.prepare(
+      `INSERT INTO note_bookmarks (id, user_id, kind, ref, title, group_name, order_key, created_at)
+       VALUES ('gggggggggggggggggggggggggg', 'other-user', 'search', 'search:secret', 'secret', '', '1', 1)`,
+    ).run()
+    expect((await call('DELETE', '/bookmarks/gggggggggggggggggggggggggg')).status).toBe(404)
+    expect((await (await call('GET', '/bookmarks')).json() as { bookmarks: unknown[] }).bookmarks).toHaveLength(0)
+
+    for (let index = 0; index < 500; index++) {
+      await db.prepare(
+        `INSERT INTO note_bookmarks (id, user_id, kind, ref, title, group_name, order_key, created_at)
+         VALUES (?1, ?2, 'search', ?3, 's', '', ?4, 1)`,
+      ).bind(`bm${String(index).padStart(24, '0')}`, USER, `search:q${index}`, String(index)).run()
+    }
+    expect((await call('POST', '/bookmarks', { kind: 'search', ref: 'search:overflow', title: 'overflow' })).status).toBe(400)
+  })
+
 })
