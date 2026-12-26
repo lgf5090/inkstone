@@ -182,10 +182,10 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]', node.count === 0 && !isRoot && 'opacity-60')} style={{ paddingLeft: treeIndent(node.depth + 1) }}>
         <Tooltip label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} side="right">
-          <button type="button" disabled={!hasChildren} aria-hidden={!hasChildren || undefined} tabIndex={hasChildren ? undefined : -1} data-tree-toggle aria-expanded={hasChildren ? expanded : undefined} onClick={(event) => {
+          <button type="button" disabled={!hasChildren} aria-hidden="true" tabIndex={-1} data-tree-toggle onClick={(event) => {
                 event.stopPropagation();
                 toggleFolder(node.id);
-            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
+            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -201,7 +201,7 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
           {node.count}
         </span>)}
         <Tooltip label={t("common.more_actions")} side="left">
-          <IconButton label={t("common.more_actions")} size="sm" density={touch ? 'touch' : undefined} onClick={(event) => {
+          <IconButton label={t("common.more_actions")} size="sm" tabIndex={-1} density={touch ? 'touch' : undefined} onClick={(event) => {
                 event.stopPropagation();
                 menu.close();
                 setMenuOpen(true);
@@ -265,10 +265,10 @@ export function InboxTree() {
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(0) }}>
         <Tooltip label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} side="right">
-          <button type="button" disabled={!hasUnfiled} aria-hidden={!hasUnfiled || undefined} tabIndex={hasUnfiled ? undefined : -1} data-tree-toggle aria-expanded={hasUnfiled ? expanded : undefined} onClick={(event) => {
+          <button type="button" disabled={!hasUnfiled} aria-hidden="true" tabIndex={-1} data-tree-toggle onClick={(event) => {
                 event.stopPropagation();
                 useUi.getState().toggleFolder('inbox');
-            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
+            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -284,7 +284,7 @@ export function InboxTree() {
           {unfiled.length}
         </span>)}
         <Tooltip label={t("common.more_actions")} side="left">
-          <IconButton label={t("common.more_actions")} size="sm" density={touch ? 'touch' : undefined} onClick={(event) => {
+          <IconButton label={t("common.more_actions")} size="sm" tabIndex={-1} density={touch ? 'touch' : undefined} onClick={(event) => {
                 event.stopPropagation();
                 menu.close();
                 setMenuOpen(true);

@@ -124,7 +124,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
             </button>
             {offlinePinned && <CloudDownload role="img" aria-label={t('notes.offline_pinned_badge')} className="shrink-0 text-[var(--text-tertiary)]"/>}
             {trailing}
-            <IconButton label={t('common.more_actions')} size="sm" density={touch ? 'touch' : undefined} onClick={() => { contextMenu.close(); setMenuOpen(true); }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100')}><MoreHorizontal size={13}/></IconButton>
+            <IconButton label={t('common.more_actions')} size="sm" tabIndex={-1} density={touch ? 'touch' : undefined} onClick={() => { contextMenu.close(); setMenuOpen(true); }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100')}><MoreHorizontal size={13}/></IconButton>
         </div>
         <Menu anchor={anchor} open={menuOpen} onClose={() => setMenuOpen(false)} items={items}/>
         {contextMenu.point && <Menu anchor={contextMenu.point} open onClose={contextMenu.close} items={items}/>}

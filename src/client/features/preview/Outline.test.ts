@@ -75,7 +75,7 @@ function indentOf(button: HTMLButtonElement): string {
 function chevronFor(container: HTMLElement, slug: string): HTMLButtonElement {
     const button = container.querySelector<HTMLButtonElement>(`button[data-slug="${slug}"]`);
     const row = button?.closest('div[style*="padding-left"]') as HTMLElement | null;
-    const chevron = row?.querySelector<HTMLButtonElement>('button[aria-expanded]');
+    const chevron = row?.querySelector<HTMLButtonElement>('button[data-tree-toggle]');
     if (!chevron) throw new Error(`no chevron rendered for ${slug}`);
     return chevron;
 }
@@ -83,7 +83,7 @@ function chevronFor(container: HTMLElement, slug: string): HTMLButtonElement {
 function hasChevron(container: HTMLElement, slug: string): boolean {
     const button = container.querySelector<HTMLButtonElement>(`button[data-slug="${slug}"]`);
     const row = button?.closest('div[style*="padding-left"]') as HTMLElement | null;
-    return Boolean(row?.querySelector('button[aria-expanded]'));
+    return Boolean(row?.querySelector('button[data-tree-toggle]'));
 }
 
 function levelButtons(container: HTMLElement): HTMLButtonElement[] {
@@ -917,12 +917,12 @@ describe('Outline tree keyboard and ARIA', () => {
         unmount();
     });
 
-    it('keeps one row as the Tab stop, moves it with arrows, and leaves chevrons reachable', () => {
+    it('keeps one row as the Tab stop, moves it with arrows, and keeps chevrons out of Tab order', () => {
         const { container, unmount } = renderOutline(BRANCH_HEADINGS);
         const rows = rowButtons(container);
         expect(rows.map((row) => row.tabIndex)).toEqual([0, -1, -1]);
         expect([...container.querySelectorAll<HTMLElement>('li[role="treeitem"]')].every((item) => !item.hasAttribute('tabindex'))).toBe(true);
-        expect(chevronFor(container, 'alpha').tabIndex).toBe(0);
+        expect(chevronFor(container, 'alpha').tabIndex).toBe(-1);
         const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
         act(() => { rows[0]!.dispatchEvent(tab) });
         expect(tab.defaultPrevented).toBe(false);

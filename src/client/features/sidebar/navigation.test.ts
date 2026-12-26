@@ -237,7 +237,7 @@ describe('mobile navigation sheets', () => {
         await act(() => root.render(createElement(MobileLibraryFilters)));
         await click(container.querySelectorAll<HTMLButtonElement>('[aria-haspopup="dialog"]')[2]!);
         const sheet = document.querySelector('[role="dialog"]')!;
-        await click(button(sheet.querySelector('[data-folder-drop-target]')!, t('sidebar.expand')));
+        await click(sheet.querySelector<HTMLButtonElement>('[data-folder-drop-target] [data-tree-toggle]')!);
         await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
         expect(document.querySelector('[role="dialog"]')).toBeTruthy();
         await click(sheet.querySelector<HTMLButtonElement>('[data-tree-note-open]')!);
@@ -834,7 +834,7 @@ describe('folder tree keyboard', () => {
         expect(container.querySelector(`input[aria-label="${t('sidebar.rename')}"]`)).toBeTruthy();
     });
 
-    it('keeps one folder or note row as the Tab stop and leaves auxiliary controls reachable', async () => {
+    it('keeps one folder or note row as the Tab stop and removes auxiliary controls from Tab order', async () => {
         const child: Folder = { ...folder, id: 'child', name: 'Child', parentId: folder.id, position: 1 };
         useNotes.setState({ folders: [folder, child], notes: { [note.id]: note } });
         useUi.setState({ expandedFolders: [folder.id] });
@@ -844,8 +844,8 @@ describe('folder tree keyboard', () => {
         expect(rows()).toHaveLength(3);
         expect(stops()).toEqual([rows()[0]]);
         expect([...folderTree().querySelectorAll<HTMLElement>('[role="treeitem"]')].every((item) => !item.hasAttribute('tabindex'))).toBe(true);
-        expect(folderTree().querySelector<HTMLButtonElement>('[data-tree-toggle]')!.tabIndex).toBe(0);
-        expect(folderTree().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)!.tabIndex).toBe(0);
+        expect(folderTree().querySelector<HTMLButtonElement>('[data-tree-toggle]')!.tabIndex).toBe(-1);
+        expect(folderTree().querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)!.tabIndex).toBe(-1);
         const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
         await act(() => rows()[0]!.dispatchEvent(tab));
         expect(tab.defaultPrevented).toBe(false);
@@ -948,7 +948,7 @@ describe('built-in logical folders', () => {
         await act(() => root.render(createElement(Sidebar)));
         const inbox = document.querySelector<HTMLElement>('[role="tree"][aria-label="' + t('sidebar.inbox_folder') + '"]')!;
         expect(inbox.querySelector('[data-tree-note-open]')).toBeNull();
-        await click(byLabel(inbox, t('sidebar.expand')));
+        await click(inbox.querySelector<HTMLButtonElement>('[data-tree-toggle]')!);
         await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
         expect(inbox.querySelector<HTMLElement>('[data-tree-note-open]')?.textContent?.trim()).toBe('Loose end');
         expect(container.querySelector('[data-folder-drop-target] [data-tree-note-open]')).toBeNull();
@@ -968,8 +968,8 @@ describe('virtual tree roving tabindex', () => {
         for (const scope of [calendar, inbox]) {
             const rows = [...scope.querySelectorAll<HTMLButtonElement>('[data-tree-row]')];
             expect(rows.filter((row) => row.tabIndex >= 0)).toEqual([rows[0]]);
-            expect(scope.querySelector<HTMLButtonElement>('[data-tree-toggle]')!.tabIndex).toBe(0);
-            expect(scope.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)!.tabIndex).toBe(0);
+            expect(scope.querySelector<HTMLButtonElement>('[data-tree-toggle]')!.tabIndex).toBe(-1);
+            expect(scope.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.more_actions')}"]`)!.tabIndex).toBe(-1);
         }
         const calendarRows = [...calendar.querySelectorAll<HTMLButtonElement>('[data-tree-row]')];
         await act(() => calendarRows[1]!.focus());

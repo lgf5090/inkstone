@@ -136,17 +136,15 @@ describe('the sidebar tag tree keyboard contract', () => {
         expect(rowStops()).toEqual([rowButton('work')]);
     });
 
-    it('keeps disclosure and row-action controls in native Tab order', () => {
+    it('keeps disclosure and row-action controls out of Tab order while clickable', () => {
         const work = rowButton('work');
         const toggle = row('work').querySelector<HTMLButtonElement>('[data-tree-toggle]')!;
         const more = row('work').querySelector<HTMLButtonElement>(`[aria-label="${t('common.more_actions')}"]`)!;
-        expect(toggle.tabIndex).toBe(0);
-        expect(more.tabIndex).toBe(0);
+        expect(toggle.tabIndex).toBe(-1);
+        expect(more.tabIndex).toBe(-1);
+        expect(toggle.disabled).toBe(false);
+        expect(more.disabled).toBe(false);
         expect(press(work, 'Tab').defaultPrevented).toBe(false);
-        act(() => { toggle.focus(); });
-        expect(document.activeElement).toBe(toggle);
-        act(() => { more.focus(); });
-        expect(document.activeElement).toBe(more);
         expect(rowStops()).toEqual([work]);
     });
 

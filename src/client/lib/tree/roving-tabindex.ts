@@ -3,14 +3,19 @@ import { TREE_ROW_SELECTOR, visibleTreeRows } from './keyboard'
 
 /**
  * Keep exactly one visible row in each tree in the sequential tab order. The last focused row stays
- * the stop; if folding or removal hides it, the first visible row takes over. Auxiliary controls are
- * deliberately outside this set, so toggles and row actions keep their native Tab behavior.
+ * the stop; if folding or removal hides it, the first visible row takes over. A tree owns exactly one
+ * stop in the page Tab sequence: auxiliary toggles and row actions stay clickable but never tabbable,
+ * because the tree keyboard model (arrows, context menu) already reaches them.
  */
 export function syncTreeTabIndex(tree: HTMLElement, preferred?: HTMLElement | null): HTMLElement | null {
   const rows = visibleTreeRows(tree)
   const active = preferred && rows.includes(preferred) ? preferred : rows[0] ?? null
   for (const row of tree.querySelectorAll<HTMLElement>(TREE_ROW_SELECTOR))
     row.tabIndex = -1
+  for (const control of tree.querySelectorAll<HTMLElement>('button, a[href], [tabindex]')) {
+    if (!control.matches(TREE_ROW_SELECTOR))
+      control.tabIndex = -1
+  }
   if (active)
     active.tabIndex = 0
   return active
