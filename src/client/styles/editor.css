@@ -24,6 +24,18 @@
   outline: none;
 }
 
+.ink-editor:has(.cm-content:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+/* Accessibility override (铁律 12): keep a visible focus ring in Windows High Contrast. */
+@media (forced-colors: active) {
+  .ink-editor .cm-content:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .ink-editor .cm-scroller {
   font-family: inherit;
   line-height: inherit;

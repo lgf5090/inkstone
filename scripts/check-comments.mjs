@@ -34218,6 +34218,7 @@ const allowed = new Map([
     "/* The passage the reader quoted into the chat: read-only, and gone when the note is left. */",
     "/* A wrapped logical line carries one number and one faint tick per continuation row, each at\n   the height CodeMirror gave that visual row. The number keeps its source-line meaning. */",
     "/* A phone keeps the toolbar on one row and scrolls it sideways. The fade says there is more\n   than the last visible icon; it is a hint, not a control, so it never takes a tap. */",
+    "/* Accessibility override (铁律 12): keep a visible focus ring in Windows High Contrast. */",
   ]],
   ["src/client/styles/inkpad.css", [
     "/* A deliberate dark board for white-ink files opened in a light UI; it must not follow the theme. */",
