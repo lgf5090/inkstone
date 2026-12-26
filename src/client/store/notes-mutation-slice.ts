@@ -17,7 +17,7 @@ import { captureWorkspaceState, currentFolderId, dirty, notifyNoteCreated, offli
 import { adoptNote, advanceDirtyRevision, beginNoteMutation, commitPendingSummaryDerivation, enqueueNoteWrite, finishNoteMutation, queueNoteMetaPatch, recoverNoteMutation, restoreVersionSnapshot, rollbackNoteMutation, runNoteMutation, saveDirtyBeforeDestructiveMutation, stageNoteTextWrite } from './notes-mutation-runtime';
 import { showOfflineRecoveryToast } from './notes-outbox-runtime';
 
-export function createNotesMutationSlice(set: SetNotesState, get: () => NotesState): Pick<NotesState, 'createNote' | 'patchNote' | 'deleteNote' | 'restoreNote' | 'restoreVersion' | 'linkMention' | 'editRemoteContent' | 'duplicateNote' | 'mergeNotes'> {
+export function createNotesMutationSlice(set: SetNotesState, get: () => NotesState): Pick<NotesState, 'createNote' | 'patchNote' | 'deleteNote' | 'restoreNote' | 'restoreVersion' | 'linkMention' | 'editRemoteContent' | 'duplicateNote' | 'mergeNotes' | 'extractNoteSection'> {
     return {
     async createNote(input) {
         const id = input?.id ?? newLocalEntityId();
@@ -522,7 +522,7 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
                 pendingNoteCreates.delete(copyId);
         }
     },
-    async mergeNotes(targetId, sourceIds) {
+    async mergeNotes(targetId, sourceIds, options = {}) {
         if (!requireOnlineMutation(get)) return 0;
         const target = get().notes[targetId];
         const uniqueSources = [...new Set(sourceIds)].filter((id) => id !== targetId);
@@ -549,11 +549,19 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
             freshSources.push(fresh);
         }
         for (const id of [targetId, ...uniqueSources]) commitPendingSummaryDerivation(id);
+        const intoNew = options.mode === 'into-new';
         const result = await enqueueNoteWrite(targetId, () => api.notes.merge(targetId, {
             rev: freshTarget.rev,
             sources: freshSources.map((fresh) => ({ id: fresh.id, rev: fresh.rev })),
+            ...(intoNew ? { mode: 'into-new' as const, keepSources: options.keepSources === true } : {}),
         }));
         adoptNote(result.note, set, get);
+        if (intoNew) {
+            useUi.getState().setActiveNote(result.note.id);
+            useUi.getState().setSelected([result.note.id]);
+            scheduleShellSave(get);
+            return result.merged;
+        }
         set((state) => {
             const notes = { ...state.notes };
             const contents = { ...state.contents };
@@ -571,6 +579,25 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
         useUi.getState().setActiveNote(targetId);
         scheduleShellSave(get);
         return result.merged;
+    },
+    async extractNoteSection(sourceId, input) {
+        if (!requireOnlineMutation(get)) return null;
+        const source = get().notes[sourceId];
+        if (!source || source.isEncrypted || source.deletedAt) return null;
+        const existingTargetId = input.target.id;
+        if (existingTargetId && !get().notes[existingTargetId]) return null;
+        await get().flush();
+        const queued = await localDb.getOutbox();
+        if (queued.some((item) => item.entity === 'note' && (item.entityId === sourceId || item.entityId === existingTargetId)))
+            throw new Error(t("notes.merge_unsynced"));
+        commitPendingSummaryDerivation(sourceId);
+        const result = await api.notes.extract({ sourceId, ...input });
+        adoptNote(result.source, set, get);
+        adoptNote(result.target, set, get);
+        useUi.getState().setActiveNote(result.target.id);
+        useUi.getState().setSelected([result.target.id]);
+        scheduleShellSave(get);
+        return { targetId: result.target.id, createdTarget: result.createdTarget };
     },
     };
 }

@@ -6,7 +6,7 @@
  * the live document before acting and refuses when the passage has moved.
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Maximize2, Minimize2, Languages, PanelRight, Sparkles, WandSparkles, Wand2 } from 'lucide-react'
+import { Maximize2, Minimize2, Languages, PanelRight, Scissors, Sparkles, WandSparkles, Wand2 } from 'lucide-react'
 import type { EditorSelectionInfo } from '../../editor/CodeEditor'
 import { Button } from '../../components/primitives'
 import type { MessageKey } from '../../lib/i18n'
@@ -19,6 +19,7 @@ import { markQuotedRange } from '../../editor/quoted-highlight'
 import { getActiveEditorView } from '../../editor/commands'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
+import { ExtractNoteDialog } from './ExtractNoteDialog'
 
 const ACTIONS: Array<{ action: EditorAiAction, label: MessageKey, icon: typeof Wand2 }> = [
   { action: 'ask', label: 'assistant.edit.ask', icon: Sparkles },
@@ -37,6 +38,7 @@ export function EditorSelectionBar({ selection, onDone }: { selection: EditorSel
   const barRef = useRef<HTMLDivElement>(null)
   const [barWidth, setBarWidth] = useState(720)
   const [barHeight, setBarHeight] = useState(44)
+  const [extractOpen, setExtractOpen] = useState(false)
   useLayoutEffect(() => {
     const bar = barRef.current
     if (!bar) return
@@ -103,6 +105,14 @@ export function EditorSelectionBar({ selection, onDone }: { selection: EditorSel
     if (useAssistant.getState().settings?.keepQuotedHighlight !== false) markQuotedRange(view, { from: range.from, to: range.to })
     onDone()
   }
+  if (extractOpen && noteId) {
+    return <ExtractNoteDialog
+      sourceId={noteId}
+      selection={{ from: selection.from, to: selection.to, text: selection.text }}
+      onClose={() => { setExtractOpen(false); onDone() }}
+      onDone={() => { setExtractOpen(false); onDone() }}
+    />
+  }
   return (
     <div
       ref={barRef}
@@ -137,6 +147,9 @@ export function EditorSelectionBar({ selection, onDone }: { selection: EditorSel
       </Button>
       <Button size="sm" variant="ghost" className="shrink-0" aria-label={t('assistant.edit.to_sidebar')} icon={<PanelRight size={13} />} onClick={toSidebar}>
         <span className="hidden sm:inline">{t('assistant.edit.to_sidebar')}</span>
+      </Button>
+      <Button size="sm" variant="ghost" className="shrink-0" aria-label={t('notes.extract_to_note')} icon={<Scissors size={13} />} onClick={() => setExtractOpen(true)}>
+        <span className="hidden sm:inline">{t('notes.extract_to_note')}</span>
       </Button>
       {commands.slice(0, 3).map((command) => (
         <Button

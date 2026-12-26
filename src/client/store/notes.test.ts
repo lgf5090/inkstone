@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   create: vi.fn(),
   merge: vi.fn(),
+  extract: vi.fn(),
   linkMention: vi.fn(),
   emptyTrash: vi.fn(),
   setContent: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock('../lib/db', () => ({
 }))
 vi.mock('../lib/api', async () => {
   const actual = await vi.importActual<any>('../lib/api')
-  return { ...actual, api: { ...actual.api, notes: { get: mocks.get, patch: mocks.patch, create: mocks.create, merge: mocks.merge, linkMention: mocks.linkMention, emptyTrash: mocks.emptyTrash } } }
+  return { ...actual, api: { ...actual.api, notes: { get: mocks.get, patch: mocks.patch, create: mocks.create, merge: mocks.merge, extract: mocks.extract, linkMention: mocks.linkMention, emptyTrash: mocks.emptyTrash } } }
 })
 import { flushLocalDbWrites, useNotes } from './notes'
 import { findNoteByTitle } from './notes-selectors'
@@ -83,7 +84,7 @@ function withPristineNote(content: string): void {
 beforeEach(() => {
   vi.useFakeTimers()
   mocks.queue = []
-  mocks.get.mockReset(); mocks.patch.mockReset(); mocks.create.mockReset(); mocks.merge.mockReset(); mocks.linkMention.mockReset(); mocks.emptyTrash.mockReset()
+  mocks.get.mockReset(); mocks.patch.mockReset(); mocks.create.mockReset(); mocks.merge.mockReset(); mocks.extract.mockReset(); mocks.linkMention.mockReset(); mocks.emptyTrash.mockReset()
   mocks.setContent.mockReset().mockResolvedValue(undefined)
   mocks.completeBatch.mockReset().mockImplementation(async (items: Array<{ id: string; writeId: string }>) => {
     const completed = new Set(items.map((item) => JSON.stringify([item.id, item.writeId])))
@@ -139,6 +140,64 @@ it('merges with the revisions flush adopted when notes still had unsaved text', 
   expect(mocks.merge).toHaveBeenCalledWith(note.id, { rev: 2, sources: [{ id: source.id, rev: 2 }] })
   expect(useNotes.getState().notes[note.id]?.rev).toBe(3)
   expect(useNotes.getState().notes[source.id]).toBeUndefined()
+})
+
+it('merges into a new note while keeping the source notes in local state', async () => {
+  const source = { ...note, id: '01mergesource2', title: 'Source', content: 'source body' }
+  const created = { ...note, id: '01mergednew', title: 'Example (merged)', rev: 1, content: 'merged body', excerpt: 'merged body' }
+  useNotes.setState({
+    notes: { [note.id]: note, [source.id]: source },
+    contents: { [note.id]: note.content, [source.id]: source.content },
+  })
+  mocks.merge.mockResolvedValue({ note: created, merged: 2, keptSources: true })
+
+  expect(await useNotes.getState().mergeNotes(note.id, [source.id], { mode: 'into-new', keepSources: true })).toBe(2)
+  expect(mocks.merge).toHaveBeenCalledWith(note.id, {
+    rev: 1,
+    sources: [{ id: source.id, rev: 1 }],
+    mode: 'into-new',
+    keepSources: true,
+  })
+  expect(useNotes.getState().contents[created.id]).toBe('merged body')
+  expect(useNotes.getState().notes[note.id]).toEqual(note)
+  expect(useNotes.getState().notes[source.id]).toEqual(source)
+  expect(useUi.getState().activeNoteId).toBe(created.id)
+  expect(useUi.getState().selectedIds).toEqual([created.id])
+})
+
+it('extracts a selection through the atomic endpoint and adopts both notes', async () => {
+  const target = { ...note, id: '01extracted', title: 'Extracted', content: 'selected', excerpt: 'selected' }
+  useNotes.setState({
+    notes: { [note.id]: note },
+    contents: { [note.id]: note.content },
+  })
+  useNotes.getState().editContent(note.id, 'keep selected tail')
+  mocks.patch.mockResolvedValue({ ...note, rev: 2, content: 'keep selected tail', excerpt: 'keep selected tail' })
+  mocks.extract.mockResolvedValue({
+    source: { ...note, rev: 3, content: 'keep [[Extracted]] tail', excerpt: 'keep [[Extracted]] tail' },
+    target,
+    createdTarget: true,
+  })
+
+  const result = await useNotes.getState().extractNoteSection(note.id, {
+    from: 5,
+    to: 13,
+    target: { title: 'Extracted' },
+    replace: 'link',
+    includeTags: true,
+  })
+  expect(result).toEqual({ targetId: target.id, createdTarget: true })
+  expect(mocks.extract).toHaveBeenCalledWith({
+    sourceId: note.id,
+    from: 5,
+    to: 13,
+    target: { title: 'Extracted' },
+    replace: 'link',
+    includeTags: true,
+  })
+  expect(useNotes.getState().contents[note.id]).toBe('keep [[Extracted]] tail')
+  expect(useNotes.getState().contents[target.id]).toBe('selected')
+  expect(useUi.getState().activeNoteId).toBe(target.id)
 })
 
 it('moves every note of a deleted folder in a single store write', async () => {

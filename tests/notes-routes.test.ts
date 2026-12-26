@@ -224,6 +224,106 @@ describe('notes routes', () => {
     expect(body.error?.details?.server?.rev).toBe(2)
   })
 
+  it('extracts a selected range into a new note, replaces it with a link, and snapshots the source', async () => {
+    const source = await (await call('POST', '/', { title: 'Source', content: 'Alpha\nkeep\nBeta body #moved' })).json() as { id: string; content: string }
+    const from = source.content.indexOf('Beta')
+    const response = await call('POST', '/extract', {
+      sourceId: source.id,
+      from,
+      to: source.content.length,
+      target: { title: 'Extracted' },
+      replace: 'link',
+      includeTags: true,
+    })
+    expect(response.status).toBe(200)
+    const result = await response.json() as { source: { content: string; rev: number }; target: { id: string; title: string; content: string; rev: number }; createdTarget: boolean }
+    expect(result.createdTarget).toBe(true)
+    expect(result.source.rev).toBe(2)
+    expect(result.source.content).toContain('[[Extracted]]')
+    expect(result.source.content).not.toContain('Beta body')
+    expect(result.target.title).toBe('Extracted')
+    expect(result.target.content).toContain('Beta body')
+    expect(result.target.rev).toBe(1)
+    const versions = await (await call('GET', `/${source.id}/versions`)).json() as { versions: unknown[] }
+    expect(versions.versions.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('extracts into an existing target note and appends the selection', async () => {
+    const source = await (await call('POST', '/', { title: 'Source', content: 'keep SELECTED tail' })).json() as { id: string; content: string }
+    const target = await (await call('POST', '/', { title: 'Target', content: 'Existing body' })).json() as { id: string }
+    const from = source.content.indexOf('SELECTED')
+    const to = from + 'SELECTED'.length
+    const response = await call('POST', '/extract', {
+      sourceId: source.id,
+      from,
+      to,
+      target: { id: target.id },
+      replace: 'embed',
+    })
+    expect(response.status).toBe(200)
+    const result = await response.json() as { source: { content: string }; target: { content: string; rev: number }; createdTarget: boolean }
+    expect(result.createdTarget).toBe(false)
+    expect(result.source.content).toContain('![[Target]]')
+    expect(result.target.content).toContain('Existing body')
+    expect(result.target.content).toContain('SELECTED')
+    expect(result.target.rev).toBe(2)
+  })
+
+  it('refuses an extract range outside the source body', async () => {
+    const source = await (await call('POST', '/', { title: 'Source', content: 'short' })).json() as { id: string }
+    const response = await call('POST', '/extract', {
+      sourceId: source.id,
+      from: 0,
+      to: 99,
+      target: { title: 'Extracted' },
+      replace: 'none',
+    })
+    expect(response.status).toBe(400)
+  })
+
+  it('merges into a new note while keeping the originals and retargeting links', async () => {
+    const a = await (await call('POST', '/', { title: 'A', content: 'A body #shared' })).json() as { id: string; rev: number }
+    const b = await (await call('POST', '/', { title: 'B', content: 'B body' })).json() as { id: string; rev: number }
+    const linker = await (await call('POST', '/', { title: 'C', content: '[[A]] and [[B]]' })).json() as { id: string }
+    const response = await call('POST', `/${a.id}/merge`, {
+      rev: a.rev,
+      sources: [{ id: b.id, rev: b.rev }],
+      mode: 'into-new',
+      keepSources: true,
+    })
+    expect(response.status).toBe(200)
+    const result = await response.json() as { note: { id: string; title: string; content: string; rev: number }; merged: number; keptSources: boolean }
+    expect(result.keptSources).toBe(true)
+    expect(result.merged).toBe(2)
+    expect(result.note.id).not.toBe(a.id)
+    expect(result.note.title).toContain('merged')
+    expect(result.note.content).toContain('A body')
+    expect(result.note.content).toContain('B body')
+    expect(result.note.content).toContain('#shared')
+    expect((await call('GET', `/${a.id}`)).status).toBe(200)
+    expect((await call('GET', `/${b.id}`)).status).toBe(200)
+    const backlinks = await (await call('GET', `/${result.note.id}/backlinks`)).json() as { linked: Array<{ id?: string; sourceId?: string }>; backlinks?: Array<{ id?: string; sourceId?: string }> }
+    expect(JSON.stringify(backlinks)).toContain(linker.id)
+  })
+
+  it('merges into a new note and trashes the originals when keepSources is false', async () => {
+    const a = await (await call('POST', '/', { title: 'A', content: 'A body' })).json() as { id: string; rev: number }
+    const b = await (await call('POST', '/', { title: 'B', content: 'B body' })).json() as { id: string; rev: number }
+    const response = await call('POST', `/${a.id}/merge`, {
+      rev: a.rev,
+      sources: [{ id: b.id, rev: b.rev }],
+      mode: 'into-new',
+      keepSources: false,
+    })
+    expect(response.status).toBe(200)
+    const result = await response.json() as { note: { id: string }; keptSources: boolean }
+    expect(result.keptSources).toBe(false)
+    for (const id of [a.id, b.id]) {
+      const row = await db.prepare('SELECT deleted_at FROM notes WHERE id = ?1 AND user_id = ?2').bind(id, USER).first<{ deleted_at: number | null }>()
+      expect(row?.deleted_at).not.toBeNull()
+    }
+  })
+
   it('refuses a merge without a source', async () => {
     const created = await (await call('POST', '/', { title: 'Target', content: 'body' })).json() as { id: string }
 

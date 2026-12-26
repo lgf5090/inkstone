@@ -14,6 +14,7 @@ import { broadcastUserCursor } from '../lib/notify'
 import { assertContentSize } from '../lib/request'
 import { versionRetentionOffsetSql } from '../notes/version-policy'
 import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterContentChange } from '../notes/note-title-sync'
+import { extractNoteSection } from '../notes/notes-composer'
 import { noteIndexQueueStatement, scheduleAiDrainForNote } from './ai-search'
 import { runIdempotent } from './operations'
 import { buildOutline } from './retrieval'
@@ -596,6 +597,50 @@ async function resolveFolderId(
   ).bind(folderId, userId).first<{ id: string }>()
   if (!row) throw ApiError.badRequest('Folder not found')
   return row.id
+}
+
+export async function extractMcpNoteSection(
+  context: McpWriteContext,
+  input: {
+    operationId: string
+    sourceId: string
+    expectedRev: number
+    from: number
+    to: number
+    targetNoteId?: string
+    targetTitle?: string
+    replace: 'link' | 'embed' | 'none'
+    includeTags: boolean
+  },
+): Promise<Note> {
+  return runIdempotent({
+    db: context.env.DB,
+    userId: context.userId,
+    operationId: input.operationId,
+    tool: 'extract_note_section',
+    noteId: input.sourceId,
+    request: input,
+    project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
+    execute: async () => {
+      const source = await loadNoteRow(context.env.DB, context.userId, input.sourceId)
+      await assertExpectedRevision(context, source, input.expectedRev)
+      if (source.deleted_at !== null) throw ApiError.notFound('The note is in the trash')
+      if (source.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before extracting')
+      if (!input.targetNoteId) await assertNoteQuota(context.env.DB, context.userId)
+      const outcome = await extractNoteSection(context.env.DB, context.userId, context.ftsEnabled, {
+        sourceId: input.sourceId,
+        from: input.from,
+        to: input.to,
+        target: input.targetNoteId ? { id: input.targetNoteId } : { title: input.targetTitle },
+        replace: input.replace,
+        includeTags: input.includeTags,
+      })
+      scheduleAiDrainForNote({ env: context.env, executionCtx: context.executionCtx }, context.userId)
+      await afterMutation(context)
+      return toNote(outcome.target)
+    },
+  })
 }
 
 function resolveTitle(value: string): string {

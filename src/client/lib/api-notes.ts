@@ -1,6 +1,6 @@
 /** Notes, folders, tags, search, graph, sync and files API methods. */
 import { request, toQuery } from './api-core'
-import type { Attachment, AttachmentWithUsage, Backlink, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteSummary, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
+import type { Attachment, AttachmentWithUsage, Backlink, ExtractNoteBody, ExtractNoteResponse, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteSummary, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
 
 export const notesApi = {
   notes: {
@@ -39,7 +39,9 @@ export const notesApi = {
     duplicate: (id: string, body: { id?: string } = {}) =>
       request<Note>(`/api/notes/${id}/duplicate`, { method: 'POST', body }),
     merge: (id: string, body: import('@shared/types').MergeNotesBody) =>
-      request<{ note: Note; merged: number }>(`/api/notes/${id}/merge`, { method: 'POST', body }),
+      request<{ note: Note; merged: number; keptSources?: boolean }>(`/api/notes/${id}/merge`, { method: 'POST', body }),
+    extract: (body: ExtractNoteBody) =>
+      request<ExtractNoteResponse>('/api/notes/extract', { method: 'POST', body, timeoutMs: 30_000 }),
     emptyTrash: (body: { maxBatches?: number; cutoff?: number; cursor?: string } = {}) =>
       request<{ purged: number; purgedIds?: string[]; hasMore: boolean; cursor: string | null; cutoff?: number; remaining?: number }>('/api/notes/trash/empty', { method: 'POST', body }),
     versions: (id: string, signal?: AbortSignal) =>

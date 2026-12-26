@@ -1,6 +1,6 @@
 /** Public state shape for the notes store. */
 import type { StoreApi } from 'zustand';
-import type { Folder, Note, NoteSummary, SyncResponse, Tag } from '@shared/types';
+import type { ExtractNoteBody, Folder, MergeNotesBody, Note, NoteSummary, SyncResponse, Tag } from '@shared/types';
 import type { OutboxItem } from '../lib/db';
 import type { WorkspacePane } from './ui';
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'synced' | 'offline';
@@ -84,7 +84,8 @@ export interface NotesState {
     purgeNote: (id: string) => Promise<void>;
     emptyTrash: () => Promise<number | null>;
     duplicateNote: (id: string) => Promise<void>;
-    mergeNotes: (targetId: string, sourceIds: string[]) => Promise<number>;
+    mergeNotes: (targetId: string, sourceIds: string[], options?: Pick<MergeNotesBody, 'mode' | 'keepSources'>) => Promise<number>;
+    extractNoteSection: (sourceId: string, input: Omit<ExtractNoteBody, 'sourceId'>) => Promise<{ targetId: string; createdTarget: boolean } | null>;
     createFolder: (input?: {
         name?: string;
         parentId?: string | null;

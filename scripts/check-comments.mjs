@@ -23565,6 +23565,9 @@ const allowed = new Map([
     "// The one AI entry that is about the note rather than the selection: it reads the whole body",
     "// and writes to the front matter, so it sits apart from the five that rewrite a passage.",
   ]],
+  ["src/client/features/workspace/ExtractNoteDialog.tsx", [
+    "/** Confirmation dialog for extracting a live editor selection through the atomic Note Composer API. */",
+  ]],
   ["src/client/features/workspace/VersionsPanel.tsx", [
     "// The middle is only materialized when the LCS actually needs it; the unchanged head and",
     "// tail used to cost one object per line of the whole file (60k) before being truncated.",
@@ -47368,6 +47371,9 @@ const allowed = new Map([
     "/** The title a content edit declared through front matter, or null when the title should stay put. */",
     "/** The body with its existing front matter `title` rewritten for a rename, or null when nothing changes. */",
   ]],
+  ["src/worker/notes/notes-composer.ts", [
+    "/** Note Composer: extract a selection into a note and merge notes into a new note atomically. */",
+  ]],
   ["src/worker/notes/notes-links.ts", [
     "/**\n * The notes whose `[[wikilinks]]` the link table already points at this one, each with\n * the text around the link.\n *\n * The window is cut from `hit`, so the column has to survive the outer projection: it\n * did not, and every context came back empty until a test read the row keys.\n */",
     "/**\n * The sentence around a mention, or `null` when the row does not actually carry one.\n *\n * Two reasons not to trust the index pass: SQLite's `lower()` folds ASCII characters only,\n * so a mention written with an accented or Cyrillic capital gives `hit` 0 and leaves the\n * window parked at the top of the note; and the full-text index matches token neighbours,\n * not characters, so it can offer a note where the words only happen to sit next to each\n * other. `foldIndexOf` is exact and length-preserving, so one check answers both.\n */",
@@ -49067,6 +49073,9 @@ const allowed = new Map([
     "// it does not own with its own 404 before the next router saw the request, so every router gets a",
     "// prefix and discovery is the only app left at the root, registered last.",
     "/**\n * Match one local song's title and complete artist set against the online catalogue, then cache the\n * lyric under the local track key. This deliberately calls only search and lyrics: matching lyrics\n * never unlocks audio, downloads or any paid provider capability.\n */",
+  ]],
+  ["src/worker/routes/notes-composer.ts", [
+    "/** HTTP adapters for Note Composer routes; the atomic write service lives in notes/notes-composer.ts. */",
   ]],
   ["src/worker/routes/notes-route-support.ts", [
     "/** Small helpers shared by notes CRUD routes and list pagination. */",

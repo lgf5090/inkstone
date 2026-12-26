@@ -4,7 +4,7 @@ import { z } from 'zod'
 
 import { MCP_SCOPES } from './settings'
 import { duplicateMcpNote, listMcpNoteVersions, readMcpNoteVersion, restoreMcpNoteVersion } from './library'
-import { createMcpNote, editMcpNote, organizeMcpNote, restoreMcpNote, trashMcpNote, type McpWriteContext } from './writes'
+import { createMcpNote, editMcpNote, extractMcpNoteSection, organizeMcpNote, restoreMcpNote, trashMcpNote, type McpWriteContext } from './writes'
 import { customTool, expectedRev, generalOutputSchema, noteId, noteResult, operationId, readOnlyAnnotations, writeAnnotations, writeTool } from './server-support'
 import type { InkstoneMcpServerOptions } from './server-support'
 import type { LibraryContext } from './mcp-library-types'
@@ -222,6 +222,41 @@ server.registerTool(
         noteId: input.note_id,
         versionId: input.version_id,
         expectedRev: input.expected_rev,
+      }),
+      options.origin,
+    )),
+  )
+
+server.registerTool(
+    'extract_note_section',
+    {
+      title: 'Extract note section',
+      description: 'Extract a selected character range into a new or existing note and replace it with a link, embed, or nothing. Requires notes:write and an operation_id for safe retry.',
+      inputSchema: z.object({
+        operation_id: operationId,
+        source_id: noteId,
+        expected_rev: expectedRev,
+        from: z.number().int().min(0),
+        to: z.number().int().min(1),
+        target_note_id: noteId.optional(),
+        target_title: z.string().trim().min(1).max(512).optional(),
+        replace: z.enum(['link', 'embed', 'none']).default('link'),
+        include_tags: z.boolean().default(true),
+      }),
+      outputSchema: generalOutputSchema,
+      annotations: writeAnnotations(true),
+    },
+    async (input, ctx) => writeTool(ctx, options, MCP_SCOPES.write, async () => noteResult(
+      await extractMcpNoteSection(writes, {
+        operationId: input.operation_id,
+        sourceId: input.source_id,
+        expectedRev: input.expected_rev,
+        from: input.from,
+        to: input.to,
+        targetNoteId: input.target_note_id,
+        targetTitle: input.target_title,
+        replace: input.replace,
+        includeTags: input.include_tags,
       }),
       options.origin,
     )),

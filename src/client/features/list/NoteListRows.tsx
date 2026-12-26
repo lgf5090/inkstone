@@ -1,7 +1,7 @@
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { PenLine } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
-import { Archive, BookOpen, Brush, CheckSquare2, Columns2, Copy, FileCode, FileDown, FileText, FolderInput, Link2, Lock, Merge, MoreHorizontal, Network, Newspaper, Pin, PictureInPicture2, PinOff, Plus, RotateCcw, Sparkles, Star, StarOff, Tag, Trash2, Undo2, X } from 'lucide-react';
+import { Archive, BookOpen, Brush, CheckSquare2, Columns2, Copy, CopyPlus, FileCode, FileDown, FileText, FolderInput, Link2, Lock, Merge, MoreHorizontal, Network, Newspaper, Pin, PictureInPicture2, PinOff, Plus, RotateCcw, Sparkles, Star, StarOff, Tag, Trash2, Undo2, X } from 'lucide-react';
 import { isMindmapDocumentTitle } from '../../lib/markdown/mindmap/document';
 import { isInkNoteTitle } from '../../lib/inkpad/document';
 import type { NoteSummary } from '@shared/types';
@@ -472,6 +472,21 @@ export function BulkBar() {
             clear();
         });
     };
+    const mergeSelectedIntoNew = () => {
+        const targetId = activeNoteId && ids.includes(activeNoteId) ? activeNoteId : ids[0]!;
+        const sources = ids.filter((id) => id !== targetId);
+        void runAll(async () => {
+            const accepted = await confirm({
+                title: t('notes.merge_into_new_confirm', { value0: ids.length }),
+                description: t('notes.merge_into_new_desc'),
+                confirmLabel: t('notes.merge_into_new'),
+            });
+            if (!accepted) return;
+            const merged = await mergeNotes(targetId, sources, { mode: 'into-new', keepSources: true });
+            toast({ title: t('notes.merge_result', { value0: merged }), tone: 'success' });
+            clear();
+        });
+    };
     const tagItems: MenuItem[] = [
         ...[...tags].sort((left, right) => left.name.localeCompare(right.name)).map((tag) => ({
             id: `tag:${tag.id}`,
@@ -509,6 +524,11 @@ export function BulkBar() {
         <Tooltip label={offlineTooltip ?? t("notes.merge_notes")}>
           <IconButton label={t("notes.merge_notes")} size="sm" disabled={busy || offline} onClick={mergeSelected}>
             <Merge size={13}/>
+          </IconButton>
+        </Tooltip>
+        <Tooltip label={offlineTooltip ?? t("notes.merge_into_new")}>
+          <IconButton label={t("notes.merge_into_new")} size="sm" disabled={busy || offline} onClick={mergeSelectedIntoNew}>
+            <CopyPlus size={13}/>
           </IconButton>
         </Tooltip>
         <Tooltip label={t("navigation.archive")}>

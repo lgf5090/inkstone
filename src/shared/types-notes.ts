@@ -189,9 +189,34 @@ export interface NotePropertyTablePage {
   nextCursor: string | null
 }
 
+export type MergeNotesMode = 'into-target' | 'into-new'
+
 export interface MergeNotesBody {
   rev: number
   sources: Array<{ id: string; rev: number }>
+  mode?: MergeNotesMode
+  keepSources?: boolean
+}
+
+export interface ExtractNoteTarget {
+  id?: string
+  title?: string
+  folderId?: string | null
+}
+
+export interface ExtractNoteBody {
+  sourceId: string
+  from: number
+  to: number
+  target: ExtractNoteTarget
+  replace?: 'link' | 'embed' | 'none'
+  includeTags?: boolean
+}
+
+export interface ExtractNoteResponse {
+  source: Note
+  target: Note
+  createdTarget: boolean
 }
 
 export interface ConflictPayload {

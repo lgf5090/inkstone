@@ -23,6 +23,7 @@ import { scheduleAiDrainForNote } from '../mcp/ai-search'
 import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterContentChange } from '../notes/note-title-sync'
 import { consumeNoteWriteBudget, type NoteWriteBucket } from '../notes/note-rate-limit'
 import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
+import { extractNoteRoute, mergeIntoNewRoute } from './notes-composer'
 import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
 export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
 
@@ -196,6 +197,8 @@ notesRoutes.get('/property-table', async (c) => {
 notesRoutes.get('/:id', async (c) => {
   return c.json(await loadNote(store(c), c.req.param('id')))
 })
+
+notesRoutes.post('/extract', extractNoteRoute)
 
 notesRoutes.post('/', async (c) => {
   const userId = c.get('userId')
@@ -625,6 +628,10 @@ notesRoutes.post('/:id/merge', async (c) => {
   const body = await readJson<MergeNotesBody>(c, JSON_BODY_LIMITS.note)
   if (!Number.isInteger(body.rev) || body.rev < 1)
     throw ApiError.badRequest('rev must be a positive integer')
+  if (body.mode !== undefined && body.mode !== 'into-target' && body.mode !== 'into-new')
+    throw ApiError.badRequest('mode must be into-target or into-new')
+  if (body.keepSources !== undefined && typeof body.keepSources !== 'boolean')
+    throw ApiError.badRequest('keepSources must be a boolean')
   if (!Array.isArray(body.sources) || body.sources.length < 1 || body.sources.length > LIMITS.noteMergeSourcesMax)
     throw ApiError.badRequest(`sources must contain between 1 and ${LIMITS.noteMergeSourcesMax} notes`)
   const seen = new Set<string>()
@@ -644,6 +651,9 @@ notesRoutes.post('/:id/merge', async (c) => {
     if (source.is_encrypted === 1) throw ApiError.conflict('A source note is locked; unlock it before merging')
     if (source.rev !== body.sources[index]!.rev)
       throw ApiError.conflict('A source note was modified elsewhere', { server: toNote(source) })
+  }
+  if (body.mode === 'into-new') {
+    return mergeIntoNewRoute(c, { target, sources, keepSources: body.keepSources === true, now: Math.max(Date.now(), target.updated_at + 1) })
   }
   const outcome = await s.merge({ target, sources, now: Math.max(Date.now(), target.updated_at + 1) })
   if (outcome.tooLarge) throw ApiError.tooLarge('Merged note content exceeds the limit')
