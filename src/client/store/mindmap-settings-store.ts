@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 // Direct module paths rather than the barrel: this store is read by the settings panel and by
 // the note-creation path, neither of which has any business pulling in the map's DOM registry.
-import { type MindmapDocumentDirection } from '../../lib/markdown/mindmap/document';
-import { MINDMAP_UNDO_STEP_LIMIT } from '../../lib/markdown/mindmap/nodes';
+import { type MindmapDocumentDirection } from '../lib/markdown/mindmap/document';
+import { MINDMAP_UNDO_STEP_LIMIT } from '../lib/markdown/mindmap/nodes';
 
 export interface MindmapSettingsState {
   /** Folder a new file lands in when nothing else decided, by id or name. Empty means "where the reader is". */

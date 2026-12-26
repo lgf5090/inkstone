@@ -47,7 +47,7 @@ interface Options {
     dark: boolean
     locale: AppLocale
     autoSaveMs: number
-    /** Ceiling on this map's undo history; see ./mindmap-settings-store for why it needs one. */
+    /** Ceiling on this map's undo history; see ../store/mindmap-settings-store for why it needs one. */
     undoStepLimit?: number
     /** Rows to add to the node context menu; read when the map is built. */
     nodeMenu?: readonly MindmapNodeMenuItem[]

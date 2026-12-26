@@ -25,7 +25,7 @@ import {
   ThinkingProcess,
   ToolChip,
 } from '../../lib/ai';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 import { convertMermaidToExcalidrawElements } from '../../lib/markdown/excalidraw/mermaid';
 import { sanitizeSvg } from '../../lib/sanitize-svg';
 

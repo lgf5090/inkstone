@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNotes } from '../../store/notes';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 
 describe('createExcalidrawNote settings integration', () => {
   let createdPayload: any = null;

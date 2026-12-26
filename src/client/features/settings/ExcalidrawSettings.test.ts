@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, t } from '../../lib/i18n';
 import { ExcalidrawSettings } from './ExcalidrawSettings';
-import { useExcalidrawSettings } from '../excalidraw/excalidraw-settings-store';
+import { useExcalidrawSettings } from '../../store/excalidraw-settings-store';
 
 let host: HTMLDivElement;
 let root: Root;

@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { autoSaveDelayMs, useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { autoSaveDelayMs, useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 
 describe('excalidraw-settings-store', () => {
   beforeEach(() => {

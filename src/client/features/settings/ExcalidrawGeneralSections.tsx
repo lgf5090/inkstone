@@ -2,7 +2,7 @@
 import { FileText, Folder, Layout, Link2, Save } from 'lucide-react';
 import { Input, Segmented, SettingRow, Slider, Switch } from '../../components/form';
 import { t } from '../../lib/i18n';
-import type { ExcalidrawSettingsState } from '../excalidraw/excalidraw-settings-store';
+import type { ExcalidrawSettingsState } from '../../store/excalidraw-settings-store';
 
 interface SectionProps {
   settings: ExcalidrawSettingsState;

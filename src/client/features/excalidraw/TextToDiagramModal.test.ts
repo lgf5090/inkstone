@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, t } from '../../lib/i18n';
 import { TextToDiagramModal } from './TextToDiagramModal';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 
 describe('TextToDiagramModal', () => {
   let container: HTMLDivElement;

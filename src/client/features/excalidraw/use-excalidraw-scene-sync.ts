@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ExcalidrawSettingsState } from './excalidraw-settings-store'
+import type { ExcalidrawSettingsState } from '../../store/excalidraw-settings-store'
 
 /** Keeps an Excalidraw scene in step with the per-user drawing settings and the document theme. */
 export function useExcalidrawSceneSync(api: any, excalidrawSettings: ExcalidrawSettingsState, setTheme: (theme: 'light' | 'dark') => void): void {

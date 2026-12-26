@@ -13,7 +13,7 @@ import { loadCalendarPrefs, saveCalendarPrefs } from '../../lib/calendar-prefs';
 import { NOTE_DRAG_TYPE } from '../../lib/note-drag';
 import { useNotes } from '../../store/notes';
 import { useVisibleNotes } from '../../store/notes-selectors';
-import { useBlogNoteStatus } from '../blog/status';
+import { useBlogNoteStatus } from '../../store/blog-note-status';
 import { useSession } from '../../store/session';
 import { useUi } from '../../store/ui';
 import { FolderSection, Sidebar } from './Sidebar';

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n } from '../../lib/i18n';
 import { readMindmapDocumentFields } from '../../lib/markdown/mindmap/document';
 import { useNotes } from '../../store/notes';
-import { useMindmapSettingsStore } from './mindmap-settings-store';
+import { useMindmapSettingsStore } from '../../store/mindmap-settings-store';
 
 const MAP_TEMPLATE = JSON.stringify({ nodeData: { id: 'tpl', topic: 'Template', children: [] }, direction: 3 });
 

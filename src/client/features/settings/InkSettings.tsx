@@ -4,7 +4,7 @@ import { SelectMenu } from '../../components/select-menu'
 import { ColorWellField } from '../../components/color-field'
 import { t } from '../../lib/i18n'
 import type { InkPaperStyle } from '../../lib/inkpad/types'
-import { useInkSettingsStore } from '../inkpad/ink-settings-store'
+import { useInkSettingsStore } from '../../store/ink-settings-store'
 
 const PAPER_OPTIONS: Array<{ value: InkPaperStyle; labelKey: 'settings.ink_paper_grid' | 'settings.ink_paper_dots' | 'settings.ink_paper_lines' | 'settings.ink_paper_cornell' | 'settings.ink_paper_music' | 'settings.ink_paper_weekly' | 'settings.ink_paper_blank' }> = [
     { value: 'grid', labelKey: 'settings.ink_paper_grid' },

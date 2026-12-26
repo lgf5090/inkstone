@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Folder } from '@shared/types'
 import { useNotes } from '../../store/notes'
 import { parseInkDocumentResult } from '../../lib/inkpad/format'
-import { useInkSettingsStore } from './ink-settings-store'
+import { useInkSettingsStore } from '../../store/ink-settings-store'
 
 describe('createInkNote', () => {
     let payload: Record<string, unknown> | null = null

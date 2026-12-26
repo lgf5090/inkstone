@@ -5,7 +5,7 @@ import { t } from '../../lib/i18n';
 import { escapeHtml } from '../../lib/markdown/data-attr';
 import { useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 import { applySceneElements } from '../../lib/markdown/excalidraw/loader';
 
 /**

@@ -58,7 +58,7 @@ import { useUi, type WorkspacePane } from '../../store/ui';
 import { WikiLinkHoverCard } from '../preview/wiki-link-hover-card';
 import { useLinkHoverHost } from '../preview/link-hover-host';
 import { NotePicker } from '../notes/NotePicker';
-import { useMindmapSettingsStore } from './mindmap-settings-store';
+import { useMindmapSettingsStore } from '../../store/mindmap-settings-store';
 import { useMindmapDocument } from './use-mindmap-document';
 
 interface Props {

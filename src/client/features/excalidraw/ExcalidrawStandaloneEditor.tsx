@@ -46,7 +46,7 @@ import { applySceneElements, restoreSceneElements } from '../../lib/markdown/exc
 import { TextToDiagramModal } from './TextToDiagramModal';
 import { reparentMainMenuIntoFooter } from './chrome';
 import { toggleElementFullscreen } from './fullscreen';
-import { autoSaveDelayMs, useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { autoSaveDelayMs, useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 import { useExcalidrawSceneSync } from './use-excalidraw-scene-sync'
 import { extractCodeBlock, streamChatCompletion, type AIMessage } from '../../lib/ai';
 

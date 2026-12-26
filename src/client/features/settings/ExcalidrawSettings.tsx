@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { t } from '../../lib/i18n';
-import { useExcalidrawSettings } from '../excalidraw/excalidraw-settings-store';
+import { useExcalidrawSettings } from '../../store/excalidraw-settings-store';
 import { ExcalidrawAiSection } from './ExcalidrawAiSection';
 import {
   BasicSection,

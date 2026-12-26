@@ -2,7 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initI18n } from '../../lib/i18n'
-import { useInkSettingsStore } from '../inkpad/ink-settings-store'
+import { useInkSettingsStore } from '../../store/ink-settings-store'
 import { InkSettings } from './InkSettings'
 
 let container: HTMLDivElement

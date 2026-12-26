@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_INK_SETTINGS, inkAutoSaveDelayMs, useInkSettingsStore } from './ink-settings-store'
+import { DEFAULT_INK_SETTINGS, inkAutoSaveDelayMs, useInkSettingsStore } from '../../store/ink-settings-store'
 
 describe('ink settings store', () => {
     beforeEach(() => {

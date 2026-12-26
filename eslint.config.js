@@ -32,6 +32,17 @@ export default tseslint.config(
     rules: { 'react-hooks/rules-of-hooks': 'error' },
   },
   {
+    files: ['src/client/store/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['../features/*', '../features/**', '../../features/*', '../../features/**'],
+          message: 'The store layer must not import feature modules; keep shared state in src/client/store and depend on lib/shared instead.',
+        }],
+      }],
+    },
+  },
+  {
     files: ['tests/**/*.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     rules: { 'no-alert': 'off' },
   },

@@ -43,7 +43,7 @@ vi.mock('../../lib/markdown/excalidraw', async (importOriginal) => {
 });
 
 import { ExcalidrawStandaloneEditor } from './ExcalidrawStandaloneEditor';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 import { serializeExcalidrawBody } from '../../lib/markdown/excalidraw';
 import { initI18n, setLocale, t } from '../../lib/i18n';
 

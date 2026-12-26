@@ -1,7 +1,7 @@
 import { Button } from '../../components/primitives';
 import { Input, Segmented, SettingRow, Switch } from '../../components/form';
 import { t } from '../../lib/i18n';
-import { useMindmapSettingsStore } from '../mindmap/mindmap-settings-store';
+import { useMindmapSettingsStore } from '../../store/mindmap-settings-store';
 import type { MindmapDocumentDirection } from '../../lib/markdown/mindmap/document';
 
 const DIRECTION_CHOICES: { value: string; labelKey: 'mindmap.direction_side' | 'mindmap.direction_right' | 'mindmap.direction_left' | 'mindmap.direction_down' }[] = [

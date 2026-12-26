@@ -10,7 +10,7 @@
  * nothing was set up is worse than a plain translation.
  */
 import { api } from '../../lib/api'
-import { useExcalidrawSettingsStore } from '../excalidraw/excalidraw-settings-store'
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store'
 import { t } from '../../lib/i18n'
 
 export type LookupKind = 'word' | 'passage'

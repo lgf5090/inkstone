@@ -13,7 +13,7 @@ import { useDropState } from '../../lib/drop-state';
 import { createContextualNote, useNotes, type FolderNode } from '../../store/notes';
 import { useFolderTree, useNavigationCounts, useTodoNoteCount } from '../../store/notes-selectors';
 import { TODO_TREE } from '../../lib/calendar-tree';
-import { isBlogPublished, useBlogNoteStatus } from '../blog/status';
+import { isBlogPublished, useBlogNoteStatus } from '../../store/blog-note-status';
 import { folderMoveExclusions, folderPath, folderPathLabel, openFolderView } from '../../lib/folders';
 import { searchFolders } from '../../lib/folder-search';
 import { splitByRanges } from '../../lib/fuzzy';

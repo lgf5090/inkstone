@@ -3,7 +3,6 @@ import { initI18n, t } from '../lib/i18n'
 import { api } from '../lib/api'
 import { localDb } from '../lib/db'
 import { useSession } from './session'
-import { saveEmailOfflineDraft } from '../features/email/offline-outbox'
 import { PINNED_WINDOWS_STORAGE_KEY } from '../lib/runtime'
 
 const confirmMock = vi.hoisted(() => vi.fn(async (_options: { title: string; description?: string; tone?: string }) => false))
@@ -73,10 +72,12 @@ describe('signing out with unsynced edits', () => {
   it('removes email offline drafts that belong to the account that left', async () => {
     notes.pendingCount = 0
     notes.flushFails = false
-    saveEmailOfflineDraft('draft:a1:d1', { to: 'ada@example.com', cc: '', bcc: '', subject: 'Private', body: 'Secret' }, {
-      inReplyTo: null,
-      threadId: null,
-    })
+    localStorage.setItem('inkstone:email:offline-draft:v1:draft:a1:d1', JSON.stringify({
+      key: 'draft:a1:d1',
+      fields: { to: 'ada@example.com', cc: '', bcc: '', subject: 'Private', body: 'Secret' },
+      threading: { inReplyTo: null, threadId: null },
+      savedAt: 1,
+    }))
     localStorage.setItem('inkstone.ui', '{}')
     localStorage.setItem(PINNED_WINDOWS_STORAGE_KEY, '{"items":[{"title":"Secret"}]}')
     await useSession.getState().logout()

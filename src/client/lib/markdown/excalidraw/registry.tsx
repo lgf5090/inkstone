@@ -22,7 +22,7 @@ import {
     promptAndInsertNoteCard,
     zoomToFitScene,
 } from '../../../features/excalidraw/excalidraw-canvas-actions';
-import { autoSaveDelayMs, useExcalidrawSettingsStore } from '../../../features/excalidraw/excalidraw-settings-store';
+import { autoSaveDelayMs, useExcalidrawSettingsStore } from '../../../store/excalidraw-settings-store';
 import { parseExcalidrawBody, serializeExcalidrawBody } from './body';
 import { loadExcalidrawLib, registerExcalidrawActionHandler, restoreSceneElements } from './loader';
 import type {

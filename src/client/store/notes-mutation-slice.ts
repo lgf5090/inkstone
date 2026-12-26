@@ -7,24 +7,17 @@ import { api, ApiError } from '../lib/api';
 import { localDb } from '../lib/db';
 export { flushLocalDbWrites } from './notes-cache';
 import { buildNewNoteContent, rememberPendingEditorCursor } from './new-note';
-import { createDefaultExcalidrawScene, serializeExcalidrawBody } from '../lib/markdown/excalidraw';
-import { createDefaultMindmapDocument, isMindmapDocumentBody, MINDMAP_FILE_EXTENSION, readMindmapDocumentFields, writeMindmapDocumentFields } from '../lib/markdown/mindmap/document';
-import { formatDateStamp } from '@shared/property-formats';
-import { useExcalidrawSettingsStore } from '../features/excalidraw/excalidraw-settings-store';
-import { useMindmapSettingsStore } from '../features/mindmap/mindmap-settings-store';
-import { useInkSettingsStore } from '../features/inkpad/ink-settings-store';
-import { createEmptyInkDocument, uniqueInkTitle } from '../lib/inkpad/document';
 import { useUi } from './ui';
 import { compactOptimisticPatch, hasOwnContent } from './notes-helpers';
 import { t } from "../lib/i18n";
 import { newLocalEntityId, noteContentTooLarge, warnOversizedContent, type NoteMetaPatch } from './notes-outbox';
 
 import type { NotesState, RemoteEditResult, SetNotesState } from './notes-types';
-import { captureWorkspaceState, currentFolderId, dirty, EMPTY_TRASH_BATCHES_PER_REQUEST, EMPTY_TRASH_MAX_REQUESTS, notifyNoteCreated, offlineCreates, pendingNoteCreates, requireOnlineMutation, restoreWorkspaceState, scheduleShellSave, toastError, withContentsEntry, workspaceContainsNote } from './notes-runtime-state';
-import { adoptNote, advanceDirtyRevision, beginNoteMutation, commitPendingSummaryDerivation, discardNoteRuntimeState, enqueueNoteWrite, finishNoteMutation, markNotesOptimisticallyPurged, queueNoteMetaPatch, recoverNoteMutation, restoreOptimisticallyPurgedNotes, restoreVersionSnapshot, rollbackNoteMutation, runNoteMutation, saveDirtyBeforeDestructiveMutation, stageNoteTextWrite } from './notes-mutation-runtime';
+import { captureWorkspaceState, currentFolderId, dirty, notifyNoteCreated, offlineCreates, pendingNoteCreates, requireOnlineMutation, restoreWorkspaceState, scheduleShellSave, toastError, withContentsEntry, workspaceContainsNote } from './notes-runtime-state';
+import { adoptNote, advanceDirtyRevision, beginNoteMutation, commitPendingSummaryDerivation, enqueueNoteWrite, finishNoteMutation, queueNoteMetaPatch, recoverNoteMutation, restoreVersionSnapshot, rollbackNoteMutation, runNoteMutation, saveDirtyBeforeDestructiveMutation, stageNoteTextWrite } from './notes-mutation-runtime';
 import { showOfflineRecoveryToast } from './notes-outbox-runtime';
 
-export function createNotesMutationSlice(set: SetNotesState, get: () => NotesState): Pick<NotesState, 'createNote' | 'patchNote' | 'createExcalidrawNote' | 'createMindmapNote' | 'createInkNote' | 'deleteNote' | 'restoreNote' | 'restoreVersion' | 'linkMention' | 'editRemoteContent' | 'purgeNote' | 'emptyTrash' | 'duplicateNote' | 'mergeNotes'> {
+export function createNotesMutationSlice(set: SetNotesState, get: () => NotesState): Pick<NotesState, 'createNote' | 'patchNote' | 'deleteNote' | 'restoreNote' | 'restoreVersion' | 'linkMention' | 'editRemoteContent' | 'duplicateNote' | 'mergeNotes'> {
     return {
     async createNote(input) {
         const id = input?.id ?? newLocalEntityId();
@@ -241,107 +234,6 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
                     return;
                 }
             }
-        });
-    },
-    async createExcalidrawNote(folderId?: string | null) {
-        const settings = useExcalidrawSettingsStore.getState();
-        let initialScene = serializeExcalidrawBody(createDefaultExcalidrawScene());
-        if (settings.templateFilePath) {
-            const templateNote = Object.values(get().notes).find(
-                (n) => n.title === settings.templateFilePath || n.id === settings.templateFilePath
-            );
-            if (templateNote) {
-                const templateContent = get().contents[templateNote.id];
-                if (templateContent) {
-                    initialScene = templateContent;
-                }
-            }
-        }
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const defaultDateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
-        const format = settings.drawingFilenameDateFormat || 'YYYY-MM-DD HH.mm.ss';
-        const formattedDate = formatDateStamp(now.getTime(), format, 'en-US');
-        const dateStr = formattedDate || defaultDateStr;
-        const prefix = settings.drawingFilenamePrefix ?? 'Drawing ';
-        const ext = settings.useExcalidrawExtension ? '.excalidraw' : '';
-        const title = `${prefix}${dateStr}${ext}`;
-        let resolvedFolderId: string | null | undefined = folderId ?? undefined;
-        if (!resolvedFolderId && settings.folder) {
-            const matchedFolder = get().folders.find(
-                (f) => f.id === settings.folder || f.name.toLowerCase() === settings.folder.toLowerCase()
-            );
-            resolvedFolderId = matchedFolder?.id ?? null;
-        }
-        return get().createNote({
-            title,
-            content: initialScene,
-            folderId: resolvedFolderId,
-            open: true,
-        });
-    },
-    async createMindmapNote(folderId?: string | null) {
-        const settings = useMindmapSettingsStore.getState();
-        let body = createDefaultMindmapDocument(t('preview.mindmap_untitled'));
-        if (settings.templateFilePath) {
-            const template = Object.values(get().notes).find(
-                (n) => n.title === settings.templateFilePath || n.id === settings.templateFilePath
-            );
-            const templateBody = template ? get().contents[template.id] : undefined;
-            // A template that is not a map is a mis-set preference, not a body to write:
-            // prose in a `.elixir` file gives the reader a canvas that says nothing.
-            if (templateBody && isMindmapDocumentBody(templateBody))
-                body = templateBody;
-        }
-        // The settings state a default, the template states its own, and the more specific
-        // statement wins: a template drawn one way should not be re-laid-out just because
-        // the reader changed what brand-new files look like.
-        const stated = readMindmapDocumentFields(body);
-        const written = writeMindmapDocumentFields(body, {
-            direction: stated.direction === undefined ? settings.defaultDirection : undefined,
-            compact: stated.compact === undefined ? settings.compact : undefined,
-        });
-        if (written !== null)
-            body = written;
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const fallbackDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
-        const date = formatDateStamp(now.getTime(), settings.filenameDateFormat || 'YYYY-MM-DD HH.mm.ss', 'en-US') || fallbackDate;
-        const title = `${settings.filenamePrefix ?? 'Mindmap '}${date}${settings.useElixirExtension ? MINDMAP_FILE_EXTENSION : ''}`;
-        let resolvedFolderId = folderId ?? null;
-        if (resolvedFolderId === null && settings.folder) {
-            const matched = get().folders.find((f) => f.id === settings.folder || f.name.toLowerCase() === settings.folder.toLowerCase());
-            // An unresolvable name stays out of the way: a folderId the folder list has never
-            // heard of files the note where nothing can reach it again.
-            resolvedFolderId = matched?.id ?? null;
-        }
-        return get().createNote({
-            title,
-            content: body,
-            folderId: resolvedFolderId,
-            open: true,
-        });
-    },
-    async createInkNote(folderId?: string | null) {
-        const settings = useInkSettingsStore.getState();
-        const now = new Date();
-        const pad = (n: number) => String(n).padStart(2, '0');
-        const fallbackDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
-        const date = formatDateStamp(now.getTime(), settings.filenameDateFormat || 'YYYY-MM-DD HH.mm.ss', 'en-US') || fallbackDate;
-        const baseTitle = `${settings.filenamePrefix ?? 'Ink '}${date}${settings.useInkExtension ? '.ink' : ''}`;
-        const title = uniqueInkTitle(baseTitle, Object.values(get().notes).map((note) => note.title));
-        let resolvedFolderId = folderId ?? null;
-        if (resolvedFolderId === null && settings.folder) {
-            const matched = get().folders.find((folder) => folder.id === settings.folder || folder.name.toLowerCase() === settings.folder.toLowerCase());
-            // An unresolvable name stays out of the way: a folder id the folder list has never
-            // heard of files the note where nothing can reach it again.
-            resolvedFolderId = matched?.id ?? null;
-        }
-        return get().createNote({
-            title,
-            content: createEmptyInkDocument(),
-            folderId: resolvedFolderId,
-            open: true,
         });
     },
     async deleteNote(id) {
@@ -563,169 +455,6 @@ export function createNotesMutationSlice(set: SetNotesState, get: () => NotesSta
                 return { status: 'offline' };
             console.warn('[inkstone] Remote edit of note failed before writing:', id, err);
             return { status: 'error', message: err instanceof Error ? err.message : String(err) };
-        }
-    },
-    async purgeNote(id) {
-        if (!requireOnlineMutation(get)) return;
-        const before = get().notes[id];
-        if (!before)
-            return;
-        const hadContent = hasOwnContent(get().contents, id);
-        const beforeContent = get().contents[id];
-        const workspaceBefore = captureWorkspaceState();
-        const wasOpen = workspaceContainsNote(id);
-        markNotesOptimisticallyPurged([id], set, get);
-        await runNoteMutation(id, () => {
-            restoreOptimisticallyPurgedNotes([{ note: before, content: beforeContent, hadContent }], set, get);
-            if (wasOpen)
-                restoreWorkspaceState(workspaceBefore);
-        }, t("notes.permanent_deletion_failed"), async () => {
-            if (!(await saveDirtyBeforeDestructiveMutation(id, set, get))) {
-                restoreOptimisticallyPurgedNotes([{ note: before, content: beforeContent, hadContent }], set, get);
-                if (wasOpen)
-                    restoreWorkspaceState(workspaceBefore);
-                useUi.getState().toast({
-                    title: t("notes.permanent_deletion_was_canceled_because_the_note_body_is_not_safely_sync"),
-                    tone: 'warning',
-                });
-                return;
-            }
-            try {
-                const result = await api.notes.purge(id);
-                discardNoteRuntimeState(id, result.cursor);
-                set((s) => {
-                    const notes = { ...s.notes };
-                    const contents = { ...s.contents };
-                    delete notes[id];
-                    delete contents[id];
-                    return { notes, contents };
-                });
-                scheduleShellSave(get);
-                void localDb.dropContent(id);
-            }
-            catch (err) {
-                restoreOptimisticallyPurgedNotes([{ note: before, content: beforeContent, hadContent }], set, get);
-                if (wasOpen)
-                    restoreWorkspaceState(workspaceBefore);
-                toastError(err, t("notes.permanent_deletion_failed"));
-            }
-        });
-    },
-    async emptyTrash() {
-        if (!requireOnlineMutation(get)) return null;
-        const snapshots = Object.values(get().notes)
-            .filter((note) => note.deletedAt !== null)
-            .map((note) => ({
-            note,
-            content: get().contents[note.id],
-            hadContent: hasOwnContent(get().contents, note.id),
-        }));
-        if (!snapshots.length)
-            return 0;
-        const workspaceBefore = captureWorkspaceState();
-        const ids = snapshots.map((snapshot) => snapshot.note.id);
-        markNotesOptimisticallyPurged(ids, set, get);
-        try {
-            await get().flush({ immediate: true });
-        } catch {
-            restoreOptimisticallyPurgedNotes(snapshots, set, get);
-            restoreWorkspaceState(workspaceBefore);
-            toastError(new Error(t("notes.permanent_deletion_was_canceled_because_the_note_body_is_not_safely_sync")), t("common.action_failed"));
-            return null;
-        }
-        let remaining: Awaited<ReturnType<typeof localDb.getOutbox>>;
-        try {
-            remaining = await localDb.getOutbox();
-        }
-        catch (err) {
-            restoreOptimisticallyPurgedNotes(snapshots, set, get);
-            restoreWorkspaceState(workspaceBefore);
-            toastError(err, t("notes.clearing_failed"));
-            return null;
-        }
-        if (remaining.some((item) => item.entity === 'note' && ids.includes(item.entityId))) {
-            restoreOptimisticallyPurgedNotes(snapshots, set, get);
-            restoreWorkspaceState(workspaceBefore);
-            useUi.getState().toast({
-                title: t("notes.permanent_deletion_was_canceled_because_the_note_body_is_not_safely_sync"),
-                tone: 'warning',
-            });
-            return null;
-        }
-        // The server empties the trash in bounded batches against a cutoff frozen on the first request
-        // and reports which ids actually left. Each batch reconciles only those local snapshots;
-        // anything still pending stays restorable if a later request fails or the budget runs out.
-        const pending = new Map(snapshots.map((snapshot) => [snapshot.note.id, snapshot]));
-        let purged = 0;
-        try {
-            const confirmDeleted = (deletedIds: string[]): number => {
-                let confirmed = 0;
-                for (const id of deletedIds) {
-                    if (!pending.delete(id))
-                        continue;
-                    confirmed++;
-                    discardNoteRuntimeState(id);
-                    void localDb.dropContent(id);
-                }
-                return confirmed;
-            };
-            let hasMore = true;
-            let cutoff: number | undefined;
-            let cursor: string | undefined;
-            let remaining = pending.size;
-            for (let request = 0; hasMore && request < EMPTY_TRASH_MAX_REQUESTS; request++) {
-                const result = await api.notes.emptyTrash({
-                    maxBatches: EMPTY_TRASH_BATCHES_PER_REQUEST,
-                    ...(cutoff === undefined ? {} : { cutoff }),
-                    ...(cursor === undefined ? {} : { cursor }),
-                });
-                cutoff = result.cutoff ?? cutoff;
-                cursor = result.cursor ?? undefined;
-                purged += result.purged;
-                confirmDeleted(result.purgedIds ?? []);
-                remaining = result.remaining ?? pending.size;
-                hasMore = result.hasMore === true;
-            }
-            if (!hasMore) {
-                // The frozen scope (deleted_at <= cutoff) is fully processed. A local snapshot inside it
-                // that was not reported as purged was already gone on the server; one trashed after the
-                // cutoff was never in scope and belongs back in the local trash view.
-                for (const [id, snapshot] of [...pending]) {
-                    if (snapshot.note.deletedAt !== null && cutoff !== undefined && snapshot.note.deletedAt <= cutoff) {
-                        pending.delete(id);
-                        discardNoteRuntimeState(id);
-                        void localDb.dropContent(id);
-                    }
-                }
-            }
-            const left = [...pending.values()];
-            if (left.length)
-                restoreOptimisticallyPurgedNotes(left, set, get);
-            if (hasMore) {
-                const remainingCount = Math.max(remaining, left.length);
-                if (remainingCount > 0) {
-                    useUi.getState().toast({
-                        title: t("notes.trash_partially_emptied", { value0: purged, value1: remainingCount }),
-                        tone: 'warning',
-                    });
-                }
-            }
-            if (left.length)
-                restoreWorkspaceState(workspaceBefore);
-            void get().pull().catch(() => { });
-            return purged;
-        }
-        catch (err) {
-            const left = [...pending.values()];
-            if (left.length) {
-                restoreOptimisticallyPurgedNotes(left, set, get);
-                restoreWorkspaceState(workspaceBefore);
-            }
-            if (purged > 0)
-                toastError(new Error(t("notes.trash_partially_emptied", { value0: purged, value1: left.length })), t("notes.clearing_failed"));
-            else
-                toastError(err, t("notes.clearing_failed"));
-            return null;
         }
     },
     async duplicateNote(id) {

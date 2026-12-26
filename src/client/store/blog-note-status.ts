@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { BlogPostStatus } from '@shared/blog/model'
-import { api } from '../../lib/api'
+import { api } from '../lib/api'
 
 interface BlogNoteStatusState {
   byNote: Record<string, BlogPostStatus>

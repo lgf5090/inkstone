@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import { isHexInkColor } from '../../lib/inkpad/hex-color'
-import type { InkPaperStyle } from '../../lib/inkpad/types'
+import { isHexInkColor } from '../lib/inkpad/hex-color'
+import type { InkPaperStyle } from '../lib/inkpad/types'
 
 export type InkPressureResponse = 'fixed' | 'subtle' | 'natural'
 export type InkCanvasBackground = 'theme' | 'dark'

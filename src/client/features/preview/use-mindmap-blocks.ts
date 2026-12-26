@@ -11,7 +11,7 @@ import {
     type MindmapThemeMenuState,
 } from '../../lib/markdown/mindmap';
 import { createMindmapFenceWriter, createMindmapWriter } from './mindmap-sync';
-import { useMindmapSettingsStore } from '../mindmap/mindmap-settings-store';
+import { useMindmapSettingsStore } from '../../store/mindmap-settings-store';
 
 export interface MindmapFullscreenState {
     session: MindmapSession

@@ -4,7 +4,7 @@ import { Check, Edit2, Sparkles, Zap } from 'lucide-react';
 import { Button } from '../../components/primitives';
 import { Input, SettingRow, Switch, useRovingRadio } from '../../components/form';
 import { t } from '../../lib/i18n';
-import type { ExcalidrawSettingsState } from '../excalidraw/excalidraw-settings-store';
+import type { ExcalidrawSettingsState } from '../../store/excalidraw-settings-store';
 import type { AIProvider, AIProviderConfig } from '../../lib/ai/types';
 import type { MessageKey } from '../../lib/i18n';
 

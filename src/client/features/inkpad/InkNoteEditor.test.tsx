@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NoteSummary } from '@shared/types'
 import { initI18n } from '../../lib/i18n'
 import { createEmptyInkDocument } from '../../lib/inkpad/document'
-import { useInkSettingsStore } from './ink-settings-store'
+import { useInkSettingsStore } from '../../store/ink-settings-store'
 import { InkNoteEditor } from './InkNoteEditor'
 
 function contextStub(): CanvasRenderingContext2D {

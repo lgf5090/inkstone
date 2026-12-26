@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { AIConnectionTestResult, AIProviderConfig } from '../../lib/ai/types';
-import { testAIConnection } from '../../lib/ai/stream-client';
+import type { AIConnectionTestResult, AIProviderConfig } from '../lib/ai/types';
+import { testAIConnection } from '../lib/ai/stream-client';
 
 export interface ExcalidrawSettingsState {
   folder: string;

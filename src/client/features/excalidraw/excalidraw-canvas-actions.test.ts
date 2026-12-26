@@ -9,7 +9,7 @@ import {
     insertPdfCardToCanvas,
     zoomToFitScene,
 } from './excalidraw-canvas-actions';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 
 describe('computeElementsBounds', () => {
     it('returns null for empty elements array', () => {

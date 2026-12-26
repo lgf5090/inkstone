@@ -8,7 +8,7 @@ import { IconButton } from '../../components/primitives';
 import { useUi } from '../../store/ui';
 import { useNotes } from '../../store/notes';
 import { useNavigationCounts } from '../../store/notes-selectors';
-import { isBlogPublished, useBlogNoteStatus } from '../blog/status';
+import { isBlogPublished, useBlogNoteStatus } from '../../store/blog-note-status';
 import { FolderSection } from '../sidebar/Sidebar';
 import { SidebarTags } from '../tags/SidebarTags';
 

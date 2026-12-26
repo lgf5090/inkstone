@@ -14,7 +14,7 @@ import { buildFolderTree, dayWindow, inDayWindow, type FolderNode } from './note
 import { matchesView, viewContext } from './notes-view-filter';
 import { compare, compareTrash } from './notes-helpers';
 import { useLocale } from '../lib/i18n';
-import { isBlogPublished, useBlogNoteStatus } from '../features/blog/status';
+import { isBlogPublished, useBlogNoteStatus } from './blog-note-status';
 import { useNotes } from './notes-store';
 
 export interface NoteGroup {

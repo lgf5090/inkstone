@@ -9,7 +9,7 @@ import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { captureBlogSnapshot } from './snapshot'
-import { useBlogNoteStatus } from './status'
+import { useBlogNoteStatus } from '../../store/blog-note-status'
 import type { BlogRenderSnapshot } from '@shared/blog/model'
 
 function notifySnapshotWarnings(snapshot: BlogRenderSnapshot): boolean {

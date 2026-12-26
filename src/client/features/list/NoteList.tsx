@@ -28,7 +28,7 @@ import { SavedSearchMenu } from './SavedSearchMenu';
 import { OmnisearchEntry } from '../omnisearch/OmnisearchEntry';
 import { t, useLocale, type MessageKey } from "../../lib/i18n";
 import { MobileLibraryFilters } from '../shell/MobileLibraryFilters';
-import { useBlogNoteStatus } from '../blog/status';
+import { useBlogNoteStatus } from '../../store/blog-note-status';
 import { pinyinIsLoaded, usePinyinVersion, warmPinyinKeys } from '../../lib/pinyin';
 import { useVirtualList } from './virtual-list';
 

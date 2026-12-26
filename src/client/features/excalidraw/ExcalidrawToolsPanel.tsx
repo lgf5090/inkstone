@@ -27,7 +27,7 @@ import { downloadBlob, safeFileName } from '../../lib/export-note';
 import { prompt, Tooltip } from '../../components/overlay';
 import { useUi } from '../../store/ui';
 import { convertMermaidToExcalidrawElements, type ExcalidrawLib } from '../../lib/markdown/excalidraw';
-import { useExcalidrawSettingsStore } from './excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../store/excalidraw-settings-store';
 import {
     getViewportCenterInScene,
     insertEmbedToCanvas,

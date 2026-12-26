@@ -26,7 +26,7 @@ import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../no
 import { t, useLocale } from "../../lib/i18n";
 import { removeTagFromNote } from '../tags/tagMutations';
 import { addTagToNoteContent } from '../tags/bulk-tag';
-import { blogStatusKey, useBlogNoteStatus } from '../blog/status';
+import { blogStatusKey, useBlogNoteStatus } from '../../store/blog-note-status';
 
 export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColors, onRangeSelect, }: {
     note: NoteSummary;

@@ -5,7 +5,7 @@ import { registerFenceBodies } from '../fence-bodies';
 import { applyBodyAtFence, findExcalidrawFence } from './body';
 import { setExcalidrawLibForTesting } from './loader';
 import { getExcalidrawInstance, mountExcalidrawBlocks, destroyExcalidrawBlocks } from './registry';
-import { useExcalidrawSettingsStore } from '../../../features/excalidraw/excalidraw-settings-store';
+import { useExcalidrawSettingsStore } from '../../../store/excalidraw-settings-store';
 import type { ExcalidrawWriteResult, ExcalidrawWriter } from './types';
 
 const SCENE_A = JSON.stringify({

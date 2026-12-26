@@ -45,7 +45,7 @@ import type { InkErrorCode } from './ink-engine-types'
 import { InkFilePicker } from './ink-file-picker'
 import { InkHud } from './ink-hud'
 import { InkToolbar, type InkSaveState } from './ink-toolbar'
-import { inkAutoSaveDelayMs, useInkSettingsStore } from './ink-settings-store'
+import { inkAutoSaveDelayMs, useInkSettingsStore } from '../../store/ink-settings-store'
 import { NotePicker } from '../notes/NotePicker'
 
 interface Props {
