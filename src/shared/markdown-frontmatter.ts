@@ -138,6 +138,41 @@ export function deleteFrontMatterValue(content: string, key: string): string {
   })
 }
 
+/** The note title a front matter `title` property declares, or undefined when it declares none. */
+export function frontMatterTitleOf(content: string): string | undefined {
+  const parsed = parseFrontMatter(content)
+  const title = parsed.data.title
+  if (typeof title === 'string') return title
+  if (typeof title === 'number') return String(title)
+  if (title === null && Object.prototype.hasOwnProperty.call(parsed.data, 'title')) return ''
+  return undefined
+}
+
+/**
+ * Rewrite the note's existing front matter `title` property, or return null when the note has no
+ * front matter, never declared one, or already carries the same title. Renaming a plain note must
+ * not bolt a metadata block onto it.
+ */
+export function rewriteFrontMatterTitle(content: string, title: string): string | null {
+  const parsed = parseFrontMatter(content)
+  if (!parsed.lineOffset || parsed.errors.length) return null
+  if (!Object.prototype.hasOwnProperty.call(parsed.data, 'title')) return null
+  const next = setFrontMatterValue(content, 'title', title)
+  return next === content ? null : next
+}
+
+/**
+ * The title a body edit just declared for itself, or null to leave the note's title alone. Only a
+ * *change* in the front matter `title` counts: comparing against the previous content is what stops
+ * a note whose title was renamed while the property stayed behind from snapping back on the next
+ * keystroke.
+ */
+export function adoptedFrontMatterTitle(previous: string, next: string): string | null {
+  const title = frontMatterTitleOf(next)
+  if (title === undefined || title === frontMatterTitleOf(previous)) return null
+  return title
+}
+
 export function renameFrontMatterValue(content: string, from: string, to: string): string {
   if (!from || from === to) return content
   return rewriteFrontMatter(content, (document) => {

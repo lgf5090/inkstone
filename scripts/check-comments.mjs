@@ -33604,9 +33604,9 @@ const allowed = new Map([
     "// metadata block in the template there is nothing to merge into, and the",
     "// caller decides whether to fall back to a body tag instead.",
     "/**\n * Pending caret positions for freshly created notes, consumed by the editor on\n * mount. A note created in the background never mounts, so the map is bounded to\n * the most recent entries rather than growing for the length of the session.\n */",
-    "/**\n * Rewrite the note's existing front matter `title` property, or return null\n * when the note has no front matter or never declared one: renaming a plain\n * note must not bolt a metadata block onto it.\n */",
-    "/**\n * The title a body edit just declared for itself, or null to leave the note's\n * title alone. Only a *change* in the front matter `title` counts: comparing\n * against the previous content is what stops a note whose title was renamed\n * while the property stayed behind from snapping back on the next keystroke.\n */",
     "/** The folder a new note belongs to, given the view the reader is looking at. */",
+    "/**\n * Rewrite the note's existing front matter `title` property, or return null\n * when the note has no front matter, never declared one, or the setting is off.\n */",
+    "/**\n * The title a body edit just declared for itself, or null to leave the note's title alone.\n * Only a *change* in the front matter `title` counts, and only while the setting is on.\n */",
   ]],
   ["src/client/store/note-locks.ts", [
     "/**\n * The session-only side of note locking.\n *\n * A key lives here and nowhere else: not in a store that persists, not in the URL, not in a cookie.\n * Unlocking decrypts the title and body into memory, schedules a timeout from the reader's setting,\n * and re-locks when the note is no longer the one being read. A page reload starts locked again,\n * which is the point — an unlock is a session, not a property of the note.\n */",
@@ -35998,6 +35998,9 @@ const allowed = new Map([
     "/**\n * What a property can hold. The list case is deliberately not `string[]`: a note that says\n * `nums: [1, 2]` has numbers in it, and a run that adds a third item must not rewrite the first two\n * as text. The reader sees the difference in the properties panel, which colors and sorts by type.\n */",
     "/**\n * Add a tag to the note's front matter `tags` list, creating the property when\n * it is missing. Returns `content` untouched when there is no front matter to\n * write into, when the tag is blank, or when the note already carries it. An\n * existing flow list keeps its flow spelling, so the default template's\n * `tags: []` becomes `tags: [daily]` rather than three rewritten lines.\n */",
     "/** Markdown frontmatter parsing and rewriting utilities. */",
+    "/** The note title a front matter `title` property declares, or undefined when it declares none. */",
+    "/**\n * Rewrite the note's existing front matter `title` property, or return null when the note has no\n * front matter, never declared one, or already carries the same title. Renaming a plain note must\n * not bolt a metadata block onto it.\n */",
+    "/**\n * The title a body edit just declared for itself, or null to leave the note's title alone. Only a\n * *change* in the front matter `title` counts: comparing against the previous content is what stops\n * a note whose title was renamed while the property stayed behind from snapping back on the next\n * keystroke.\n */",
   ]],
   ["src/shared/markdown-links.ts", [
     "// Each nesting level re-scans its own subtree, so uncapped md-example nesting makes",
@@ -47294,6 +47297,12 @@ const allowed = new Map([
     "// key; every read tool already refuses to work inside it.",
     "// A count of what is locked away is itself a disclosure (\"13 entries in that folder\"), so this reports",
     "// only that something is hidden.",
+  ]],
+  ["src/worker/notes/note-title-sync.ts", [
+    "/**\n * One rule for keeping `notes.title` and a note's front matter `title` in step.\n *\n * The browser editor applies it while typing (through the same shared helpers in\n * `@shared/markdown-frontmatter`), and every server write path applies it here so a rename or a\n * body edit made from MCP, a template run, an API client or a version restore lands on the same\n * pair of values:\n *\n * - a body edit that changes the front matter `title` adopts that title as the note's title\n *   (while `syncFrontMatterTitle` is on, the default);\n * - a title change rewrites an existing front matter `title` property in the body (while\n *   `syncTitleToFrontMatter` is on, the default) and never creates a metadata block in a plain note;\n * - with either switch off the corresponding direction does nothing.\n */",
+    "/** Read the account's switches; a missing account row or legacy settings blob falls back to the defaults. */",
+    "/** The title a content edit declared through front matter, or null when the title should stay put. */",
+    "/** The body with its existing front matter `title` rewritten for a rename, or null when nothing changes. */",
   ]],
   ["src/worker/notes/notes-links.ts", [
     "/**\n * The notes whose `[[wikilinks]]` the link table already points at this one, each with\n * the text around the link.\n *\n * The window is cut from `hit`, so the column has to survive the outer projection: it\n * did not, and every context came back empty until a test read the row keys.\n */",

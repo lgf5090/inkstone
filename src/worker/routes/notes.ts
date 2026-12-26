@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { LIMITS } from '@shared/constants'
 import { parseNoteLockNote } from '@shared/crypto'
-import { countText, deriveExcerpt, normalizeLinkKey } from '@shared/markdown-utils'
+import { countText, deriveExcerpt, frontMatterTitleOf, normalizeLinkKey } from '@shared/markdown-utils'
 import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils'
 import type { CreateNoteBody, ListNotesResponse, MergeNotesBody,  PatchNoteBody, SortKey, SortOrder, ViewKind } from '@shared/types'
 import type { AppBindings } from '../env'
@@ -20,6 +20,7 @@ import { assertContentSize, clampInt, JSON_BODY_LIMITS, readJson, readOptionalJs
 import { requireAuth } from '../middleware/auth'
 import { scheduleAiDrainForNote } from '../mcp/ai-search'
 
+import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterContentChange } from '../notes/note-title-sync'
 import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
 import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
 export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
@@ -204,7 +205,13 @@ notesRoutes.post('/', async (c) => {
   if (body.id !== undefined && !isValidId(body.id)) {
     throw ApiError.badRequest('id must be a valid note id')
   }
-  const content = typeof body.content === 'string' ? body.content : ''
+  let content = typeof body.content === 'string' ? body.content : ''
+  const now = Date.now()
+  const title = resolveNoteTitle(body.title ?? frontMatterTitleOf(content))
+  if (title && content.startsWith('---')) {
+    const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
+    content = syncedContentForTitle(content, title, settings) ?? content
+  }
   assertContentSize(content)
 
   const id = body.id ?? newId()
@@ -216,8 +223,6 @@ notesRoutes.post('/', async (c) => {
     if (existing) return c.json(toNote(existing))
     if (await s.idTakenByAnyone(id)) throw ApiError.conflict('This note id is already in use')
   }
-  const now = Date.now()
-  const title = resolveNoteTitle(body.title)
   const excerpt = deriveExcerpt(content)
   const { words, chars } = countText(content)
   // The quota read rides along with hashing instead of adding a serial round trip.
@@ -355,21 +360,39 @@ notesRoutes.patch('/:id', async (c) => {
       }
     }
   } else {
-    const resolvedTitle = resolveNoteTitle(body.title, row.title)
+    let resolvedTitle = resolveNoteTitle(body.title, row.title)
+    const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
+    let candidateContent = row.content
+    let candidateHash = row.content_hash
+    let textChanged = false
     if (typeof body.content === 'string' && body.content !== row.content) {
       assertContentSize(body.content)
-      const hash = await sha256Hex(body.content)
-      if (hash !== row.content_hash) {
-        contentChanged = true
-        newHash = hash
-        newContent = body.content
-        const { words, chars } = countText(body.content)
-        columns.content = body.content
-        columns.content_hash = hash
-        columns.excerpt = deriveExcerpt(body.content)
-        columns.word_count = words
-        columns.char_count = chars
+      candidateContent = body.content
+      candidateHash = await sha256Hex(body.content)
+      textChanged = candidateHash !== row.content_hash
+    }
+    if (textChanged && body.title === undefined) {
+      const declared = syncedTitleAfterContentChange(row.content, candidateContent, settings)
+      if (declared !== null) resolvedTitle = resolveNoteTitle(declared)
+    }
+    if (resolvedTitle !== row.title) {
+      const synced = syncedContentForTitle(candidateContent, resolvedTitle, settings)
+      if (synced !== null && synced !== candidateContent) {
+        candidateContent = synced
+        candidateHash = await sha256Hex(synced)
+        textChanged = candidateHash !== row.content_hash
       }
+    }
+    if (textChanged) {
+      contentChanged = true
+      newHash = candidateHash
+      newContent = candidateContent
+      const { words, chars } = countText(candidateContent)
+      columns.content = candidateContent
+      columns.content_hash = candidateHash
+      columns.excerpt = deriveExcerpt(candidateContent)
+      columns.word_count = words
+      columns.char_count = chars
     }
     if (resolvedTitle !== row.title) {
       newTitle = resolvedTitle
@@ -658,15 +681,22 @@ notesRoutes.post('/:id/versions/:versionId/restore', async (c) => {
   if (current.deleted_at !== null) throw ApiError.notFound('The note does not exist or is in the trash')
   if (current.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before restoring a version')
   const now = Math.max(Date.now(), current.updated_at + 1)
-  const { words, chars } = countText(version.content)
-  const title = restoredVersionTitle(version.title)
-  const hash = await sha256Hex(version.content)
+  let title = restoredVersionTitle(version.title)
+  let restoredContent = version.content
+  if (restoredContent.startsWith('---')) {
+    const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
+    const declared = syncedTitleAfterContentChange('', restoredContent, settings)
+    if (declared !== null) title = resolveNoteTitle(declared)
+    restoredContent = syncedContentForTitle(restoredContent, title, settings) ?? restoredContent
+  }
+  const { words, chars } = countText(restoredContent)
+  const hash = await sha256Hex(restoredContent)
   const { applied, row, changeSeq } = await s.restoreVersion({
     noteId: id,
     current,
     title,
-    content: version.content,
-    excerpt: deriveExcerpt(version.content),
+    content: restoredContent,
+    excerpt: deriveExcerpt(restoredContent),
     words,
     chars,
     contentHash: hash,

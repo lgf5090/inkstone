@@ -10,6 +10,7 @@ import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
 import { assertContentSize } from '../lib/request'
 import { collectObsidianReferences, findObsidianAsset, mimeForAttachmentName, rewriteObsidianReferences, stripObsidianComments } from '../lib/obsidian-import'
+import { loadNoteTitleSyncSettings, syncedContentForTitle } from '../notes/note-title-sync'
 import { addWarning, finiteNumber, importedMarkdownTitle, isRecord, normalizeFolderSegment, parseDate, validTimestamp } from './transfer-import-support'
 import type { ImportContext } from './transfer-import-support'
 import type { FolderImportMetadata } from './transfer-import-support'
@@ -194,7 +195,6 @@ export async function insertNote(
   input: InsertInput,
   ctx: ImportContext,
 ): Promise<string> {
-  assertContentSize(input.content)
   if (!ctx.quota) ctx.quota = await openNoteQuotaBudget(c.env.DB, userId)
   consumeNoteQuota(ctx.quota)
 
@@ -205,10 +205,16 @@ export async function insertNote(
   const deleted = validTimestamp(input.deletedAt) || null
   const position = finiteNumber(input.position) ?? created
   const isEncrypted = input.isEncrypted === true
-  const { words, chars } = isEncrypted ? { words: 0, chars: 0 } : countText(input.content)
   const title = isEncrypted ? input.title : truncateText(input.title.trim(), LIMITS.titleMaxLength)
+  let content = input.content
+  if (!isEncrypted && content.startsWith('---')) {
+    const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
+    content = syncedContentForTitle(content, title, settings) ?? content
+  }
+  assertContentSize(content)
+  const { words, chars } = isEncrypted ? { words: 0, chars: 0 } : countText(content)
 
-  const hash = await sha256Hex(input.content)
+  const hash = await sha256Hex(content)
   let inserted = false
   for (let attempt = 0; attempt < 2; attempt++) {
     inserted = await ctx.store.insertNote({
@@ -216,8 +222,8 @@ export async function insertNote(
       sourceId: input.id,
       folderId: input.folderId,
       title,
-      content: input.content,
-      excerpt: isEncrypted ? '' : deriveExcerpt(input.content),
+      content,
+      excerpt: isEncrypted ? '' : deriveExcerpt(content),
       words,
       chars,
       contentHash: hash,

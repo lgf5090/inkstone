@@ -249,3 +249,74 @@ describe('notes routes', () => {
     expect((await call('GET', `/${note.id}`)).status).toBe(404)
   })
 })
+
+describe('title and front matter stay in step on every server write path', () => {
+  const withSettings = (settings: Record<string, unknown>) => db.prepare(
+    `INSERT INTO users (id, username, password_hash, login, settings, created_at, last_seen_at)
+     VALUES (?1, ?2, 'hash', ?2, ?3, 1, 1)
+     ON CONFLICT(id) DO UPDATE SET settings = excluded.settings`,
+  ).bind(USER, USER, JSON.stringify(settings)).run()
+
+  it('adopts a front matter title changed by a body patch', async () => {
+    const note = await (await call('POST', '/', { title: 'Old', content: '---\ntitle: Old\n---\nbody' })).json() as { id: string }
+    const patched = await call('PATCH', `/${note.id}`, { rev: 1, content: '---\ntitle: Declared\n---\nbody' })
+    expect(patched.status).toBe(200)
+    const body = await patched.json() as { title: string; content: string; rev: number }
+    expect(body.title).toBe('Declared')
+    expect(body.rev).toBe(2)
+    expect((await (await call('GET', `/${note.id}`)).json() as { title: string }).title).toBe('Declared')
+  })
+
+  it('rewrites an existing front matter title on rename and leaves plain notes alone', async () => {
+    const note = await (await call('POST', '/', { title: 'Old', content: '---\ntitle: Old\n---\nbody' })).json() as { id: string }
+    const renamed = await (await call('PATCH', `/${note.id}`, { rev: 1, title: 'Renamed' })).json() as { title: string; content: string }
+    expect(renamed.title).toBe('Renamed')
+    expect(renamed.content).toBe('---\ntitle: Renamed\n---\nbody')
+
+    const plain = await (await call('POST', '/', { title: 'Plain', content: 'just a body' })).json() as { id: string }
+    const plainRenamed = await (await call('PATCH', `/${plain.id}`, { rev: 1, title: 'Still plain' })).json() as { title: string; content: string }
+    expect(plainRenamed.title).toBe('Still plain')
+    expect(plainRenamed.content).toBe('just a body')
+  })
+
+  it('does nothing in either direction when the switches are off', async () => {
+    await withSettings({ notes: { syncTitleToFrontMatter: false, syncFrontMatterTitle: false } })
+    const note = await (await call('POST', '/', { title: 'Old', content: '---\ntitle: Old\n---\nbody' })).json() as { id: string }
+    const renamed = await (await call('PATCH', `/${note.id}`, { rev: 1, title: 'Renamed' })).json() as { title: string; content: string }
+    expect(renamed.title).toBe('Renamed')
+    expect(renamed.content).toBe('---\ntitle: Old\n---\nbody')
+
+    const edited = await (await call('PATCH', `/${note.id}`, { rev: 2, content: '---\ntitle: From body\n---\nbody' })).json() as { title: string; content: string }
+    expect(edited.title).toBe('Renamed')
+    expect(edited.content).toBe('---\ntitle: From body\n---\nbody')
+  })
+
+  it('starts a note from its front matter title and syncs an explicit create title into it', async () => {
+    const derived = await (await call('POST', '/', { content: '---\ntitle: From FM\n---\nbody' })).json() as { title: string; content: string }
+    expect(derived.title).toBe('From FM')
+    expect(derived.content).toBe('---\ntitle: From FM\n---\nbody')
+
+    const explicit = await (await call('POST', '/', { title: 'Explicit', content: '---\ntitle: From FM\n---\nbody' })).json() as { title: string; content: string }
+    expect(explicit.title).toBe('Explicit')
+    expect(explicit.content).toBe('---\ntitle: Explicit\n---\nbody')
+  })
+
+  it('restores a version with its title and front matter kept consistent', async () => {
+    const note = await (await call('POST', '/', { title: 'Live', content: 'live body' })).json() as { id: string }
+    await db.prepare(
+      `INSERT INTO note_versions (id, note_id, user_id, title, content, size, created_at)
+       VALUES ('v-old', ?1, ?2, 'Snapshot', ?3, 10, 5)`,
+    ).bind(note.id, USER, '---\ntitle: Snapshot\n---\nold body').run()
+    const restored = await (await call('POST', `/${note.id}/versions/v-old/restore`, {})).json() as { title: string; content: string }
+    expect(restored.title).toBe('Snapshot')
+    expect(restored.content).toBe('---\ntitle: Snapshot\n---\nold body')
+
+    await db.prepare(
+      `INSERT INTO note_versions (id, note_id, user_id, title, content, size, created_at)
+       VALUES ('v-mixed', ?1, ?2, 'Row title', ?3, 10, 6)`,
+    ).bind(note.id, USER, '---\ntitle: Front title\n---\nolder body').run()
+    const adopted = await (await call('POST', `/${note.id}/versions/v-mixed/restore`, {})).json() as { title: string; content: string }
+    expect(adopted.title).toBe('Front title')
+    expect(adopted.content).toBe('---\ntitle: Front title\n---\nolder body')
+  })
+})

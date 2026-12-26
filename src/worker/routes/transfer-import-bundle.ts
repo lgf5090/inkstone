@@ -15,6 +15,7 @@ import { isValidId, newId } from '../lib/id'
 import { assertContentSize } from '../lib/request'
 import { EXPORT_FORMAT } from './transfer-import-support'
 import { ensureFolderPath, insertNote, planTagRestore, updateImportedNote } from './transfer-import-notes'
+import { loadNoteTitleSyncSettings, syncedContentForTitle } from '../notes/note-title-sync'
 import { addWarning, existingAttachmentMatches, finiteNumber, importedBundleTitle, isRecord, loadExistingNoteIndex, normalizeFolderSegment, prefetchExistingNoteIndexes, sourceKey, validTimestamp, validateAttachmentArchivePath } from './transfer-import-support'
 import type { ImportContext, PreparedAttachmentCandidate } from './transfer-import-support'
 import type { InsertInput } from './transfer-import-notes'
@@ -161,7 +162,12 @@ export async function importBundle(
   try {
     for (const note of bundle.notes) {
       if (typeof note?.content !== 'string') continue
-      const content = rewriteAttachmentReferences(note.content, importedAttachments.idMap)
+      let content = rewriteAttachmentReferences(note.content, importedAttachments.idMap)
+      const noteTitle = importedBundleTitle(note.title, content)
+      if (note.isEncrypted !== true && content.startsWith('---')) {
+        const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
+        content = syncedContentForTitle(content, noteTitle, settings) ?? content
+      }
       try {
         assertContentSize(content)
       } catch (err) {
@@ -175,7 +181,6 @@ export async function importBundle(
         continue
       }
 
-      const noteTitle = importedBundleTitle(note.title, content)
       const sourceId = isValidId(note.id) ? note.id : undefined
       const importedCreatedAt = validTimestamp(note.createdAt)
       const importedUpdatedAt = validTimestamp(note.updatedAt)

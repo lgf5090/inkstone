@@ -1,6 +1,6 @@
 /** Fresh-note construction: template expansion, caret hand-off, and title sync. */
 import { DEFAULT_NEW_NOTE_TEMPLATE, LIMITS } from '@shared/constants'
-import { parseFrontMatter, setFrontMatterValue } from '@shared/markdown-utils'
+import { adoptedFrontMatterTitle as adoptFrontMatterTitle, frontMatterTitleOf as readFrontMatterTitle, parseFrontMatter, rewriteFrontMatterTitle } from '@shared/markdown-utils'
 import { renderNewNoteTemplate } from '@shared/note-template-render'
 import type { Folder } from '@shared/types'
 import { isVirtualFolderId } from '../lib/calendar-tree'
@@ -82,39 +82,26 @@ export function takePendingEditorCursor(noteId: string): number | null {
 }
 
 export function frontMatterTitleOf(content: string): string | undefined {
-  const parsed = parseFrontMatter(content)
-  const title = parsed.data.title
-  if (typeof title === 'string') return title
-  if (typeof title === 'number') return String(title)
-  if (title === null && Object.prototype.hasOwnProperty.call(parsed.data, 'title')) return ''
-  return undefined
+  return readFrontMatterTitle(content)
 }
 
 /**
  * Rewrite the note's existing front matter `title` property, or return null
- * when the note has no front matter or never declared one: renaming a plain
- * note must not bolt a metadata block onto it.
+ * when the note has no front matter, never declared one, or the setting is off.
  */
 export function syncTitleIntoFrontMatter(content: string, title: string): string | null {
   if (!useSession.getState().settings.notes?.syncTitleToFrontMatter) return null
-  const parsed = parseFrontMatter(content)
-  if (!parsed.lineOffset || parsed.errors.length) return null
-  if (!Object.prototype.hasOwnProperty.call(parsed.data, 'title')) return null
-  const next = setFrontMatterValue(content, 'title', title)
-  return next === content ? null : next
+  return rewriteFrontMatterTitle(content, title)
 }
 
 /**
- * The title a body edit just declared for itself, or null to leave the note's
- * title alone. Only a *change* in the front matter `title` counts: comparing
- * against the previous content is what stops a note whose title was renamed
- * while the property stayed behind from snapping back on the next keystroke.
+ * The title a body edit just declared for itself, or null to leave the note's title alone.
+ * Only a *change* in the front matter `title` counts, and only while the setting is on.
  */
 export function adoptedFrontMatterTitle(previous: string, next: string): string | null {
   if (!useSession.getState().settings.notes?.syncFrontMatterTitle) return null
-  const title = frontMatterTitleOf(next)
-  if (title === undefined || title === frontMatterTitleOf(previous)) return null
-  return title.slice(0, LIMITS.titleMaxLength)
+  const title = adoptFrontMatterTitle(previous, next)
+  return title === null ? null : title.slice(0, LIMITS.titleMaxLength)
 }
 
 /** The folder a new note belongs to, given the view the reader is looking at. */

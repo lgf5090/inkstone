@@ -13,6 +13,7 @@ import { isValidId, newId } from '../lib/id'
 import { broadcastUserCursor } from '../lib/notify'
 import { assertContentSize } from '../lib/request'
 import { versionRetentionOffsetSql } from '../notes/version-policy'
+import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterContentChange } from '../notes/note-title-sync'
 import { noteIndexQueueStatement, scheduleAiDrainForNote } from './ai-search'
 import { runIdempotent } from './operations'
 import { buildOutline } from './retrieval'
@@ -52,9 +53,13 @@ export async function createMcpNote(
       return noteId ? loadNoteOrNull(context.env.DB, context.userId, noteId) : null
     },
     execute: async () => {
-      const content = input.content ?? ''
-      assertContentSize(content)
+      let content = input.content ?? ''
       const title = resolveTitle(input.title ?? deriveTitle(content))
+      if (input.title !== undefined && content.startsWith('---')) {
+        const settings = await loadNoteTitleSyncSettings(context.env.DB, context.userId)
+        content = syncedContentForTitle(content, title, settings) ?? content
+      }
+      assertContentSize(content)
       const folderId = await resolveFolderId(context.env.DB, context.userId, input.folderId ?? null)
       const now = Date.now()
       const excerpt = deriveExcerpt(content)
@@ -317,29 +322,49 @@ async function patchNote(
   const sets: string[] = []
   const binds: unknown[] = []
   let contentChanged = false
+  let titleChanged = false
   let newTitle = row.title
   let newContent = row.content
   let newHash = row.content_hash
 
+  const explicitTitle = patch.title === undefined ? undefined : resolveTitle(patch.title)
+  let nextTitle = explicitTitle ?? row.title
+  let candidateChanged = false
   if (patch.content !== undefined && patch.content !== row.content) {
     assertContentSize(patch.content)
     const hash = await sha256Hex(patch.content)
     if (hash !== row.content_hash) {
-      contentChanged = true
-      newHash = hash
+      candidateChanged = true
       newContent = patch.content
-      newTitle = patch.title === undefined ? row.title : resolveTitle(patch.title)
-      const { words, chars } = countText(patch.content)
-      push(sets, binds, 'content', patch.content)
-      push(sets, binds, 'content_hash', hash)
-      push(sets, binds, 'title', newTitle)
-      push(sets, binds, 'excerpt', deriveExcerpt(patch.content))
+      newHash = hash
+    }
+  }
+  if (candidateChanged || (explicitTitle !== undefined && explicitTitle !== row.title)) {
+    const settings = await loadNoteTitleSyncSettings(context.env.DB, context.userId)
+    if (candidateChanged && explicitTitle === undefined) {
+      const declared = syncedTitleAfterContentChange(row.content, newContent, settings)
+      if (declared !== null) nextTitle = resolveTitle(declared)
+    }
+    if (nextTitle !== row.title) {
+      titleChanged = true
+      const synced = syncedContentForTitle(newContent, nextTitle, settings)
+      if (synced !== null && synced !== newContent) {
+        newContent = synced
+        newHash = await sha256Hex(synced)
+        candidateChanged = newHash !== row.content_hash
+      }
+    }
+    newTitle = nextTitle
+    contentChanged = candidateChanged
+    if (contentChanged) {
+      const { words, chars } = countText(newContent)
+      push(sets, binds, 'content', newContent)
+      push(sets, binds, 'content_hash', newHash)
+      push(sets, binds, 'excerpt', deriveExcerpt(newContent))
       push(sets, binds, 'word_count', words)
       push(sets, binds, 'char_count', chars)
     }
-  } else if (patch.title !== undefined && resolveTitle(patch.title) !== row.title) {
-    newTitle = resolveTitle(patch.title)
-    push(sets, binds, 'title', newTitle)
+    if (titleChanged) push(sets, binds, 'title', newTitle)
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'folderId') && patch.folderId !== row.folder_id) {
     push(sets, binds, 'folder_id', await resolveFolderId(context.env.DB, context.userId, patch.folderId))
