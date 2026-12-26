@@ -12,7 +12,7 @@ export function loadCalendarPersist(storage: Pick<Storage, 'getItem'> | null = d
   try {
     const raw = storage?.getItem(CALENDAR_PERSIST_KEY)
     if (!raw)
-      return { collapsed: false, view: 'month' }
+      return { collapsed: true, view: 'month' }
     const value = JSON.parse(raw) as { collapsed?: unknown; view?: unknown }
     return {
       collapsed: value.collapsed === true,
@@ -20,7 +20,7 @@ export function loadCalendarPersist(storage: Pick<Storage, 'getItem'> | null = d
     }
   }
   catch {
-    return { collapsed: false, view: 'month' }
+    return { collapsed: true, view: 'month' }
   }
 }
 

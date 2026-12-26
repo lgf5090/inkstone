@@ -403,12 +403,12 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
           <CollectionCell icon={<Pin size={14}/>} label={t("navigation.pinned")} active={view === 'pinned'} count={counts.pinned} onSelect={() => openView('pinned')}/>
         </div>
         {!mobile && (<ViewItem icon={<FileText size={14}/>} label={t("navigation.all_notes")} view="all" count={counts.all} active={view === 'all'} onSelect={openView}/>)}
-        <div className="max-h-[var(--sidebar-trees-max)] overflow-y-auto overscroll-contain">
-          <CalendarTree />
-          <InboxTree />
-        </div>
       </>)}
       </div>
+      {/* Calendar and inbox folders scroll with the tree in the single panel scroller; keeping them
+          out of the pinned chrome avoids a nested 40vh scroll area and preserves tree height. */}
+      <CalendarTree />
+      <InboxTree />
       {tree.length === 0 && !filtering ? <FolderTreePlaceholder creating={creating} onCreate={() => void create(null)}/> : null}
       {filtering && searchedFolders.nodes.length === 0 && unfiledMatches.length === 0 ? (<p data-folder-no-match className="px-2 py-2 text-[length:var(--text-11-5)] text-[var(--text-quaternary)]">{t("folders.no_match")}</p>) : null}
         <div ref={treeRef} role="tree" aria-label={t("navigation.folder")} className="mt-0.5 space-y-px">

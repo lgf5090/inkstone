@@ -17217,6 +17217,7 @@ const allowed = new Map([
     "/* Everything that decides or frames what the tree shows is one pinned block: the toolbar, the\n          filter box, the view entries and the calendar and inbox folders. They stay put while the\n          folder tree itself scrolls, because a reader reaching for one of them has to reach it from\n          wherever in the tree they are. */",
     "// Enter opens what the reader was about to click: the first row the filter has.",
     "/* The phone's own header already carries this entry, so the row is the desktop's. */",
+    "/* Calendar and inbox folders scroll with the tree in the single panel scroller; keeping them\n          out of the pinned chrome avoids a nested 40vh scroll area and preserves tree height. */",
   ]],
   ["src/client/features/sidebar/Sidebar.tsx", [
     "// The graph canvas and its scene maths are only needed once a reader opens that tab, and the",
@@ -17321,8 +17322,9 @@ const allowed = new Map([
     "// down; the gap below the strip is a margin on the column, which the pin does not scroll.",
     "// The view entries belong to the library panel's own pinned block now, so the fixed area holds",
     "// the calendar and nothing else.",
-    "// The folder tree is the one tree left outside the pinned block, which is what lets it be the",
-    "// only thing that scrolls under the entries above it.",
+    "// Only the compact toolbar and view entries stay pinned; the calendar, inbox and folder trees",
+    "// all live in the panel's single scroller, in that order.",
+    "// The panel must not nest a second vertical scroller for the built-in folder trees.",
   ]],
   ["src/client/features/sidebar/virtual-tree.tsx", [
     "// The synthetic tree root is built at `depth: -1` (see `VirtualTree`), so every row steps one",

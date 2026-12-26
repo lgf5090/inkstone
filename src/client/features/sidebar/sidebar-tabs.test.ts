@@ -110,16 +110,22 @@ describe('sidebar tab strip', () => {
         expect(views.textContent).toContain(t('sidebar.todo_folder'));
         expect(views.textContent).toContain(t('navigation.favorites'));
         expect(views.textContent).toContain(t('navigation.pinned'));
-        const calendar = chrome.querySelector(`[role="tree"][aria-label="${t('sidebar.calendar_folder')}"]`)!;
-        const inbox = chrome.querySelector(`[role="tree"][aria-label="${t('sidebar.inbox_folder')}"]`)!;
+        const panelEl = panel();
+        const calendar = panelEl.querySelector(`[role="tree"][aria-label="${t('sidebar.calendar_folder')}"]`)!;
+        const inbox = panelEl.querySelector(`[role="tree"][aria-label="${t('sidebar.inbox_folder')}"]`)!;
+        const folderTree = panelEl.querySelector(`[role="tree"][aria-label="${t('navigation.folder')}"]`)!;
         expect(calendar).toBeTruthy();
         expect(inbox).toBeTruthy();
-        // The folder tree is the one tree left outside the pinned block, which is what lets it be the
-        // only thing that scrolls under the entries above it.
-        expect(chrome.querySelector(`[role="tree"][aria-label="${t('navigation.folder')}"]`)).toBeNull();
-        expect(panel().querySelector(`[role="tree"][aria-label="${t('navigation.folder')}"]`)).toBeTruthy();
+        // Only the compact toolbar and view entries stay pinned; the calendar, inbox and folder trees
+        // all live in the panel's single scroller, in that order.
+        expect(chrome.contains(calendar)).toBe(false);
+        expect(chrome.contains(inbox)).toBe(false);
+        expect(chrome.contains(folderTree)).toBe(false);
         expect(views.compareDocumentPosition(calendar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(calendar.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(inbox.compareDocumentPosition(folderTree) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        // The panel must not nest a second vertical scroller for the built-in folder trees.
+        expect(panelEl.querySelector('[class*="overflow-y-auto"]')).toBeNull();
     });
 
     it('swaps the whole body when the tag tab is chosen', async () => {

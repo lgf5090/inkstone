@@ -6,8 +6,8 @@ describe('calendar persistence', () => {
     localStorage.clear()
   })
 
-  it('defaults to an expanded month view when nothing is stored', () => {
-    expect(loadCalendarPersist(localStorage)).toEqual({ collapsed: false, view: 'month' })
+  it('defaults to a collapsed month view when nothing is stored', () => {
+    expect(loadCalendarPersist(localStorage)).toEqual({ collapsed: true, view: 'month' })
   })
 
   it('round-trips collapsed and view state', () => {
@@ -19,7 +19,7 @@ describe('calendar persistence', () => {
 
   it('falls back safely on corrupt JSON', () => {
     localStorage.setItem(CALENDAR_PERSIST_KEY, '{not json')
-    expect(loadCalendarPersist(localStorage)).toEqual({ collapsed: false, view: 'month' })
+    expect(loadCalendarPersist(localStorage)).toEqual({ collapsed: true, view: 'month' })
   })
 
   it('rejects unknown view values', () => {
@@ -28,7 +28,7 @@ describe('calendar persistence', () => {
   })
 
   it('tolerates a missing storage object', () => {
-    expect(loadCalendarPersist(null)).toEqual({ collapsed: false, view: 'month' })
+    expect(loadCalendarPersist(null)).toEqual({ collapsed: true, view: 'month' })
     expect(() => saveCalendarPersist({ collapsed: true, view: 'weeks' }, null)).not.toThrow()
   })
 })
