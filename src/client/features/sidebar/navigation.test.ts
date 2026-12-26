@@ -1324,6 +1324,34 @@ describe('note list window', () => {
     });
 });
 
+describe('note list keyboard accessibility', () => {
+    it('exposes active descendant and selection while arrowing through the listbox', async () => {
+        const base = { ...note, folderId: null, tags: [], excerpt: '' };
+        const notes: Record<string, NoteSummary> = {
+            a: { ...base, id: 'a', title: 'Alpha', updatedAt: 30 },
+            b: { ...base, id: 'b', title: 'Beta', updatedAt: 20 },
+            c: { ...base, id: 'c', title: 'Gamma', updatedAt: 10 },
+        };
+        const openNote = vi.fn(async (id: string) => { useUi.getState().setActiveNote(id); });
+        useNotes.setState({ ...originalNotes, folders: [], notes, tags: [], openNote });
+        useUi.setState({ ...originalUi, listCollapsed: true, view: 'all', folderId: null, tags: [], activeNoteId: 'a', selectedIds: [], searchList: false, dateFilter: null, sort: 'updated', order: 'desc' });
+        await act(() => root.render(createElement(NoteList)));
+        const list = container.querySelector<HTMLElement>('[data-note-list]')!;
+        expect(list.getAttribute('role')).toBe('listbox');
+        expect(list.getAttribute('aria-multiselectable')).toBe('true');
+        expect(list.getAttribute('aria-activedescendant')).toBe('note-row-a');
+        list.focus();
+        await act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+        expect(openNote).toHaveBeenLastCalledWith('b');
+        expect(list.getAttribute('aria-activedescendant')).toBe('note-row-b');
+        const second = container.querySelector<HTMLElement>('#note-row-b')!;
+        expect(second.getAttribute('role')).toBe('option');
+        expect(second.getAttribute('aria-selected')).toBe('true');
+        expect(second.getAttribute('aria-current')).toBe('true');
+        expect(container.querySelector('#note-row-a')?.getAttribute('aria-selected')).toBe('false');
+    });
+});
+
 describe('the day filter on a narrow list', () => {
     const DAY = '2026-10-05';
     const noon = (day: number) => new Date(2026, 9, day, 12).getTime();

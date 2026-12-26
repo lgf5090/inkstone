@@ -264,6 +264,15 @@ export function NoteList() {
     const onKeyDown = (event: React.KeyboardEvent) => {
         if (event.target !== event.currentTarget || event.nativeEvent.isComposing)
             return;
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+            event.preventDefault();
+            const row = activeNoteId ? document.getElementById(`note-row-${activeNoteId}`) : null;
+            if (row) {
+                const rect = row.getBoundingClientRect();
+                row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left + 12, clientY: rect.top + 12 }));
+            }
+            return;
+        }
         if (matches(event.nativeEvent, NOTE_LIST_SHORTCUTS.delete) && view !== 'trash') {
             event.preventDefault();
             if (event.repeat) return;
@@ -284,9 +293,19 @@ export function NoteList() {
             })();
             return;
         }
-        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const extendSelection = event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp');
+        if (event.shiftKey && !extendSelection) return;
         if (event.key === 'Escape') {
             useUi.getState().setSelected(activeNoteId ? [activeNoteId] : []);
+            return;
+        }
+        if (event.key === 'Enter' || event.key === ' ') {
+            if (activeNoteId && filteredIds.includes(activeNoteId)) {
+                event.preventDefault();
+                if (event.key === 'Enter')
+                    void openNote(activeNoteId);
+            }
             return;
         }
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key))
@@ -303,6 +322,8 @@ export function NoteList() {
         const targetIndex = Math.max(0, Math.min(filteredIds.length - 1, next));
         const target = filteredIds[targetIndex];
         if (target) {
+            if (extendSelection)
+                selectRange(target);
             const virtualIndex = virtualNotePositionsRef.current.get(target);
             if (virtualIndex !== undefined) virtual.scrollToIndex(virtualIndex);
             void openNote(target);
@@ -439,7 +460,7 @@ export function NoteList() {
         {view === 'trash' && notes.length > 0 && (<button type="button" disabled={emptyingTrash || offline} title={offline ? offlineReason : undefined} aria-busy={emptyingTrash} onClick={() => void emptyTrash()} className="mt-2 w-full rounded-[var(--r-md)] border border-[var(--border-subtle)] py-1.5 text-[length:var(--text-11-5)] text-[var(--text-tertiary)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:pointer-events-none disabled:opacity-50">{t("notes.empty_trash")}{notes.length}{t("notes.notes_93aeb9")}</button>)}
       </header>
 
-      <div key={`${view}:${folderId ?? ''}:${tagFilters.join('+')}`} ref={(node) => { listRef.current = node; virtual.containerRef.current = node; }} data-note-list role="list" aria-label={title} tabIndex={0} onKeyDown={onKeyDown} onScroll={virtual.onScroll} className="anim-view-content min-h-0 flex-1 overflow-y-auto px-2 pb-4 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
+      <div key={`${view}:${folderId ?? ''}:${tagFilters.join('+')}`} ref={(node) => { listRef.current = node; virtual.containerRef.current = node; }} data-note-list role="listbox" aria-multiselectable="true" aria-label={title} aria-activedescendant={activeNoteId && filteredIds.includes(activeNoteId) ? `note-row-${activeNoteId}` : undefined} tabIndex={0} onKeyDown={onKeyDown} onScroll={virtual.onScroll} className="anim-view-content min-h-0 flex-1 overflow-y-auto px-2 pb-4 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
         {loadError ? (<div role="alert" className="m-2 rounded-[var(--r-md)] border border-[var(--danger)] p-3 text-[length:var(--text-12)] text-[var(--text-secondary)]">
           <p>{loadError}</p>
           <Button size="sm" variant="ghost" className="mt-2" onClick={() => void retryLoad()}>{t('common.retry')}</Button>

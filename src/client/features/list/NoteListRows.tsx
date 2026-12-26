@@ -263,7 +263,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
         ? 36
         : 40 + (!locked && note.excerpt ? 39 : 0) + (!locked && note.tags.length ? 22 : 0);
     return (<>
-      <div role="listitem" aria-current={active ? 'true' : undefined} data-note-id={note.id} draggable {...longPress.handlers} style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
+      <div role="option" id={`note-row-${note.id}`} aria-selected={selected || active} aria-current={active ? 'true' : undefined} data-note-id={note.id} draggable {...longPress.handlers} style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${intrinsicHeight}px` }} onDragStart={(e) => {
             writeNoteDrag(e, selectedIds.length > 1 && selectedIds.includes(note.id) ? selectedIds : [note.id]);
         }} onClick={(event) => {
             if (longPress.justLongPressed())
@@ -327,13 +327,13 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
 
             {note.tags.length > 0 && !locked && density === 'comfortable' && (<div className="group/tags mt-1.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[length:var(--text-10-5)] text-[var(--text-tertiary)]">
                 {note.tags.map((tag) => (<span key={tag} className="flex max-w-[70%] shrink-0 items-center gap-px truncate">
-                    <button type="button" onClick={(event) => {
+                    <button type="button" tabIndex={-1} onClick={(event) => {
                             event.stopPropagation();
                             openView('tag', { tag });
                         }} className="truncate hover:underline" style={{ color: tagColors.get(tag) ?? undefined }}>
                       #{tag}
                     </button>
-                    <button type="button" aria-label={t("notes.remove_tag_value0", { value0: tag })} disabled={offline} onClick={(event) => {
+                    <button type="button" tabIndex={-1} aria-label={t("notes.remove_tag_value0", { value0: tag })} disabled={offline} onClick={(event) => {
                             event.stopPropagation();
                             void removeTagFromNote(note.id, tag);
                         }} className="shrink-0 text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/tags:opacity-100 disabled:hidden">
@@ -345,7 +345,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
         </div>
         {breakpoint === 'desktop' && (<div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <Tooltip label={t("notes.open_to_side")} side="left">
-              <IconButton label={t("notes.open_to_side")} size="sm" active={openInSecondary} onClick={(event) => {
+              <IconButton label={t("notes.open_to_side")} size="sm" tabIndex={-1} active={openInSecondary} onClick={(event) => {
                   event.stopPropagation();
                   void openNote(note.id, { pane: 'secondary' });
               }}>
@@ -353,7 +353,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
               </IconButton>
             </Tooltip>
             <Tooltip label={t("notes.open_in_floating_window")} side="left">
-              <IconButton label={t("notes.open_in_floating_window")} size="sm" onClick={(event) => {
+              <IconButton label={t("notes.open_in_floating_window")} size="sm" tabIndex={-1} onClick={(event) => {
                   event.stopPropagation();
                   openNoteFloatingWindow(note, event.currentTarget.closest('[data-note-id]')?.getBoundingClientRect() ?? null);
               }}>
@@ -362,7 +362,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
             </Tooltip>
           </div>)}
         {breakpoint !== 'desktop' && (<Tooltip label={t("common.more_actions")} side="left">
-            <IconButton ref={menuButtonRef} label={t("common.more_actions")} size="sm" onClick={(event) => {
+            <IconButton ref={menuButtonRef} label={t("common.more_actions")} size="sm" tabIndex={-1} onClick={(event) => {
                   event.stopPropagation();
                   menu.close();
                   setMenuOpen(true);
