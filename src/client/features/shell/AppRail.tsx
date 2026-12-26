@@ -12,6 +12,7 @@ import { t } from '../../lib/i18n'
 import { Tooltip } from '../../components/overlay'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { useSession } from '../../store/session'
+import { useCanHover } from '../../lib/hooks'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { APP_TABS, tabIdForPath, type AppTab } from './app-tabs'
 
@@ -38,6 +39,7 @@ export function AppRail() {
 
 function RailTab({ tab, active }: { tab: AppTab; active: boolean }) {
   const label = t(tab.labelKey)
+  const canHover = useCanHover()
   const Icon = tab.icon
   const onActivate = (event: MouseEvent<HTMLAnchorElement>) => {
     // Only a plain left click belongs to the app; anything with a modifier or another button is the
@@ -55,7 +57,7 @@ function RailTab({ tab, active }: { tab: AppTab; active: boolean }) {
         aria-current={active ? 'page' : undefined}
         onClick={onActivate}
         className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-[var(--r-md)] md:size-8',
+          canHover ? 'flex size-9 shrink-0 items-center justify-center rounded-[var(--r-md)] md:size-8' : 'flex size-11 shrink-0 items-center justify-center rounded-[var(--r-md)]',
           'transition-[background-color,color] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
           active

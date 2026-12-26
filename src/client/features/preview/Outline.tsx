@@ -81,7 +81,7 @@ const ACTIVE_BAR_W = 'w-[var(--sp-0-625)]';
  */
 const OUTLINE_INDENT_BASE = 8;
 const OUTLINE_INDENT_STEP = 10;
-const CHEVRON_SLOT = 14;
+const CHEVRON_SLOT = 24;
 const ACTIVE_SCAN_OFFSET = 60;
 const MAX_LEVEL_BUTTONS = 6;
 const PEEK_CHAR_LIMIT = 4000;
@@ -593,26 +593,26 @@ export function Outline({ headings, onSelect, scrollerRef, className, width, not
         <ListTree size={11} className="shrink-0 text-[var(--text-quaternary)]"/>
         <span className="min-w-0 flex-1 truncate text-[length:var(--text-10-5)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">{t('common.outline')}</span>
         {showProgress && <ProgressRing value={progress}/>}
-        <button type="button" aria-expanded={searchOpen} aria-label={t('outline.toggle_search')} onClick={() => { setSearchOpen((open) => !open); setQuery(''); }} className={cn('shrink-0 rounded-[var(--r-sm)] p-0.5 text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]', searchOpen && 'bg-[var(--bg-hover)] text-[var(--text-primary)]')}>
-          <Search size={11}/>
+        <button type="button" aria-expanded={searchOpen} aria-label={t('outline.toggle_search')} onClick={() => { setSearchOpen((open) => !open); setQuery(''); }} className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]', searchOpen && 'bg-[var(--bg-hover)] text-[var(--text-primary)]')}>
+          <Search size={12}/>
         </button>
       </div>
 
       {searchOpen && (<div className="mb-1 shrink-0 px-2">
-          <input {...field} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('outline.filter_placeholder')} aria-label={t('outline.filter_placeholder')} title={t('filter.regex_hint')} className={cn('h-5 w-full min-w-0 rounded-[var(--r-sm)] border bg-[var(--bg-surface)] px-1 text-[length:var(--text-10-5)] text-[var(--text-primary)] outline-none', compiled.error ? 'border-[var(--danger)] focus:border-[var(--danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent)]')}/>
+          <input {...field} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('outline.filter_placeholder')} aria-label={t('outline.filter_placeholder')} title={t('filter.regex_hint')} className={cn('h-6 w-full min-w-0 rounded-[var(--r-sm)] border bg-[var(--bg-surface)] px-1 text-[length:var(--text-10-5)] text-[var(--text-primary)] outline-none', compiled.error ? 'border-[var(--danger)] focus:border-[var(--danger)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent)]')}/>
           {compiled.error && (<p id={filterHintId} role="status" className="px-1 pt-0.5 text-[length:var(--text-10-5)] text-[var(--danger)]">{compiled.error === 'syntax' ? t('filter.regex_syntax') : t('filter.regex_unsafe')}</p>)}
         </div>)}
 
       {searching ? (<div className="mb-1 flex shrink-0 items-center gap-1 px-2 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
           <span className="tabular flex-1">{t('outline.match_count', { count: filter.matchCount })}</span>
-          <button type="button" onClick={() => setQuery('')} aria-label={t('outline.clear_filter')} className="rounded-[var(--r-sm)] p-0.5 hover:bg-[var(--bg-hover)]"><X size={10}/></button>
+          <button type="button" onClick={() => setQuery('')} aria-label={t('outline.clear_filter')} className="inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] hover:bg-[var(--bg-hover)]"><X size={11}/></button>
         </div>) : (<div className="mb-1 flex shrink-0 flex-wrap items-center gap-0.5 px-2">
           {Array.from({ length: maxLevel }, (_, offset) => offset + 1).map((depth) => {
             const preset = levelPresets.get(depth)!;
-            return (<button key={depth} type="button" title={t('outline.expand_to_level', { level: depth })} aria-label={t('outline.expand_to_level', { level: depth })} aria-pressed={isSameSet(collapsed, preset)} onClick={() => { setLevel(depth); setCollapsed(preset); }} className={cn('h-4 min-w-4 rounded-[var(--r-sm)] px-0.5 text-[length:var(--text-10-5)] tabular transition-colors hover:bg-[var(--bg-hover)]', isSameSet(collapsed, preset) ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-quaternary)]')}>{depth}</button>);
+            return (<button key={depth} type="button" title={t('outline.expand_to_level', { level: depth })} aria-label={t('outline.expand_to_level', { level: depth })} aria-pressed={isSameSet(collapsed, preset)} onClick={() => { setLevel(depth); setCollapsed(preset); }} className={cn('h-6 min-w-6 rounded-[var(--r-sm)] px-1 text-[length:var(--text-10-5)] tabular transition-colors hover:bg-[var(--bg-hover)]', isSameSet(collapsed, preset) ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]' : 'text-[var(--text-quaternary)]')}>{depth}</button>);
           })}
-          <button type="button" title={allCollapsed ? t('outline.expand_all') : t('outline.collapse_all')} aria-label={allCollapsed ? t('outline.expand_all') : t('outline.collapse_all')} onClick={() => { setLevel(allCollapsed ? maxLevel : 1); setCollapsed(allCollapsed ? new Set() : new Set(parents)); }} className="ml-auto shrink-0 rounded-[var(--r-sm)] p-0.5 text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
-            <ChevronRight size={11} className={cn('transition-transform duration-[var(--dur-fast)]', allCollapsed ? 'rotate-90' : '-rotate-90')}/>
+          <button type="button" title={allCollapsed ? t('outline.expand_all') : t('outline.collapse_all')} aria-label={allCollapsed ? t('outline.expand_all') : t('outline.collapse_all')} onClick={() => { setLevel(allCollapsed ? maxLevel : 1); setCollapsed(allCollapsed ? new Set() : new Set(parents)); }} className="ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
+            <ChevronRight size={12} className={cn('transition-transform duration-[var(--dur-fast)]', allCollapsed ? 'rotate-90' : '-rotate-90')}/>
           </button>
         </div>)}
 
@@ -710,9 +710,9 @@ function OutlineRow({ node, isLocated, isCollapsed, onToggle, onSelect, tooltipS
         }}>
       {dropHint && (<span aria-hidden="true" data-drop-hint={dropHint} className={cn('pointer-events-none absolute left-0 right-0 z-10 bg-[var(--accent)]', dropHint === 'inside' ? 'inset-y-0 rounded-[var(--r-sm)] opacity-20' : dropHint === 'before' ? 'top-0 h-0.5' : 'bottom-0 h-0.5')}/>)}
       <div className="flex items-center" style={{ paddingLeft: OUTLINE_INDENT_BASE + tier * OUTLINE_INDENT_STEP }}>
-        {hasChildren ? (<button type="button" tabIndex={-1} aria-hidden="true" data-tree-toggle onClick={() => onToggle(heading.slug)} className="flex h-5 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]" style={{ width: CHEVRON_SLOT }}>
-              <ChevronRight size={10} className={cn('transition-transform duration-[var(--dur-fast)]', !isCollapsed && 'rotate-90')}/>
-            </button>) : (<span aria-hidden="true" className="shrink-0" style={{ width: CHEVRON_SLOT }}/>) }
+        {hasChildren ? (<button type="button" tabIndex={-1} aria-hidden="true" data-tree-toggle onClick={() => onToggle(heading.slug)} className="flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]" style={{ width: CHEVRON_SLOT }}>
+              <ChevronRight size={11} className={cn('transition-transform duration-[var(--dur-fast)]', !isCollapsed && 'rotate-90')}/>
+            </button>) : (<span aria-hidden="true" className="size-6 shrink-0" style={{ width: CHEVRON_SLOT }}/>) }
         {renaming ? (<input aria-label={t('outline.rename')} autoFocus defaultValue={heading.text} onFocus={() => {
                 committedRef.current = false;
             }} onBlur={(event) => {

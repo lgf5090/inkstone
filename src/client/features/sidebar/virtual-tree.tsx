@@ -185,7 +185,7 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
           <button type="button" disabled={!hasChildren} aria-hidden="true" tabIndex={-1} data-tree-toggle onClick={(event) => {
                 event.stopPropagation();
                 toggleFolder(node.id);
-            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
+            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-6', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -268,7 +268,7 @@ export function InboxTree() {
           <button type="button" disabled={!hasUnfiled} aria-hidden="true" tabIndex={-1} data-tree-toggle onClick={(event) => {
                 event.stopPropagation();
                 useUi.getState().toggleFolder('inbox');
-            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
+            }} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-6', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>

@@ -357,7 +357,7 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
                 e.stopPropagation();
                 toggleFolder(node.id);
             }}
-            className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
+            className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-6', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>

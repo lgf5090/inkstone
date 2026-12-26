@@ -453,7 +453,7 @@ function TagValues({ names, resolved, asTags, readOnly, handlers, onRemove, onAd
                     <span style={color ? { color } : undefined}>{name}</span>
                   </button>)
               : (<span className={cn(PP_PILL_TEXT, !background && PP_PILL_THEME)} style={color ? { color } : undefined}>{item.display}</span>)}
-            {!readOnly && asTags && (<button type="button" aria-label={t('properties.remove_tag_value0', { value0: name })} onClick={() => onRemove(name)} className="flex size-5 items-center justify-center text-[var(--text-quaternary)] hover:text-[var(--danger)]">
+            {!readOnly && asTags && (<button type="button" aria-label={t('properties.remove_tag_value0', { value0: name })} onClick={() => onRemove(name)} className="flex size-6 shrink-0 items-center justify-center text-[var(--text-quaternary)] hover:text-[var(--danger)]">
                 <X size={10}/>
               </button>)}
             {!readOnly && (<button type="button" aria-label={t('properties.pill_color')} onClick={(event) => {

@@ -74,6 +74,25 @@ describe('notes app responsive UI contracts', () => {
     expect(css).toContain('visibility: hidden')
   })
 
+  it('keeps notes hit targets at or above the 24px minimum on desktop and 36px on touch', () => {
+    const outline = read('src/client/features/preview/Outline.tsx')
+    const list = read('src/client/features/list/NoteListRows.tsx')
+    const folderRow = read('src/client/features/sidebar/FolderRow.tsx')
+    const virtualTree = read('src/client/features/sidebar/virtual-tree.tsx')
+    const properties = read('src/client/features/preview/NoteProperties.tsx')
+    const rail = read('src/client/features/shell/AppRail.tsx')
+    expect(outline).toContain('const CHEVRON_SLOT = 24')
+    expect(outline).toContain('size-6 shrink-0 items-center justify-center')
+    expect(outline).toContain('h-6 min-w-6 rounded')
+    expect(list).toContain('useCanHover')
+    expect(list).toContain('inline-flex size-6 shrink-0 items-center justify-center')
+    expect(list).toContain("canHover && 'opacity-0 transition-opacity focus-visible:opacity-100 group-hover/tags:opacity-100'")
+    expect(folderRow).toContain("touch ? 'size-9' : 'size-8 md:size-6'")
+    expect(virtualTree).toContain("touch ? 'size-9' : 'size-8 md:size-6'")
+    expect(properties).toContain('flex size-6 shrink-0 items-center justify-center')
+    expect(rail).toContain("canHover ? 'flex size-9 shrink-0 items-center justify-center rounded-[var(--r-md)] md:size-8' : 'flex size-11")
+  })
+
   it('gives tablet and mobile note rows a visible actions trigger and a long-press menu', () => {
     const list = read('src/client/features/list/NoteList.tsx') + read('src/client/features/list/NoteListRows.tsx')
     // Desktop keeps hover quick actions; every narrower breakpoint shows the "more" button and can

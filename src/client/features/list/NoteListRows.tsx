@@ -7,7 +7,7 @@ import { isInkNoteTitle } from '../../lib/inkpad/document';
 import type { NoteSummary } from '@shared/types';
 import { cn } from '../../lib/cn';
 import { splitByRanges } from '../../lib/fuzzy';
-import { useBreakpoint } from '../../lib/hooks';
+import { useBreakpoint, useCanHover } from '../../lib/hooks';
 import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note';
 import { IconButton } from '../../components/primitives';
 import { Menu, Tooltip, confirm, prompt, useContextMenu, type MenuItem } from '../../components/overlay';
@@ -39,6 +39,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
     onRangeSelect: (noteId: string) => void;
 }) {
     const breakpoint = useBreakpoint();
+    const canHover = useCanHover();
     const locale = useLocale();
     const toast = useUi((s) => s.toast);
     const active = useUi((s) => s.activeNoteId === note.id);
@@ -336,8 +337,8 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                     <button type="button" tabIndex={-1} aria-label={t("notes.remove_tag_value0", { value0: tag })} disabled={offline} onClick={(event) => {
                             event.stopPropagation();
                             void removeTagFromNote(note.id, tag);
-                        }} className="shrink-0 text-[var(--text-quaternary)] opacity-0 transition-opacity hover:text-[var(--danger)] focus-visible:opacity-100 group-hover/tags:opacity-100 disabled:hidden">
-                      <X size={9}/>
+                        }} className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-[var(--r-sm)] text-[var(--text-quaternary)] hover:text-[var(--danger)] disabled:hidden', canHover && 'opacity-0 transition-opacity focus-visible:opacity-100 group-hover/tags:opacity-100')}>
+                      <X size={11}/>
                     </button>
                   </span>))}
               </div>)}
