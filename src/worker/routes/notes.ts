@@ -6,7 +6,7 @@ import { countText, deriveExcerpt, frontMatterTitleOf, normalizeLinkKey } from '
 import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils'
 import type { CreateNoteBody, ListNotesResponse, MergeNotesBody,  PatchNoteBody, SortKey, SortOrder, ViewKind } from '@shared/types'
 import type { AppBindings } from '../env'
-import { toNote, toNoteSummary } from '../db/rows'
+import { toNote, toNoteSummary, type NoteRow } from '../db/rows'
 import { assertNoteQuota } from '../db/quota'
 import { rebuildDerivedFields, pruneOrphanTags } from '../db/writes'
 import { findLinkedBacklinks, findUnlinkedMentions, linkMentionInNote, rewriteInboundWikiLinks, type NotePatchColumns, type NoteWriteResult } from '../notes/store'
@@ -274,7 +274,13 @@ notesRoutes.patch('/:id', async (c) => {
   const body = await readJson<PatchNoteBody>(c, JSON_BODY_LIMITS.note)
 
   const s = store(c)
-  const row = await s.noteRow(id)
+  // A patch that touches neither body nor title nor lock state only moves metadata columns; it
+  // never needs the note body, so it reads a body-less row and answers with the summary shape.
+  const metadataOnly = body.content === undefined && body.title === undefined && body.isEncrypted === undefined
+  const wantsFull = c.req.query('full') === '1' || c.req.header('X-Note-Response') === 'full'
+  const respond = async (next: NoteRow) =>
+    c.json(metadataOnly && !wantsFull ? toNoteSummary(next) : metadataOnly ? await loadNote(s, id) : toNote(next))
+  const row = metadataOnly ? await s.noteMetaRow(id) : await s.noteRow(id)
   if (!row) {
     throw ApiError.notFound('Note not found', { deletionCursor: await s.latestDeletionSeq(id) })
   }
@@ -290,7 +296,10 @@ notesRoutes.patch('/:id', async (c) => {
     // retry. Clients ask for that with `conflictBody=summary`; anything carrying a body still gets
     // the full server copy because the conflict flow saves it as a side-by-side copy.
     const summaryOnly = c.req.query('conflictBody') === 'summary' && body.content === undefined
-    throw ApiError.conflict('This note was modified elsewhere', { server: summaryOnly ? toNoteSummary(row) : toNote(row) })
+    // A body-less read cannot supply the full copy a legacy conflict flow asks for, so that branch
+    // pays one full read; the summary branch (what current clients request) stays body-less.
+    const server = summaryOnly ? toNoteSummary(row) : metadataOnly ? await loadNote(s, id) : toNote(row)
+    throw ApiError.conflict('This note was modified elsewhere', { server })
   }
   if (body.content !== undefined && typeof body.content !== 'string') {
     throw ApiError.badRequest('content must be a string')
@@ -373,7 +382,7 @@ notesRoutes.patch('/:id', async (c) => {
         columns.char_count = chars
       }
     }
-  } else {
+  } else if (!metadataOnly) {
     let resolvedTitle = resolveNoteTitle(body.title, row.title)
     const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
     let candidateContent = row.content
@@ -423,7 +432,7 @@ notesRoutes.patch('/:id', async (c) => {
   if (typeof body.isStarred === 'boolean' && Number(body.isStarred) !== row.is_starred) columns.is_starred = body.isStarred ? 1 : 0
   if (typeof body.isArchived === 'boolean' && Number(body.isArchived) !== row.is_archived) columns.is_archived = body.isArchived ? 1 : 0
 
-  if (!Object.keys(columns).length) return c.json(toNote(row))
+  if (!Object.keys(columns).length) return respond(row)
 
   const nextRev = row.rev + 1
   const patch = await s.patch({
@@ -492,7 +501,7 @@ notesRoutes.patch('/:id', async (c) => {
     scheduleAiDrainForNote(c, userId)
     await syncBlogForNote(c, patch.next)
   }
-  return c.json(toNote(patch.next))
+  return respond(patch.next)
 })
 
 notesRoutes.delete('/:id', async (c) => {

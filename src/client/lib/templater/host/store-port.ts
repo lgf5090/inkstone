@@ -161,10 +161,13 @@ async function updateRow(id: string, changes: PageHostChanges, expected: Note): 
   }
   try {
     const saved = await api.notes.patch(id, body)
+    // A folder-only (or title-only) patch is answered with a summary; the body the host read is
+    // still what the note holds because no content was sent.
+    const row = 'content' in saved ? saved : { ...saved, content: expected.content }
     // The row is the store's cache too: without a pull the sidebar keeps showing the name the note no longer
     // has, and the next template run would resolve the old path to a note that is not there.
     await useNotes.getState().pull({ force: true })
-    return written(saved)
+    return written(row)
   }
   catch (error) {
     const mapped = fromApiError(error)

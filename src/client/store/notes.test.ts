@@ -283,6 +283,18 @@ it('merges metadata patches queued offline and retries a 409 on the server revis
   expect(useNotes.getState().notes[note.id]).toMatchObject({ rev: 5, isStarred: true, folderId: 'folder-a' })
 })
 
+it('adopts a summary-only response to a metadata patch without touching the open body', async () => {
+  const { content: _content, ...summary } = note
+  useNotes.setState({ contents: { [note.id]: 'open body' } })
+  mocks.patch.mockResolvedValueOnce({ ...summary, rev: 2, isStarred: true })
+
+  await useNotes.getState().patchNote(note.id, { isStarred: true })
+
+  expect(mocks.patch).toHaveBeenCalledWith(note.id, { rev: 1, isStarred: true }, { conflictBody: 'summary' })
+  expect(useNotes.getState().notes[note.id]).toMatchObject({ rev: 2, isStarred: true })
+  expect(useNotes.getState().contents[note.id]).toBe('open body')
+})
+
 it('replays a queued body before a queued metadata patch on the same note', async () => {
   useNotes.setState({ online: false })
   useNotes.getState().editContent(note.id, 'edited offline')

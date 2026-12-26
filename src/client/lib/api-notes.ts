@@ -1,6 +1,6 @@
 /** Notes, folders, tags, search, graph, sync and files API methods. */
 import { request, toQuery } from './api-core'
-import type { Attachment, AttachmentWithUsage, Backlink, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
+import type { Attachment, AttachmentWithUsage, Backlink, Folder, GraphResponse, ListNotesResponse, Note, NoteAttachmentEncryption, NoteSummary, NoteVersion, NoteVersionMeta, PatchNoteBody, SearchDocumentsResponse, SearchResponse, SyncResponse, Tag } from '@shared/types'
 
 export const notesApi = {
   notes: {
@@ -23,8 +23,10 @@ export const notesApi = {
     get: (id: string) => request<Note>(`/api/notes/${id}`),
     create: (body: { id?: string; content?: string; title?: string; folderId?: string | null; isStarred?: boolean; isPinned?: boolean }) =>
       request<Note>('/api/notes', { method: 'POST', body, timeoutMs: 30_000 }),
+    // Metadata-only patches answer with a summary (no body); patches carrying title/content still
+    // answer with the full note. Callers adopt either shape through `adoptNote`.
     patch: (id: string, body: PatchNoteBody, options?: { conflictBody?: 'summary' }) =>
-      request<Note>(`/api/notes/${id}${options?.conflictBody === 'summary' ? '?conflictBody=summary' : ''}`, { method: 'PATCH', body, timeoutMs: 30_000 }),
+      request<Note | NoteSummary>(`/api/notes/${id}${options?.conflictBody === 'summary' ? '?conflictBody=summary' : ''}`, { method: 'PATCH', body, timeoutMs: 30_000 }),
     remove: (id: string) => request<Note>(`/api/notes/${id}`, { method: 'DELETE' }),
     restore: (id: string) => request<Note>(`/api/notes/${id}/restore`, { method: 'POST' }),
     purge: (id: string) => request<{ ok: true; cursor: number }>(`/api/notes/${id}/purge`, { method: 'DELETE' }),

@@ -175,6 +175,55 @@ describe('notes routes', () => {
     expect(withBodyJson.error?.details?.server?.content).toBe('second')
   })
 
+  it('answers a metadata patch with a small summary and leaves the stored body untouched', async () => {
+    const big = 'a'.repeat(1_500_000)
+    const created = await (await call('POST', '/', { title: 'Big', content: big })).json() as { id: string; rev: number }
+    const patched = await call('PATCH', `/${created.id}`, { rev: 1, isStarred: true })
+    const text = await patched.text()
+
+    expect(patched.status).toBe(200)
+    expect(text.length).toBeLessThan(2048)
+    expect(text).not.toContain('content')
+    const summary = JSON.parse(text) as { isStarred: boolean; rev: number; wordCount: number }
+    expect(summary.isStarred).toBe(true)
+    expect(summary.rev).toBe(2)
+    expect(summary.wordCount).toBe(1)
+
+    const full = await call('GET', `/${created.id}`)
+    const note = await full.json() as { content: string; isStarred: boolean }
+    expect(note.isStarred).toBe(true)
+    expect(note.content).toBe(big)
+  })
+
+  it('keeps the full note response for legacy callers that ask for it', async () => {
+    const created = await (await call('POST', '/', { title: 'Compat', content: 'body' })).json() as { id: string }
+
+    const byQuery = await (await call('PATCH', `/${created.id}?full=1`, { rev: 1, isPinned: true })).json() as { content?: string; isPinned: boolean }
+    expect(byQuery.isPinned).toBe(true)
+    expect(byQuery.content).toBe('body')
+
+    const response = await app.fetch(new Request(`http://localhost/api/notes/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'X-Note-Response': 'full' },
+      body: JSON.stringify({ rev: 2, isArchived: true }),
+    }), env(), ctx)
+    const byHeader = await response.json() as { content?: string; isArchived: boolean }
+    expect(byHeader.isArchived).toBe(true)
+    expect(byHeader.content).toBe('body')
+  })
+
+  it('still returns the full server copy on a stale metadata patch without the summary hint', async () => {
+    const created = await (await call('POST', '/', { title: 'Shared', content: 'first' })).json() as { id: string }
+    await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })
+
+    const stale = await call('PATCH', `/${created.id}`, { rev: 1, isStarred: true })
+
+    expect(stale.status).toBe(409)
+    const body = await stale.json() as { error?: { details?: { server?: { content?: string; rev?: number } } } }
+    expect(body.error?.details?.server?.content).toBe('second')
+    expect(body.error?.details?.server?.rev).toBe(2)
+  })
+
   it('refuses a merge without a source', async () => {
     const created = await (await call('POST', '/', { title: 'Target', content: 'body' })).json() as { id: string }
 

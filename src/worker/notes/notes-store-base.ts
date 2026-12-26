@@ -17,6 +17,7 @@ export abstract class NotesStoreBase {
   ) {}
   abstract list(query: NotesListQuery): Promise<NotesListPage>;
   abstract noteRow(id: string): Promise<NoteRow | null>;
+  abstract noteMetaRow(id: string): Promise<NoteRow | null>;
   abstract propertyTablePage(afterId: string, limit: number, query?: string): Promise<NotePropertyTablePage>;
   abstract noteTitle(id: string): Promise<string | null>;
   abstract idTakenByAnyone(id: string): Promise<boolean>;

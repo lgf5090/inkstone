@@ -24032,6 +24032,8 @@ const allowed = new Map([
   ["src/client/lib/api-notes.ts", [
     "/** Notes, folders, tags, search, graph, sync and files API methods. */",
     "/**\n   * Bodies for the local search index. Ids travel in the body, not the query string, so a page of 40\n   * note ids cannot outgrow the URL or land in an access log.\n   */",
+    "// Metadata-only patches answer with a summary (no body); patches carrying title/content still",
+    "// answer with the full note. Callers adopt either shape through `adoptNote`.",
   ]],
   ["src/client/lib/api-share-hub.ts", [
     "/**\n * The share hub's calls, kept beside the types they answer with rather than spread through `api.ts`.\n *\n * `api.share` stays what it always was — the handful of calls the single-note panel and the reader\n * page make — because that surface is a contract with a page an anonymous visitor loads. Everything\n * here is the owner's console: it speaks in categories, folders, collections and visit rows, and it\n * grows when the hub grows without touching anything a reader depends on.\n */",
@@ -32269,6 +32271,8 @@ const allowed = new Map([
     "// a template that carries a row id from `tp.config.template_file` reads the same row back.",
     "// A vanished note, an offline device, and a transport failure all mean the server copy was not",
     "// confirmed, so the host is told the write failed rather than being given a guess.",
+    "// A folder-only (or title-only) patch is answered with a summary; the body the host read is",
+    "// still what the note holds because no content was sent.",
   ]],
   ["src/client/lib/templater/host/trigger.test.ts", [
     "/**\n * The trigger answers one question — which template, or why not — so every case here is a pair: the state\n * that should produce a match, and the state that outranks it.\n *\n * Settings are built through `mergeSettings` rather than as literals, because that is the block the caller\n * actually holds: the ceilings and the row-dropping are then the real ones instead of a fixture that flatters\n * the module. The one exception is the last case, which hands over a row the sanitizer would have deleted,\n * since the type allows it and a second reader of this module may not run the sanitizer first.\n */",
@@ -47413,6 +47417,7 @@ const allowed = new Map([
     "/** Note list query, row mapping, and lookup helper methods. */",
     "/** Trashed notes at or before a frozen cutoff; used to report what remains after a bounded empty-trash run. */",
     "/**\n   * Just the title, for the panels that show a note's surroundings rather than the note.\n   *\n   * Deliberately answers for trashed notes too: the backlink panel still has to explain links that\n   * point at a note sitting in the trash. Callers that must refuse trashed notes check the row.\n   */",
+    "/**\n   * One note's row without its body, for metadata-only writes that never compare, snapshot or\n   * return `content`. The empty string stands in for the body so the row keeps the `NoteRow`\n   * shape; callers must not hand this row to `toNote` or any path that reads the body.\n   */",
   ]],
   ["src/worker/notes/notes-store-versions.ts", [
     "// ---------------------------------------------------------------- versions",
@@ -49044,6 +49049,10 @@ const allowed = new Map([
     "// the full server copy because the conflict flow saves it as a side-by-side copy.",
     "// Freeze the empty-trash scope on the first request: a note deleted after this cutoff stays in",
     "// the trash even if it lands while the client is still paging through earlier batches.",
+    "// A patch that touches neither body nor title nor lock state only moves metadata columns; it",
+    "// never needs the note body, so it reads a body-less row and answers with the summary shape.",
+    "// A body-less read cannot supply the full copy a legacy conflict flow asks for, so that branch",
+    "// pays one full read; the summary branch (what current clients request) stays body-less.",
   ]],
   ["src/worker/routes/quickadd.ts", [
     "/** Envelope stored in `users.quickadd`: when the account last saved, plus the library. */",

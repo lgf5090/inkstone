@@ -1,7 +1,7 @@
 /** Note list query, row mapping, and lookup helper methods. */
 import { likePattern, normalizeLinkKey } from '@shared/markdown-utils'
 import type { NotePropertyTablePage } from '@shared/types'
-import { NOTE_COLUMNS_FULL, NOTE_COLUMNS_NOTAGS, attachNoteTags, noteTagsQueryForPage, tagScopePredicate, toNoteSummary, type NoteRow, type NoteTagRow } from '../db/rows'
+import { NOTE_COLUMNS, NOTE_COLUMNS_FULL, NOTE_COLUMNS_NOTAGS, attachNoteTags, noteTagsQueryForPage, tagScopePredicate, toNoteSummary, type NoteRow, type NoteTagRow } from '../db/rows'
 import type { NotesListPage, NotesListQuery } from './notes-types'
 import { NotesStoreBase } from './notes-store-base'
 export abstract class NotesStoreReading extends NotesStoreBase {
@@ -157,6 +157,19 @@ export abstract class NotesStoreReading extends NotesStoreBase {
       .bind(id, this.userId)
       .first<NoteRow>()
     return row ?? null
+  }
+
+  /**
+   * One note's row without its body, for metadata-only writes that never compare, snapshot or
+   * return `content`. The empty string stands in for the body so the row keeps the `NoteRow`
+   * shape; callers must not hand this row to `toNote` or any path that reads the body.
+   */
+  async noteMetaRow(id: string): Promise<NoteRow | null> {
+    const row = await this.db
+      .prepare(`SELECT ${NOTE_COLUMNS} FROM notes n WHERE n.id = ?1 AND n.user_id = ?2`)
+      .bind(id, this.userId)
+      .first<Omit<NoteRow, 'content'>>()
+    return row ? { ...row, content: '' } : null
   }
 
   async propertyTablePage(afterId: string, limit: number, query = ''): Promise<NotePropertyTablePage> {

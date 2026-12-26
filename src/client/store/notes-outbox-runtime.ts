@@ -147,7 +147,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                     await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline metadata payload', { permanent: true }).catch(() => { });
                     continue;
                 }
-                let savedMeta: Note | undefined;
+                let savedMeta: Note | NoteSummary | undefined;
                 for (let attempt = 0; attempt < 4; attempt++) {
                     try {
                         savedMeta = await api.notes.patch(item.entityId, { rev: metaRev, ...meta }, { conflictBody: 'summary' });
