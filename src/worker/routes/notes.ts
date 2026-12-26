@@ -259,6 +259,9 @@ notesRoutes.patch('/:id', async (c) => {
   if (!row) {
     throw ApiError.notFound('Note not found', { deletionCursor: await s.latestDeletionSeq(id) })
   }
+  if (row.deleted_at !== null) {
+    throw ApiError.notFound('The note does not exist or is in the trash', { deletionCursor: await s.latestDeletionSeq(id) })
+  }
 
   if (!Number.isInteger(body.rev) || body.rev < 1) {
     throw ApiError.badRequest('rev must be a positive integer')
@@ -514,6 +517,7 @@ notesRoutes.delete('/:id/purge', async (c) => {
 notesRoutes.post('/:id/duplicate', async (c) => {
   const userId = c.get('userId')
   const source = await loadNoteRow(store(c), c.req.param('id'))
+  if (source.deleted_at !== null) throw ApiError.notFound('The note does not exist or is in the trash')
   // The copy would inherit ciphertext under a fresh id, which the server would then treat as
   // plaintext (and index). A locked note has to be opened before it can be copied.
   if (source.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before duplicating')
@@ -651,6 +655,7 @@ notesRoutes.post('/:id/versions/:versionId/restore', async (c) => {
   if (!version) throw ApiError.notFound('Version not found')
 
   const current = await loadNoteRow(s, id)
+  if (current.deleted_at !== null) throw ApiError.notFound('The note does not exist or is in the trash')
   if (current.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before restoring a version')
   const now = Math.max(Date.now(), current.updated_at + 1)
   const { words, chars } = countText(version.content)

@@ -76,7 +76,7 @@ export abstract class NotesStoreVersions extends NotesStoreLifecycle {
     const update = this.db.prepare(
       `UPDATE notes SET content = ?1, title = ?2, excerpt = ?3, word_count = ?4, char_count = ?5,
          content_hash = ?6, rev = ?7, updated_at = ?8
-         WHERE id = ?9 AND user_id = ?10 AND rev = ?11`,
+         WHERE id = ?9 AND user_id = ?10 AND rev = ?11 AND deleted_at IS NULL`,
     )
       .bind(
         input.content,
@@ -114,7 +114,6 @@ export abstract class NotesStoreVersions extends NotesStoreLifecycle {
       expectedContentHash: input.contentHash,
       expectedTitle: input.title,
       expectedUpdatedAt: now,
-      deleted: current.deleted_at !== null,
     }).statements
     const change = this.db.prepare(
       `INSERT INTO changes (user_id, entity, entity_id, op, at)

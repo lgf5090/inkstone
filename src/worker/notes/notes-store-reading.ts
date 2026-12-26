@@ -223,14 +223,12 @@ export abstract class NotesStoreReading extends NotesStoreBase {
   /**
    * Just the title, for the panels that show a note's surroundings rather than the note.
    *
-   * `liveOnly` drops trashed notes: linking a mention into a note that is in the trash would edit
-   * text nobody can reach, while the backlink panel still has to answer for a trashed note.
+   * Deliberately answers for trashed notes too: the backlink panel still has to explain links that
+   * point at a note sitting in the trash. Callers that must refuse trashed notes check the row.
    */
-  async noteTitle(id: string, options: { liveOnly?: boolean } = {}): Promise<string | null> {
+  async noteTitle(id: string): Promise<string | null> {
     const row = await this.db
-      .prepare(
-        `SELECT title FROM notes WHERE id = ?1 AND user_id = ?2${options.liveOnly ? ' AND deleted_at IS NULL' : ''}`,
-      )
+      .prepare(`SELECT title FROM notes WHERE id = ?1 AND user_id = ?2`)
       .bind(id, this.userId)
       .first<{ title: string }>()
     return row?.title ?? null

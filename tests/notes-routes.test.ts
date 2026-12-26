@@ -120,6 +120,18 @@ describe('notes routes', () => {
     expect((await call('POST', '/trash/empty', { cursor: 'bad cursor!' })).status).toBe(400)
   })
 
+  it('refuses to edit, duplicate or restore a version of a note in the trash', async () => {
+    const created = await (await call('POST', '/', { title: 'Trashed', content: 'first' })).json() as { id: string }
+    expect((await call('PATCH', `/${created.id}`, { rev: 1, content: 'second' })).status).toBe(200)
+    const versions = await (await call('GET', `/${created.id}/versions`)).json() as { versions: Array<{ id: string }> }
+    expect(versions.versions.length).toBeGreaterThan(0)
+    const versionId = versions.versions[0]!.id
+    const deleted = await (await call('DELETE', `/${created.id}`)).json() as { rev: number }
+    expect((await call('PATCH', `/${created.id}`, { rev: deleted.rev, title: 'Zombie' })).status).toBe(404)
+    expect((await call('POST', `/${created.id}/duplicate`, {})).status).toBe(404)
+    expect((await call('POST', `/${created.id}/versions/${versionId}/restore`, {})).status).toBe(404)
+  })
+
   it('refuses a body over the content ceiling', async () => {
     const response = await call('POST', '/', { title: 'Huge', content: 'x'.repeat(2_100_000) })
 
