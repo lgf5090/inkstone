@@ -396,7 +396,7 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
       ).bind(this.userId, id, id, this.userId, current.rev),
       this.db.prepare(
         `DELETE FROM mcp_operations
-          WHERE user_id = ?1 AND instr(response_json, ?2) > 0
+          WHERE user_id = ?1 AND note_id = ?2
             AND ${shiftSqlPlaceholders(guard, 2)}`,
       ).bind(this.userId, id, id, this.userId, current.rev),
       this.db.prepare(

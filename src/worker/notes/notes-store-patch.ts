@@ -160,7 +160,7 @@ export abstract class NotesStorePatch extends NotesStoreVersions {
         guarded(`DELETE FROM note_task_reminders WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
         // Idempotency caches and unsent webhook payloads carry the plaintext title and excerpt;
         // both have to go with the seal, while already delivered webhook history ages out by retention.
-        guarded(`DELETE FROM mcp_operations WHERE user_id = ?1 AND instr(response_json, ?2) > 0`, [this.userId, id]),
+        guarded(`DELETE FROM mcp_operations WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
         guarded(`DELETE FROM note_webhook_deliveries
           WHERE user_id = ?1 AND status IN ('pending', 'failed') AND instr(payload, ?2) > 0`, [this.userId, id]),
         this.db.prepare(

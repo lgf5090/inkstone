@@ -81,7 +81,10 @@ it('deletes note copies from mcp_operations on both purge paths', () => {
     // service layer, which is the direction AGENTS.md rule 3 asks for.
     const notes = read('../src/worker/routes/notes.ts') + read('../src/worker/notes/store.ts')
         + read('../src/worker/notes/notes-store-lifecycle.ts') + read('../src/worker/notes/notes-purge.ts')
-    expect(notes.match(/DELETE FROM mcp_operations/g)?.length).toBe(2)
-    expect(notes).toContain('instr(mcp_operations.response_json, e.value) > 0')
-    expect(notes).toContain('WHERE user_id = ?1 AND instr(response_json, ?2) > 0')
+        + read('../src/worker/notes/notes-store-patch.ts')
+    expect(notes.match(/DELETE FROM mcp_operations/g)?.length).toBe(3)
+    expect(notes).not.toContain('instr(mcp_operations.response_json')
+    expect(notes).not.toContain('instr(response_json')
+    expect(notes).toContain('note_id = ?2')
+    expect(notes).toContain('mcp_operations.note_id')
 });

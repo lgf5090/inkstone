@@ -76,6 +76,7 @@ export async function createMcpShare(
     userId: context.userId,
     operationId: input.operationId,
     tool: 'create_note_share',
+    noteId: input.noteId,
     request: input,
     execute: async () => {
       const expiresAt = typeof input.expiresIn === 'number' && input.expiresIn > 0
@@ -117,6 +118,7 @@ export async function revokeMcpShare(
     userId: context.userId,
     operationId: input.operationId,
     tool: 'revoke_note_share',
+    noteId: input.noteId,
     request: input,
     recover: async () => {
       const row = await loadShare(context.env.DB, context.userId, input.noteId)

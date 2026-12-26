@@ -1,5 +1,6 @@
 import { aiDeleteNeededSql } from '../mcp/ai-search'
 import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY } from '../db/writes'
+import { logger } from '../lib/logger'
 import {
   NOTES_TRASH_RETENTION_DAYS_DEFAULT,
   NOTES_TRASH_RETENTION_DAYS_MAX,
@@ -54,12 +55,14 @@ function retentionDaysFromConfig(config: string | null | undefined): number {
  * per run so an account with a large trash cannot hold the hourly fire open.
  */
 export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEnabled: boolean): Promise<number> {
+  const startedAt = Date.now()
   const owners = await db
     .prepare(`SELECT DISTINCT user_id FROM notes WHERE deleted_at IS NOT NULL`)
     .all<{ user_id: string }>()
+  const ownerRows = owners.results ?? []
   let pages = 0
   let purged = 0
-  for (const { user_id: userId } of owners.results ?? []) {
+  for (const { user_id: userId } of ownerRows) {
     if (pages >= SWEEP_MAX_PAGES)
       break
     const stored = await db
@@ -89,6 +92,14 @@ export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEna
         break
     }
   }
+  // Observability: the hourly sweep is bounded, so operators need the pages/purged/duration
+  // figures to tell "nothing expired" apart from "hit the page cap and fell behind".
+  logger.info('notes/trash', 'retention sweep finished', {
+    purged,
+    pages,
+    owners: ownerRows.length,
+    durationMs: Date.now() - startedAt,
+  })
   return purged
 }
 
@@ -106,9 +117,8 @@ export function trashPurgeStatements(
          AND still_trashed.deleted_at IS NOT NULL)`
   const statements = [
     db.prepare(
-      `DELETE FROM mcp_operations WHERE user_id = ?1 AND EXISTS (
-         SELECT 1 FROM json_each(?2) e WHERE instr(mcp_operations.response_json, e.value) > 0
-           AND ${stillTrashed('e.value')})`,
+      `DELETE FROM mcp_operations WHERE user_id = ?1 AND note_id ${inTrash}
+         AND ${stillTrashed('mcp_operations.note_id')}`,
     ).bind(userId, idsJson),
     db.prepare(
       `DELETE FROM note_properties WHERE user_id = ?1 AND note_id ${inTrash}

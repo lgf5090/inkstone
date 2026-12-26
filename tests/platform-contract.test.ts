@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { securityHeaders } from '../src/worker/lib/security-headers'
-import { isDrainFire, isHourStart } from '../src/worker/index'
+import { isDrainFire } from '../src/worker/index'
+import { SCHEDULED_CRON, scheduledSlot } from '../src/worker/scheduled-plan'
 
 // Nothing else in this repository reads the deployment configs or the lockfile, so the
 // claims in SECURITY.md had no mechanical check at all. These assertions are that check.
@@ -34,23 +35,26 @@ it('no config leaves version preview URLs as a second public entry point', () =>
   }
 })
 
-it('a reminder’s minute is a minute the cron actually fires, and only the sweeps ride it', () => {
-  // The cadence lives in a deployment file, so no Worker-side test could ever notice it drifting back to a
-  // pattern like `0,15,45 * * * *` — where a reminder set at :16 waits until :45 while every sweep still
-  // passes its own tests. Both halves are pinned: the pattern fires on every minute, and the extra fires
-  // buy nothing but sweeps.
+it('separates reminders, notes trash purge and maintenance onto their own cron triggers', () => {
+  // The cadence lives in a deployment file, so no Worker-side test could ever notice it drifting back
+  // to a single every-minute pattern that stacks every heavy sweep onto one invocation's CPU budget.
   for (const file of ['wrangler.toml', 'wrangler.kv.toml']) {
     const declaration = /^crons = \[(.*)\]$/m.exec(config(file))
-    expect(declaration, `${file} must declare a cron trigger`).not.toBeNull()
+    expect(declaration, `${file} must declare cron triggers`).not.toBeNull()
     const patterns = [...declaration![1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
-    expect(patterns.length, `${file} must schedule something`).toBeGreaterThan(0)
-    for (const pattern of patterns) {
-      expect(pattern.split(' ')[0], `${file} fires ${pattern} on more than one minute an hour`).toBe('*')
-    }
+    expect(patterns.slice().sort(), `${file} cron triggers drifted from the schedule plan`)
+      .toEqual(Object.values(SCHEDULED_CRON).slice().sort())
   }
+  const noon = Date.UTC(2026, 9, 18, 12, 0)
+  expect(scheduledSlot(SCHEDULED_CRON.minute, noon)).toBe('minute')
+  expect(scheduledSlot(SCHEDULED_CRON.notesTrash, noon)).toBe('notes-trash')
+  expect(scheduledSlot(SCHEDULED_CRON.maintenance, noon)).toBe('maintenance')
+  // Unknown trigger strings fall back by minute so a drifted deployment never loses a group.
+  expect(scheduledSlot(undefined, noon + 15 * 60_000)).toBe('notes-trash')
+  expect(scheduledSlot(undefined, noon + 30 * 60_000)).toBe('maintenance')
+  expect(scheduledSlot(undefined, noon + 7 * 60_000)).toBe('minute')
   const hour = Array.from({ length: 60 }, (_, minute) => Date.UTC(2026, 9, 18, 12, minute))
   expect(hour.filter((time) => isDrainFire(time)), 'the drains must not run sixty times an hour').toHaveLength(3)
-  expect(hour.filter((time) => isHourStart(time)), 'the whole-library work must run once an hour').toHaveLength(1)
 })
 
 it('keeps lockfile sources on the pinned registries with content hashes', () => {

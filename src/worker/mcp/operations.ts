@@ -18,6 +18,8 @@ export async function runIdempotent<T>(options: {
   userId: string
   operationId: string
   tool: string
+  /** The note this operation touches, so note purges can delete the cached row through the index. */
+  noteId?: string | null
   request: unknown
   recovery?: Record<string, unknown>
   recover?: (recovery: Record<string, unknown> | undefined) => Promise<T | null>
@@ -40,14 +42,15 @@ export async function runIdempotent<T>(options: {
   const pending: PendingOperation = { pending: true, recovery: options.recovery }
   const inserted = await options.db.prepare(
     `INSERT OR IGNORE INTO mcp_operations
-       (user_id, operation_id, tool, request_hash, response_json, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+       (user_id, operation_id, tool, request_hash, response_json, note_id, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
   ).bind(
     options.userId,
     operationId,
     options.tool,
     requestHash,
     JSON.stringify(pending),
+    options.noteId ?? null,
     Date.now(),
   ).run()
 
@@ -115,16 +118,27 @@ export async function purgeExpiredMcpOperations(
   db: D1Database,
   maxAgeMs = 7 * 24 * 60 * 60 * 1000,
   limit = 500,
-): Promise<void> {
+): Promise<number> {
   const capped = Math.max(1, Math.min(1_000, Math.trunc(limit)))
-  await db.prepare(
-    `DELETE FROM mcp_operations WHERE rowid IN (
-       SELECT rowid FROM mcp_operations
-        WHERE created_at < ?1 ORDER BY created_at, rowid LIMIT ?2
-     )`,
-  )
-    .bind(Date.now() - maxAgeMs, capped)
-    .run()
+  const cutoff = Date.now() - maxAgeMs
+  // Each batch runs per owner so the delete walks `(user_id, created_at)` and one large cache
+  // cannot drain the whole call's budget before a neighbour's expired rows are reached.
+  const owners = await db.prepare(
+    `SELECT DISTINCT user_id FROM mcp_operations WHERE created_at < ?1 LIMIT ?2`,
+  ).bind(cutoff, capped).all<{ user_id: string }>()
+  let removed = 0
+  for (const { user_id: userId } of owners.results ?? []) {
+    if (removed >= capped) break
+    const result = await db.prepare(
+      `DELETE FROM mcp_operations WHERE rowid IN (
+         SELECT rowid FROM mcp_operations
+          WHERE user_id = ?1 AND created_at < ?2
+          ORDER BY created_at, rowid LIMIT ?3
+       )`,
+    ).bind(userId, cutoff, capped - removed).run()
+    removed += result.meta.changes ?? 0
+  }
+  return removed
 }
 
 async function storeResponse<T>(

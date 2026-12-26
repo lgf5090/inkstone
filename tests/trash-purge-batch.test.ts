@@ -78,6 +78,23 @@ beforeEach(() => {
     `INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
      VALUES (?, 'rem-theirs', 'theirs', 1, 'Task', '2026-01-01', 0, 1)`,
   ).run(OTHER)
+  sqlite.prepare(
+    `INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, note_id, created_at)
+     VALUES (?, 'op-trash', 'edit_note', 'h', '{}', 'trash-1', 1)`,
+  ).run(MINE)
+  sqlite.prepare(
+    `INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, note_id, created_at)
+     VALUES (?, 'op-keep', 'edit_note', 'h', '{}', 'keep', 1)`,
+  ).run(MINE)
+  sqlite.prepare(
+    `INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, note_id, created_at)
+     VALUES (?, 'op-theirs', 'edit_note', 'h', '{}', 'trash-1', 1)`,
+  ).run(OTHER)
+  // Rows cached before the column existed stay NULL and age out by retention instead.
+  sqlite.prepare(
+    `INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, note_id, created_at)
+     VALUES (?, 'op-legacy', 'edit_note', 'h', '{}', NULL, 1)`,
+  ).run(MINE)
 })
 
 async function purge(ids: string[], user = MINE) {
@@ -107,6 +124,10 @@ describe('trashPurgeStatements', () => {
     expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('at1')?.note_id).toBeNull()
     expect(count('SELECT COUNT(*) AS n FROM changes WHERE user_id = ? AND op = ?', MINE, 'delete')).toBe(2)
     expect(count('SELECT COUNT(*) AS n FROM fts_index_queue WHERE user_id = ? AND kind = ?', MINE, 'delete')).toBe(2)
+    expect(count('SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = ?', MINE, 'op-trash')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = ?', MINE, 'op-keep')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = ?', MINE, 'op-legacy')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = ?', OTHER, 'op-theirs')).toBe(1)
   })
 
   it('leaves a note and its children alone once another device restored it', async () => {
@@ -124,6 +145,7 @@ describe('trashPurgeStatements', () => {
     expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('at1')?.note_id).toBe('trash-1')
     expect(count('SELECT COUNT(*) AS n FROM links WHERE user_id = ? AND source_note_id = ?', MINE, 'trash-1')).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM import_mappings WHERE target_id = ?', 'trash-1')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = ?', MINE, 'op-trash')).toBe(1)
   })
 
   it('retargets inbound links to a surviving note before the trashed row goes', async () => {

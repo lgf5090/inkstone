@@ -52,6 +52,7 @@ import { resumeCloudDriveRemoteTasks } from './clouddrive/remote'
 import { runWebsshRetention } from './webssh/retention'
 import { pruneWebsshAudits } from './webssh/audit'
 import type { IconQueueMessage } from './development/icons/queue'
+import { scheduledSlot } from './scheduled-plan'
 
 /**
  * Heavy modules are loaded inside the event handlers, not at module scope: a Worker has a one-second
@@ -108,14 +109,23 @@ export default {
     setLogLevel(env.LOG_LEVEL)
     ctx.waitUntil((async () => {
       const { ftsEnabled } = await initializeDatabase(env)
+      const slot = scheduledSlot(event.cron, event.scheduledTime)
+      if (slot === 'notes-trash') {
+        await runNotesTrashSweep(env, event.scheduledTime, ftsEnabled)
+        return
+      }
+      if (slot === 'maintenance') {
+        await runHourlyMaintenance(env, event.scheduledTime)
+        return
+      }
       await encryptLegacyProjectWebhookSecrets(env).catch((error) => {
         console.warn('[inkstone] project webhook secret migration failed:', (error as Error).message)
       })
       const { runCerthubTick } = await import('./development/certhub/worker')
-      // The cron fires every minute: a reminder that arrives twenty-nine minutes late is a broken reminder,
-      // so the three sweeps below ride every fire. The drains keep the three fires an hour `isDrainFire`
-      // accepts and the whole-library work keeps the top of the hour, so the extra fires cost nothing beyond
-      // the sweeps themselves — `initializeDatabase` answers from its per-isolate cache.
+      // The minute pattern serves reminders and webhooks. The drains keep the three fires an hour
+      // `isDrainFire` accepts, while the notes trash purge (:15) and the heavy maintenance group
+      // (:30) arrive on their own triggers, each in its own invocation with its own CPU budget.
+      // `initializeDatabase` answers from its per-isolate cache.
       // The Web Push nudges a sweep queues are handed to `waitUntil` rather than awaited: the notification
       // rows are the delivery, and a push service that answers slowly must not hold up the tick that wrote
       // them. What the sends cost comes back in the sweep result's `push` tally.
@@ -305,60 +315,7 @@ await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletter
         // lets it run three times an hour without announcing the same row twice.
         runPushCatchUp(env),
       ]
-      const heavy: Promise<unknown>[] = isHourStart(event.scheduledTime)
-        ? [
-            runScheduledBackups(env),
-            runAttachmentCleanup(env),
-            purgeExpiredMcpOperations(env.DB),
-            purgeExpiredOperationalData(env.DB),
-            purgeExpiredNoteWebhookDeliveries(env.DB, event.scheduledTime).catch((error) => {
-              console.warn('[inkstone] Note webhook history retention failed:', (error as Error).message)
-              return 0
-            }),
-            pruneProjectWriteReceipts(env.DB, event.scheduledTime),
-            purgeRevokedMcpApiKeys(env.DB),
-            purgeExpiredEphemeralConversations(env.DB, env),
-            purgeExpiredChatAttachments(env.DB, env),
-            purgeExpiredTodoTrash(env.DB),
-            purgeExpiredTodoFeeds(env.DB, event.scheduledTime),
-            runEmailTrashCleanup(env),
-            runNavMaintenance(env).catch((error) => {
-              console.warn('[inkstone] Navigation maintenance sweep failed:', (error as Error).message)
-              return null
-            }),
-            runWebsshRetention(env, event.scheduledTime).catch((error) => {
-              console.warn('[inkstone] WebSSH retention sweep failed:', (error as Error).message)
-              return 0
-            }),
-            pruneWebsshAudits(env.DB, event.scheduledTime).catch((error) => {
-              console.warn('[inkstone] WebSSH audit retention failed:', (error as Error).message)
-              return 0
-            }),
-            runImgbedMaintenanceSafely(env),
-            (async () => {
-              const responses = await cleanupExpiredResponses(env)
-              const media = await cleanupGatewayMedia(env)
-              return { responses, media }
-            })().catch((error) => {
-              console.warn('[inkstone] AI gateway retention sweep failed:', (error as Error).message)
-              return null
-            }),
-            runMusicMaintenance(env).catch((error) => {
-              console.warn('[inkstone] Music maintenance sweep failed:', (error as Error).message)
-              return null
-            }),
-            purgeExpiredSubscriptionData(env.DB),
-            purgeExpiredNotesTrash(env.DB, event.scheduledTime, ftsEnabled).catch((error) => {
-              console.warn('[inkstone] Notes trash retention failed:', (error as Error).message)
-              return 0
-            }),
-            (async () => {
-              const { providerForScheduled } = await import('./mcp/oauth')
-              return providerForScheduled(env).purgeExpiredData(env, { batchSize: 100 })
-            })(),
-          ]
-        : []
-await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, githubAppCheckTick, databaseExportRetentionTick, clouddriveTick, databaseTaskTick])
+      await Promise.all([...drains, subscriptionTick, blogScheduleTick, newsletterCampaignTick, musicScrobbleTick, podcastUpdateTick, rssTick, certhubTick, calendarTick, calendarReminderTick, calendarProviderTick, reminderTick, noteTaskReminderTick, projectReminderTick, projectWebhookTick, noteWebhookTick, projectRetentionTick, emailDraftTick, emailSnoozeTick, emailFollowUpTick, emailScheduledTick, cloudflareTick, cloudflareTrashTick, shortlinksTick, scriptshubRetentionTick, githubExportRetentionTick, githubAppCheckTick, databaseExportRetentionTick, clouddriveTick, databaseTaskTick])
     })())
   },
 
@@ -387,19 +344,75 @@ await Promise.all([...drains, ...heavy, subscriptionTick, blogScheduleTick, news
 } satisfies ExportedHandler<Env>
 
 /**
- * Which cron fires keep the whole-library drains.
+ * Which minute-pattern fires keep the whole-library drains.
  *
  * The minute pattern exists for the assistant's reminders. Running the queue drains on it too would
  * multiply work the deployment never asked for, so the drains are gated to the times they had before
- * the new pattern was added.
+ * the new pattern was added. The :15 notes trash purge and :30 maintenance arrive on their own
+ * triggers and never reach this gate.
  */
 export function isDrainFire(scheduledTime: number): boolean {
   const minute = new Date(scheduledTime).getUTCMinutes()
   return minute === 0 || minute === 15 || minute === 45
 }
 
-export function isHourStart(scheduledTime: number): boolean {
-  return new Date(scheduledTime).getUTCMinutes() === 0
+/** The :15 fire's only job: purge notes past each account's trash retention window. */
+async function runNotesTrashSweep(env: Env, scheduledTime: number, ftsEnabled: boolean): Promise<void> {
+  await purgeExpiredNotesTrash(env.DB, scheduledTime, ftsEnabled).catch((error) => {
+    console.warn('[inkstone] Notes trash retention failed:', (error as Error).message)
+    return 0
+  })
+}
+
+/** The :30 fire: whole-library maintenance, in an invocation of its own away from minute sweeps. */
+async function runHourlyMaintenance(env: Env, scheduledTime: number): Promise<void> {
+  await Promise.all([
+    runScheduledBackups(env),
+    runAttachmentCleanup(env),
+    purgeExpiredMcpOperations(env.DB),
+    purgeExpiredOperationalData(env.DB),
+    purgeExpiredNoteWebhookDeliveries(env.DB, scheduledTime).catch((error) => {
+      console.warn('[inkstone] Note webhook history retention failed:', (error as Error).message)
+      return 0
+    }),
+    pruneProjectWriteReceipts(env.DB, scheduledTime),
+    purgeRevokedMcpApiKeys(env.DB),
+    purgeExpiredEphemeralConversations(env.DB, env),
+    purgeExpiredChatAttachments(env.DB, env),
+    purgeExpiredTodoTrash(env.DB),
+    purgeExpiredTodoFeeds(env.DB, scheduledTime),
+    runEmailTrashCleanup(env),
+    runNavMaintenance(env).catch((error) => {
+      console.warn('[inkstone] Navigation maintenance sweep failed:', (error as Error).message)
+      return null
+    }),
+    runWebsshRetention(env, scheduledTime).catch((error) => {
+      console.warn('[inkstone] WebSSH retention sweep failed:', (error as Error).message)
+      return 0
+    }),
+    pruneWebsshAudits(env.DB, scheduledTime).catch((error) => {
+      console.warn('[inkstone] WebSSH audit retention failed:', (error as Error).message)
+      return 0
+    }),
+    runImgbedMaintenanceSafely(env),
+    (async () => {
+      const responses = await cleanupExpiredResponses(env)
+      const media = await cleanupGatewayMedia(env)
+      return { responses, media }
+    })().catch((error) => {
+      console.warn('[inkstone] AI gateway retention sweep failed:', (error as Error).message)
+      return null
+    }),
+    runMusicMaintenance(env).catch((error) => {
+      console.warn('[inkstone] Music maintenance sweep failed:', (error as Error).message)
+      return null
+    }),
+    purgeExpiredSubscriptionData(env.DB),
+    (async () => {
+      const { providerForScheduled } = await import('./mcp/oauth')
+      return providerForScheduled(env).purgeExpiredData(env, { batchSize: 100 })
+    })(),
+  ])
 }
 
 async function oauthMetadataWithoutIssParameter(

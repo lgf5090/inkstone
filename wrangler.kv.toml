@@ -182,7 +182,7 @@ type = "durable-object"
 storage = "sqlite"
 
 [triggers]
-crons = ["* * * * *"]
+crons = ["* * * * *", "15 * * * *", "30 * * * *"]
 
 [vars]
 APP_NAME = "Inkstone"

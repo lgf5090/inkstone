@@ -487,11 +487,16 @@ export const SCHEMA_STATEMENTS: readonly string[] = [
     tool TEXT NOT NULL,
     request_hash TEXT NOT NULL,
     response_json TEXT NOT NULL,
+    note_id TEXT,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, operation_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mcp_operations_created
      ON mcp_operations(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_mcp_operations_user_note
+     ON mcp_operations(user_id, note_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_mcp_operations_user_created
+     ON mcp_operations(user_id, created_at)`,
 
   `CREATE TABLE IF NOT EXISTS mcp_api_keys (
     id TEXT PRIMARY KEY,

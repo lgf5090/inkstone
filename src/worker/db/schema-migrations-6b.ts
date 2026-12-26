@@ -714,4 +714,18 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
          ON note_webhook_deliveries(created_at)`,
     ],
   },
+  {
+    version: 634,
+    skipIfColumnExists: { table: 'mcp_operations', column: 'note_id' },
+    statements: [`ALTER TABLE mcp_operations ADD COLUMN note_id TEXT`],
+  },
+  {
+    version: 635,
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_mcp_operations_user_note
+         ON mcp_operations(user_id, note_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_mcp_operations_user_created
+         ON mcp_operations(user_id, created_at)`,
+    ],
+  },
 ]
