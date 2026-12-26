@@ -749,4 +749,28 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
          ON note_bookmarks(user_id, note_id)`,
     ],
   },
+  {
+    version: 637,
+    statements: [
+  `CREATE TABLE IF NOT EXISTS note_views (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    order_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_views_user ON note_views(user_id, order_key, created_at)`,
+  `CREATE TABLE IF NOT EXISTS note_property_prefs (
+    user_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    alias TEXT NOT NULL DEFAULT '',
+    order_key TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, key)
+  )`,
+    ],
+  },
 ]

@@ -3,6 +3,7 @@ import { selectQueueUsersRoundRobin } from '../db/metadata'
 import type { RewriteQueueKind } from '../db/writes'
 import { rewriteInboundWikiLinks } from '../notes/store'
 import { rewriteTagInNotes } from '../tags/store'
+import { PROPERTY_REWRITE_BATCH, rewritePropertyInNotes } from '../notes/property-rewrite'
 import type { D1Database } from '@cloudflare/workers-types'
 
 interface RewriteQueueRow {
@@ -109,6 +110,14 @@ async function runRewrite(
   if (row.kind === 'note-title') {
     const outcome = await rewriteInboundWikiLinks(
       env.DB, userId, row.source_id, row.old_value, row.new_value, ftsEnabled, true, rowBudget,
+    )
+    return outcome.remaining
+  }
+  if (row.kind === 'property-rename' || row.kind === 'property-delete') {
+    const outcome = await rewritePropertyInNotes(
+      env.DB, ftsEnabled, userId, row.old_value,
+      row.kind === 'property-delete' ? null : row.new_value,
+      Math.max(rowBudget, PROPERTY_REWRITE_BATCH),
     )
     return outcome.remaining
   }

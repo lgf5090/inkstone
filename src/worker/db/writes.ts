@@ -5,7 +5,7 @@ import { noteTaskReminderRows } from './note-task-reminders'
 import { newId } from '../lib/id'
 
 
-export type ChangeEntity = 'note' | 'folder' | 'tag' | 'settings' | 'profile' | 'site' | 'project' | 'bookmark'
+export type ChangeEntity = 'note' | 'folder' | 'tag' | 'settings' | 'profile' | 'site' | 'project' | 'bookmark' | 'note-view' | 'property' | 'note-view' | 'property'
 export type ChangeOp = 'upsert' | 'delete'
 
 export const FTS_QUEUE_CONFLICT_SQL = `ON CONFLICT(user_id, note_id) DO UPDATE SET
@@ -71,7 +71,7 @@ export function chunkMarks(chunk: readonly string[]): string {
   return chunk.map((_, index) => `?${index + 2}`).join(', ')
 }
 
-export type RewriteQueueKind = 'note-title' | 'tag-rename' | 'tag-delete'
+export type RewriteQueueKind = 'note-title' | 'tag-rename' | 'tag-delete' | 'property-rename' | 'property-delete' | 'property-rename' | 'property-delete'
 
 export function rewriteQueueStatement(
   db: D1Database,

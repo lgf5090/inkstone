@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 
 const DATA_ATTRIBUTE_PREFIXES = [
   'data-chart-', 'data-code-', 'data-cols-', 'data-example-', 'data-excalidraw-', 'data-json-',
-  'data-jt-', 'data-jv-', 'data-kanban-', 'data-media-', 'data-mindmap-', 'data-outline-',
+  'data-jt-', 'data-jv-', 'data-kanban-', 'data-media-', 'data-mindmap-', 'data-note-view-', 'data-outline-',
   'data-panel-', 'data-pp-', 'data-property-', 'data-tabs-', 'data-timeline-', 'data-tree-',
 ] as const
 const DATA_ATTRIBUTE_NAMES = new Set([

@@ -25,6 +25,7 @@ import { consumeNoteWriteBudget, type NoteWriteBucket } from '../notes/note-rate
 import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
 import { extractNoteRoute, mergeIntoNewRoute } from './notes-composer'
 import { notesBookmarksRoutes } from './notes-bookmarks'
+import { notesViewsRoutes } from './notes-views'
 import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
 export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
 
@@ -50,6 +51,7 @@ notesRoutes.use('*', async (c, next) => {
 })
 
 notesRoutes.route('/', notesBookmarksRoutes)
+notesRoutes.route('/', notesViewsRoutes)
 
 const SNAPSHOT_DIFF_THRESHOLD = 400
 

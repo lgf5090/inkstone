@@ -202,6 +202,60 @@ export interface NotePropertyTablePage {
   nextCursor: string | null
 }
 
+export type NoteViewFilterOp =
+  | 'eq' | 'neq' | 'contains' | 'startsWith' | 'gt' | 'gte' | 'lt' | 'lte'
+  | 'isEmpty' | 'notEmpty' | 'dateBetween' | 'tagHas'
+
+export interface NoteViewFilterLeaf {
+  key: string
+  op: NoteViewFilterOp
+  value?: string | number | boolean | Array<string | number>
+}
+
+export interface NoteViewFilterGroup {
+  and?: NoteViewFilter[]
+  or?: NoteViewFilter[]
+  not?: NoteViewFilter
+}
+
+export type NoteViewFilter = NoteViewFilterLeaf | NoteViewFilterGroup
+
+export interface NoteViewSort {
+  key: string
+  dir: 'asc' | 'desc'
+}
+
+export interface NoteViewGroup {
+  key: string
+  dir: 'asc' | 'desc'
+}
+
+export interface NoteViewConfig {
+  columns: string[]
+  filters?: NoteViewFilter
+  sort?: NoteViewSort[]
+  groupBy?: NoteViewGroup
+}
+
+export interface NoteView {
+  id: string
+  name: string
+  config: NoteViewConfig
+  orderKey: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface NotePropertyKeyInfo {
+  key: string
+  keyKey: string
+  count: number
+  lastUpdatedAt: number
+  hidden: boolean
+  alias: string
+  orderKey: string
+}
+
 export type MergeNotesMode = 'into-target' | 'into-new'
 
 export interface MergeNotesBody {

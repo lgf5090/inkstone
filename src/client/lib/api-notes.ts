@@ -12,6 +12,25 @@ export const notesApi = {
       request<ListNotesResponse>(`/api/notes${toQuery(params)}`),
     propertyTable: (params: { cursor?: string; limit?: number; q?: string } = {}) =>
       request<import('@shared/types').NotePropertyTablePage>(`/api/notes/property-table${toQuery(params)}`),
+    views: {
+      list: () => request<{ views: import('@shared/types').NoteView[] }>('/api/notes/views'),
+      create: (body: { name: string; config: import('@shared/types').NoteViewConfig }) =>
+        request<{ view: import('@shared/types').NoteView }>('/api/notes/views', { method: 'POST', body }),
+      update: (id: string, body: { name?: string; config?: import('@shared/types').NoteViewConfig }) =>
+        request<{ view: import('@shared/types').NoteView }>(`/api/notes/views/${id}`, { method: 'PATCH', body }),
+      remove: (id: string) => request<{ ok: true }>(`/api/notes/views/${id}`, { method: 'DELETE' }),
+      rows: (id: string, params: { cursor?: string; limit?: number } = {}) =>
+        request<import('@shared/types').NotePropertyTablePage>(`/api/notes/views/${id}/rows${toQuery(params)}`),
+    },
+    propertyKeys: {
+      list: () => request<{ keys: import('@shared/types').NotePropertyKeyInfo[] }>('/api/notes/property-keys'),
+      update: (body: { key: string; hidden?: boolean; alias?: string; orderKey?: string }) =>
+        request<{ pref: { key: string; keyKey: string; hidden: boolean; alias: string; orderKey: string } }>('/api/notes/property-keys', { method: 'PATCH', body }),
+      rename: (from: string, to: string) =>
+        request<{ queued: true }>('/api/notes/property-keys/rename', { method: 'POST', body: { from, to } }),
+      remove: (key: string) =>
+        request<{ queued: true }>('/api/notes/property-keys/delete', { method: 'POST', body: { key } }),
+    },
     webhooks: {
       list: () => request<{ webhooks: import('@shared/types').NoteWebhook[] }>('/api/notes/webhooks'),
       create: (body: { title: string; url: string; events?: string[]; enabled?: boolean }) =>

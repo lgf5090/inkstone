@@ -10844,10 +10844,6 @@ const allowed = new Map([
     "// is by recency and this list is ordered by name.",
     "/** A surface that cannot render a note type leaves it out of the list entirely. */",
   ]],
-  ["src/client/features/notes/NotesPropertyTable.tsx", [
-    "// A sort over the first page would put the visible rows in order and call it sorted; the rest of",
-    "// the table has to be in hand before the order means anything.",
-  ]],
   ["src/client/features/notes/note-data.ts", [
     "/**\n * The note reads and writes the panels ask for directly.\n *\n * The store owns the library: what is loaded, what is dirty and what a save means. A panel that shows\n * one facet of the open note — its versions, its backlinks, its webhooks — is not changing any of\n * that, so it asks here rather than reaching into `lib/api` itself. One module per question keeps the\n * HTTP shape of these routes in one place and leaves a seam to stand in when a panel is tested.\n */",
     "/** The revisions of a note, newest first, without their bodies. */",
@@ -30127,6 +30123,9 @@ const allowed = new Map([
   ["src/client/lib/markdown/timeline-options.ts", [
     "/**\n * An unrecognised bracket group is left where it is, so `[2024] Annual report` keeps its year rather\n * than spending it on a status the author never wrote.\n */",
   ]],
+  ["src/client/lib/markdown/view-embed-host.ts", [
+    "/** Pure host-markup helpers for `view <id>` fences, safe to import from the renderer. */",
+  ]],
   ["src/client/lib/motion.ts", [
     "/**\n * How long a copy button stays on its \"copied\" confirmation before returning to its resting label.\n *\n * The four affordances this replaces each held their own dwell between 1400ms and 1600ms — a\n * difference no reader can perceive, and one that had to be re-decided on every screen that copies\n * something. One value makes the acknowledgement the same length wherever it appears: long enough to\n * read once, short enough that it never outlives the click that caused it.\n */",
   ]],
@@ -30134,6 +30133,9 @@ const allowed = new Map([
     "// One revision per note means one request each; sending them serially made a 200-note drag wait",
     "// on 200 round trips. Six at a time keeps the burst bounded while cutting the wall time by an",
     "// order of magnitude, and each note's own write tail still serialises its revisions.",
+  ]],
+  ["src/client/lib/note-view-embed.ts", [
+    "/** Read-only rendered embeds for saved note property view fences. */",
   ]],
   ["src/client/lib/note-visibility.ts", [
     "// One answer to \"can the user still see this note\", shared by the list, the heatmap projection and",
@@ -36389,6 +36391,9 @@ const allowed = new Map([
   ]],
   ["src/shared/note-templates.ts", [
     "/**\n * Built-in template library catalog.\n *\n * The gallery is seeded per user from this catalog on first run. Names,\n * descriptions and Markdown bodies live in the locale resources (one entry per\n * language), so the catalog only references message keys. Bump\n * `TEMPLATE_SEED_VERSION` when adding or changing built-in entries: hydration\n * merges the missing/updated entries into existing user libraries without\n * touching user-created templates or user edits.\n */",
+  ]],
+  ["src/shared/note-views.ts", [
+    "/** Shared schema, validation and display helpers for saved note property views. */",
   ]],
   ["src/shared/omnisearch-query.test.ts", [
     "// A half-typed qualifier has no value to filter on, so it searches as the literal.",
@@ -47380,6 +47385,9 @@ const allowed = new Map([
     "/** The title a content edit declared through front matter, or null when the title should stay put. */",
     "/** The body with its existing front matter `title` rewritten for a rename, or null when nothing changes. */",
   ]],
+  ["src/worker/notes/note-views.ts", [
+    "/** Saved note property views, server-side filter/sort compilation, and property key metadata. */",
+  ]],
   ["src/worker/notes/notes-composer.ts", [
     "/** Note Composer: extract a selection into a note and merge notes into a new note atomically. */",
   ]],
@@ -47528,6 +47536,9 @@ const allowed = new Map([
     "/** `null` when the previous text is not kept; the route owns that rule. */",
     "/** The note as this batch leaves it, so the caller can answer without reading it back. */",
     "/** Another live note already answers to either title, so wiki links must not be rewritten. */",
+  ]],
+  ["src/worker/notes/property-rewrite.ts", [
+    "/** Background batch rewrite for renaming or deleting a frontmatter property across live notes. */",
   ]],
   ["src/worker/notes/task-reminders.ts", [
     "// The claim was written before the notification existed; release it so the next sweep",
@@ -49091,6 +49102,9 @@ const allowed = new Map([
   ]],
   ["src/worker/routes/notes-route-support.ts", [
     "/** Small helpers shared by notes CRUD routes and list pagination. */",
+  ]],
+  ["src/worker/routes/notes-views.ts", [
+    "/** HTTP adapter for saved note property views and property key management. */",
   ]],
   ["src/worker/routes/notes.ts", [
     "/** Ids per dependent-table delete when emptying the trash. */",

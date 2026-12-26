@@ -32,6 +32,7 @@ import { KanbanFullscreen } from '../../lib/markdown/kanban'
 import { registerFenceBodies, sameFenceBodies, type FenceBodies } from '../../lib/markdown/fence-bodies'
 import { useKanbanBlocks } from './use-kanban-blocks'
 import { mountDataview } from '../../lib/dataview/blocks'
+import { mountViewEmbeds } from '../../lib/note-view-embed'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
@@ -425,7 +426,10 @@ export const Preview = memo(function Preview({
       // Query blocks and inline fields are filled on the live host after the swap, because their answer
       // is a store read that may still be arriving; the guard in `patchChildren` above is what lets the
       // next keystroke keep whatever was already drawn.
-      if (hostRef.current && !readOnly) mountDataview(hostRef.current, { originNoteId: sourceNoteId ?? null, editable: false })
+      if (hostRef.current && !readOnly) {
+        mountDataview(hostRef.current, { originNoteId: sourceNoteId ?? null, editable: false })
+        mountViewEmbeds(hostRef.current, { allowEdit: true })
+      }
       // `<%+ … %>` is the one syntax a note can ask its own preview to run, and this is the only surface that
       // lets it: the share page, an export, a hover card and a chat answer never reach here, so the same text
       // stays source there. Gated on the markup having moved, because the answers already in the DOM are the

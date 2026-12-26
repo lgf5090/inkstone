@@ -7,6 +7,7 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { errorResponse } from '../src/worker/lib/errors'
 import { notesRoutes } from '../src/worker/routes/notes'
 import { purgeExpiredNotesTrash } from '../src/worker/notes/notes-purge'
+import { rewritePropertyInNotes } from '../src/worker/notes/property-rewrite'
 import type { AppBindings } from '../src/worker/env'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -547,6 +548,106 @@ describe('title and front matter stay in step on every server write path', () =>
       ).bind(`bm${String(index).padStart(24, '0')}`, USER, `search:q${index}`, String(index)).run()
     }
     expect((await call('POST', '/bookmarks', { kind: 'search', ref: 'search:overflow', title: 'overflow' })).status).toBe(400)
+  })
+
+
+  it('saves property views, compiles filters/sorts and paginates without leaking bodies', async () => {
+    const make = async (title: string, content: string) => (await (await call('POST', '/', { title, content })).json() as { id: string }).id
+    const openA = await make('Alpha', '---\nstatus: open\npriority: 2\ntags: [work]\n---\nbody a')
+    const openB = await make('Beta', '---\nstatus: open\npriority: 10\ntags: [life]\n---\nbody b')
+    const done = await make('Gamma', '---\nstatus: done\npriority: 5\n---\nbody c')
+    const empty = await make('Delta', '---\nstatus: \n---\nbody d')
+    const trashed = await make('Trash', '---\nstatus: open\n---\nbody t')
+    await call('DELETE', `/${trashed}`)
+    await db.prepare(
+      `INSERT INTO notes (id, user_id, folder_id, title, content, excerpt, rev, word_count, char_count,
+         is_pinned, is_starred, is_archived, position, content_hash, created_at, updated_at, deleted_at, is_encrypted)
+       VALUES ('encddddddddddddddddddddddd', ?1, NULL, 'Secret', '', '', 1, 0, 0, 0, 0, 0, 0, 'h', 1, 1, NULL, 1)`,
+    ).bind(USER).run()
+
+    const config = {
+      columns: ['status', 'priority'],
+      filters: { and: [
+        { key: 'status', op: 'eq', value: 'open' },
+        { key: 'priority', op: 'gte', value: 2 },
+      ] },
+      sort: [{ key: 'priority', dir: 'asc' }],
+      groupBy: { key: 'status', dir: 'asc' },
+    }
+    const createdRes = await call('POST', '/views', { name: 'Open work', config })
+    expect(createdRes.status).toBe(201)
+    const created = await createdRes.json() as { view: { id: string; name: string; config: typeof config } }
+    expect(created.view.config).toEqual(config)
+
+    const all = await (await call('GET', '/views')).json() as { views: Array<{ id: string; name: string }> }
+    expect(all.views.map((view) => view.name)).toEqual(['Open work'])
+
+    const first = await (await call('GET', `/views/${created.view.id}/rows?limit=1`)).json() as { rows: Array<{ note: Record<string, unknown>; properties: Record<string, unknown> }>; nextCursor: string | null }
+    expect(first.rows).toHaveLength(1)
+    expect(first.rows[0]?.properties.status).toBe('open')
+    expect('content' in (first.rows[0]?.note ?? {})).toBe(false)
+    expect(first.nextCursor).toBeTruthy()
+    const second = await (await call('GET', `/views/${created.view.id}/rows?limit=1&cursor=${encodeURIComponent(first.nextCursor!)}`)).json() as typeof first
+    expect(second.rows).toHaveLength(1)
+    expect(second.nextCursor).toBeNull()
+    expect(new Set([...first.rows, ...second.rows].map((row) => (row.note as { id: string }).id))).toEqual(new Set([openA, openB]))
+
+    const tagView = await (await call('POST', '/views', { name: 'Work', config: {
+      columns: ['status'], filters: { and: [{ key: 'tags', op: 'tagHas', value: 'work' }, { key: 'status', op: 'notEmpty' }], sort: [] },
+    } })).json() as { view: { id: string } }
+    const tagRows = await (await call('GET', `/views/${tagView.view.id}/rows`)).json() as { rows: Array<{ note: { id: string } }> }
+    expect(tagRows.rows.map((row) => row.note.id)).toEqual([openA])
+
+    const emptyView = await (await call('POST', '/views', { name: 'Empty', config: {
+      columns: ['status'], filters: { or: [{ key: 'status', op: 'isEmpty' }, { not: { key: 'status', op: 'eq', value: 'open' } }] },
+    } })).json() as { view: { id: string } }
+    const emptyRows = await (await call('GET', `/views/${emptyView.view.id}/rows`)).json() as { rows: Array<{ note: { id: string } }> }
+    expect(emptyRows.rows.map((row) => row.note.id).sort()).toEqual([done, empty].sort())
+
+    const patched = await call('PATCH', `/views/${created.view.id}`, { name: 'Renamed', config: { columns: ['status'] } })
+    expect(patched.status).toBe(200)
+    expect((await (await call('GET', '/views')).json() as { views: Array<{ name: string }> }).views[0]?.name).toBe('Renamed')
+    expect((await call('DELETE', `/views/${created.view.id}`)).status).toBe(200)
+    expect((await call('DELETE', `/views/${created.view.id}`)).status).toBe(404)
+    expect((await call('POST', '/views', { name: 'Bad', config: { columns: [], filters: { key: 'x', op: 'drop table', value: 1 } } })).status).toBe(400)
+    expect((await call('POST', '/views', { name: 'Bad', config: { columns: [], extra: true } })).status).toBe(400)
+  })
+
+  it('manages property keys, enqueues background rewrites and isolates accounts', async () => {
+    const note = await (await call('POST', '/', { title: 'Note', content: '---\nstatus: open\npriority: 2\n---\nbody' })).json() as { id: string; rev: number }
+    const keys = await (await call('GET', '/property-keys')).json() as { keys: Array<{ key: string; keyKey: string; count: number }> }
+    expect(keys.keys.map((entry) => entry.keyKey).sort()).toEqual(['priority', 'status'])
+
+    const prefRes = await call('PATCH', '/property-keys', { key: 'Status', hidden: true, alias: 'Status Label', orderKey: '001' })
+    expect(prefRes.status).toBe(200)
+    const afterPref = await (await call('GET', '/property-keys')).json() as { keys: Array<{ keyKey: string; hidden: boolean; alias: string; orderKey: string }> }
+    expect(afterPref.keys[0]).toMatchObject({ keyKey: 'status', hidden: true, alias: 'Status Label', orderKey: '001' })
+
+    const rename = await call('POST', '/property-keys/rename', { from: 'status', to: 'state' })
+    expect(rename.status).toBe(202)
+    const queue = await db.prepare(`SELECT kind, old_value, new_value FROM rewrite_queue WHERE user_id = ?1`).bind(USER).all<{ kind: string; old_value: string; new_value: string }>()
+    expect(queue.results).toEqual([{ kind: 'property-rename', old_value: 'status', new_value: 'state' }])
+
+    const outcome = await rewritePropertyInNotes(db, false, USER, 'status', 'state', 200)
+    expect(outcome).toEqual({ rewritten: 1, remaining: 0 })
+    const updated = await (await call('GET', `/${note.id}`)).json() as { content: string; rev: number }
+    expect(updated.content).toContain('state: open')
+    expect(updated.content).not.toContain('status: open')
+    expect(updated.rev).toBe(note.rev + 1)
+    const props = await db.prepare(`SELECT key_key FROM note_properties WHERE user_id = ?1 AND note_id = ?2`).bind(USER, note.id).all<{ key_key: string }>()
+    expect(props.results.map((row) => row.key_key)).toContain('state')
+
+    const remove = await call('POST', '/property-keys/delete', { key: 'priority' })
+    expect(remove.status).toBe(202)
+    await rewritePropertyInNotes(db, false, USER, 'priority', null, 200)
+    const deleted = await (await call('GET', `/${note.id}`)).json() as { content: string }
+    expect(deleted.content).not.toContain('priority:')
+    expect((await call('POST', '/property-keys/rename', { from: 'title', to: 'name' })).status).toBe(400)
+
+    await db.prepare(`INSERT INTO note_views (id, user_id, name, config_json, order_key, created_at, updated_at) VALUES ('vvvvvvvvvvvvvvvvvvvvvvvvvv', 'other-user', 'Other', '{"columns":[]}', '1', 1, 1)`).run()
+    expect((await call('GET', '/views/vvvvvvvvvvvvvvvvvvvvvvvvvv/rows')).status).toBe(404)
+    expect((await call('PATCH', '/views/vvvvvvvvvvvvvvvvvvvvvvvvvv', { name: 'Hack' })).status).toBe(404)
+    expect((await call('DELETE', '/views/vvvvvvvvvvvvvvvvvvvvvvvvvv')).status).toBe(404)
   })
 
 })

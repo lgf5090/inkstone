@@ -13,6 +13,7 @@ import { renderStaticMindmaps } from './mindmap/static';
 import { showMindmapSourceAll } from './mindmap/view';
 import { showExcalidrawSourceAll } from './excalidraw/view';
 import { showDataviewSource } from '../dataview/body';
+import { showViewEmbedSource } from '../note-view-embed';
 import { highlightWithPrism } from './prism';
 
 import { insertSanitizedHtml } from '../sanitized-dom'
@@ -635,8 +636,10 @@ export async function enhancePreview(root: HTMLElement, options: EnhanceOptions)
         showMindmapSourceAll(root);
     if (options.excalidraw === 'source')
         showExcalidrawSourceAll(root);
-    if (options.dataview === 'source')
+    if (options.dataview === 'source') {
         showDataviewSource(root);
+        showViewEmbedSource(root);
+    }
     if (!options.math)
         showMathSource(root);
     await Promise.allSettled([

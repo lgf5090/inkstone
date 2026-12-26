@@ -57,6 +57,7 @@ import { detectMindmapMode, MINDMAP_LANGUAGES } from './mindmap/body'
 import { EXCALIDRAW_LANGUAGES } from './excalidraw/body'
 
 import { dataviewHostMarkup, dataviewModeOf } from '../dataview/body'
+import { viewEmbedHostMarkup } from './view-embed-host'
 
 import { MINDMAP_THEME_ATTR, readFenceAnnotation } from './mindmap/theme'
 
@@ -524,6 +525,9 @@ md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
         // the fence again when the toolbar writes the note.
         const style = readFenceStyle(token.info);
         return `<div class="chart-block loading"${line}${style === null ? '' : ` data-chart-style="${escapeAttr(style)}"`} data-chart="${escapeAttr(encodeDataValue(token.content))}" aria-busy="true">${escapeHtml(t("markdown.rendering_chart"))}</div>`;
+    }
+    if (info.language === 'view') {
+        return viewEmbedHostMarkup(line, token.info, token.content);
     }
     if (dataviewModeOf(info.language)) {
         // A query block answers from other notes, which are behind a store and a throttled endpoint, so

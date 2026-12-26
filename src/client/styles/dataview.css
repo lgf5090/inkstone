@@ -399,3 +399,84 @@
     transition: none;
   }
 }
+
+.ink-prose .note-view-embed {
+  margin: 1em 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.ink-prose .note-view-embed.loading {
+  border-style: dashed;
+}
+
+.ink-prose .note-view-embed.is-error {
+  border-color: var(--danger);
+}
+
+.ink-prose .note-view-embed-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+}
+
+.ink-prose .note-view-embed-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-11);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.ink-prose .note-view-embed-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-inline-start: auto;
+}
+
+.ink-prose .note-view-embed-btn,
+.ink-prose .note-view-embed-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ink-prose .note-view-embed-scroll {
+  overflow-x: auto;
+}
+
+.ink-prose .note-view-embed-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-13);
+}
+
+.ink-prose .note-view-embed-table th,
+.ink-prose .note-view-embed-table td {
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ink-prose .note-view-embed-table th {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ink-prose .note-view-embed-empty {
+  margin: 0;
+  padding: var(--sp-3);
+  color: var(--text-tertiary);
+}
