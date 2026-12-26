@@ -51,9 +51,15 @@ export function errorLogContext(err: unknown): { name: string, message: string, 
 
 export function errorResponse(c: Context, err: unknown): Response {
   if (err instanceof ApiError) {
+    const retryAfter = err.status === 429 && typeof err.details === 'object' && err.details !== null
+      ? (err.details as { retryAfter?: unknown }).retryAfter
+      : undefined
     return c.json(
       { error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } },
       err.status,
+      typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0
+        ? { 'Retry-After': String(Math.ceil(retryAfter)) }
+        : undefined,
     )
   }
   console.error('[inkstone] Unhandled error:', c.req.method, c.req.path, errorLogContext(err))

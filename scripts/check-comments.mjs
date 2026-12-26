@@ -47298,6 +47298,9 @@ const allowed = new Map([
     "// A count of what is locked away is itself a disclosure (\"13 entries in that folder\"), so this reports",
     "// only that something is hidden.",
   ]],
+  ["src/worker/notes/note-rate-limit.ts", [
+    "/**\n * Per-account write budgets for the note routes.\n *\n * Every mutating request under `/api/notes` spends one attempt in its bucket through the shared\n * `login_attempts` ledger, keyed by account so one user's burst cannot exhaust another's and a\n * leaked session cannot loop creates, edits, purges or webhook changes without limit. A refusal is\n * the shared 429 with `details.retryAfter` and a `Retry-After` header. The client's offline outbox\n * already classifies 429 as retryable (`outboxFailureOptions`), so a replay that meets the budget\n * backs off and resumes once the window clears instead of turning the queued write into a failure.\n */",
+  ]],
   ["src/worker/notes/note-title-sync.ts", [
     "/**\n * One rule for keeping `notes.title` and a note's front matter `title` in step.\n *\n * The browser editor applies it while typing (through the same shared helpers in\n * `@shared/markdown-frontmatter`), and every server write path applies it here so a rename or a\n * body edit made from MCP, a template run, an API client or a version restore lands on the same\n * pair of values:\n *\n * - a body edit that changes the front matter `title` adopts that title as the note's title\n *   (while `syncFrontMatterTitle` is on, the default);\n * - a title change rewrites an existing front matter `title` property in the body (while\n *   `syncTitleToFrontMatter` is on, the default) and never creates a metadata block in a plain note;\n * - with either switch off the corresponding direction does nothing.\n */",
     "/** Read the account's switches; a missing account row or legacy settings blob falls back to the defaults. */",

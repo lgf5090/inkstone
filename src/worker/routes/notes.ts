@@ -21,6 +21,7 @@ import { requireAuth } from '../middleware/auth'
 import { scheduleAiDrainForNote } from '../mcp/ai-search'
 
 import { loadNoteTitleSyncSettings, syncedContentForTitle, syncedTitleAfterContentChange } from '../notes/note-title-sync'
+import { consumeNoteWriteBudget, type NoteWriteBucket } from '../notes/note-rate-limit'
 import { createNoteWebhook, deleteNoteWebhook, listNoteWebhooks, regenerateNoteWebhookSecret, updateNoteWebhook } from '../notes/webhooks'
 import { encodeNotesListCursor, loadNote, loadNoteRow, parseNotesListCursor, resolveFolderId, resolveNoteTitle, restoredVersionTitle, store, syncBlogForNote } from './notes-route-support'
 export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restoredVersionTitle } from './notes-route-support'
@@ -32,6 +33,19 @@ export { encodeNotesListCursor, parseNotesListCursor, resolveNoteTitle, restored
 export const notesRoutes = new Hono<AppBindings>()
 
 notesRoutes.use('*', requireAuth)
+
+notesRoutes.use('*', async (c, next) => {
+  const method = c.req.method
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next()
+  const path = c.req.path
+  const bucket: NoteWriteBucket = path.endsWith('/trash/empty')
+    ? 'trash-empty'
+    : /\/webhooks(?:\/|$)/.test(path)
+      ? 'webhook'
+      : 'write'
+  await consumeNoteWriteBudget(c.env.DB, c.get('userId'), bucket)
+  return next()
+})
 
 const SNAPSHOT_DIFF_THRESHOLD = 400
 

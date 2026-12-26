@@ -75,6 +75,7 @@ vi.mock('../lib/api', async () => {
 
 import { ApiError, CLIENT_ID } from '../lib/api'
 import { useNotes } from './notes'
+import { outboxFailureOptions } from './notes-outbox'
 
 const note: Note = {
   id: '01legacynote',
@@ -230,5 +231,11 @@ describe('independent-note replay waves', () => {
     expect(remote.get('note-a')!.content).toBe('content:a-1')
     expect(remote.get('note-b')!.content).toBe('content:b-1')
     expect(useNotes.getState().pendingCount).toBe(0)
+  })
+
+  it('keeps a throttled offline write queued for retry instead of failing it permanently', () => {
+    expect(outboxFailureOptions(new ApiError(429, 'too_many_attempts', 'Too many note writes', { retryAfter: 30 })))
+      .toEqual({ permanent: false })
+    expect(outboxFailureOptions(new ApiError(400, 'bad_request', 'invalid payload'))).toEqual({ permanent: true })
   })
 })
