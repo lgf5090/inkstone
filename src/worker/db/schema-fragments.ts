@@ -84,6 +84,56 @@ BEGIN
      AND EXISTS (SELECT 1 FROM json_each(w.events) WHERE value = '*' OR value = 'rss.article.new');
 END`
 
+/**
+ * Note webhook triggers skip encrypted rows: a seal writes the ciphertext envelope as the title
+ * and flips `is_encrypted`, and neither that transition nor an opening may enqueue plaintext
+ * metadata for an external receiver. Both definitions are shared with the migration that
+ * recreates them on databases created before the encrypted-row guard existed.
+ */
+export const NOTE_WEBHOOK_INSERT_TRIGGER = `CREATE TRIGGER IF NOT EXISTS trg_note_webhook_insert AFTER INSERT ON notes
+   WHEN NEW.deleted_at IS NULL AND NEW.is_encrypted = 0
+   BEGIN
+     INSERT INTO note_webhook_deliveries
+       (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+     SELECT 'nwd_' || lower(hex(randomblob(16))), w.id, w.user_id, 'note.created',
+            json_object('id', NEW.id, 'event', 'note.created',
+              'note', json_object('id', NEW.id, 'title', NEW.title, 'folderId', NEW.folder_id,
+                'rev', NEW.rev, 'deletedAt', NEW.deleted_at),
+              'at', CAST(unixepoch() * 1000 AS INTEGER)),
+            0, CAST(unixepoch() * 1000 AS INTEGER), 'pending', '', CAST(unixepoch() * 1000 AS INTEGER)
+       FROM note_webhooks w
+      WHERE w.user_id = NEW.user_id AND w.enabled = 1
+        AND (w.events = '["*"]' OR instr(w.events, '"note.created"') > 0);
+   END`
+
+export const NOTE_WEBHOOK_UPDATE_TRIGGER = `CREATE TRIGGER IF NOT EXISTS trg_note_webhook_update AFTER UPDATE OF rev, deleted_at ON notes
+   BEGIN
+     INSERT INTO note_webhook_deliveries
+       (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+     SELECT 'nwd_' || lower(hex(randomblob(16))), w.id, w.user_id, 'note.deleted',
+            json_object('id', NEW.id, 'event', 'note.deleted',
+              'note', json_object('id', NEW.id, 'title', NEW.title, 'folderId', NEW.folder_id,
+                'rev', NEW.rev, 'deletedAt', NEW.deleted_at),
+              'at', CAST(unixepoch() * 1000 AS INTEGER)),
+            0, CAST(unixepoch() * 1000 AS INTEGER), 'pending', '', CAST(unixepoch() * 1000 AS INTEGER)
+       FROM note_webhooks w
+      WHERE w.user_id = NEW.user_id AND w.enabled = 1 AND NEW.is_encrypted = 0
+        AND OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+        AND (w.events = '["*"]' OR instr(w.events, '"note.deleted"') > 0);
+     INSERT INTO note_webhook_deliveries
+       (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+     SELECT 'nwd_' || lower(hex(randomblob(16))), w.id, w.user_id, 'note.updated',
+            json_object('id', NEW.id, 'event', 'note.updated',
+              'note', json_object('id', NEW.id, 'title', NEW.title, 'folderId', NEW.folder_id,
+                'rev', NEW.rev, 'deletedAt', NEW.deleted_at),
+              'at', CAST(unixepoch() * 1000 AS INTEGER)),
+            0, CAST(unixepoch() * 1000 AS INTEGER), 'pending', '', CAST(unixepoch() * 1000 AS INTEGER)
+       FROM note_webhooks w
+      WHERE w.user_id = NEW.user_id AND w.enabled = 1 AND NEW.is_encrypted = 0
+        AND NEW.deleted_at IS NULL AND (OLD.rev <> NEW.rev OR OLD.deleted_at IS NOT NULL)
+        AND (w.events = '["*"]' OR instr(w.events, '"note.updated"') > 0);
+   END`
+
 export const RSS_ARTICLE_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS rss_article (
     user_id TEXT NOT NULL,

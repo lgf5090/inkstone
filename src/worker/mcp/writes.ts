@@ -46,6 +46,7 @@ export async function createMcpNote(
     request: input,
     recovery: { noteId: id },
     project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
     recover: async (recovery) => {
       const noteId = typeof recovery?.noteId === 'string' ? recovery.noteId : ''
       return noteId ? loadNoteOrNull(context.env.DB, context.userId, noteId) : null
@@ -121,6 +122,7 @@ export async function editMcpNote(
     request: input,
     recovery: { noteId: input.noteId, expectedRev: input.expectedRev },
     project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
     execute: async () => {
       const current = await loadNoteRow(context.env.DB, context.userId, input.noteId)
       await assertExpectedRevision(context, current, input.expectedRev)
@@ -157,6 +159,7 @@ export async function organizeMcpNote(
     request: input,
     recovery: { noteId: input.noteId, expectedRev: input.expectedRev },
     project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
     execute: async () => {
       // Organizing never reads the body, so the pre-read is metadata only; the response body
       // comes from the single read-back inside patchNote's batch.
@@ -185,6 +188,7 @@ export async function trashMcpNote(
     request: input,
     recovery: { noteId: input.noteId, expectedRev: input.expectedRev },
     project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
     execute: async () => {
       const row = await loadNoteMetaRow(context.env.DB, context.userId, input.noteId)
       await assertExpectedRevision(context, row, input.expectedRev)
@@ -245,6 +249,7 @@ export async function restoreMcpNote(
     request: input,
     recovery: { noteId: input.noteId, expectedRev: input.expectedRev },
     project: withoutBody,
+    revalidate: revalidateNote(context.env.DB, context.userId),
     execute: async () => {
       const row = await loadNoteRow(context.env.DB, context.userId, input.noteId)
       await assertExpectedRevision(context, row, input.expectedRev)
@@ -497,6 +502,18 @@ async function loadNoteOrNull(db: D1Database, userId: string, id: string): Promi
  */
 function withoutBody(note: Note): Note {
   return { ...note, content: '' }
+}
+
+/**
+ * Refuses to replay a cached write for a note that has been sealed since: the cached response
+ * still holds the plaintext title and excerpt, so the caller must retry with a new operation_id.
+ */
+function revalidateNote(db: D1Database, userId: string): (stored: Note) => Promise<Note | null> {
+  return async (stored) => {
+    const row = await db.prepare(`SELECT is_encrypted FROM notes WHERE id = ?1 AND user_id = ?2`)
+      .bind(stored.id, userId).first<{ is_encrypted: number }>()
+    return row?.is_encrypted === 1 ? null : stored
+  }
 }
 
 /** Appended to a write batch so the response body costs no extra round trip. */

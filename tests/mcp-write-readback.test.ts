@@ -101,4 +101,14 @@ describe('MCP organize/trash read-back', () => {
     expect(row()?.deleted_at).not.toBeNull()
     expect(bodyReads).toBe(1)
   })
+
+  it('refuses to replay a cached write after the note is sealed and drops the cache row', async () => {
+    const input = { operationId: 'op-seal-0006', noteId: 'n1', expectedRev: 3, pinned: true }
+    const first = await organizeMcpNote(context, input)
+    expect(first).toMatchObject({ rev: 4, isPinned: true })
+    sqlite.prepare('UPDATE notes SET is_encrypted = 1, title = ? WHERE id = ?').run('memoenc:v2:sealed', 'n1')
+
+    await expect(organizeMcpNote(context, input)).rejects.toMatchObject({ status: 409 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_operations WHERE operation_id = ?').get('op-seal-0006')).toEqual({ n: 0 })
+  })
 })

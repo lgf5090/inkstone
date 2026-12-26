@@ -68,6 +68,16 @@ function seedNote(): void {
     VALUES (?, 'n1', 'status', 'status', 0, 'text', 0, 'active')`).run(USER)
   sqlite.prepare(`INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
     VALUES (?, 'reminder-1', 'n1', 1, 'Pay rent', '2026-12-31', 0, 1)`).run(USER)
+  sqlite.prepare(`INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, created_at)
+    VALUES (?, 'op-seal-1', 'create_note', 'h', ?, 1)`).run(USER, JSON.stringify({ id: 'n1', title: 'Secret title', excerpt: 'visible body' }))
+  sqlite.prepare(`INSERT INTO mcp_operations (user_id, operation_id, tool, request_hash, response_json, created_at)
+    VALUES (?, 'op-other', 'create_note', 'h', ?, 1)`).run(USER, JSON.stringify({ id: 'n2', title: 'Other', excerpt: '' }))
+  sqlite.prepare(`INSERT INTO note_webhook_deliveries
+    (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+    VALUES ('nwd_pending', 'wh1', ?, 'note.updated', ?, 0, 1, 'pending', '', 1)`).run(USER, JSON.stringify({ id: 'n1', note: { id: 'n1', title: 'Secret title' } }))
+  sqlite.prepare(`INSERT INTO note_webhook_deliveries
+    (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+    VALUES ('nwd_other', 'wh1', ?, 'note.updated', ?, 0, 1, 'pending', '', 1)`).run(USER, JSON.stringify({ id: 'n2', note: { id: 'n2', title: 'Other' } }))
 }
 
 async function patch(body: Record<string, unknown>): Promise<Response> {
@@ -125,6 +135,11 @@ describe('a sealed note writes only ciphertext', () => {
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_tags WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_properties WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = 'n1'`).get()).toMatchObject({ n: 0 })
+    // Cached MCP responses and unsent webhook payloads carried the plaintext title/excerpt too.
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = 'op-seal-1'`).get(USER)).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = 'op-other'`).get(USER)).toMatchObject({ n: 1 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_webhook_deliveries WHERE id = 'nwd_pending'`).get()).toMatchObject({ n: 0 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_webhook_deliveries WHERE id = 'nwd_other'`).get()).toMatchObject({ n: 1 })
     // The auto tag derived from this note lost its last reference and goes; a manual tag stays.
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM tags WHERE id = 'tag-secret'`).get()).toMatchObject({ n: 0 })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM tags WHERE id = 'tag-manual'`).get()).toMatchObject({ n: 1 })
@@ -152,6 +167,8 @@ describe('a sealed note writes only ciphertext', () => {
       .toMatchObject({ is_encrypted: 0, rev: 1, content: 'visible body\nmore words' })
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_versions WHERE note_id = 'n1'`).get()).toMatchObject({ n: 1 })
     expect(sqlite.prepare(`SELECT is_enabled FROM shares WHERE note_id = 'n1'`).get()).toMatchObject({ is_enabled: 1 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM mcp_operations WHERE user_id = ? AND operation_id = 'op-seal-1'`).get(USER)).toMatchObject({ n: 1 })
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM note_webhook_deliveries WHERE id = 'nwd_pending'`).get()).toMatchObject({ n: 1 })
   })
 
   it('refuses oversized plaintext when removing a lock', async () => {

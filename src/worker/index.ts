@@ -5,7 +5,7 @@ import { sweepTaskReminders } from './assistant/tasks'
 import { sweepNoteTaskReminders } from './notes/task-reminders'
 import { pruneProjectActivity, sweepProjectReminders } from './project/scheduler'
 import { drainProjectWebhookDeliveries, encryptLegacyProjectWebhookSecrets } from './project/webhooks'
-import { drainNoteWebhookDeliveries } from './notes/webhooks'
+import { drainNoteWebhookDeliveries, purgeExpiredNoteWebhookDeliveries } from './notes/webhooks'
 import { purgeExpiredNotesTrash } from './notes/notes-purge'
 import { pruneProjectWriteReceipts } from './project/idempotency'
 import { runPushCatchUp } from './assistant/push-fanout'
@@ -311,6 +311,10 @@ await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletter
             runAttachmentCleanup(env),
             purgeExpiredMcpOperations(env.DB),
             purgeExpiredOperationalData(env.DB),
+            purgeExpiredNoteWebhookDeliveries(env.DB, event.scheduledTime).catch((error) => {
+              console.warn('[inkstone] Note webhook history retention failed:', (error as Error).message)
+              return 0
+            }),
             pruneProjectWriteReceipts(env.DB, event.scheduledTime),
             purgeRevokedMcpApiKeys(env.DB),
             purgeExpiredEphemeralConversations(env.DB, env),

@@ -27,6 +27,12 @@ export async function runIdempotent<T>(options: {
    * note in mcp_operations (approaching D1's row limit for a 1.9 MB note).
    */
   project?: (value: T) => T
+  /**
+   * Re-checks a cached response against the resource's current state before replaying it.
+   * Returning null discards the cached row and answers 409, so a response that has since
+   * become unsafe to replay (a note sealed after it was written) never leaks its old fields.
+   */
+  revalidate?: (stored: T) => Promise<T | null>
   execute: () => Promise<T>
 }): Promise<T> {
   const operationId = normalizeOperationId(options.operationId)
@@ -55,7 +61,17 @@ export async function runIdempotent<T>(options: {
       throw ApiError.conflict('operation_id was already used with different arguments')
     }
     const stored = parseJson(existing.response_json)
-    if (!isPending(stored)) return stored as T
+    if (!isPending(stored)) {
+      if (!options.revalidate) return stored as T
+      const revalidated = await options.revalidate(stored as T)
+      if (revalidated === null) {
+        await options.db.prepare(
+          `DELETE FROM mcp_operations WHERE user_id = ?1 AND operation_id = ?2`,
+        ).bind(options.userId, operationId).run()
+        throw ApiError.conflict('The note is locked; retry with a new operation_id')
+      }
+      return revalidated
+    }
     const recoveredRaw = await options.recover?.(stored.recovery)
     const recovered = recoveredRaw === null || recoveredRaw === undefined
       ? recoveredRaw

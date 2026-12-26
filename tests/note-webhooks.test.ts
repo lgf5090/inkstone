@@ -9,6 +9,8 @@ import {
   createNoteWebhook,
   deliverNoteWebhook,
   drainNoteWebhookDeliveries,
+  NOTE_WEBHOOK_DELIVERY_RETENTION_MS,
+  purgeExpiredNoteWebhookDeliveries,
   regenerateNoteWebhookSecret,
   updateNoteWebhook,
 } from '../src/worker/notes/webhooks'
@@ -145,5 +147,39 @@ describe('note webhooks', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(deliveries()[0]?.status).toBe('delivered')
+  })
+
+  it('never enqueues events for a note that was sealed', async () => {
+    await createNoteWebhook(env, USER, { title: 'Receiver', url: URL })
+    sqlite.prepare(`INSERT INTO notes
+      (id, user_id, title, content, excerpt, rev, word_count, char_count, position, content_hash, created_at, updated_at, is_encrypted)
+      VALUES (?, ?, 'memoenc:v2:envelope', '', '', 1, 0, 0, 0, '', 1, 1, 1)`).run(NOTE, USER)
+    sqlite.prepare('UPDATE notes SET rev = rev + 1, updated_at = 2 WHERE id = ?').run(NOTE)
+    sqlite.prepare('UPDATE notes SET deleted_at = 3, rev = rev + 1 WHERE id = ?').run(NOTE)
+    expect(deliveries()).toEqual([])
+  })
+
+  it('drops a pending delivery when its note is locked before the send', async () => {
+    await createNoteWebhook(env, USER, { title: 'Receiver', url: URL })
+    insertNote()
+    const delivery = sqlite.prepare('SELECT id FROM note_webhook_deliveries').get() as { id: string }
+    sqlite.prepare('UPDATE notes SET is_encrypted = 1, title = ? WHERE id = ?').run('memoenc:v2:envelope', NOTE)
+
+    await deliverNoteWebhook(env, delivery.id, Date.now())
+    expect(fetchMock).not.toHaveBeenCalled()
+    const stored = sqlite.prepare('SELECT status, last_error FROM note_webhook_deliveries WHERE id = ?').get(delivery.id) as { status: string; last_error: string }
+    expect(stored).toEqual({ status: 'failed', last_error: 'Note is locked' })
+  })
+
+  it('purges delivery history past the retention window', async () => {
+    const now = Date.now()
+    await createNoteWebhook(env, USER, { title: 'Receiver', url: URL })
+    insertNote()
+    sqlite.prepare('UPDATE note_webhook_deliveries SET created_at = ?').run(now - NOTE_WEBHOOK_DELIVERY_RETENTION_MS - 1)
+    sqlite.prepare(`INSERT INTO note_webhook_deliveries
+      (id, webhook_id, user_id, event, payload, attempts, next_attempt_at, status, last_error, created_at)
+      SELECT 'nwd_fresh', webhook_id, user_id, event, payload, 0, 1, 'pending', '', ? FROM note_webhook_deliveries LIMIT 1`).run(now)
+    expect(await purgeExpiredNoteWebhookDeliveries(env.DB, now)).toBe(1)
+    expect(sqlite.prepare('SELECT id FROM note_webhook_deliveries').all()).toEqual([{ id: 'nwd_fresh' }])
   })
 })

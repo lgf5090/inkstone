@@ -5,6 +5,7 @@ import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS, DEVELOPMENT_XGET_CACHE_CATEGO
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
 import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 import { DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
+import { NOTE_WEBHOOK_INSERT_TRIGGER, NOTE_WEBHOOK_UPDATE_TRIGGER } from './schema-fragments'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -701,5 +702,16 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
     version: 621,
     skipIfColumnExists: { table: 'music_track', column: 'provider_meta' },
     statements: [`ALTER TABLE music_track ADD COLUMN provider_meta TEXT NOT NULL DEFAULT '{}'`],
+  },
+  {
+    version: 633,
+    statements: [
+      `DROP TRIGGER IF EXISTS trg_note_webhook_insert`,
+      NOTE_WEBHOOK_INSERT_TRIGGER,
+      `DROP TRIGGER IF EXISTS trg_note_webhook_update`,
+      NOTE_WEBHOOK_UPDATE_TRIGGER,
+      `CREATE INDEX IF NOT EXISTS idx_note_webhook_deliveries_created
+         ON note_webhook_deliveries(created_at)`,
+    ],
   },
 ]

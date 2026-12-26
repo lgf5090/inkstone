@@ -35,6 +35,7 @@ interface WebhookRow {
 interface DeliveryRow {
   id: string
   webhook_id: string
+  user_id: string
   event: string
   payload: string
   attempts: number
@@ -42,6 +43,38 @@ interface DeliveryRow {
   url: string | null
   secret_ciphertext: string | null
   enabled: number | null
+}
+
+/** Delivered and failed deliveries keep the note title in their payload; history ages out after this. */
+export const NOTE_WEBHOOK_DELIVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+
+function noteIdFromPayload(payload: string): string | null {
+  try {
+    const parsed = JSON.parse(payload) as { note?: { id?: unknown } }
+    return typeof parsed?.note?.id === 'string' ? parsed.note.id : null
+  }
+  catch {
+    // A malformed payload cannot name a note; delivery still runs and reports the receiver's answer.
+    return null
+  }
+}
+
+/**
+ * Drops webhook delivery history past its retention window so titles in delivered payloads do not
+ * outlive the note that produced them.
+ */
+export async function purgeExpiredNoteWebhookDeliveries(
+  db: D1Database,
+  now = Date.now(),
+  limit = 500,
+): Promise<number> {
+  const capped = Math.max(1, Math.min(1_000, Math.trunc(limit)))
+  const result = await db.prepare(
+    `DELETE FROM note_webhook_deliveries WHERE rowid IN (
+       SELECT rowid FROM note_webhook_deliveries WHERE created_at < ?1 ORDER BY created_at, rowid LIMIT ?2
+     )`,
+  ).bind(now - NOTE_WEBHOOK_DELIVERY_RETENTION_MS, capped).run()
+  return result.meta.changes ?? 0
 }
 
 function titleOf(value: unknown): string {
@@ -197,7 +230,7 @@ async function sign(secret: string, messageId: string, timestamp: number, body: 
 
 export async function deliverNoteWebhook(env: Env, deliveryId: string, now: number): Promise<void> {
   const row = await env.DB.prepare(
-    `SELECT d.id, d.webhook_id, d.event, d.payload, d.attempts, d.status,
+    `SELECT d.id, d.webhook_id, d.user_id, d.event, d.payload, d.attempts, d.status,
             w.url, w.secret_ciphertext, w.enabled
        FROM note_webhook_deliveries d
        LEFT JOIN note_webhooks w ON w.id = d.webhook_id
@@ -212,9 +245,20 @@ export async function deliverNoteWebhook(env: Env, deliveryId: string, now: numb
       WHERE id = ?2 AND status = 'pending' AND attempts = ?3 AND next_attempt_at <= ?4`,
   ).bind(now + DELIVERY_LEASE_MS, deliveryId, row.attempts, now).run()
   if (claim.meta.changes !== 1) return
+  // A pending row may predate a seal; the note's current lock state is the last word on whether
+  // its plaintext title may leave the server.
+  const noteId = noteIdFromPayload(row.payload)
+  const note = noteId
+    ? await env.DB.prepare(`SELECT is_encrypted FROM notes WHERE id = ?1 AND user_id = ?2`)
+      .bind(noteId, row.user_id).first<{ is_encrypted: number }>()
+    : null
+  const locked = note?.is_encrypted === 1
   let error = ''
   if (!row.url || !row.secret_ciphertext || row.enabled !== 1) {
     error = 'Webhook is no longer active'
+  }
+  else if (locked) {
+    error = 'Note is locked'
   }
   else {
     const target = checkTarget(row.url)
@@ -248,7 +292,7 @@ export async function deliverNoteWebhook(env: Env, deliveryId: string, now: numb
     }
   }
   const attempts = row.attempts + 1
-  const status = !error ? 'delivered' : attempts >= MAX_ATTEMPTS ? 'failed' : 'pending'
+  const status = !error ? 'delivered' : locked || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending'
   const retryDelay = Math.min(3_600_000, 60_000 * 2 ** (attempts - 1))
   await env.DB.prepare(
     `UPDATE note_webhook_deliveries SET attempts = ?1, status = ?2, last_error = ?3, next_attempt_at = ?4

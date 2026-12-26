@@ -229,6 +229,7 @@ export const REQUIRED_INDEXES = [
   'idx_versions_user',
   'idx_note_webhooks_user',
   'idx_note_webhook_deliveries_due',
+  'idx_note_webhook_deliveries_created',
   'idx_note_task_reminders_due',
   'idx_attachments_user',
   'idx_attachments_user_sha',
