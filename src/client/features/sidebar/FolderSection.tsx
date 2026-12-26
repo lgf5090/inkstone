@@ -81,19 +81,21 @@ function CollectionCell({ icon, label, active, onSelect, count }: {
     onSelect: () => void;
     count?: number;
 }) {
-    // A third of the panel is not a full-width row: "Favorites" beside a 14px icon asks for more than
-    // these cells have, so the name sits under the icon, at the size the narrowest cell can hold in
-    // either language. The counts live where the room is — the phone's view sheet lists them.
-    return (<button type="button" aria-current={active ? 'page' : undefined} onClick={onSelect} className={cn('relative flex h-11 min-w-0 flex-1 flex-col items-center justify-center gap-[var(--sp-0-5)] rounded-[var(--r-md)] px-0.5 md:h-10', 'transition-colors duration-[var(--dur-fast)]', active
+    const accessibleLabel = typeof count === 'number'
+        ? t("sidebar.collection_count", { value0: label, value1: count })
+        : label;
+    return (<button type="button" aria-label={accessibleLabel} aria-current={active ? 'page' : undefined} onClick={onSelect} className={cn('relative flex h-11 min-w-0 flex-1 flex-col items-center justify-center gap-[var(--sp-0-5)] rounded-[var(--r-md)] px-0.5 md:h-10', 'transition-colors duration-[var(--dur-fast)]', active
         ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
         : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]')}>
-      {typeof count === 'number' && (<span
-        aria-hidden="true"
-        className={cn(
-          'absolute top-0.5 right-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-1 text-[length:9px] font-semibold leading-none tabular',
-          count > 0 ? 'bg-[var(--danger)] text-[var(--danger-contrast)]' : 'bg-[var(--bg-inset)] text-[var(--text-quaternary)]',
-        )}>{count > 99 ? '99+' : count}</span>)}
-      <span className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>{icon}</span>
+      <span className="flex items-center gap-[var(--sp-1)]">
+        <span className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>{icon}</span>
+        {typeof count === 'number' && (<span
+          aria-hidden="true"
+          className={cn(
+            'flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-[var(--bg-inset)] px-1 text-[length:var(--text-10)] font-semibold leading-none tabular',
+            count > 0 ? 'text-[var(--text-secondary)]' : 'text-[var(--text-quaternary)]',
+          )}>{count > 99 ? '99+' : count}</span>)}
+      </span>
       <span className="max-w-full min-w-0 truncate text-[length:var(--text-11)] font-medium">{label}</span>
     </button>);
 }

@@ -17210,9 +17210,6 @@ const allowed = new Map([
   ]],
   ["src/client/features/sidebar/FolderSection.tsx", [
     "/**\n * How long a folder keeps its \"just created\" mark.\n *\n * The mark is what plays the row's entry animation and draws the folder icon, and the draw is the slow\n * of them — `ink-draw` runs 760ms with a 90ms delay on the second stroke in `app.css`. So this outlives\n * the animations rather than timing them: cleared at the draw's own length the mark would vanish while\n * the icon was still being traced, and the row would spend the rest of the second looking like every\n * other row without having finished saying it is new.\n */",
-    "// A third of the panel is not a full-width row: \"Favorites\" beside a 14px icon asks for more than",
-    "// these cells have, so the name sits under the icon, at the size the narrowest cell can hold in",
-    "// either language. The counts live where the room is — the phone's view sheet lists them.",
     "/**\n * The todo folder's entry in the panel's quick-filter row.\n *\n * It opens the folder as a list instead of holding its period tree open inside the panel: the tree is\n * what made the row below the toolbar as tall as the report, and the list is where a reader works\n * through the day's items anyway.\n */",
     "/* Everything that decides or frames what the tree shows is one pinned block: the toolbar, the\n          filter box, the view entries and the calendar and inbox folders. They stay put while the\n          folder tree itself scrolls, because a reader reaching for one of them has to reach it from\n          wherever in the tree they are. */",
     "// Enter opens what the reader was about to click: the first row the filter has.",

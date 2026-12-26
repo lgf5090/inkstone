@@ -3919,6 +3919,7 @@ const CORE_MESSAGES = {
     "sidebar.diary_ai.no_diary": "Today's diary could not be opened.",
     "sidebar.collapse": "Collapse",
     "sidebar.collapse_navigation": "Collapse navigation",
+  "sidebar.collection_count": "{value0}, {value1} notes",
     "sidebar.create_first_folder": "Create first folder",
     "sidebar.folders_unavailable": "Folders could not be loaded",
     "sidebar.create_new_note_here": "Create new note here",

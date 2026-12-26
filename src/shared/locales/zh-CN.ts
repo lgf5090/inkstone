@@ -3912,6 +3912,7 @@ const ZH_CORE_MESSAGES = {
     "sidebar.diary_ai.no_diary": "没能打开今天的日记。",
     "sidebar.collapse": "折叠",
     "sidebar.collapse_navigation": "收起导航",
+  "sidebar.collection_count": "{value0}，{value1} 篇",
     "sidebar.create_first_folder": "创建第一个文件夹",
     "sidebar.folders_unavailable": "文件夹加载失败",
     "sidebar.create_new_note_here": "在此新建笔记",
