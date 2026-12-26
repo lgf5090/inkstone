@@ -36054,6 +36054,8 @@ const allowed = new Map([
     "// while surrogate pairs (which decode outside those ranges) stay uncounted either way.",
     "/** The speed the status bar and the outline agree on when the reader has not chosen their own. */",
     "/** Markdown heading, summary, and plain-text statistics utilities. */",
+    "/**\n * The title to drop from the start of an excerpt: front matter, the note's first heading, or a\n * container label that opens the note. Unlike `deriveTitle`, there is no \"first plain line\"\n * fallback — that line is real body text, and slicing it out left single-line notes with an empty\n * excerpt.\n */",
+    "// A container fence at the top (tab set, details) contributes its label as the first text line.",
   ]],
   ["src/shared/markdown-utils.test.ts", [
     "// Greek drops the tonos when a word is capitalised, so `ΑΘΗΝΑ` differs from `Αθήνα` by",
@@ -47388,7 +47390,6 @@ const allowed = new Map([
     "// visible row (up to LIMITS.notesMaxPerUser) again on each page turn.",
     "// ------------------------------------------------------------------ reads",
     "/**\n   * One note of this account, tags and body included.\n   *\n   * `null` means \"not this account's or not there\", which is the same 404 either way: the route must\n   * not be able to tell another account's note id apart from a missing one.\n   */",
-    "/**\n   * Just the title, for the panels that show a note's surroundings rather than the note.\n   *\n   * `liveOnly` drops trashed notes: linking a mention into a note that is in the trash would edit\n   * text nobody can reach, while the backlink panel still has to answer for a trashed note.\n   */",
     "/**\n   * Whether any account already owns this id.\n   *\n   * Deliberately the one statement here without a `user_id` filter: it answers a client-supplied id\n   * collision, which is only meaningful across accounts. It reads a single column of a row the caller\n   * cannot address any other way, and the caller has already failed the same id against its own note.\n   */",
     "/**\n   * The newest `delete` change recorded for a note.\n   *\n   * Returned to a client that asked for a note it already deleted, so it can advance its cursor past\n   * the deletion instead of refetching the note forever.\n   */",
     "/** Whether the account owns a live folder — the only check a note's `folderId` needs. */",
@@ -47397,6 +47398,7 @@ const allowed = new Map([
     "/**\n   * The newest change of any kind for this account.\n   *\n   * `undefined` when the account has none, which the caller passes on as \"no cursor to report\" —\n   * not `0`, which would tell every other device to replay from the start of time.\n   */",
     "/** Note list query, row mapping, and lookup helper methods. */",
     "/** Trashed notes at or before a frozen cutoff; used to report what remains after a bounded empty-trash run. */",
+    "/**\n   * Just the title, for the panels that show a note's surroundings rather than the note.\n   *\n   * Deliberately answers for trashed notes too: the backlink panel still has to explain links that\n   * point at a note sitting in the trash. Callers that must refuse trashed notes check the row.\n   */",
   ]],
   ["src/worker/notes/notes-store-versions.ts", [
     "// ---------------------------------------------------------------- versions",

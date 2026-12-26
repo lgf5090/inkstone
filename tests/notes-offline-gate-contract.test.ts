@@ -16,6 +16,7 @@ describe('offline action gating', () => {
     expect(list).toContain('disabled={emptyingTrash || offline}')
 
     const workspace = read('src/client/features/workspace/Workspace.tsx')
+      + read('src/client/features/workspace/workspace-menus.tsx')
     expect(workspace).toContain('offlineNoteMenuItems(note)')
     expect(workspace).not.toContain('disabled={offline}')
 
