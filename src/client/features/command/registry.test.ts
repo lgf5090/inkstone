@@ -67,8 +67,8 @@ describe('the command registry', () => {
     // app, put a note selection in it, or read today's list; the three the QR-code tool adds; the
     // thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the
     // copy, the token scale and the picker; the four email entries (inbox, compose, settings,
-    // contacts); and today's diary.
-    expect(commands.length, 'the palette used to own this list; nothing may be dropped on the way out').toBe(103)
+    // contacts); today's diary; and the named-workspace save command.
+    expect(commands.length, 'the palette used to own this list; nothing may be dropped on the way out').toBe(104)
     expect(new Set(commands.map((entry) => entry.id)).size).toBe(commands.length)
     for (const entry of commands) {
       expect(entry.kind).toBe('command')

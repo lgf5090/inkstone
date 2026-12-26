@@ -20,6 +20,7 @@ import {
     Sparkles,
     Trash2,
     Tv,
+    Upload,
     Workflow,
 } from 'lucide-react';
 import { t } from '../../lib/i18n';
@@ -38,6 +39,7 @@ import {
     zoomToFitScene,
 } from './excalidraw-canvas-actions';
 import { applySceneElements } from '../../lib/markdown/excalidraw/loader';
+import { canvasToExcalidrawElements, excalidrawElementsToCanvas, parseJsonCanvas, serializeJsonCanvas } from '../../lib/canvas/json-canvas';
 
 export interface ExcalidrawToolsPanelProps {
     open: boolean;
@@ -65,6 +67,7 @@ export const ExcalidrawToolsPanel: React.FC<ExcalidrawToolsPanelProps> = ({
 }) => {
     const toast = useUi((s) => s.toast);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const canvasInputRef = useRef<HTMLInputElement>(null);
     const pdfInputRef = useRef<HTMLInputElement>(null);
     const panelRef = useRef<HTMLElement>(null);
 
@@ -198,6 +201,35 @@ export const ExcalidrawToolsPanel: React.FC<ExcalidrawToolsPanelProps> = ({
         } catch (err: unknown) {
             toast({ title: t('excalidraw.export_failed'), description: String(err), tone: 'danger' });
         }
+    };
+
+    const handleExportCanvas = () => {
+        if (!api) return;
+        try {
+            const elements = (api.getSceneElements?.() ?? []) as Record<string, unknown>[];
+            const canvas = excalidrawElementsToCanvas(elements);
+            downloadBlob(`${baseFileName}.canvas`, new Blob([serializeJsonCanvas(canvas)], { type: 'application/json' }));
+            toast({ title: t('excalidraw.export_json_canvas_success'), tone: 'success' });
+        } catch (err: unknown) {
+            toast({ title: t('excalidraw.export_failed'), description: String(err), tone: 'danger' });
+        }
+    };
+
+    const handleCanvasFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || !api) return;
+        void file.text().then((text) => {
+            const parsed = parseJsonCanvas(text);
+            if (!parsed.ok) {
+                toast({ title: t('excalidraw.import_json_canvas_failed'), description: parsed.error, tone: 'danger' });
+                return;
+            }
+            applySceneElements(api, canvasToExcalidrawElements(parsed.canvas));
+            toast({ title: t('excalidraw.import_json_canvas'), description: file.name, tone: 'success' });
+        }).catch((err: unknown) => {
+            toast({ title: t('excalidraw.import_json_canvas_failed'), description: String(err), tone: 'danger' });
+        });
     };
 
     const handleZoomToFit = () => {
@@ -532,6 +564,26 @@ export const ExcalidrawToolsPanel: React.FC<ExcalidrawToolsPanelProps> = ({
                                 <Grid size={15} />
                             </button>
                         </Tooltip>
+                        <Tooltip label={t('excalidraw.export_json_canvas')}>
+                            <button
+                                type="button"
+                                aria-label={t('excalidraw.export_json_canvas')}
+                                onClick={handleExportCanvas}
+                                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shadow-xs"
+                            >
+                                <Download size={15} />
+                            </button>
+                        </Tooltip>
+                        <Tooltip label={t('excalidraw.import_json_canvas')}>
+                            <button
+                                type="button"
+                                aria-label={t('excalidraw.import_json_canvas')}
+                                onClick={() => canvasInputRef.current?.click()}
+                                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors shadow-xs"
+                            >
+                                <Upload size={15} />
+                            </button>
+                        </Tooltip>
                     </div>
                 </div>
 
@@ -646,6 +698,13 @@ export const ExcalidrawToolsPanel: React.FC<ExcalidrawToolsPanelProps> = ({
                 accept="image/*"
                 className="hidden"
                 onChange={handleImageFileSelected}
+            />
+            <input
+                ref={canvasInputRef}
+                type="file"
+                accept=".canvas,application/json"
+                className="hidden"
+                onChange={handleCanvasFileSelected}
             />
             <input
                 ref={pdfInputRef}

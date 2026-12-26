@@ -36,6 +36,8 @@ import { useEmailStore } from '../email/store'
 import { emailContactsPath, emailFolderPath, emailSettingsPath } from '../email/email-address'
 import { assistantCommands, chatCommands, passwordCommands, templaterCommands } from './registry-domains'
 import { runOnList } from './registry-support'
+import { prompt } from '../../components/overlay'
+import { applyNoteWorkspace, listNoteWorkspaces, saveNoteWorkspace } from '../../lib/note-workspaces'
 import type { AppCommand } from './registry-support'
 /** The commands as they apply right now: labels follow the locale, and a few need an open note. */
 export function appCommands(random: () => number = Math.random): AppCommand[] {
@@ -767,7 +769,39 @@ export function appCommands(random: () => number = Math.random): AppCommand[] {
         ...assistantCommands(),
         ...chatCommands(),
         ...passwordCommands(),
+        ...workspaceCommands(toast),
     ]
+}
+
+function workspaceCommands(toast: ReturnType<typeof useUi.getState>['toast']): AppCommand[] {
+    const save: AppCommand = {
+        id: 'cmd-workspace-save-named',
+        kind: 'command',
+        label: t('workspace.save_named'),
+        icon: LayoutTemplate,
+        group: t('workspace.named_group'),
+        run: () => {
+            void (async () => {
+                const name = await prompt({ title: t('workspace.save_named_title'), placeholder: t('workspace.save_named_placeholder') })
+                const trimmed = name?.trim()
+                if (!trimmed) return
+                saveNoteWorkspace(trimmed)
+                toast({ title: t('workspace.saved', { name: trimmed }), tone: 'success' })
+            })()
+        },
+    }
+    const switches: AppCommand[] = listNoteWorkspaces().map((snapshot) => ({
+        id: `cmd-workspace-switch-${snapshot.name}`,
+        kind: 'command',
+        label: t('workspace.switch_named', { name: snapshot.name }),
+        icon: LayoutTemplate,
+        group: t('workspace.named_group'),
+        run: () => {
+            applyNoteWorkspace(snapshot)
+            toast({ title: t('workspace.switched', { name: snapshot.name }), tone: 'success' })
+        },
+    }))
+    return [save, ...switches]
 }
 
 /** One command by id, or null when nothing registers that id. */
