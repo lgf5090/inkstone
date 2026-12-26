@@ -15,6 +15,7 @@ import { FolderPicker } from '../folders/FolderPicker';
 import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
 import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../notes/offline-notes';
+import { offlineReadiness, useOfflineAttachments } from '../../lib/offline-attachments';
 import { useSession } from '../../store/session';
 import { writeNoteDrag } from '../../lib/note-drag';
 import { treeIndent, treeItemProps, useTreeKeyboard } from '../../lib/tree';
@@ -72,6 +73,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     const canHover = useCanHover();
     const unlockedTitle = useNoteLocks((s) => s.unlocked[note.id]?.title ?? null);
     const offlinePinned = useSession((s) => (s.settings.notes.offlineNoteIds ?? []).includes(note.id));
+    const offlineIndex = useOfflineAttachments((s) => s.index);
     const openNote = useNotes((s) => s.openNote);
     const patchNote = useNotes((s) => s.patchNote);
     const deleteNote = useNotes((s) => s.deleteNote);
@@ -125,7 +127,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
             <button type="button" tabIndex={-1} data-tree-note-open data-tree-row data-navigation-item aria-current={active ? 'page' : undefined} title={unlockedTitle ?? (note.isEncrypted ? t('notelock.masked') : note.title || t('common.untitled_note'))} onClick={() => open()} onKeyDown={onKeyDown} className="h-full min-w-0 flex-1 truncate pl-1 text-left text-[length:var(--text-12-5)]">
                 {titleWithHighlight(note, unlockedTitle, highlight)}
             </button>
-            {offlinePinned && <CloudDownload role="img" aria-label={t('notes.offline_pinned_badge')} className="shrink-0 text-[var(--text-tertiary)]"/>}
+            {offlinePinned && <CloudDownload role="img" aria-label={t(offlineReadiness(note.id, offlinePinned, offlineIndex) === 'complete' ? 'notes.offline_ready_complete' : 'notes.offline_text_only_badge')} className="shrink-0 text-[var(--text-tertiary)]"/>}
             {trailing}
             <IconButton label={t('common.more_actions')} size="sm" tabIndex={-1} density={touch ? 'touch' : undefined} onClick={() => { contextMenu.close(); setMenuOpen(true); }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100')}><MoreHorizontal size={13}/></IconButton>
         </div>

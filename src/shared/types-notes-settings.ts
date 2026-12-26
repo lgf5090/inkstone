@@ -36,6 +36,8 @@ export interface NotesSettings {
    */
   trashRetentionDays: number
   offlineNoteIds: string[]
+  /** Per-device quota in MB for offline attachment bytes. */
+  offlineAttachmentQuotaMb: number
 }
 
 export interface NoteTemplateCategory {

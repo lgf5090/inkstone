@@ -57,6 +57,7 @@ export function mergeSettings(partial: unknown): UserSettings {
     ? 0
     : integerInRange(notes.trashRetentionDays, NOTES_TRASH_RETENTION_DAYS_MIN, NOTES_TRASH_RETENTION_DAYS_MAX, base.notes.trashRetentionDays)
   base.notes.offlineNoteIds = offlineNoteIds(notes.offlineNoteIds)
+  base.notes.offlineAttachmentQuotaMb = integerInRange(notes.offlineAttachmentQuotaMb, 10, 2048, base.notes.offlineAttachmentQuotaMb)
   base.todo.defaultRemind = todoRemindOffset(todo.defaultRemind)
   base.todo.dailyGoal = todoGoal(todo.dailyGoal)
   base.todo.weeklyGoal = todoGoal(todo.weeklyGoal)

@@ -7529,7 +7529,7 @@ const allowed = new Map([
     "// thirteen of the colour tool — one per view (`cmd-color-studio` … `cmd-color-settings`) plus the",
     "// app, put a note selection in it, or read today's list; the three the QR-code tool adds; the",
     "// copy, the token scale and the picker; the four email entries (inbox, compose, settings,",
-    "// contacts); and today's diary.",
+    "// contacts); today's diary; and the named-workspace save command.",
   ]],
   ["src/client/features/command/registry.ts", [
     "/**\n * The application commands, as data.\n *\n * The palette used to build this list inside its own component, which made the commands unreachable\n * from anywhere else — a QuickAdd macro could not say \"do what the palette entry called X does\"\n * without opening the palette. Every entry here reads what it needs from the stores when it is\n * called, so the palette, a hotkey and an automation step all run the same one implementation.\n */",
@@ -24255,6 +24255,9 @@ const allowed = new Map([
     "/** Everything the calendar knows about one calendar month, in one pass over its days. */",
     "/** This year's progress, so a reader can see how much of it is left. */",
   ]],
+  ["src/client/lib/canvas/json-canvas.ts", [
+    "/** JSON Canvas 1.0 parser and lossless-enough converter to/from Excalidraw scene elements. */",
+  ]],
   ["src/client/lib/clipboard.ts", [
     "/**\n * Copying text, with a fallback for the places the modern API is not allowed.\n *\n * `navigator.clipboard` only exists in a secure context and only when the browser decides the document\n * is focused, so an app served over plain http — which a self-hosted one often is — would silently do\n * nothing on every copy press. The legacy `execCommand('copy')` path still works there, and the answer\n * is a boolean so the caller can say it failed rather than pretend it worked.\n */",
     "// Refused (insecure context, no permission, document not focused): the legacy path may still work.",
@@ -30142,6 +30145,12 @@ const allowed = new Map([
     "// the gap banner. The store has always treated `deletedAt: 0` as not deleted (truthiness); the",
     "// calendar layer compared against null, which made a 0 stamp a note the list shows and the",
     "// heatmap hides. Both now read this file.",
+  ]],
+  ["src/client/lib/note-workspaces.ts", [
+    "/** Local named workspace snapshots of the UI layout, open panes and note views. */",
+  ]],
+  ["src/client/lib/offline-attachments.ts", [
+    "/** Offline attachment byte cache with per-account quota, LRU eviction and readiness tracking. */",
   ]],
   ["src/client/lib/password-strength.ts", [
     "/** zxcvbn's feedback is English; the dictionary only maps it when the reader is reading Chinese. */",
@@ -38672,6 +38681,7 @@ const allowed = new Map([
     "/** Manual sort position within the category; falls back to recency when absent. */",
     "/** How many other accounts added this template to their own library. */",
     "/**\n   * Days a deleted note stays in the trash before the server sweep purges it for good.\n   * Zero means \"never auto-delete\"; other values are clamped to 7–365 on merge.\n   */",
+    "/** Per-device quota in MB for offline attachment bytes. */",
   ]],
   ["src/shared/types-notes.ts", [
     "/** Note, folder, tag, attachment and note-API contracts. */",

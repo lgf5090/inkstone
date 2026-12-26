@@ -37,6 +37,8 @@ export const KEY = {
   rssCache: 'rssCache',
   rssAi: 'rssAi',
   rssResults: 'rssResults',
+  offlineAttachmentIndex: 'offlineAttachmentIndex',
+  offlineAttachment: (id: string) => `offlineAttachment:${id}`,
   userId: 'userId',
   session: 'session',
 } as const

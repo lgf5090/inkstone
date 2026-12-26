@@ -7,6 +7,7 @@ import { decodeDataValue } from './data-attr'
 import type { Attachment } from '@shared/types'
 import type { WikiTarget } from './renderer'
 import { attachmentFileName, isAttachmentTarget, parseEmbedSize, renderAttachmentEmbed } from './attachments'
+import { getOfflineAttachmentObjectUrl } from '../offline-attachments'
 import { chatEmbedId, renderChatEmbed } from './chat-embed'
 import { parseWikiTarget, renderMarkdown } from './renderer'
 import { registerFenceBodies } from './fence-bodies'
@@ -162,6 +163,23 @@ async function resolveAttachmentEmbed(
       : await fetchAttachmentByName(name)
     if (!file) {
       showError(embed, t("markdown.embedded_note_not_found"))
+      return
+    }
+    const cachedUrl = file.id.startsWith('blog:') ? null : await getOfflineAttachmentObjectUrl(file.id)
+    if (cachedUrl) {
+      renderAttachmentEmbed(embed, { ...file, url: cachedUrl }, parseEmbedSize(target.alias))
+      return
+    }
+    if (/\/api\/files\//.test(file.url) && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const body = embed.querySelector<HTMLElement>('.note-embed-body')
+      if (body) {
+        const missing = document.createElement('span')
+        missing.className = 'attachment-offline-missing'
+        missing.textContent = t('notes.attachment_not_cached_offline')
+        body.replaceChildren(missing)
+      }
+      embed.classList.remove('loading', 'error')
+      embed.classList.add('ready')
       return
     }
     renderAttachmentEmbed(embed, file, parseEmbedSize(target.alias))

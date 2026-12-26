@@ -480,3 +480,12 @@
   padding: var(--sp-3);
   color: var(--text-tertiary);
 }
+
+.ink-prose .attachment-offline-missing {
+  display: inline-block;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--r-sm);
+  color: var(--text-tertiary);
+  font-size: var(--text-12);
+}

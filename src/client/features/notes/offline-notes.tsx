@@ -1,13 +1,20 @@
 import { CloudDownload, CloudOff } from 'lucide-react'
 import { OFFLINE_NOTES_MAX } from '@shared/constants'
 import type { NoteSummary } from '@shared/types'
-import type { MenuItem } from '../../components/overlay'
+import { confirm, type MenuItem } from '../../components/overlay'
 import { noteData } from './note-data'
 import { localDb } from '../../lib/db'
+import { cacheNoteAttachments, estimateNoteAttachmentSize, quotaBytesFromMb } from '../../lib/offline-attachments'
 import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
 
 export function toggleOfflineNoteId(current: readonly string[], id: string, pinned: boolean): string[] {
   const remaining = current.filter((entry) => entry !== id)
@@ -29,9 +36,30 @@ export async function pinNoteForOffline(id: string): Promise<void> {
     const current = useSession.getState().settings.notes.offlineNoteIds ?? []
     const replacing = !current.includes(id) && current.length >= OFFLINE_NOTES_MAX
     await persistOfflineIds(toggleOfflineNoteId(current, id, true))
+    const notesSettings = useSession.getState().settings.notes
+    const candidates = await estimateNoteAttachmentSize(full.content)
+    let includeAttachments = false
+    if (candidates.length > 0) {
+      const total = candidates.reduce((sum, file) => sum + file.size, 0)
+      includeAttachments = await confirm({
+        title: t('notes.offline_include_attachments_title'),
+        description: t('notes.offline_include_attachments_desc', { value0: String(candidates.length), value1: formatBytes(total) }),
+        confirmLabel: t('notes.offline_include_attachments'),
+        cancelLabel: t('notes.offline_text_only'),
+      })
+    }
+    const descriptions: string[] = []
+    if (replacing) descriptions.push(t('notes.offline_pinned_replaced'))
+    if (includeAttachments) {
+      const summary = await cacheNoteAttachments(id, candidates, quotaBytesFromMb(notesSettings.offlineAttachmentQuotaMb))
+      descriptions.push(t('notes.offline_attachments_cached', { value0: String(summary.cached), value1: String(summary.total), value2: formatBytes(summary.bytes) }))
+      if (summary.skippedQuota > 0) descriptions.push(t('notes.offline_attachments_skipped_quota', { value0: String(summary.skippedQuota) }))
+      if (summary.skippedEncrypted > 0) descriptions.push(t('notes.offline_attachments_skipped_encrypted', { value0: String(summary.skippedEncrypted) }))
+      if (summary.skippedOversize > 0) descriptions.push(t('notes.offline_attachments_skipped_oversize', { value0: String(summary.skippedOversize) }))
+    }
     useUi.getState().toast({
       title: t('notes.offline_pinned'),
-      ...(replacing ? { description: t('notes.offline_pinned_replaced') } : {}),
+      ...(descriptions.length ? { description: descriptions.join(' · ') } : {}),
       tone: 'success',
     })
   }

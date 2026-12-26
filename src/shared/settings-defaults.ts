@@ -212,6 +212,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     versionRetentionCount: LIMITS.versionsPerNote,
     trashRetentionDays: NOTES_TRASH_RETENTION_DAYS_DEFAULT,
     offlineNoteIds: [],
+    offlineAttachmentQuotaMb: 200,
   },
   search: {
     enabled: true,

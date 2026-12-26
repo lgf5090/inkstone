@@ -34,6 +34,7 @@ import { PinnedWindowsLayer } from '../preview/pinned-windows-layer';
 import { scheduleSettingsWarmup } from '../settings/sections';
 import { FileOpenHandler } from './FileOpenHandler';
 import { prefetchOfflineNotes } from '../notes/offline-notes';
+import { loadOfflineAttachmentIndex } from '../../lib/offline-attachments';
 import { computeNotesShellLayout, notesShellWidthHint } from './notes-shell-layout';
 const Workspace = lazy(() => import('../workspace/Workspace').then((m) => ({ default: m.Workspace })));
 const importCommandPalette = () => import('../command/CommandPalette').then((m) => ({ default: m.CommandPalette }));
@@ -129,6 +130,10 @@ export function AppShell() {
         if (!indexReady || !userId || !offlineNoteIds.length) return;
         void prefetchOfflineNotes(offlineNoteIds);
     }, [indexReady, userId, offlineNoteIds]);
+    useEffect(() => {
+        if (!userId) return;
+        void loadOfflineAttachmentIndex();
+    }, [userId]);
     useEffect(() => {
         // The in-memory index belongs to an account, so signing out has to drop it rather than let the
         // next reader search the previous one's notes from cache.

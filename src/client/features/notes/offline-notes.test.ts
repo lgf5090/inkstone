@@ -24,6 +24,11 @@ vi.mock('../../store/session', () => ({
   }) },
 }))
 vi.mock('../../store/ui', () => ({ useUi: { getState: () => ({ toast: mocks.toast }) } }))
+vi.mock('../../lib/offline-attachments', () => ({
+  estimateNoteAttachmentSize: vi.fn(async () => []),
+  cacheNoteAttachments: vi.fn(),
+  quotaBytesFromMb: (mb: number) => mb * 1024 * 1024,
+}))
 
 import { pinNoteForOffline, prefetchOfflineNotes, toggleOfflineNoteId } from './offline-notes'
 

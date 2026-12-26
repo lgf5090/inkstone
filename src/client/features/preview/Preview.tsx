@@ -33,6 +33,7 @@ import { registerFenceBodies, sameFenceBodies, type FenceBodies } from '../../li
 import { useKanbanBlocks } from './use-kanban-blocks'
 import { mountDataview } from '../../lib/dataview/blocks'
 import { mountViewEmbeds } from '../../lib/note-view-embed'
+import { applyOfflineAttachmentSources } from '../../lib/offline-attachments'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
@@ -429,6 +430,7 @@ export const Preview = memo(function Preview({
       if (hostRef.current && !readOnly) {
         mountDataview(hostRef.current, { originNoteId: sourceNoteId ?? null, editable: false })
         mountViewEmbeds(hostRef.current, { allowEdit: true })
+        void applyOfflineAttachmentSources(hostRef.current, { offline: useNotes.getState().online === false })
       }
       // `<%+ … %>` is the one syntax a note can ask its own preview to run, and this is the only surface that
       // lets it: the share page, an export, a hover card and a chat answer never reach here, so the same text

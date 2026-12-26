@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CloudOff, RefreshCw } from 'lucide-react';
 import { useRelativeTime } from '../../lib/hooks';
 import { Button } from '../../components/primitives';
-import { SETTING_CONTROL_WIDTH, SettingRow, Slider, Switch } from '../../components/form';
+import { SETTING_CONTROL_WIDTH, Select, SettingRow, Slider, Switch } from '../../components/form';
+import { clearOfflineAttachments, loadOfflineAttachmentIndex, offlineAttachmentStats, OFFLINE_ATTACHMENT_QUOTA_MAX_MB, OFFLINE_ATTACHMENT_QUOTA_MIN_MB, useOfflineAttachments } from '../../lib/offline-attachments';
+import { confirm } from '../../components/overlay';
 import { useSession } from '../../store/session';
 import { useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
@@ -20,8 +22,14 @@ export function SyncSettings() {
     const syncingRef = useRef(false);
     const mountedRef = useRef(true);
     const [syncing, setSyncing] = useState(false);
+    const notesSettings = useSession((s) => s.settings.notes);
+    const offlineAttachmentIndex = useOfflineAttachments((s) => s.index);
+    const offlineStats = offlineAttachmentStats(offlineAttachmentIndex);
     const realtimeAvailable = site?.realtimeEnabled ?? false;
     const savedAgo = useRelativeTime(lastSavedAt, online);
+    useEffect(() => {
+        void loadOfflineAttachmentIndex();
+    }, []);
     useEffect(() => {
         mountedRef.current = true;
         return () => {
@@ -103,5 +111,24 @@ export function SyncSettings() {
           <Slider label={t("settings.polling_interval")} className={SETTING_CONTROL_WIDTH.lg} value={Math.round(sync.pollIntervalMs / 1000)} min={5} max={120} step={5} onChange={(seconds) => void update({ sync: { pollIntervalMs: seconds * 1000 } })} suffix={t("settings.sec")}/>
         </SettingRow>
       </section>
+
+      <section className="rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-base)] p-4">
+        <div className="mb-2 text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{t('settings.offline_cache_title')}</div>
+        <div className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+          {t('settings.offline_cache_stats', { value0: String((notesSettings.offlineNoteIds ?? []).length), value1: String(offlineStats.count), value2: formatCacheBytes(offlineStats.totalBytes) })}
+        </div>
+        <SettingRow title={t('settings.offline_attachment_quota')} description={t('settings.offline_attachment_quota_desc')}>
+          <Select aria-label={t('settings.offline_attachment_quota')} value={String(notesSettings.offlineAttachmentQuotaMb ?? 200)} onChange={(event) => void update({ notes: { offlineAttachmentQuotaMb: Number(event.target.value) } })} className="h-8 w-32">
+            {[...new Set([50, 100, 200, 500, 1024, OFFLINE_ATTACHMENT_QUOTA_MIN_MB, OFFLINE_ATTACHMENT_QUOTA_MAX_MB, notesSettings.offlineAttachmentQuotaMb ?? 200])].sort((a, b) => a - b).map((mb) => <option key={mb} value={mb}>{t('settings.offline_attachment_quota_value', { value0: String(mb) })}</option>)}
+          </Select>
+        </SettingRow>
+        <Button size="sm" variant="secondary" onClick={() => { void (async () => { const ok = await confirm({ title: t('settings.offline_cache_clear_confirm'), confirmLabel: t('settings.offline_cache_clear'), tone: 'danger' }); if (!ok) return; await clearOfflineAttachments(); toast({ title: t('settings.offline_cache_cleared'), tone: 'success' }); })() }}>{t('settings.offline_cache_clear')}</Button>
+      </section>
     </div>);
+}
+
+function formatCacheBytes(bytes: number): string {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
 }
