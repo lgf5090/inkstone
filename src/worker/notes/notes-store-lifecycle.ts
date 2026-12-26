@@ -207,6 +207,8 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
       ).bind(now, now, this.userId, ...sourceIds, ...postMergeGuardValues),
       this.db.prepare(`DELETE FROM note_properties WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
         .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
+      this.db.prepare(`DELETE FROM note_task_reminders WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
+        .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
       this.db.prepare(`DELETE FROM ai_note_embeddings WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
         .bind(this.userId, ...sourceIds, ...postMergeGuardValues),
       this.db.prepare(`DELETE FROM rewrite_queue WHERE user_id = ? AND source_id IN (${idPlaceholders}) AND ${postMergeGuard}`)
@@ -384,6 +386,14 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
           WHERE target_note_id = ?1 AND user_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
       ).bind(id, this.userId, id, this.userId, current.rev),
       guarded(`DELETE FROM note_versions WHERE note_id = ?1`),
+      this.db.prepare(
+        `DELETE FROM note_properties
+          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
+      ).bind(this.userId, id, id, this.userId, current.rev),
+      this.db.prepare(
+        `DELETE FROM note_task_reminders
+          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
+      ).bind(this.userId, id, id, this.userId, current.rev),
       this.db.prepare(
         `DELETE FROM mcp_operations
           WHERE user_id = ?1 AND instr(response_json, ?2) > 0

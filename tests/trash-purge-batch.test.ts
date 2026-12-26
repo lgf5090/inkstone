@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { trashPurgeStatements } from '../src/worker/notes/store'
+import { NotesStore, trashPurgeStatements } from '../src/worker/notes/store'
 import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -62,6 +62,22 @@ beforeEach(() => {
     `INSERT INTO import_mappings (user_id, entity, source_id, target_id, updated_at)
      VALUES (?, 'note', 'old/path.md', 'trash-1', 1)`,
   ).run(MINE)
+  sqlite.prepare(
+    `INSERT INTO note_properties (user_id, note_id, key, key_key, ordinal, kind, is_array, value_text)
+     VALUES (?, 'trash-1', 'status', 'status', 0, 'text', 0, 'active')`,
+  ).run(MINE)
+  sqlite.prepare(
+    `INSERT INTO note_properties (user_id, note_id, key, key_key, ordinal, kind, is_array, value_text)
+     VALUES (?, 'theirs', 'status', 'status', 0, 'text', 0, 'active')`,
+  ).run(OTHER)
+  sqlite.prepare(
+    `INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
+     VALUES (?, 'rem-1', 'trash-1', 1, 'Task', '2026-01-01', 0, 1)`,
+  ).run(MINE)
+  sqlite.prepare(
+    `INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
+     VALUES (?, 'rem-theirs', 'theirs', 1, 'Task', '2026-01-01', 0, 1)`,
+  ).run(OTHER)
 })
 
 async function purge(ids: string[], user = MINE) {
@@ -83,6 +99,8 @@ describe('trashPurgeStatements', () => {
     expect(count('SELECT COUNT(*) AS n FROM note_tags WHERE note_id IN (?, ?)', 'trash-1', 'trash-2')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM links WHERE user_id = ? AND source_note_id = ?', MINE, 'trash-1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM note_versions WHERE note_id = ?', 'trash-1')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?', 'trash-1')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?', 'trash-1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM shares WHERE note_id = ?', 'trash-1')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM share_asset_sessions')).toBe(0)
     expect(count('SELECT COUNT(*) AS n FROM import_mappings WHERE target_id = ?', 'trash-1')).toBe(0)
@@ -99,6 +117,8 @@ describe('trashPurgeStatements', () => {
     expect(count('SELECT COUNT(*) AS n FROM notes WHERE id = ?', 'trash-1')).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM note_tags WHERE note_id = ?', 'trash-1')).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM note_versions WHERE note_id = ?', 'trash-1')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?', 'trash-1')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?', 'trash-1')).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM shares WHERE note_id = ?', 'trash-1')).toBe(1)
     expect(count('SELECT COUNT(*) AS n FROM share_asset_sessions')).toBe(1)
     expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('at1')?.note_id).toBe('trash-1')
@@ -116,6 +136,18 @@ describe('trashPurgeStatements', () => {
     await purge(trashedIdsOf(MINE))
     expect(count('SELECT COUNT(*) AS n FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL', OTHER)).toBe(1)
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_tags WHERE note_id = ?').get('theirs')?.n).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?', 'theirs')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?', 'theirs')).toBe(1)
+  })
+
+  it('clears properties and task reminders on the single-note purge too', async () => {
+    const store = new NotesStore(db, MINE, false)
+    const row = await store.noteRow('trash-1')
+    expect((await store.purge(row!)).deleted).toBe(true)
+    expect(count('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?', 'trash-1')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?', 'trash-1')).toBe(0)
+    expect(count('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?', 'theirs')).toBe(1)
+    expect(count('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?', 'theirs')).toBe(1)
   })
 
   it('scales to a 500 id page without dropping rows', async () => {

@@ -23,6 +23,7 @@ import { ASSISTANT_REQUIRED_COLUMNS, ASSISTANT_SCHEMA_STATEMENTS } from '../src/
  * belongs to. Nothing is whitelisted, because the rule is only about statements this tree already writes.
  */
 const NOTES_STORE = path.join('src', 'worker', 'notes', 'store.ts')
+const NOTES_LIFECYCLE = path.join('src', 'worker', 'notes', 'notes-store-lifecycle.ts')
 const NOTES_PURGE = path.join('src', 'worker', 'notes', 'notes-purge.ts')
 /** The two purge paths: one note, and a page of the trash. */
 const PURGE_FUNCTIONS = ['purge', 'trashPurgeStatements']
@@ -138,7 +139,9 @@ function cascadeGaps(statements: readonly string[], storeText: string): string[]
 }
 
 const SCHEMA_STATEMENTS = [...ASSISTANT_SCHEMA_STATEMENTS]
-const STORE_TEXT = `${read(NOTES_STORE)}\n${read(NOTES_PURGE)}`
+// The single-note purge and the merge suffix live in the lifecycle slice; the batched purge lives in
+// notes-purge.ts. Reading all three keeps both purge paths audited after the store was split.
+const STORE_TEXT = `${read(NOTES_STORE)}\n${read(NOTES_LIFECYCLE)}\n${read(NOTES_PURGE)}`
 const GAPS = cascadeGaps(SCHEMA_STATEMENTS, STORE_TEXT)
 const REFERENCES = noteReferences(SCHEMA_STATEMENTS).map((reference) => reference.table).sort()
 

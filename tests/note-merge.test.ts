@@ -60,6 +60,8 @@ beforeEach(() => {
     VALUES (?, 'source-a', 'Source A', ?, ?)`).run(SOURCE_B, SOURCE_A, USER)
   sqlite.prepare(`INSERT INTO links (source_note_id, target_key, target_title, target_note_id, user_id)
     VALUES (?, 'target', 'Target', ?, ?)`).run(SOURCE_A, TARGET, USER)
+  sqlite.prepare(`INSERT INTO note_task_reminders (user_id, id, note_id, line_number, title, due_day, completed, updated_at)
+    VALUES (?, 'reminder-a', ?, 1, 'Task', '2026-01-01', 0, 1)`).run(USER, SOURCE_A)
 })
 
 describe('note merge', () => {
@@ -82,6 +84,7 @@ describe('note merge', () => {
       .toEqual({ target_note_id: TARGET, target_key: 'target', target_title: 'Target' })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM links WHERE source_note_id = ?').get(SOURCE_A)).toEqual({ n: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_properties WHERE note_id IN (?, ?)').get(SOURCE_A, SOURCE_B)).toEqual({ n: 0 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id IN (?, ?)').get(SOURCE_A, SOURCE_B)).toEqual({ n: 0 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ? AND user_id = ?').get(OTHER_USER, OTHER_USER)).toEqual({ n: 1 })
   })
 
@@ -125,6 +128,7 @@ describe('note merge', () => {
     expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('attachment-a')).toEqual({ note_id: SOURCE_A })
     expect(sqlite.prepare('SELECT note_id FROM note_versions WHERE id = ?').get('version-a')).toEqual({ note_id: SOURCE_A })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM ai_note_embeddings WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM rewrite_queue WHERE source_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
   })
@@ -148,6 +152,7 @@ describe('note merge', () => {
     })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_properties WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM note_task_reminders WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM ai_note_embeddings WHERE note_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM rewrite_queue WHERE source_id = ?').get(SOURCE_A)).toEqual({ n: 1 })
     expect(sqlite.prepare('SELECT note_id FROM attachments WHERE id = ?').get('attachment-a')).toEqual({ note_id: SOURCE_A })

@@ -111,6 +111,14 @@ export function trashPurgeStatements(
            AND ${stillTrashed('e.value')})`,
     ).bind(userId, idsJson),
     db.prepare(
+      `DELETE FROM note_properties WHERE user_id = ?1 AND note_id ${inTrash}
+         AND ${stillTrashed('note_properties.note_id')}`,
+    ).bind(userId, idsJson),
+    db.prepare(
+      `DELETE FROM note_task_reminders WHERE user_id = ?1 AND note_id ${inTrash}
+         AND ${stillTrashed('note_task_reminders.note_id')}`,
+    ).bind(userId, idsJson),
+    db.prepare(
       `DELETE FROM note_tags WHERE note_id ${inTrash} AND ${stillTrashed('note_tags.note_id')}`,
     ).bind(userId, idsJson),
     db.prepare(
