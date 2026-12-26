@@ -42,9 +42,37 @@ export function trimTitle(t: string): string {
   return clean.length > 200 ? truncateText(clean, 200) + '…' : clean
 }
 
+/**
+ * The title to drop from the start of an excerpt: front matter, the note's first heading, or a
+ * container label that opens the note. Unlike `deriveTitle`, there is no "first plain line"
+ * fallback — that line is real body text, and slicing it out left single-line notes with an empty
+ * excerpt.
+ */
+function excerptTitle(content: string): string {
+  const { body, meta } = splitFrontMatter(content)
+  if (meta.title) return trimTitle(meta.title)
+  const safe = stripContainerMarkers(stripCodeRegions(body))
+  const lines = safe.split('\n')
+  for (const line of lines) {
+    const h = /^[ \t]{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
+    if (h) {
+      const t = inlinePlain(h[2]!)
+      if (t) return trimTitle(t)
+    }
+  }
+  // A container fence at the top (tab set, details) contributes its label as the first text line.
+  const rawFirst = stripCodeRegions(body).split('\n').find((line) => line.trim() !== '')
+  const firstText = lines.find((line) => line.trim() !== '')
+  if (rawFirst && firstText && /^[ \t]{0,3}(:{3,}|@tab\b)/.test(rawFirst)) {
+    const t = inlinePlain(firstText)
+    if (t) return trimTitle(t)
+  }
+  return ''
+}
+
 export function deriveExcerpt(content: string, max = 220): string {
   const plain = toPlainText(content)
-  const title = deriveTitle(content, '')
+  const title = excerptTitle(content)
   let text = plain
   if (title && text.startsWith(title)) text = text.slice(title.length)
   text = text.replace(/^[\s\n]+/, '').replace(/\s*\n\s*/g, ' ').trim()

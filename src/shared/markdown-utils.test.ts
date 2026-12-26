@@ -423,3 +423,15 @@ describe('reading an excerpt without the markup', () => {
     expect(mentionContext(content, needle)).toContain(`${'b'.repeat(60)}${needle}`)
   })
 })
+
+describe('excerpt title stripping', () => {
+  it('keeps the first line of a note that has no title heading', () => {
+    expect(deriveExcerpt('First line body\nsecond line')).toBe('First line body second line')
+    expect(deriveExcerpt('Only line')).toBe('Only line')
+  })
+
+  it('still drops a front matter title and a leading H1', () => {
+    expect(deriveExcerpt('---\ntitle: Plan\n---\nBody text')).toBe('Body text')
+    expect(deriveExcerpt('# Heading\n\nBody text')).toBe('Body text')
+  })
+})
