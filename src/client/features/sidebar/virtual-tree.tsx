@@ -29,6 +29,8 @@ import { ExplorerNote } from './ExplorerNote';
 import { WindowedNoteRows } from './windowed-note-rows';
 import { FolderMotionIcon } from '../../components/FolderMotionIcon';
 import { treeIndent, treeItemProps, useTreeChildrenMount, useTreeKeyboard, useTreeRovingTabIndex } from '../../lib/tree';
+import { useCanHover } from '../../lib/hooks';
+import { useSidebarDensity } from './sidebar-density';
 
 export function isDropBlockedTarget(target: EventTarget | null): boolean {
     return target instanceof Element && target.closest('[data-drop-blocked]') !== null;
@@ -108,6 +110,8 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
     showEmptyToggle: boolean;
 }) {
     const view = useUi((s) => s.view);
+    const touch = useSidebarDensity() === 'touch';
+    const canHover = useCanHover();
     const activeFolderId = useUi((s) => s.folderId);
     const expanded = useUi((s) => s.expandedFolders.includes(node.id));
     const toggleFolder = useUi((s) => s.toggleFolder);
@@ -170,18 +174,18 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
     // That is what lines the calendar/todo root up with the folder root, whose top-level nodes start
     // at `depth: 0` and so render at the same `treeIndent(0)` column and `aria-level: 1`. The `+1` is
     // not an off-by-one to remove — dropping it would push the folder tree's root one step left.
-    return (<div {...treeItemProps({ level: node.depth + 2, expanded: hasChildren ? expanded : undefined, selected: active })} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 30px' }}>
+    return (<div {...treeItemProps({ level: node.depth + 2, expanded: hasChildren ? expanded : undefined, selected: active })} style={{ contentVisibility: 'auto', containIntrinsicSize: touch ? 'auto 40px' : 'auto 30px' }}>
       <div ref={anchor} onContextMenu={(event) => {
             setMenuOpen(false);
             menu.onContextMenu(event);
-        }} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
+        }} className={cn('group relative flex items-center gap-1 rounded-[var(--r-md)] pr-1', touch ? 'h-10' : 'h-11 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]', node.count === 0 && !isRoot && 'opacity-60')} style={{ paddingLeft: treeIndent(node.depth + 1) }}>
         <Tooltip label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} side="right">
           <button type="button" disabled={!hasChildren} aria-hidden={!hasChildren || undefined} tabIndex={hasChildren ? undefined : -1} data-tree-toggle aria-expanded={hasChildren ? expanded : undefined} onClick={(event) => {
                 event.stopPropagation();
                 toggleFolder(node.id);
-            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex size-8 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
+            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -193,15 +197,15 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
             {isRoot ? rootLabel : node.name}
           </button>
         </Tooltip>
-        {node.count > 0 && (<span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity md:group-hover:opacity-0">
+        {node.count > 0 && (<span className={cn('shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity', canHover && !touch && 'group-hover:opacity-0')}>
           {node.count}
         </span>)}
         <Tooltip label={t("common.more_actions")} side="left">
-          <IconButton label={t("common.more_actions")} size="sm" onClick={(event) => {
+          <IconButton label={t("common.more_actions")} size="sm" density={touch ? 'touch' : undefined} onClick={(event) => {
                 event.stopPropagation();
                 menu.close();
                 setMenuOpen(true);
-            }} className="shrink-0 opacity-100 transition-opacity md:absolute md:right-1 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100">
+            }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100', !touch && 'md:absolute md:right-1')}>
             <ChevronRight size={13} className="rotate-90"/>
           </IconButton>
         </Tooltip>
@@ -217,6 +221,8 @@ function VirtualRow({ ns, rootIcon, node, allIds, showEmptyToggle }: {
 }
 
 export function InboxTree() {
+    const touch = useSidebarDensity() === 'touch';
+    const canHover = useCanHover();
     const { inboxVisible } = useCalendarTreePreferences();
     const notes = useNotes((s) => s.notes);
     const locale = useLocale();
@@ -255,14 +261,14 @@ export function InboxTree() {
       <div ref={anchor} onContextMenu={(event) => {
             setMenuOpen(false);
             menu.onContextMenu(event);
-        }} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
+        }} className={cn('group relative flex items-center gap-1 rounded-[var(--r-md)] pr-1', touch ? 'h-10' : 'h-11 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(0) }}>
         <Tooltip label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} side="right">
           <button type="button" disabled={!hasUnfiled} aria-hidden={!hasUnfiled || undefined} tabIndex={hasUnfiled ? undefined : -1} data-tree-toggle aria-expanded={hasUnfiled ? expanded : undefined} onClick={(event) => {
                 event.stopPropagation();
                 useUi.getState().toggleFolder('inbox');
-            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex size-8 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
+            }} aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")} className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasUnfiled && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -274,15 +280,15 @@ export function InboxTree() {
             {t("sidebar.inbox_folder")}
           </button>
         </Tooltip>
-        {unfiled.length > 0 && (<span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity md:group-hover:opacity-0">
+        {unfiled.length > 0 && (<span className={cn('shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity', canHover && !touch && 'group-hover:opacity-0')}>
           {unfiled.length}
         </span>)}
         <Tooltip label={t("common.more_actions")} side="left">
-          <IconButton label={t("common.more_actions")} size="sm" onClick={(event) => {
+          <IconButton label={t("common.more_actions")} size="sm" density={touch ? 'touch' : undefined} onClick={(event) => {
                 event.stopPropagation();
                 menu.close();
                 setMenuOpen(true);
-            }} className="shrink-0 opacity-100 transition-opacity md:absolute md:right-1 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100">
+            }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100', !touch && 'md:absolute md:right-1')}>
             <ChevronRight size={13} className="rotate-90"/>
           </IconButton>
         </Tooltip>

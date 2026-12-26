@@ -116,6 +116,8 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   size?: 'xs' | Size
   variant?: Variant
   active?: boolean
+  /** Touch drawers keep a 44px hit target even at tablet widths where `md:` would shrink it. */
+  density?: 'default' | 'touch'
   ref?: Ref<HTMLButtonElement>
 }
 
@@ -124,6 +126,7 @@ export function IconButton({
   size = 'md',
   variant = 'ghost',
   active,
+  density = 'default',
   className,
   children,
   type = 'button',
@@ -140,7 +143,7 @@ export function IconButton({
         'transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)]',
         'active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40',
         // Desktop sizes match the Button scale beside them: sm 28, md 32, lg 40. Touch keeps 44.
-        size === 'xs' ? 'size-11 md:size-6' : size === 'sm' ? 'size-11 md:size-7' : size === 'lg' ? 'size-11 md:size-10' : 'size-11 md:size-8',
+        density === 'touch' ? 'size-11' : size === 'xs' ? 'size-11 md:size-6' : size === 'sm' ? 'size-11 md:size-7' : size === 'lg' ? 'size-11 md:size-10' : 'size-11 md:size-8',
         active
           ? 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]'
           : VARIANTS[variant],

@@ -1,3 +1,4 @@
+import { SidebarDensityContext, type SidebarDensity } from './sidebar-density';
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { Archive, Brush, FilePlus2, FileText, LayoutTemplate, LogOut, Moon, Network, PanelLeft, PanelLeftClose, PenLine, ScanSearch, Settings, SquareChevronRight, Star, Sun, Trash2, Waypoints, Zap } from 'lucide-react';
@@ -30,9 +31,10 @@ const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) =
 
 
 
-export function Sidebar({ collapsed = false, onCollapse, }: {
+export function Sidebar({ collapsed = false, onCollapse, density = 'compact', }: {
     collapsed?: boolean;
     onCollapse?: () => void;
+    density?: SidebarDensity;
 }) {
     const view = useUi((s) => !s.listCollapsed && !s.searchList ? s.view : null);
     const openView = useUi((s) => s.openView);
@@ -40,7 +42,7 @@ export function Sidebar({ collapsed = false, onCollapse, }: {
     const activeNoteId = useUi((s) => s.activeNoteId);
     const openPanel = useUi((s) => s.openPanel);
     const counts = useNavigationCounts();
-    return (<>
+    return (<SidebarDensityContext.Provider value={density}>
         {collapsed ? <SidebarRail onExpand={onCollapse}/> : (<aside className="flex h-full min-h-0 flex-col bg-[var(--bg-sunken)]">
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-3">
         <Logo size={24}/>
@@ -83,7 +85,7 @@ export function Sidebar({ collapsed = false, onCollapse, }: {
         <SidebarAccount />
       </div>
         </aside>)}
-    </>);
+    </SidebarDensityContext.Provider>);
 }
 function NoNotePanel({ label, message }: {
     label: string;

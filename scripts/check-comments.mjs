@@ -795,6 +795,7 @@ const allowed = new Map([
     "/* The label is its own inline row. Tailwind's preflight turns every `svg` into a block box, so an\n          icon passed as a child (rather than through `icon`) used to push the words onto a second line.\n          `truncate` is kept for the text-only label, where it is what keeps a long one from widening a row. */",
     "// The avatar is decorative; a failed chunk load leaves the initial letter in place.",
     "// Desktop sizes match the Button scale beside them: sm 28, md 32, lg 40. Touch keeps 44.",
+    "/** Touch drawers keep a 44px hit target even at tablet widths where `md:` would shrink it. */",
   ]],
   ["src/client/components/select-menu.tsx", [
     "/**\n * A select drawn with the app's own menu, not the browser's.\n *\n * A native `<select>` cannot carry a list's icon, a priority's colour dot or the accent state the rest\n * of the app uses, and its system chrome ignores every design token (radius, height, dark theme). This\n * keeps the semantics a select needs — a labelled trigger that opens a menu, arrow keys and Enter, and\n * `menuitemcheckbox` rows that read their checked state — while drawing the panel the rest of the app\n * draws.\n *\n * The trigger is 44px tall on a touch screen and 34px on a wide one, exactly like `Input`/`Select`, so\n * a form row mixing the two does not jump by a pixel between breakpoints.\n */",
@@ -17301,6 +17302,9 @@ const allowed = new Map([
     "// The diary's two AI entries live on the calendar rather than in the note, because the note they",
     "// are about is the one a reader is least sure what to write in.",
   ]],
+  ["src/client/features/sidebar/sidebar-density.ts", [
+    "/** How densely the sidebar draws its rows: compact for mouse desktops, touch for drawers on tablets. */",
+  ]],
   ["src/client/features/sidebar/sidebar-tabs.test.ts", [
     "/** The dialog only answers when a host is mounted, and `confirm()` resolves false without one. */",
     "// The tab has no printed heading of its own any more, so the tree's name is what remains.",
@@ -25037,6 +25041,7 @@ const allowed = new Map([
     "// than the last one debounced for something else: a show that opens must present the deck its note",
     "// has now, not the empty deck the closed overlay was holding.",
     "/**\n * The draft half of a filter box: what the reader has typed stays here, and only the settled text is\n * handed to `commit`, so one keystroke does not re-filter a whole listing.\n *\n * The other direction needs a guard, and this is the reason the hook exists rather than a plain\n * `useDebounced` at the call site. A commit leaves this box, and the value it produced comes back as a\n * new `external` on some later render — through a store that answers after a request, or through a\n * parent that re-renders on its own schedule. Adopting that echo unconditionally would overwrite the\n * draft with the text as it was when the commit left, dropping every character typed in between. So an\n * incoming value is adopted only when it is not the one this box last committed, which still lets a\n * query set elsewhere — switching views, clearing filters, another panel — win over the draft.\n */",
+    "/** True only for precise-pointer devices that can hover; touch tablets keep hover-only actions visible. */",
   ]],
   ["src/client/lib/hotkeys.ts", [
     "/**\n * The window-level keydown listener, exported because it is a boundary rather than a helper.\n *\n * A capture listener on `window` also sees keydowns that other code on the page dispatched, and a\n * hand-made `new Event('keydown')` has no modifier API on it at all — asking for one threw in front\n * of whatever the reader was doing. Such an event can never match a chord, so it leaves here.\n */",

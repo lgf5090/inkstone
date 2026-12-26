@@ -33,6 +33,8 @@ import { IS_DEMO_MODE } from '../../lib/runtime';
 import { ViewItem } from './ViewItem';
 import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
 import { FolderRow, type FolderRowSearch } from './FolderRow';
+import { useCanHover } from '../../lib/hooks';
+import { useSidebarDensity } from './sidebar-density';
 
 
 /**
@@ -50,6 +52,7 @@ function FolderTreePlaceholder({ creating, onCreate }: {
     creating: boolean;
     onCreate: () => void;
 }) {
+    const touch = useSidebarDensity() === 'touch';
     const hydrated = useNotes((state) => state.hydrated);
     const loadError = useNotes((state) => state.loadError);
     const { offline, reason: offlineReason } = useOfflineGate();
@@ -70,7 +73,7 @@ function FolderTreePlaceholder({ creating, onCreate }: {
     return (<button
         type="button" disabled={creating || offline} title={offline ? offlineReason : undefined}
         onClick={() => { if (!offline) onCreate(); }}
-        className="mt-0.5 flex h-10 w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45 md:h-[30px]">
+        className={cn('mt-0.5 flex w-full items-center gap-2 rounded-[var(--r-md)] px-2 text-[length:var(--text-12)] text-[var(--text-quaternary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] disabled:pointer-events-none disabled:opacity-45', touch ? 'h-11' : 'h-10 md:h-[30px]')}>
         <FolderPlus size={13}/>{t("sidebar.create_first_folder")}</button>);
 }
 
@@ -117,6 +120,7 @@ function BlogFilterCell({ count }: { count: number }) {
 }
 export function FolderSection({ mobile = false }: { mobile?: boolean }) {
     const locale = useLocale();
+    const canHover = useCanHover();
     const canOpenToSide = useBreakpoint() === 'desktop';
     const tree = useFolderTree();
     const treeRef = useTreeRovingTabIndex();
@@ -358,7 +362,7 @@ export function FolderSection({ mobile = false }: { mobile?: boolean }) {
           <IconButton label={t("common.new_note")} size="sm" onClick={() => void createContextualNote()}><FilePlus2 size={13}/></IconButton>
         </Tooltip>
         <Tooltip label={t("common.more_actions")}>
-          <IconButton label={t("common.more_actions")} size="sm" onClick={() => setHeaderMenuOpen(true)} className="opacity-100 transition-opacity md:opacity-0 md:group-hover/head:opacity-100 md:focus-visible:opacity-100">
+          <IconButton label={t("common.more_actions")} size="sm" onClick={() => setHeaderMenuOpen(true)} className={cn('opacity-100 transition-opacity', canHover && 'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100')}>
             <MoreHorizontal size={13}/>
           </IconButton>
         </Tooltip>

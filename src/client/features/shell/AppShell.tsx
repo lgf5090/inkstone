@@ -272,13 +272,16 @@ export function AppShell() {
         {showAssistantDock && <AssistantDock />}
       </div>
 
-      <Drawer open={navAsDrawer} onClose={() => toggleNavDrawer(false)} side="left" width={272} title={t("common.navigation")}>
-        <Sidebar onCollapse={() => toggleNavDrawer(false)}/>
+      <Drawer open={navAsDrawer} onClose={() => toggleNavDrawer(false)} side="left" width={Math.min(NAV_DRAWER_MAX_WIDTH, Math.round(window.innerWidth * NAV_DRAWER_VIEWPORT_RATIO))} title={t("common.navigation")}>
+        <Sidebar density="touch" onCollapse={() => toggleNavDrawer(false)}/>
       </Drawer>
 
       <OverlayHost />
     </div>);
 }
+
+const NAV_DRAWER_MAX_WIDTH = 320;
+const NAV_DRAWER_VIEWPORT_RATIO = 0.85;
 
 function MobileShell() {
     const pane = useUi((s) => s.mobilePane);

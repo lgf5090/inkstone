@@ -29,6 +29,8 @@ import { summarizeFolder } from '../chat/folder-summary';
 import { decryptFolderFromMenu, lockFolderFromMenu } from '../notes/note-lock-actions';
 import { IS_DEMO_MODE } from '../../lib/runtime';
 import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
+import { useCanHover } from '../../lib/hooks';
+import { useSidebarDensity } from './sidebar-density';
 
 /**
  * The folder's own name, with the letters the query reached underlined.
@@ -78,6 +80,8 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
     search: FolderRowSearch;
 }) {
     const view = useUi((s) => s.view);
+    const touch = useSidebarDensity() === 'touch';
+    const canHover = useCanHover();
     const activeFolderId = useUi((s) => s.folderId);
     const storedExpanded = useUi((s) => s.expandedFolders.includes(node.id));
     const expanded = search.open || storedExpanded;
@@ -343,7 +347,7 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
             }
             e.dataTransfer.setData(FOLDER_DRAG_TYPE, node.id);
             e.dataTransfer.effectAllowed = 'move';
-        }} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
+        }} className={cn('group relative flex items-center gap-1 rounded-[var(--r-md)] pr-1', touch ? 'h-10' : 'h-11 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
             ? 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]', dropState === 'inside' && 'ring-1 ring-[var(--accent)]')} style={{ paddingLeft: treeIndent(node.depth) }}>
         {dropState === 'before' && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-1 left-1 h-px bg-[var(--accent)]"/>}
@@ -354,7 +358,7 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
                 toggleFolder(node.id);
             }}
             aria-label={expanded ? t("sidebar.collapse") : t("sidebar.expand")}
-            className={cn('flex size-8 shrink-0 items-center justify-center rounded text-[var(--text-quaternary)] md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
+            className={cn('flex shrink-0 items-center justify-center rounded text-[var(--text-quaternary)]', touch ? 'size-9' : 'size-8 md:size-4', 'transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)]', expanded && 'rotate-90', !hasChildren && 'invisible')}>
             <ChevronRight size={12}/>
           </button>
         </Tooltip>
@@ -388,15 +392,15 @@ export function FolderRow({ node, notesByFolder, mobile, canOpenToSide, siblings
           </Tooltip>)}
 
         {!renaming && (<>
-            <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity md:group-hover:opacity-0">
+            <span className={cn('shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)] transition-opacity', canHover && !touch && 'group-hover:opacity-0')}>
               {node.totalNotes > 0 ? node.totalNotes : ''}
             </span>
             <Tooltip label={t("common.more_actions")} side="left">
-              <IconButton label={t("common.more_actions")} size="sm" onClick={(e) => {
+              <IconButton label={t("common.more_actions")} size="sm" density={touch ? 'touch' : undefined} onClick={(e) => {
                     e.stopPropagation();
                     menu.close();
                     setMenuOpen(true);
-                }} className="shrink-0 opacity-100 transition-opacity md:absolute md:right-1 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100">
+                }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100', !touch && 'md:absolute md:right-1')}>
                 <MoreHorizontal size={13}/>
               </IconButton>
             </Tooltip>

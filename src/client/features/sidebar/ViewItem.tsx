@@ -3,6 +3,7 @@ import { cn } from '../../lib/cn';
 import { useDropState } from '../../lib/drop-state';
 import { useNotes } from '../../store/notes';
 import { isNoteDrag, leftDropTarget, readDraggedNoteIds } from '../../lib/note-drag';
+import { useSidebarDensity } from './sidebar-density';
 
 export function ViewItem({ icon, label, view, count, active, onSelect, }: {
     icon: React.ReactNode;
@@ -12,6 +13,7 @@ export function ViewItem({ icon, label, view, count, active, onSelect, }: {
     active: boolean;
     onSelect: (view: ViewKind) => void;
 }) {
+    const touch = useSidebarDensity() === 'touch';
     const [dropping, setDropping] = useDropState(false);
     const patchNote = useNotes((s) => s.patchNote);
     const acceptsDrop = view === 'starred' || view === 'archived' || view === 'trash';
@@ -40,7 +42,7 @@ export function ViewItem({ icon, label, view, count, active, onSelect, }: {
                         await deleteNote(id);
                 }
             })();
-        }} className={cn('group relative flex h-10 w-full items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
+        }} className={cn('group relative flex w-full items-center gap-2.5 rounded-[var(--r-md)] px-2 text-left', touch ? 'h-11' : 'h-10 md:h-[30px]', 'transition-colors duration-[var(--dur-fast)]', active
             ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]', dropping && 'ring-1 ring-[var(--accent)]')}>
       <span className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}>

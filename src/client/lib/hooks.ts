@@ -73,6 +73,11 @@ export function usePointerSession(): (event: ReactPointerEvent<Element>, handler
   return start
 }
 
+/** True only for precise-pointer devices that can hover; touch tablets keep hover-only actions visible. */
+export function useCanHover(): boolean {
+  return useMediaQuery('(hover: hover) and (pointer: fine)')
+}
+
 export type Breakpoint = 'mobile' | 'tablet' | 'desktop'
 
 export function useBreakpoint(): Breakpoint {

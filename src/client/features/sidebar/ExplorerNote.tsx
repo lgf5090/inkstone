@@ -21,6 +21,8 @@ import { treeIndent, treeItemProps, useTreeKeyboard } from '../../lib/tree';
 import { noteFolderOwner } from '../../lib/folders';
 import { splitByRanges } from '../../lib/fuzzy';
 import { queryMatches, type Query } from '../../lib/query-match';
+import { useCanHover } from '../../lib/hooks';
+import { useSidebarDensity } from './sidebar-density';
 
 export function groupExplorerNotes(notes: Record<string, NoteSummary>, folders: Folder[], locale: string): Map<string | null, NoteSummary[]> {
     const folderIds = new Set(folders.map((folder) => folder.id));
@@ -64,6 +66,8 @@ function titleWithHighlight(note: NoteSummary, unlockedTitle: string | null, hig
 // change re-renders every visible row in the explorer.
 function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setSize, posInSet }: { note: NoteSummary; depth: number; canOpenToSide: boolean; trailing?: React.ReactNode; highlight?: Query; setSize?: number; posInSet?: number }) {
     const active = useUi((s) => s.activeNoteId === note.id);
+    const touch = useSidebarDensity() === 'touch';
+    const canHover = useCanHover();
     const unlockedTitle = useNoteLocks((s) => s.unlocked[note.id]?.title ?? null);
     const offlinePinned = useSession((s) => (s.settings.notes.offlineNoteIds ?? []).includes(note.id));
     const openNote = useNotes((s) => s.openNote);
@@ -98,11 +102,11 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
     const isDrawing = note.title.endsWith('.excalidraw');
     const isInk = isInkNoteTitle(note.title);
     const isMindmap = isMindmapDocumentTitle(note.title);
-    return <div {...treeItemProps({ level: depth + 1, selected: active, setSize, posInSet })} data-tree-note-id={note.id} data-drop-blocked="" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 30px' }}>
+    return <div {...treeItemProps({ level: depth + 1, selected: active, setSize, posInSet })} data-tree-note-id={note.id} data-drop-blocked="" style={{ contentVisibility: 'auto', containIntrinsicSize: touch ? 'auto 40px' : 'auto 30px' }}>
         <div ref={anchor} draggable onDragStart={(event) => {
             const selected = useUi.getState().selectedIds;
             writeNoteDrag(event, selected.length > 1 && selected.includes(note.id) ? selected : [note.id]);
-        }} onContextMenu={(event) => { setMenuOpen(false); contextMenu.onContextMenu(event); }} className={cn('group relative flex h-11 items-center gap-1 rounded-[var(--r-md)] pr-1 md:h-[30px]', active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(depth) }}>
+        }} onContextMenu={(event) => { setMenuOpen(false); contextMenu.onContextMenu(event); }} className={cn('group relative flex items-center gap-1 rounded-[var(--r-md)] pr-1', touch ? 'h-11' : 'h-11 md:h-[30px]', active ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]')} style={{ paddingLeft: treeIndent(depth) }}>
             <span className="w-8 shrink-0 md:w-4"/>
             {note.isEncrypted && unlockedTitle === null ? (
                 <Lock size={14} className={cn('shrink-0', active ? 'text-[var(--accent)]' : 'text-[var(--text-tertiary)]')}/>
@@ -120,7 +124,7 @@ function ExplorerNoteRow({ note, depth, canOpenToSide, trailing, highlight, setS
             </button>
             {offlinePinned && <CloudDownload role="img" aria-label={t('notes.offline_pinned_badge')} className="shrink-0 text-[var(--text-tertiary)]"/>}
             {trailing}
-            <IconButton label={t('common.more_actions')} size="sm" onClick={() => { contextMenu.close(); setMenuOpen(true); }} className="shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"><MoreHorizontal size={13}/></IconButton>
+            <IconButton label={t('common.more_actions')} size="sm" density={touch ? 'touch' : undefined} onClick={() => { contextMenu.close(); setMenuOpen(true); }} className={cn('shrink-0 transition-opacity', canHover ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : 'opacity-100')}><MoreHorizontal size={13}/></IconButton>
         </div>
         <Menu anchor={anchor} open={menuOpen} onClose={() => setMenuOpen(false)} items={items}/>
         {contextMenu.point && <Menu anchor={contextMenu.point} open onClose={contextMenu.close} items={items}/>}
