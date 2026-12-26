@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { DEFAULT_NEW_NOTE_TEMPLATE, LIMITS, NEW_NOTE_TEMPLATE_MAX_LENGTH } from '@shared/constants'
+import { NOTES_TRASH_RETENTION_DAYS_MAX, NOTES_TRASH_RETENTION_DAYS_MIN } from '@shared/constants-notes'
 import { NEW_NOTE_PLACEHOLDERS } from '@shared/note-template-render'
 import { renderNewNoteTemplate } from '@shared/note-template-render'
 import { Input, Select, SETTING_CONTROL_WIDTH, SettingRow, Switch, Textarea } from '../../components/form'
@@ -27,9 +28,13 @@ export function NotesSettings() {
   const setSyncFrontMatterTitle = useCallback((syncFrontMatterTitle: boolean) => void update({ notes: { syncFrontMatterTitle } }), [update]);
   const setLockTimeout = useCallback((lockTimeoutMinutes: number) => void update({ notes: { lockTimeoutMinutes } }), [update]);
   const setVersionRetention = useCallback((versionRetentionCount: number) => void update({ notes: { versionRetentionCount } }), [update]);
+  const setTrashRetention = useCallback((trashRetentionDays: number) => void update({ notes: { trashRetentionDays } }), [update]);
   const isDefault = notes.newNoteTemplate === DEFAULT_NEW_NOTE_TEMPLATE;
   const retentionOptions = [...new Set([notes.versionRetentionCount, 10, 25, LIMITS.versionsPerNote, 100, LIMITS.versionsPerNoteMax])]
     .sort((left, right) => left - right);
+  const trashRetentionOptions = [...new Set([notes.trashRetentionDays, 7, 14, 30, 60, 90, 180, 365, 0])]
+    .filter((days) => days === 0 || (days >= NOTES_TRASH_RETENTION_DAYS_MIN && days <= NOTES_TRASH_RETENTION_DAYS_MAX))
+    .sort((left, right) => (left === 0 ? 1 : right === 0 ? -1 : left - right));
   const templateRef = useRef<HTMLTextAreaElement>(null);
   const insertPlaceholder = useCallback((placeholder: string) => {
     const field = templateRef.current;
@@ -113,6 +118,19 @@ export function NotesSettings() {
           className={SETTING_CONTROL_WIDTH.sm}>
           {retentionOptions.map((count) => (
             <option key={count} value={count}>{t("settings.version_retention_value0", { value0: count })}</option>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow title={t("settings.trash_retention")} description={t("settings.trash_retention_desc")}>
+        <Select
+          aria-label={t("settings.trash_retention")}
+          value={notes.trashRetentionDays}
+          onChange={(event) => setTrashRetention(Number(event.target.value))}
+          className="w-[168px]">
+          {trashRetentionOptions.map((days) => (
+            <option key={days} value={days}>
+              {days === 0 ? t("settings.trash_retention_never") : t("settings.trash_retention_days_value0", { value0: days })}
+            </option>
           ))}
         </Select>
       </SettingRow>

@@ -35489,6 +35489,7 @@ const allowed = new Map([
     "/**\n * The template inserted at the top of a new note. Keep the placeholders ASCII:\n * they are filled in at creation time with the note title and the current\n * date and time. The first line must be `---`, since a leading blank line would\n * stop the front matter from parsing at all.\n */",
     "/**\n * Ceiling the server applies to the stored template. The settings editor caps\n * input at the same number so what a reader sees in the preview is what the\n * account keeps.\n */",
     "/** The choices the templater section offers, spelled once so the merge and the panel cannot drift. */",
+    "/**\n * Trash retention: a note in the trash is permanently purged once it has been deleted this many\n * days. Zero is a valid choice meaning \"never auto-delete\". The default matches the shipped copy\n * and the server sweep's fallback when an account has no stored preference.\n */",
   ]],
   ["src/shared/constants-properties.ts", [
     "/** Property and task status option helpers and limits. */",
@@ -36959,6 +36960,8 @@ const allowed = new Map([
     "// A board-keyed map is patched one entry at a time; a shallow merge would drop the other boards.",
     "// A nested subgroup needs its own copy: a shallow spread would hand every clone the same",
     "// `pomodoro` object, and one reader's edit would show up in the next one's defaults.",
+    "// Zero is a deliberate \"keep forever\" choice; any other value has to sit in the supported window",
+    "// so a typo like 3 or 9999 cannot silently shorten or extend a reader's recoverability.",
   ]],
   ["src/shared/settings-normalize.ts", [
     "/** Settings collection, project, dragger and todo normalization helpers. */",
@@ -38587,6 +38590,7 @@ const allowed = new Map([
     "/** Free-form labels shown in the gallery and used as a filter. */",
     "/** Manual sort position within the category; falls back to recency when absent. */",
     "/** How many other accounts added this template to their own library. */",
+    "/**\n   * Days a deleted note stays in the trash before the server sweep purges it for good.\n   * Zero means \"never auto-delete\"; other values are clamped to 7–365 on merge.\n   */",
   ]],
   ["src/shared/types-notes.ts", [
     "/** Note, folder, tag, attachment and note-API contracts. */",
@@ -44347,6 +44351,7 @@ const allowed = new Map([
     "/** Cron claims one account's oldest due row, so the queue is indexed per account. */",
     "/**\n   * One row per (kind, article): the marks that used to be six arrays in a JSON blob.\n   *\n   * `value` carries what the mark points at — the note id for `note`/`copy` — and `at` when it was\n   * made, which is what `opened` is and what lets a trimmed list keep its newest entries.\n   */",
     "/** The one row per account that is not a list: where the reader was, and when the row set last moved. */",
+    "/**\n * Note webhook triggers skip encrypted rows: a seal writes the ciphertext envelope as the title\n * and flips `is_encrypted`, and neither that transition nor an opening may enqueue plaintext\n * metadata for an external receiver. Both definitions are shared with the migration that\n * recreates them on databases created before the encrypted-row guard existed.\n */",
   ]],
   ["src/worker/db/schema-migrations-1a.ts", [
     "// Explicit whitelist (not a regex over SCHEMA_STATEMENTS) so later",
@@ -46428,6 +46433,7 @@ const allowed = new Map([
     "// through the recovery path instead of re-executing and colliding",
     "// (e.g. create_note with the same id).",
     "/**\n   * Shapes what the cache table persists. The write tools return a full note, but their\n   * responses never expose the body, and storing it would keep a second copy of every edited\n   * note in mcp_operations (approaching D1's row limit for a 1.9 MB note).\n   */",
+    "/**\n   * Re-checks a cached response against the resource's current state before replaying it.\n   * Returning null discards the cached row and answers 409, so a response that has since\n   * become unsafe to replay (a note sealed after it was written) never leaks its old fields.\n   */",
   ]],
   ["src/worker/mcp/retrieval.ts", [
     "/**\n * What the vector half of one search did, told apart as far as the reader.\n *\n * Asked for meaning, the index answers in three ways and they are three different sentences: it answered\n * with notes that clear its similarity bar (`matched`), it answered with none — a finished search whose\n * vault holds nothing close (`searched_no_match`) — or it refused to answer at all (`unanswered`). A fourth\n * state is that it was never asked (`not_requested`). Collapsing the two middle ones is the mistake this\n * field exists to prevent: \"no note of yours is close\" is a fact about the notes and the reader can act on\n * it, \"this index cannot embed\" is a fact about the deployment and they cannot.\n *\n * `unanswered` has three causes — no AI binding, the reader's own index switched off, a failed embedding\n * call — and they stay one state value, because what they share is the only thing the *state* is for:\n * nothing was embedded, so the hits below are keyword-only. Which of the three it was is the `notice`'s\n * job, because that is the sentence a reader can act on, and the three actions (ask the operator, open the\n * AI settings, wait and retry) do not overlap.\n */",
@@ -46531,6 +46537,7 @@ const allowed = new Map([
     "// The conflict payload keeps carrying the body even when the pre-read was metadata only.",
     "// The server holds ciphertext it cannot re-seal; a plaintext edit here would overwrite the",
     "// envelope and leave the note marked encrypted while readable.",
+    "/**\n * Refuses to replay a cached write for a note that has been sealed since: the cached response\n * still holds the plaintext title and excerpt, so the caller must retry with a new operation_id.\n */",
   ]],
   ["src/worker/memos/attachments.ts", [
     "/**\n * An attachment a memo row owns is not the library's to delete.\n *\n * The body check above only sees files a memo *renders*; a comment keeps its uploads in the\n * attachment row without writing every URL into its text, and a live photo keeps a video beside the\n * still. `memo_id` is the structured link those cases share, so it is the rule the delete path asks\n * first: a row still bound to a memo answers 409, and only an unbound row can be removed here.\n */",
@@ -47301,7 +47308,9 @@ const allowed = new Map([
     "/**\n * The dependent-table cleanup for one page of trashed note ids, in the order the cascade\n * needs: link retargeting before the notes go, share sessions before their shares.\n * Statements bind `?1` = account, `?2` = JSON id page, `?3` = timestamp.\n *\n * Every child-table write re-checks that the note is *still* trashed. The page is read before the\n * batch runs, so another device can restore one of its notes in between; without the guard that\n * batch would strip the tags, versions, shares and links of a note whose row itself survives (the\n * final delete already carries the same `deleted_at IS NOT NULL` predicate).\n *\n * A free function rather than a method because the bulk purge builds it per page and the batch test\n * builds it directly: neither wants a store that exists only to hold a connection.\n */",
     "// The same chat-side cascade `purge` runs for one note; see the comment there for why each column is",
     "// nulled and why `chat_note_writes` is deleted instead.",
-    "/**\n * Empties the trash for notes deleted long enough ago that nobody is coming back for them.\n *\n * The window is a constant rather than a setting: a month of recoverability is a product decision, not\n * a per-reader preference, and a knob nobody turns is one more thing to explain. Pages are bounded so\n * an account with a large trash cannot hold the hourly fire open.\n */",
+    "/**\n * Reads one account's trash retention window from the settings blob. Zero means the account asked\n * to keep trashed notes forever; an absent, malformed or out-of-range value falls back to the\n * default window so a bad blob can never turn into \"never purge\".\n */",
+    "// Malformed stored JSON: keep the default window instead of failing the whole hourly sweep.",
+    "/**\n * Empties the trash for notes whose account-specific retention window has passed.\n *\n * Retention is a per-account setting (`notes.trashRetentionDays`, default 30 days, 0 = never), so\n * the sweep resolves the cutoff per owner instead of assuming one global window. Pages are bounded\n * per run so an account with a large trash cannot hold the hourly fire open.\n */",
   ]],
   ["src/worker/notes/notes-store-base.ts", [
     "/**\n     * Whether this database has the FTS index.\n     *\n     * It is a property of the connection, decided once per request by `db/fts.ts`, and every write\n     * here queues an index update only when it is set.\n     */",
@@ -47361,6 +47370,8 @@ const allowed = new Map([
     "// save costs one read rather than two — and the client's revision matches the server's either way.",
     "/**\n   * Re-point the saved links at this note when its new title collides with another note's.\n   *\n   * The rename cannot rewrite other people's text — both titles would mean the same `[[link]]` — so\n   * only the link table's resolved target moves, and only while the guarded row is still as written.\n   */",
     "/** Note content patching and link redirection methods. */",
+    "// Idempotency caches and unsent webhook payloads carry the plaintext title and excerpt;",
+    "// both have to go with the seal, while already delivered webhook history ages out by retention.",
   ]],
   ["src/worker/notes/notes-store-reading.ts", [
     "/**\n   * One page of a note view, with its tags and (for a first page) its total.\n   *\n   * The page and its tags are two statements in one batch because a listing of 500 notes cannot pay\n   * 500 correlated `GROUP_CONCAT` walks; see `noteTagsQueryForPage`. The count rides in the same\n   * batch only when the caller actually needs a fresh one.\n   */",
@@ -47425,6 +47436,11 @@ const allowed = new Map([
     "// Claim the delivery before sending: two drains that read the same pending row must not both",
     "// POST it. The lease pushes next_attempt_at forward and only one conditional update wins; a",
     "// delivery whose sender died simply becomes due again once the lease expires.",
+    "/** Delivered and failed deliveries keep the note title in their payload; history ages out after this. */",
+    "// A malformed payload cannot name a note; delivery still runs and reports the receiver's answer.",
+    "/**\n * Drops webhook delivery history past its retention window so titles in delivered payloads do not\n * outlive the note that produced them.\n */",
+    "// A pending row may predate a seal; the note's current lock state is the last word on whether",
+    "// its plaintext title may leave the server.",
   ]],
   ["src/worker/project/archive-support.ts", [
     "/** The two places a project file can live, passed in so the archive logic stays binding-free. */",
@@ -55865,6 +55881,8 @@ const allowed = new Map([
     "// the schema forbids nulling fails, and so does a statement that names no account — a D1 batch is",
     "// built per connection, and an unscoped delete reaches every reader's rows.",
     "// The same two columns written the right way clear the audit, so the rule is about the shape.",
+    "// The single-note purge and the merge suffix live in the lifecycle slice; the batched purge lives in",
+    "// notes-purge.ts. Reading all three keeps both purge paths audited after the store was split.",
   ]],
   ["tests/notes-lock-crypto.test.ts", [
     "/** The exact derivation and envelope Memos writes today, kept independent of the module under test. */",
@@ -55883,6 +55901,7 @@ const allowed = new Map([
   ["tests/notes-lock-route.test.ts", [
     "// The fresh boot already builds the shape; the migration is the step for an existing database.",
     "// The auto tag derived from this note lost its last reference and goes; a manual tag stays.",
+    "// Cached MCP responses and unsent webhook payloads carried the plaintext title/excerpt too.",
   ]],
   ["tests/notes-pinned-view.test.ts", [
     "// Typed as the context `app.fetch` actually declares, so every field the route may read has to be",

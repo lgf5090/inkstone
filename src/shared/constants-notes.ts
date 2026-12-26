@@ -22,6 +22,15 @@ aliases:
  */
 export const NEW_NOTE_TEMPLATE_MAX_LENGTH = 4096
 
+/**
+ * Trash retention: a note in the trash is permanently purged once it has been deleted this many
+ * days. Zero is a valid choice meaning "never auto-delete". The default matches the shipped copy
+ * and the server sweep's fallback when an account has no stored preference.
+ */
+export const NOTES_TRASH_RETENTION_DAYS_DEFAULT = 30
+export const NOTES_TRASH_RETENTION_DAYS_MIN = 7
+export const NOTES_TRASH_RETENTION_DAYS_MAX = 365
+
 /** The choices the templater section offers, spelled once so the merge and the panel cannot drift. */
 export const TEMPLATER_FILE_CREATION_MODES = ['none', 'folder', 'regex'] as const
 

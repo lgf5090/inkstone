@@ -3,7 +3,7 @@ import type { UserSettings } from './types'
 import { DEFAULT_LINTER_SETTINGS } from './linter'
 import { DEFAULT_READING_SPEED_WPM } from './markdown-utils'
 import { LIMITS } from './constants-core'
-import { DEFAULT_NEW_NOTE_TEMPLATE } from './constants-notes'
+import { DEFAULT_NEW_NOTE_TEMPLATE, NOTES_TRASH_RETENTION_DAYS_DEFAULT } from './constants-notes'
 import { DEFAULT_TODO_FOCUS, DEFAULT_TODO_WORKDAY } from './constants-todo'
 export const DEFAULT_SETTINGS: UserSettings = {
   linter: {
@@ -210,6 +210,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     syncFrontMatterTitle: true,
     lockTimeoutMinutes: 5,
     versionRetentionCount: LIMITS.versionsPerNote,
+    trashRetentionDays: NOTES_TRASH_RETENTION_DAYS_DEFAULT,
     offlineNoteIds: [],
   },
   search: {

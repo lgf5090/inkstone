@@ -186,4 +186,32 @@ describe('notes routes', () => {
     expect((await call('GET', `/${stale.id}`)).status).toBe(404)
     expect((await call('GET', `/${fresh.id}`)).status).toBe(200)
   })
+
+  it('keeps trashed notes forever when the account sets retention to zero', async () => {
+    await db.prepare(
+      `INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+    ).bind(USER, JSON.stringify({ notes: { trashRetentionDays: 0 } }), Date.now()).run()
+    const note = await (await call('POST', '/', { title: 'Forever', content: 'old' })).json() as { id: string }
+    await call('DELETE', `/${note.id}`)
+    const now = Date.now()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 400 * 86_400_000, note.id).run()
+
+    expect(await purgeExpiredNotesTrash(db, now, false)).toBe(0)
+    expect((await call('GET', `/${note.id}`)).status).toBe(200)
+  })
+
+  it('honours a shorter per-account retention window', async () => {
+    await db.prepare(
+      `INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
+       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+    ).bind(USER, JSON.stringify({ notes: { trashRetentionDays: 7 } }), Date.now()).run()
+    const note = await (await call('POST', '/', { title: 'Short', content: 'old' })).json() as { id: string }
+    await call('DELETE', `/${note.id}`)
+    const now = Date.now()
+    await db.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').bind(now - 8 * 86_400_000, note.id).run()
+
+    expect(await purgeExpiredNotesTrash(db, now, false)).toBe(1)
+    expect((await call('GET', `/${note.id}`)).status).toBe(404)
+  })
 })

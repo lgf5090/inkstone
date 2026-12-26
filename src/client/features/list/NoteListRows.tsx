@@ -81,6 +81,10 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
     const purgeRef = useRef(false);
     const [purging, setPurging] = useState(false);
     const inTrash = Boolean(note.deletedAt);
+    const trashRetentionDays = useSession((s) => s.settings.notes.trashRetentionDays);
+    const trashDaysLeft = inTrash && note.deletedAt && trashRetentionDays > 0
+        ? Math.max(0, Math.ceil((note.deletedAt + trashRetentionDays * 86_400_000 - Date.now()) / 86_400_000))
+        : null;
     const purge = async () => {
         if (purgeRef.current)
             return;
@@ -312,6 +316,9 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
               </h3>
               {note.isStarred && <Star size={10} className="anim-mark-enter shrink-0 fill-current text-[var(--warning)]"/>}
               {blogStatus && <BlogOpenIcon status={blogStatus}/>}
+              {inTrash && (<span data-trash-retention={trashRetentionDays} className="shrink-0 text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
+                  {trashDaysLeft === null ? t("notes.trash_retention_never") : t("notes.trash_retention_days_left", { value0: trashDaysLeft })}
+                </span>)}
             </div>
 
             {density === 'comfortable' && !locked && note.excerpt && (<p className="truncate-2 mt-1 text-[length:var(--text-12)] leading-[var(--ui-line)] text-[var(--text-tertiary)]">

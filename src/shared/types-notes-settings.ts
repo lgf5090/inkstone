@@ -30,6 +30,11 @@ export interface NotesSettings {
   /** Minutes an unlocked note stays readable before it locks again. */
   lockTimeoutMinutes: number
   versionRetentionCount: number
+  /**
+   * Days a deleted note stays in the trash before the server sweep purges it for good.
+   * Zero means "never auto-delete"; other values are clamped to 7–365 on merge.
+   */
+  trashRetentionDays: number
   offlineNoteIds: string[]
 }
 

@@ -1,5 +1,10 @@
 import { aiDeleteNeededSql } from '../mcp/ai-search'
 import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY } from '../db/writes'
+import {
+  NOTES_TRASH_RETENTION_DAYS_DEFAULT,
+  NOTES_TRASH_RETENTION_DAYS_MAX,
+  NOTES_TRASH_RETENTION_DAYS_MIN,
+} from '@shared/constants-notes'
 
 /**
  * The dependent-table cleanup for one page of trashed note ids, in the order the cascade
@@ -14,35 +19,75 @@ import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY } from '../db/writes'
  * A free function rather than a method because the bulk purge builds it per page and the batch test
  * builds it directly: neither wants a store that exists only to hold a connection.
  */
-export const NOTES_TRASH_RETENTION_DAYS = 30
+const DAY_MS = 86_400_000
+const SWEEP_PAGE_SIZE = 100
+const SWEEP_MAX_PAGES = 20
 
 /**
- * Empties the trash for notes deleted long enough ago that nobody is coming back for them.
+ * Reads one account's trash retention window from the settings blob. Zero means the account asked
+ * to keep trashed notes forever; an absent, malformed or out-of-range value falls back to the
+ * default window so a bad blob can never turn into "never purge".
+ */
+function retentionDaysFromConfig(config: string | null | undefined): number {
+  if (!config)
+    return NOTES_TRASH_RETENTION_DAYS_DEFAULT
+  try {
+    const parsed = JSON.parse(config) as { notes?: { trashRetentionDays?: unknown } }
+    const raw = parsed?.notes?.trashRetentionDays
+    if (raw === 0)
+      return 0
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= NOTES_TRASH_RETENTION_DAYS_MIN && raw <= NOTES_TRASH_RETENTION_DAYS_MAX)
+      return raw
+  }
+  catch {
+    // Malformed stored JSON: keep the default window instead of failing the whole hourly sweep.
+    return NOTES_TRASH_RETENTION_DAYS_DEFAULT
+  }
+  return NOTES_TRASH_RETENTION_DAYS_DEFAULT
+}
+
+/**
+ * Empties the trash for notes whose account-specific retention window has passed.
  *
- * The window is a constant rather than a setting: a month of recoverability is a product decision, not
- * a per-reader preference, and a knob nobody turns is one more thing to explain. Pages are bounded so
- * an account with a large trash cannot hold the hourly fire open.
+ * Retention is a per-account setting (`notes.trashRetentionDays`, default 30 days, 0 = never), so
+ * the sweep resolves the cutoff per owner instead of assuming one global window. Pages are bounded
+ * per run so an account with a large trash cannot hold the hourly fire open.
  */
 export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEnabled: boolean): Promise<number> {
-  const cutoff = now - NOTES_TRASH_RETENTION_DAYS * 86_400_000
+  const owners = await db
+    .prepare(`SELECT DISTINCT user_id FROM notes WHERE deleted_at IS NOT NULL`)
+    .all<{ user_id: string }>()
+  let pages = 0
   let purged = 0
-  for (let page = 0; page < 20; page++) {
-    const rows = await db
-      .prepare(`SELECT id, user_id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?1 LIMIT 100`)
-      .bind(cutoff)
-      .all<{ id: string; user_id: string }>()
-    const expired = rows.results ?? []
-    if (!expired.length)
+  for (const { user_id: userId } of owners.results ?? []) {
+    if (pages >= SWEEP_MAX_PAGES)
       break
-    const byUser = new Map<string, string[]>()
-    for (const row of expired) {
-      const ids = byUser.get(row.user_id) ?? []
-      ids.push(row.id)
-      byUser.set(row.user_id, ids)
-    }
-    for (const [userId, ids] of byUser)
+    const stored = await db
+      .prepare(`SELECT config FROM chat_settings WHERE user_id = ?1`)
+      .bind(userId)
+      .first<{ config: string }>()
+    const days = retentionDaysFromConfig(stored?.config)
+    if (days <= 0)
+      continue
+    const cutoff = now - days * DAY_MS
+    while (pages < SWEEP_MAX_PAGES) {
+      const expired = await db
+        .prepare(
+          `SELECT id FROM notes
+            WHERE user_id = ?1 AND deleted_at IS NOT NULL AND deleted_at < ?2
+            ORDER BY deleted_at ASC, id ASC LIMIT ?3`,
+        )
+        .bind(userId, cutoff, SWEEP_PAGE_SIZE)
+        .all<{ id: string }>()
+      const ids = (expired.results ?? []).map((row) => row.id)
+      if (!ids.length)
+        break
       await db.batch(trashPurgeStatements(db, userId, JSON.stringify(ids), now, ftsEnabled))
-    purged += expired.length
+      purged += ids.length
+      pages++
+      if (ids.length < SWEEP_PAGE_SIZE)
+        break
+    }
   }
   return purged
 }
