@@ -14,19 +14,38 @@ export const FRONT_MATTER_LIMIT = 64 * 1024
 
 export const UTF8_ENCODER = new TextEncoder()
 
+/**
+ * The prefix of a note that can hold front matter: the opening delimiter, the block (bounded by
+ * FRONT_MATTER_LIMIT), and a small slack for the byte-vs-character difference. Callers that only
+ * display properties can parse this prefix instead of copying a multi-megabyte body on each key.
+ */
+export function frontMatterHead(content: string): string {
+  const start = content.charCodeAt(0) === 0xFEFF ? 1 : 0
+  if (!content.startsWith('---', start)) return ''
+  return content.slice(0, FRONT_MATTER_LIMIT + 64)
+}
+
 export function parseFrontMatter(text: string): FrontMatterResult {
   const source = text.startsWith('\uFEFF') ? text.slice(1) : text
   if (!/^---[ \t]*(?:\r?\n|$)/.test(source)) {
     return { body: source, data: {}, raw: '', lineOffset: 0, errors: [] }
   }
 
-  const lines = source.split(/\r?\n/)
-  const separators = source.match(/\r?\n/g) ?? []
+  // Walk the opening block line by line with indexOf instead of splitting the whole document:
+  // the body of a large note never needs to be copied just to learn where front matter ends.
+  const rawLines: string[] = []
   let closing = -1
-  let bytes = UTF8_ENCODER.encode(lines[0]!).byteLength
-  for (let index = 1; index < lines.length; index++) {
-    bytes += UTF8_ENCODER.encode(separators[index - 1] ?? '').byteLength
-    bytes += UTF8_ENCODER.encode(lines[index]!).byteLength
+  let bodyStart = source.length
+  let bytes = 0
+  let lineStart = 0
+  let separatorBytes = 0
+  for (let index = 0; lineStart <= source.length; index++) {
+    const newline = source.indexOf('\n', lineStart)
+    const rawEnd = newline < 0 ? source.length : newline
+    const hasCr = newline >= 0 && rawEnd > lineStart && source.charCodeAt(rawEnd - 1) === 13
+    const lineEnd = hasCr ? rawEnd - 1 : rawEnd
+    const line = source.slice(lineStart, lineEnd)
+    bytes += (index === 0 ? 0 : separatorBytes) + UTF8_ENCODER.encode(line).byteLength
     if (bytes > FRONT_MATTER_LIMIT) {
       return {
         body: source,
@@ -36,14 +55,23 @@ export function parseFrontMatter(text: string): FrontMatterResult {
         errors: ['Front Matter exceeds the 64 KiB safety limit'],
       }
     }
-    if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[index]!)) {
+    if (index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line)) {
       closing = index
+      bodyStart = newline < 0 ? source.length : newline + 1
       break
     }
+    if (index > 0) rawLines.push(line)
+    if (newline < 0) break
+    separatorBytes = hasCr ? 2 : 1
+    lineStart = newline + 1
   }
   if (closing < 0) return { body: source, data: {}, raw: '', lineOffset: 0, errors: [] }
 
-  const raw = lines.slice(1, closing).join('\n')
+  const raw = rawLines.join('\n')
+  const rest = source.slice(bodyStart)
+  // CRLF documents used to be rebuilt with LF joins; keep that normalization only when needed so
+  // LF bodies (the common case) are sliced without allocating a line array.
+  const body = rest.includes('\r') ? rest.split(/\r?\n/).join('\n') : rest
   try {
     const document = parseDocument(raw, {
       prettyErrors: false,
@@ -52,7 +80,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     const errors = document.errors.map((error) => error.message)
     if (errors.length) {
       return {
-        body: lines.slice(closing + 1).join('\n'),
+        body,
         data: {},
         raw,
         lineOffset: closing + 1,
@@ -65,7 +93,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
       errors.push('Front Matter root must be a YAML mapping')
     }
     return {
-      body: lines.slice(closing + 1).join('\n'),
+      body,
       data,
       raw,
       lineOffset: closing + 1,
@@ -73,7 +101,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     }
   } catch (error) {
     return {
-      body: lines.slice(closing + 1).join('\n'),
+      body,
       data: {},
       raw,
       lineOffset: closing + 1,

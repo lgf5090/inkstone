@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { parseFrontMatter, tagKey } from '@shared/markdown-utils';
+import { parseFrontMatter, frontMatterHead, tagKey } from '@shared/markdown-utils';
 import { readNoteDecorations } from '@shared/property-decorations';
 import type { NoteDecorations, NotePropertyNames } from '@shared/property-decorations';
 import { decorationDefaultsOf, decorationNamesOf, resolveProperties, styleSettingsOf } from '@shared/property-style';
@@ -51,8 +51,11 @@ export function usePropertyView(content: string): PropertyView {
     const names = useMemo(() => decorationNamesOf(properties), [properties]);
     const defaults = useMemo(() => decorationDefaultsOf(properties), [properties]);
     const tagColors = useMemo(() => new Map(tags.map(tag => [tagKey(tag.name), tag.color])), [tags]);
+    const source = frontMatterHead(content);
     return useMemo(() => {
-        const parsed = parseFrontMatter(content);
+        // Only the bounded front matter prefix enters the parser, so cost stays independent of
+        // how large the note body is.
+        const parsed = parseFrontMatter(source);
         const context = {
             locale: getLocale(),
             now: Date.now(),
@@ -65,7 +68,7 @@ export function usePropertyView(content: string): PropertyView {
             names,
             data: parsed.data,
         };
-    }, [content, style, names, defaults, tagColors]);
+    }, [source, style, names, defaults, tagColors]);
 }
 
 export function usePropertySettings(): PropertySettings {

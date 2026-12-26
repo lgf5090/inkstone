@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useDeferredValue, useRef, useState } from 'react';
 import { lazy, Suspense } from 'react';
 import type { CSSProperties } from 'react';
 import { ChevronDown, Eye, EyeOff, ImagePlus, Palette, Plus, Sparkles, X } from 'lucide-react';
@@ -93,7 +93,9 @@ export function NoteProperties({ noteId, onLightbox }: {
     const patchSettings = useSession(state => state.updateSettings);
     const openSearchList = useUi(state => state.openSearchList);
     const role = useSession(state => state.user?.role);
-    const view = usePropertyView(content);
+    // The read-only panel can lag a keystroke behind (React schedules the deferred pass at lower
+// priority) while `write()` below still builds every edit on the live `content`.
+    const view = usePropertyView(useDeferredValue(content));
     const readOnly = view.errors.length > 0 || noteId === null;
     const showPublishRow = role === 'owner' && noteId !== null;
     const published = view.data.isPublished === true || view.data.isPublished === 'true';

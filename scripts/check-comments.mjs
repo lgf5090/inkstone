@@ -13270,6 +13270,8 @@ const allowed = new Map([
     "// One interaction can write several properties (removing a cover drops its shape and position",
     "// too), and each write has to build on the last instead of on the content this render read —",
     "// the store only settles between the two, so a second write off `content` would undo the first.",
+    "// The read-only panel can lag a keystroke behind (React schedules the deferred pass at lower",
+    "// priority) while `write()` below still builds every edit on the live `content`.",
   ]],
   ["src/client/features/preview/Outline.test.ts", [
     "/** jsdom loads no locale bundle, so t() falls back to the key; tests match on that. */",
@@ -30167,6 +30169,10 @@ const allowed = new Map([
     "/** Fallback idle slot when the browser offers no `requestIdleCallback`, so a warm-up still yields. */",
     "/**\n * How long an idle task may be held before the browser runs it anyway.\n *\n * Idle is a courtesy, not a promise: a page that never goes idle would otherwise never derive the\n * readings the search needs. The ceiling is what turns \"when there is room\" into \"when there is room,\n * or when the reader has waited this long for an answer\".\n */",
   ]],
+  ["src/client/lib/property-view.ts", [
+    "// Only the bounded front matter prefix enters the parser, so cost stays independent of",
+    "// how large the note body is.",
+  ]],
   ["src/client/lib/qr-export.ts", [
     "/**\n * A QR code is painted into an SVG the browser cannot restyle with a CSS variable, so its two colours\n * are absolute values rather than design tokens: a code that inverts with the theme stops scanning.\n */",
     "/**\n * Turning the QR that is on screen into a file or a clipboard image.\n *\n * The code is drawn as SVG, so the vector export is a serialisation, while a bitmap needs the browser\n * to rasterise it through a canvas. The plate is painted first with the code's own background: a PNG\n * that kept the page's background instead would print a code whose quiet zone is whatever colour the\n * theme happened to be wearing.\n */",
@@ -36005,6 +36011,11 @@ const allowed = new Map([
     "/** The note title a front matter `title` property declares, or undefined when it declares none. */",
     "/**\n * Rewrite the note's existing front matter `title` property, or return null when the note has no\n * front matter, never declared one, or already carries the same title. Renaming a plain note must\n * not bolt a metadata block onto it.\n */",
     "/**\n * The title a body edit just declared for itself, or null to leave the note's title alone. Only a\n * *change* in the front matter `title` counts: comparing against the previous content is what stops\n * a note whose title was renamed while the property stayed behind from snapping back on the next\n * keystroke.\n */",
+    "/**\n * The prefix of a note that can hold front matter: the opening delimiter, the block (bounded by\n * FRONT_MATTER_LIMIT), and a small slack for the byte-vs-character difference. Callers that only\n * display properties can parse this prefix instead of copying a multi-megabyte body on each key.\n */",
+    "// Walk the opening block line by line with indexOf instead of splitting the whole document:",
+    "// the body of a large note never needs to be copied just to learn where front matter ends.",
+    "// CRLF documents used to be rebuilt with LF joins; keep that normalization only when needed so",
+    "// LF bodies (the common case) are sliced without allocating a line array.",
   ]],
   ["src/shared/markdown-links.ts", [
     "// Each nesting level re-scans its own subtree, so uncapped md-example nesting makes",
