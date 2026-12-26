@@ -320,6 +320,7 @@
 }
 /* Four 44px touch targets already cost 176px, which left the search box two
    characters wide on a small phone; below the tablet breakpoint it takes its own row. */
+/* Keep in sync with MOBILE_TOOLBAR_MAX_WIDTH_PX in src/client/lib/layout-breakpoints.ts. */
 @media (max-width: 639px) {
   .mobile-library-toolbar .mobile-note-search {
     flex: 1 0 100%;

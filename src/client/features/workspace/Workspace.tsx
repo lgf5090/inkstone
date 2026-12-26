@@ -1,3 +1,4 @@
+import { OUTLINE_MIN_CONTAINER_PX, SPLIT_MIN_CONTAINER_PX } from '../../lib/layout-breakpoints';
 import { WorkspaceOutlineResizer } from './workspace-parts';
 import { loadOutlineWidth, OUTLINE_DEFAULT_WIDTH, saveOutlineWidth } from '../preview/outline-width';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -50,7 +51,6 @@ import { NoNoteSelected, WorkspaceEditorMenu, WorkspaceLoadingNote, WorkspaceNot
 const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
-const OUTLINE_MIN_CONTAINER = 680;
 /** How long scrolling in a note must settle before its reading position is written. */
 const READING_POSITION_SAVE_MS = 180;
 /** How many most-recently-edited notes are offered as link targets under the editor. */
@@ -249,7 +249,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const requestedLayout = isMobile ? (mobilePane === 'preview' ? 'preview' : 'live') : grouped && pane !== 'active'
             ? workspacePaneLayouts[pane]
             : previewSettings.layout;
-    const layout = requestedLayout === 'split' && !isMobile && containerWidth > 0 && containerWidth < 640
+    const layout = requestedLayout === 'split' && !isMobile && containerWidth > 0 && containerWidth < SPLIT_MIN_CONTAINER_PX
         ? 'live'
         : requestedLayout;
     const showEditor = layout !== 'preview';
@@ -271,9 +271,9 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const outlineTextDirection = previewSettings.outlineTextDirection;
     const outlineLocateByCursor = previewSettings.outlineLocateByCursor;
     const outlineIsFloating = outlineMode === 'floating-always' || outlineMode === 'floating-hover' || outlineMode === 'floating-circle';
-    const outlineDocked = !isMobile && outlineOpen && paneActive && !outlineIsFloating && containerWidth >= OUTLINE_MIN_CONTAINER;
+    const outlineDocked = !isMobile && outlineOpen && paneActive && !outlineIsFloating && containerWidth >= OUTLINE_MIN_CONTAINER_PX;
     const outlineDrawerOpen = !isMobile && outlineOpen && paneActive && !outlineIsFloating
-        && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER;
+        && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER_PX;
     const outlineFloatingVisible = !isMobile && outlineOpen && paneActive && outlineIsFloating
         && (outlineMode === 'floating-always' || outlineMode === 'floating-circle' || outlineHovered);
     const outlineVisible = outlineDocked;
@@ -285,7 +285,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         }
         const opening = !outlineOpen;
         toggleOutline();
-        if (opening && paneActive && !outlineIsFloating && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER)
+        if (opening && paneActive && !outlineIsFloating && containerWidth > 0 && containerWidth < OUTLINE_MIN_CONTAINER_PX)
             toast({ title: t('outline.drawer_fallback'), tone: 'default' });
     };
     const defaultOutlineWidth = outlineVisible ? outlineWidth : 0;

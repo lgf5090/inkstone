@@ -25251,6 +25251,13 @@ const allowed = new Map([
     "/**\n     * Attachment card: /api/files/<fileId> (or the same-origin address in an old file).\n     * It must be serialized: attachment pruning scans note bodies for this address.\n     */",
     "/** Intrinsic image width / height; written after the image loads. */",
   ]],
+  ["src/client/lib/layout-breakpoints.ts", [
+    "/**\n * Single source of truth for the notes module layout thresholds.\n *\n * CSS mirrors that cannot import these values:\n * - Tailwind `md:` = BREAKPOINT_TABLET_PX (768px)\n * - `app.css` mobile toolbar @media (max-width: 639px) = MOBILE_TOOLBAR_MAX_WIDTH_PX\n * - `properties.css` @container (max-width: 520px) = PROPERTY_COMPACT_CONTAINER_PX\n */",
+    "/** Below this workspace container width split view falls back to live mode. */",
+    "/** Below this workspace container width the outline opens in a drawer instead of docking. */",
+    "/** Below this property-panel container width the two-column property grid stacks. */",
+    "/** Viewport width at or below which the mobile toolbar search field takes a full row. */",
+  ]],
   ["src/client/lib/linter/__tests__/auto-correct-common-misspellings.test.ts", [
     "// The word expression includes the backtick, so inline code must be a token before words can be found.",
   ]],
@@ -34188,6 +34195,7 @@ const allowed = new Map([
     "/* UI2-02. The chat bar carries seven surfaces, so it cannot inherit the notebook's 56px per-tab minimum:\n   7 × 56 plus the bar's own 24px of padding asks a 360px phone for 416px, and the outermost tabs are\n   clipped or overlap. These rules belong to that bar alone — `.mobile-tab-content` keeps the sizing the\n   notebook depends on. Here the minimum is the touch target rather than the label, and under the width\n   where seven labels no longer fit the tab shows only its icon: the name still reaches assistive tech\n   through the button's `aria-label`, and the header above keeps naming the surface that is open. The\n   radius is the notebook pill's own 10px, repeated rather than retokenised so the two bars match. */",
     "/* A locked note is drawn as redacted bars, never as its envelope. The bars carry no text and no\n   width derived from the plaintext, so the shape of a secret is not something the list reveals. */",
     "/* The lock panel's own placeholder: a dimmed surface with the same redaction bars, so an unlocked\n   demo can show what is hidden without ever putting the words in the DOM. */",
+    "/* Keep in sync with MOBILE_TOOLBAR_MAX_WIDTH_PX in src/client/lib/layout-breakpoints.ts. */",
   ]],
   ["src/client/styles/chat.css", [
     "/* A chat column is narrow, so a wide table scrolls inside its bubble rather than pushing the thread\n   sideways. prose.css gives `.table-wrap` its own page-level overflow, which does not exist here. */",
@@ -34294,6 +34302,7 @@ const allowed = new Map([
     "/* Stacked, `flex-start` would align the cross axis instead of the main one, and the rows would\n       collapse to the width of their own text. The cover keeps its own width, so nothing overflows. */",
     "/* The mirror of the panel header draws the same corner the reading pane gets from its icon, because a\n   `display: flex` summary has no native marker of its own. */",
     "/* The two hooks the live editor's mirror paints a stored colour with, because the document's style ban\n   lets only a plain hex through inline. The reading pane's panel sets the same two values directly. */",
+    "/* Keep in sync with PROPERTY_COMPACT_CONTAINER_PX in src/client/lib/layout-breakpoints.ts. */",
   ]],
   ["src/client/styles/prose.css", [
     "/* A row split has no definite height to divide, so the ratio caps each panel rather than\n     sizing its track: a generous pane scrolls into its share, a short one costs nothing. */",

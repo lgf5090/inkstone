@@ -66,6 +66,7 @@
   gap: var(--sp-2);
 }
 
+/* Keep in sync with PROPERTY_COMPACT_CONTAINER_PX in src/client/lib/layout-breakpoints.ts. */
 @container (max-width: 520px) {
   .pp-row {
     grid-template-columns: minmax(0, 1fr);
@@ -313,7 +314,8 @@
 }
 
 /* The preview pane can be far narrower than the window, so the stack point is measured on the panel. */
-@container (max-width: 700px) {
+/* Keep in sync with PROPERTY_COMPACT_CONTAINER_PX in src/client/lib/layout-breakpoints.ts. */
+@container (max-width: 520px) {
   .pp-layout {
     flex-direction: column;
     /* Stacked, `flex-start` would align the cross axis instead of the main one, and the rows would

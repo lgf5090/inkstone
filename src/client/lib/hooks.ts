@@ -78,12 +78,14 @@ export function useCanHover(): boolean {
   return useMediaQuery('(hover: hover) and (pointer: fine)')
 }
 
+import { BREAKPOINT_DESKTOP_PX, BREAKPOINT_TABLET_PX, TOUCH_LANDSCAPE_MAX_HEIGHT_PX } from './layout-breakpoints'
+
 export type Breakpoint = 'mobile' | 'tablet' | 'desktop'
 
 export function useBreakpoint(): Breakpoint {
-  const wide = useMediaQuery('(min-width: 1180px)')
-  const medium = useMediaQuery('(min-width: 768px)')
-  const touchLandscape = useMediaQuery('(pointer: coarse) and (max-height: 600px) and (max-width: 1179px)')
+  const wide = useMediaQuery(`(min-width: ${BREAKPOINT_DESKTOP_PX}px)`)
+  const medium = useMediaQuery(`(min-width: ${BREAKPOINT_TABLET_PX}px)`)
+  const touchLandscape = useMediaQuery(`(pointer: coarse) and (max-height: ${TOUCH_LANDSCAPE_MAX_HEIGHT_PX}px) and (max-width: ${BREAKPOINT_DESKTOP_PX - 1}px)`)
   return touchLandscape ? 'mobile' : wide ? 'desktop' : medium ? 'tablet' : 'mobile'
 }
 
