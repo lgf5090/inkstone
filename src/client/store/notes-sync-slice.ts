@@ -541,6 +541,8 @@ export function createNotesSyncSlice(set: SetNotesState, get: () => NotesState):
             isEncrypted: true,
             quiet: true,
         });
+        if (!('content' in saved))
+            throw new Error('Expected the saved note body in the response');
         // `adoptNote` is what evicts the plaintext cache when it sees `isEncrypted`; calling it with
         // the server row keeps this path identical to a lock arriving through sync.
         adoptNote(saved, set, get);
@@ -557,6 +559,8 @@ export function createNotesSyncSlice(set: SetNotesState, get: () => NotesState):
             isEncrypted: true,
             quiet: true,
         });
+        if (!('content' in saved))
+            throw new Error('Expected the saved note body in the response');
         // This path deliberately bypasses the plaintext write pipeline: the only body adopted here
         // is the server's ciphertext, and a failed PATCH leaves both cache and outbox untouched.
         adoptNote(saved, set, get);
@@ -573,6 +577,8 @@ export function createNotesSyncSlice(set: SetNotesState, get: () => NotesState):
             content: opened.content,
             isEncrypted: false,
         });
+        if (!('content' in saved))
+            throw new Error('Expected the saved note body in the response');
         adoptNote(saved, set, get);
         return saved;
     },

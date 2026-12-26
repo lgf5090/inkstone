@@ -48,7 +48,7 @@ async function saveNoteContent(noteId: string, transform: (content: string) => s
   const next = transform(note.content)
   if (next === note.content) return note.content
   const saved = await api.notes.patch(noteId, { rev: note.rev, content: next })
-  return saved.content
+  return 'content' in saved ? saved.content : next
 }
 
 export async function updateNoteBlogMeta(

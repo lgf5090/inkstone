@@ -1,5 +1,5 @@
 /** Cross-tab cache invalidation broadcasts. */
-import type { Note } from '@shared/types'
+import type { Note, NoteSummary } from '@shared/types'
 import { dbState } from './db-storage'
 export type BroadcastPayload = (
   | { type: 'local-write'; clientId: string }
@@ -42,7 +42,7 @@ export type BroadcastPayload = (
       rev?: number
       updatedAt?: number
       savedTitle?: string
-      savedNote?: Note
+      savedNote?: Note | NoteSummary
       copyId?: string
     }
 ) & { userId?: string }

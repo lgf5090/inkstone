@@ -292,7 +292,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                         rev: saved.rev,
                         updatedAt: saved.updatedAt,
                         savedTitle: saved.title,
-                        ...(!contentDirty && saved.content !== content ? { savedNote: saved } : {}),
+                        ...(!contentDirty && ('content' in saved ? saved.content !== content : true) ? { savedNote: saved } : {}),
                     },
                 });
             }

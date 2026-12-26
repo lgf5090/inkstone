@@ -659,7 +659,7 @@ export async function replaceSealedCache(id: string, ciphertext: string | null, 
     }
 }
 
-export async function settleSavedPatch(id: string, submitted: Pick<DirtyNoteWrite, 'content' | 'writeId'>, saved: Note, set: SetNotesState, get: () => NotesState): Promise<void> {
+export async function settleSavedPatch(id: string, submitted: Pick<DirtyNoteWrite, 'content' | 'writeId'>, saved: Note | NoteSummary, set: SetNotesState, get: () => NotesState): Promise<void> {
     clearOversizedWarning(id);
     notifiedLockedConflicts.delete(id);
     const latest = dirty.get(id);
