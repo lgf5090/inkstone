@@ -624,6 +624,47 @@ describe('R2 trash', () => {
     expect(next.r2.bytes).toBe(130)
     expect(next.r2.breakdown).toMatchObject({ trashBytes: 0, trashObjectCount: 0, activeAudioBytes: 100, coverBytes: 30 })
   })
+
+  it('previews tracks, playlists, favourites and shared objects before deleting', async () => {
+    const audioKey = `music/mp3/${OWNER}/impact.mp3`
+    const coverKey = `music/covers/${OWNER}/impact.jpg`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'impact', kind: 'song', title: 'Impact',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: audioKey, coverKey,
+    })
+    await store.upsertTrack({
+      provider: 'upload', providerId: 'impact-shared', kind: 'song', title: 'Shared',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', coverKey,
+    })
+    await bucket.put(audioKey, new Uint8Array([1]))
+    await bucket.put(coverKey, new Uint8Array([2]))
+    await store.registerObject({ r2Key: audioKey, trackId: track.id, format: 'mp3', quality: 'original', size: 1 })
+    await store.registerObject({ r2Key: coverKey, trackId: track.id, format: 'cover', quality: 'original', size: 1 })
+    const playlist = await store.createPlaylist({ name: 'Impact list' })
+    await store.addPlaylistItem(playlist.id, track.id)
+    await store.addFavorite(track.id)
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [audioKey, coverKey] }),
+    })
+
+    const trashPreview = await send('/api/music/drive/r2/impact', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey], action: 'trash' }),
+    })
+    expect(trashPreview.status).toBe(200)
+    expect(await json(trashPreview)).toEqual({
+      tracksAffected: 1, playlistsAffected: 1, favoritesAffected: 1, sharedObjectsSkipped: 0,
+    })
+
+    const purgePreview = await send('/api/music/drive/r2/impact', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey, coverKey], action: 'purge' }),
+    })
+    expect(purgePreview.status).toBe(200)
+    expect(await json(purgePreview)).toEqual({
+      tracksAffected: 1, playlistsAffected: 1, favoritesAffected: 1, sharedObjectsSkipped: 1,
+    })
+  })
 })
 
 describe('library track removal', () => {

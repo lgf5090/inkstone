@@ -393,6 +393,14 @@ export interface MusicDriveR2QuotaBreakdown {
   quotaBytes: number
 }
 
+/** Read-only summary shown in delete confirmation dialogs before trashing or purging R2 keys. */
+export interface MusicDriveR2Impact {
+  tracksAffected: number
+  playlistsAffected: number
+  favoritesAffected: number
+  sharedObjectsSkipped: number
+}
+
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
   truncated: boolean

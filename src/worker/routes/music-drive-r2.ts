@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { type MusicDriveBatchResult, type MusicDriveR2Listing } from '@shared/music/api'
 import type { AppBindings } from '../env'
 import { readJson } from '../lib/request'
+import { r2TrashImpact } from '../music/r2-impact'
 import { purgeR2Objects, restoreR2Objects, trashR2Objects } from '../music/r2-trash'
 import { MusicDownloadStore } from '../music/download-store'
 import { MusicStore, normalizeMusicPage } from '../music/store'
@@ -68,6 +69,13 @@ musicDriveR2Routes.post('/r2/restore', async (c) => {
 musicDriveR2Routes.post('/r2/purge', async (c) => {
   const body = await readJson<{ keys?: unknown }>(c, IMPORT_BODY_LIMIT)
   return c.json(await purgeR2Objects(c.env, c.get('userId'), objectKeys(body.keys)))
+})
+
+/** Read-only preview of what trashing or purging the selected keys would touch. */
+musicDriveR2Routes.post('/r2/impact', async (c) => {
+  const body = await readJson<{ keys?: unknown; action?: unknown }>(c, IMPORT_BODY_LIMIT)
+  const action = body.action === 'trash' ? 'trash' : 'purge'
+  return c.json(await r2TrashImpact(c.env, c.get('userId'), objectKeys(body.keys), action))
 })
 
 /** Delete objects, and the library tracks that name them, when nothing else still references them. */

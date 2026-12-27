@@ -7,7 +7,7 @@
  * the library. Importing still never moves audio.
  */
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react'
-import { MUSIC_DRIVE_IMPORT_MAX_PATHS, type MusicDriveR2Entry, type MusicDriveSkipReason } from '@shared/music/api'
+import { MUSIC_DRIVE_IMPORT_MAX_PATHS, type MusicDriveR2Entry, type MusicDriveR2Impact, type MusicDriveSkipReason } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { confirm } from '../../../components/overlay'
 import { navigateToAddress, useSearch } from '../../../lib/app-history'
@@ -33,6 +33,42 @@ import { filterCloudEntries, filterCloudTracks, filterR2Entries, toggle, toggleA
 
 const LIBRARY_ADDRESS = musicPathFor({ kind: 'favorites' })
 const R2_DELETE_BATCH = 100
+
+/** The preview is advisory: a failed lookup falls back to the generic confirmation copy. */
+async function readR2Impact(keys: readonly string[], action: 'trash' | 'purge'): Promise<MusicDriveR2Impact | null> {
+  try {
+    return await r2TrashApi.impact(keys, action)
+  } catch {
+    // Confirmation still works without the summary; the delete route re-checks every reference.
+    return null
+  }
+}
+
+function trashConfirmBody(count: number, impact: MusicDriveR2Impact | null): string {
+  if (impact && impact.tracksAffected > 0) {
+    return musicText('music.cloud.trash_confirm_impact', {
+      tracks: impact.tracksAffected,
+      playlists: impact.playlistsAffected,
+      favorites: impact.favoritesAffected,
+    })
+  }
+  return musicText('music.cloud.trash_confirm_body', { count })
+}
+
+function purgeConfirmBody(count: number, impact: MusicDriveR2Impact | null): string {
+  const base = impact && impact.tracksAffected > 0
+    ? musicText('music.cloud.purge_confirm_impact', {
+        count,
+        tracks: impact.tracksAffected,
+        playlists: impact.playlistsAffected,
+        favorites: impact.favoritesAffected,
+      })
+    : musicText('music.cloud.purge_confirm_body', { count })
+  if (impact && impact.sharedObjectsSkipped > 0) {
+    return `${base} ${musicText('music.cloud.purge_confirm_shared', { shared: impact.sharedObjectsSkipped })}`
+  }
+  return base
+}
 
 interface CloudUploadTask {
   label: string
@@ -301,9 +337,10 @@ export function CloudDrivePage(): ReactElement {
   const deleteR2Selection = async (): Promise<void> => {
     const keys = [...selectedKeys]
     if (keys.length === 0) return
+    const impact = await readR2Impact(keys, 'trash')
     const approved = await confirm({
       title: musicText('music.cloud.trash_confirm_title'),
-      description: musicText('music.cloud.trash_confirm_body', { count: keys.length }),
+      description: trashConfirmBody(keys.length, impact),
       confirmLabel: musicText('music.cloud.trash'),
       tone: 'danger',
     })
@@ -353,16 +390,23 @@ export function CloudDrivePage(): ReactElement {
   }
 
   const purgeR2Entry = async (entry: MusicDriveR2Entry): Promise<void> => {
+    const impact = await readR2Impact([entry.key], 'purge')
     const approved = await confirm({
       title: musicText('music.cloud.purge_confirm_title'),
-      description: musicText('music.cloud.purge_confirm_body', { count: 1 }),
+      description: purgeConfirmBody(1, impact),
       confirmLabel: musicText('music.cloud.purge'),
       tone: 'danger',
     })
     if (!approved) return
     try {
       const result = await r2TrashApi.purge([entry.key])
-      useUi.getState().toast({ title: musicText('music.cloud.purged_selected', { count: result.removed.length }), tone: 'success' })
+      useUi.getState().toast({
+        title: musicText('music.cloud.purged_selected', { count: result.removed.length }),
+        description: result.skipped.length > 0
+          ? musicText('music.cloud.delete_skipped', { count: result.skipped.length })
+          : undefined,
+        tone: result.skipped.length > 0 ? 'warning' : 'success',
+      })
       trashQuery.reload()
       r2Query.reload()
       void useMusicLibrary.getState().load()
