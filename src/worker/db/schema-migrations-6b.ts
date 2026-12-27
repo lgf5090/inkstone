@@ -5,7 +5,7 @@ import { DEVELOPMENT_XGET_CACHE_SCHEMA_STATEMENTS, DEVELOPMENT_XGET_CACHE_CATEGO
 import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../imgbed/schema'
 import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 import { DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
-import { NOTE_WEBHOOK_INSERT_TRIGGER, NOTE_WEBHOOK_UPDATE_TRIGGER } from './schema-fragments'
+import { NOTE_BOOKMARK_STATEMENTS, NOTE_VIEW_STATEMENTS, NOTE_WEBHOOK_INSERT_TRIGGER, NOTE_WEBHOOK_UPDATE_TRIGGER } from './schema-fragments'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -730,47 +730,10 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
   },
   {
     version: 636,
-    statements: [
-      `CREATE TABLE IF NOT EXISTS note_bookmarks (
-    id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    ref TEXT NOT NULL,
-    title TEXT NOT NULL,
-    group_name TEXT NOT NULL DEFAULT '',
-    order_key TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    UNIQUE(user_id, kind, ref),
-    PRIMARY KEY (user_id, id)
-  )`,
-      `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_user
-         ON note_bookmarks(user_id, created_at DESC)`,
-      `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_note
-         ON note_bookmarks(user_id, note_id)`,
-    ],
+    statements: [...NOTE_BOOKMARK_STATEMENTS],
   },
   {
     version: 637,
-    statements: [
-  `CREATE TABLE IF NOT EXISTS note_views (
-    id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    config_json TEXT NOT NULL,
-    order_key TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (user_id, id)
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_note_views_user ON note_views(user_id, order_key, created_at)`,
-  `CREATE TABLE IF NOT EXISTS note_property_prefs (
-    user_id TEXT NOT NULL,
-    key TEXT NOT NULL,
-    hidden INTEGER NOT NULL DEFAULT 0,
-    alias TEXT NOT NULL DEFAULT '',
-    order_key TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (user_id, key)
-  )`,
-    ],
+    statements: [...NOTE_VIEW_STATEMENTS],
   },
 ]

@@ -241,3 +241,42 @@ export const RSS_LIBRARY_STATEMENTS: readonly string[] = [
   ...RSS_RULE_STATEMENTS,
   RSS_USER_DELETE_TRIGGER,
 ]
+
+export const NOTE_BOOKMARK_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS note_bookmarks (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    group_name TEXT NOT NULL DEFAULT '',
+    order_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(user_id, kind, ref),
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_user ON note_bookmarks(user_id, group_name, order_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_note_bookmarks_ref ON note_bookmarks(user_id, kind, ref)`,
+]
+
+export const NOTE_VIEW_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS note_views (
+    id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    order_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_views_user ON note_views(user_id, order_key, created_at)`,
+  `CREATE TABLE IF NOT EXISTS note_property_prefs (
+    user_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    hidden INTEGER NOT NULL DEFAULT 0,
+    alias TEXT NOT NULL DEFAULT '',
+    order_key TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, key)
+  )`,
+]
