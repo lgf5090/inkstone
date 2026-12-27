@@ -670,7 +670,7 @@ ${schemaToMermaid(exportSchema())}
     onClose: () => setMenu(null),
     onRename: setRename,
     onDuplicate: duplicate,
-    onDelete: (ids) => void deleteTables(ids),
+    onDelete: deleteTables,
   })
 
   const openContextMenu = useCallback((id: string, point: { x: number; y: number }) => {

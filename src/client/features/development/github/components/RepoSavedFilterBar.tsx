@@ -38,7 +38,7 @@ export function RepoSavedFilterBar({
   onApply: (filter: SavedRepoFilter) => void
   onDeactivate: () => void
   onDelete: (id: string) => void
-  onSave: (name: string, rules: RepoFilterRule[]) => void
+  onSave: (name: string, rules: RepoFilterRule[]) => boolean | void
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -69,7 +69,8 @@ export function RepoSavedFilterBar({
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    onSave(trimmed.slice(0, 80), buildRepoFilterRules({ tagId, language, pinned, favorited, updatedDays, notes, health }))
+    const accepted = onSave(trimmed.slice(0, 80), buildRepoFilterRules({ tagId, language, pinned, favorited, updatedDays, notes, health }))
+    if (accepted === false) return
     close()
   }
 

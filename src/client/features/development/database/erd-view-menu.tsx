@@ -10,9 +10,9 @@ export function buildErdMenuItems(options: {
   onOpenData?: (table: string) => void
   onOpenSchema?: (table: string) => void
   onClose: () => void
-  onRename: (next: { tableId: string; value: string }) => void
+  onRename: (next: { tableId: string; value: string }) => void | Promise<void>
   onDuplicate: (tableId: string) => void
-  onDelete: (ids: Set<string>) => void
+  onDelete: (ids: Set<string>) => void | Promise<void>
 }): MenuItem[] {
   const { table, mode, activeDraft, onOpenData, onOpenSchema, onClose, onRename, onDuplicate, onDelete } = options
   const menuItems: MenuItem[] = []
@@ -45,9 +45,9 @@ export function buildErdMenuItems(options: {
         id: 'rename',
         label: t('development.database.diagram.rename'),
         icon: <Pencil size={13} aria-hidden="true" />,
-        onSelect: () => {
+        onSelect: async () => {
           const current = findTable(activeDraft!, table)
-          onRename({ tableId: table, value: current?.name ?? table })
+          await onRename({ tableId: table, value: current?.name ?? table })
           onClose()
         },
       },
@@ -65,8 +65,8 @@ export function buildErdMenuItems(options: {
         label: t('development.database.diagram.delete_table'),
         icon: <Trash2 size={13} aria-hidden="true" />,
         tone: 'danger',
-        onSelect: () => {
-          onDelete(new Set([table]))
+        onSelect: async () => {
+          await onDelete(new Set([table]))
           onClose()
         },
       },

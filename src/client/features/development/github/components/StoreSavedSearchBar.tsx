@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BookmarkPlus, Bookmark, X } from 'lucide-react'
 import { t } from '../../../../lib/i18n'
+import { isImeComposing } from '../../../../lib/ime'
 import { Button } from '../../../../components/primitives'
 import { Field, Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
@@ -15,7 +16,7 @@ export function StoreSavedSearchBar({
   searches: SavedStoreSearch[]
   onApply: (search: SavedStoreSearch) => void
   onDelete: (id: string) => void
-  onSave: (name: string) => void
+  onSave: (name: string) => boolean | void
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -28,7 +29,8 @@ export function StoreSavedSearchBar({
   const save = () => {
     const trimmed = name.trim()
     if (!trimmed) return
-    onSave(trimmed.slice(0, 80))
+    const accepted = onSave(trimmed.slice(0, 80))
+    if (accepted === false) return
     close()
   }
 
@@ -69,7 +71,10 @@ export function StoreSavedSearchBar({
             maxLength={80}
             placeholder={t('development.github.store.saved_search.name_placeholder')}
             className="h-8"
-            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save() } }}
+            onKeyDown={(event) => {
+              if (isImeComposing(event)) return
+              if (event.key === 'Enter') { event.preventDefault(); save() }
+            }}
           />
         </Field>
       </Modal>
