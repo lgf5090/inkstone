@@ -38,6 +38,10 @@ export interface NotesSettings {
   offlineNoteIds: string[]
   /** Per-device quota in MB for offline attachment bytes. */
   offlineAttachmentQuotaMb: number
+  /** Minutes between device-local snapshots while editing; clamped to 1-120 on merge. */
+  snapshotIntervalMinutes: number
+  /** Days a device-local snapshot is kept; clamped to 1-90 on merge. */
+  snapshotRetentionDays: number
 }
 
 export interface NoteTemplateCategory {

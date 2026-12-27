@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { DEFAULT_NEW_NOTE_TEMPLATE, LIMITS, NEW_NOTE_TEMPLATE_MAX_LENGTH } from '@shared/constants'
-import { NOTES_TRASH_RETENTION_DAYS_MAX, NOTES_TRASH_RETENTION_DAYS_MIN } from '@shared/constants-notes'
+import { NOTES_TRASH_RETENTION_DAYS_MAX, NOTES_TRASH_RETENTION_DAYS_MIN, NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MAX, NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MIN, NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MAX, NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MIN } from '@shared/constants-notes'
 import { NEW_NOTE_PLACEHOLDERS } from '@shared/note-template-render'
 import { renderNewNoteTemplate } from '@shared/note-template-render'
 import { Input, Select, SETTING_CONTROL_WIDTH, SettingRow, Switch, Textarea } from '../../components/form'
@@ -29,12 +29,20 @@ export function NotesSettings() {
   const setLockTimeout = useCallback((lockTimeoutMinutes: number) => void update({ notes: { lockTimeoutMinutes } }), [update]);
   const setVersionRetention = useCallback((versionRetentionCount: number) => void update({ notes: { versionRetentionCount } }), [update]);
   const setTrashRetention = useCallback((trashRetentionDays: number) => void update({ notes: { trashRetentionDays } }), [update]);
+  const setSnapshotInterval = useCallback((snapshotIntervalMinutes: number) => void update({ notes: { snapshotIntervalMinutes } }), [update]);
+  const setSnapshotRetention = useCallback((snapshotRetentionDays: number) => void update({ notes: { snapshotRetentionDays } }), [update]);
   const isDefault = notes.newNoteTemplate === DEFAULT_NEW_NOTE_TEMPLATE;
   const retentionOptions = [...new Set([notes.versionRetentionCount, 10, 25, LIMITS.versionsPerNote, 100, LIMITS.versionsPerNoteMax])]
     .sort((left, right) => left - right);
   const trashRetentionOptions = [...new Set([notes.trashRetentionDays, 7, 14, 30, 60, 90, 180, 365, 0])]
     .filter((days) => days === 0 || (days >= NOTES_TRASH_RETENTION_DAYS_MIN && days <= NOTES_TRASH_RETENTION_DAYS_MAX))
     .sort((left, right) => (left === 0 ? 1 : right === 0 ? -1 : left - right));
+  const snapshotIntervalOptions = [...new Set([notes.snapshotIntervalMinutes, 1, 5, 15, 30, 60, 120])]
+    .filter((minutes) => minutes >= NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MIN && minutes <= NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MAX)
+    .sort((left, right) => left - right);
+  const snapshotRetentionOptions = [...new Set([notes.snapshotRetentionDays, 1, 3, 7, 14, 30, 60, 90])]
+    .filter((days) => days >= NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MIN && days <= NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MAX)
+    .sort((left, right) => left - right);
   const templateRef = useRef<HTMLTextAreaElement>(null);
   const insertPlaceholder = useCallback((placeholder: string) => {
     const field = templateRef.current;
@@ -131,6 +139,28 @@ export function NotesSettings() {
             <option key={days} value={days}>
               {days === 0 ? t("settings.trash_retention_never") : t("settings.trash_retention_days_value0", { value0: days })}
             </option>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow title={t("settings.local_snapshot_interval")} description={t("settings.local_snapshot_interval_desc")}>
+        <Select
+          aria-label={t("settings.local_snapshot_interval")}
+          value={notes.snapshotIntervalMinutes}
+          onChange={(event) => setSnapshotInterval(Number(event.target.value))}
+          className="w-[168px]">
+          {snapshotIntervalOptions.map((minutes) => (
+            <option key={minutes} value={minutes}>{t("settings.local_snapshot_minutes_value0", { value0: minutes })}</option>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow title={t("settings.local_snapshot_retention")} description={t("settings.local_snapshot_retention_desc")}>
+        <Select
+          aria-label={t("settings.local_snapshot_retention")}
+          value={notes.snapshotRetentionDays}
+          onChange={(event) => setSnapshotRetention(Number(event.target.value))}
+          className="w-[168px]">
+          {snapshotRetentionOptions.map((days) => (
+            <option key={days} value={days}>{t("settings.local_snapshot_days_value0", { value0: days })}</option>
           ))}
         </Select>
       </SettingRow>

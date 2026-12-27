@@ -304,4 +304,11 @@ export async function clearLocalData(): Promise<void> {
   dbState.shellWriteChain = Promise.resolve(true)
   resetShellNoteCache()
   await clearStore(store)
+  try {
+    const { clearLocalSnapshots } = await import('./local-snapshots')
+    await clearLocalSnapshots()
+  } catch (error) {
+    // Clearing account data must not stop at the snapshot database; the caller still removes the main cache.
+    console.warn('[inkstone] local snapshot cleanup failed during clear:', error)
+  }
 }

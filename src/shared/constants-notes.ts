@@ -31,6 +31,14 @@ export const NOTES_TRASH_RETENTION_DAYS_DEFAULT = 30
 export const NOTES_TRASH_RETENTION_DAYS_MIN = 7
 export const NOTES_TRASH_RETENTION_DAYS_MAX = 365
 
+/** Device-local snapshot cadence and retention, following Obsidian file recovery defaults. */
+export const NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_DEFAULT = 5
+export const NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MIN = 1
+export const NOTE_LOCAL_SNAPSHOT_INTERVAL_MINUTES_MAX = 120
+export const NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_DEFAULT = 7
+export const NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MIN = 1
+export const NOTE_LOCAL_SNAPSHOT_RETENTION_DAYS_MAX = 90
+
 /** The choices the templater section offers, spelled once so the merge and the panel cannot drift. */
 export const TEMPLATER_FILE_CREATION_MODES = ['none', 'folder', 'regex'] as const
 

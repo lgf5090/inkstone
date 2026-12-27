@@ -3,6 +3,7 @@ import { countText, deriveExcerpt, extractTags, sortTagNames } from '@shared/mar
 import type { Folder, Note, NoteSummary } from '@shared/types';
 import { api, ApiError, CLIENT_ID } from '../lib/api';
 import { localDb, publishBroadcast, type OutboxItem } from '../lib/db';
+import { captureLocalSnapshot } from '../lib/local-snapshots';
 import { pendingContentWrites, pendingOutboxWrites, scheduleLocalDbFlush } from './notes-cache';
 export { flushLocalDbWrites } from './notes-cache';
 import { useSession } from './session';
@@ -166,6 +167,17 @@ export function stageNoteTextWrite(id: string, content: string, title: string | 
         writeId,
     });
     scheduleLocalDbFlush();
+    if (contentChanged) {
+        const settings = useSession.getState().settings.notes;
+        void captureLocalSnapshot({
+            noteId: id,
+            title: title ?? summary.title,
+            content,
+            encrypted: Boolean(summary.isEncrypted),
+            intervalMinutes: settings.snapshotIntervalMinutes,
+            retentionDays: settings.snapshotRetentionDays,
+        });
+    }
     const delay = Math.max(100, useSession.getState().settings.editor.autoSaveDelay);
     window.clearTimeout(notesRuntime.saveTimer);
     // The outbox keeps the write, so a failed pass is retried by the next edit, the blur flush or

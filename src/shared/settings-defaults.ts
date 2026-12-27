@@ -213,6 +213,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
     trashRetentionDays: NOTES_TRASH_RETENTION_DAYS_DEFAULT,
     offlineNoteIds: [],
     offlineAttachmentQuotaMb: 200,
+    snapshotIntervalMinutes: 5,
+    snapshotRetentionDays: 7,
   },
   search: {
     enabled: true,
