@@ -114,4 +114,21 @@ describe('notes trash retention contract', () => {
     const remaining = await db.prepare('SELECT id FROM notes ORDER BY id').all<{ id: string }>()
     expect((remaining.results ?? []).map((row) => row.id)).toEqual(['forever-note', 'long-kept', 'short-kept'])
   })
+
+  it('prunes auto-created tags orphaned by permanent trash purge while keeping manual tags', async () => {
+    const db = await freshDb()
+    const now = 1_700_000_000_000
+    await seedUser(db, 'sweeper', { notes: { trashRetentionDays: 7 } })
+    await seedTrashedNote(db, 'trashed-note', 'sweeper', now - 8 * DAY_MS)
+    await db.batch([
+      db.prepare(`INSERT INTO tags (id, user_id, name, is_manual, created_at) VALUES ('t-auto', 'sweeper', 'auto', 0, 1)`),
+      db.prepare(`INSERT INTO tags (id, user_id, name, is_manual, created_at) VALUES ('t-manual', 'sweeper', 'manual', 1, 1)`),
+      db.prepare(`INSERT INTO note_tags (note_id, tag_id) VALUES ('trashed-note', 't-auto')`),
+      db.prepare(`INSERT INTO note_tags (note_id, tag_id) VALUES ('trashed-note', 't-manual')`),
+    ])
+
+    expect(await purgeExpiredNotesTrash(db, now, false)).toBe(1)
+    const tags = await db.prepare('SELECT id FROM tags ORDER BY id').all<{ id: string }>()
+    expect((tags.results ?? []).map((row) => row.id)).toEqual(['t-manual'])
+  })
 })

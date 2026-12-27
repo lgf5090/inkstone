@@ -22,7 +22,9 @@ export async function backfillNoteTaskReminders(db: D1Database): Promise<void> {
   let cursor = ''
   while (true) {
     const { results } = await db.prepare(
-      `SELECT id, user_id, content FROM notes WHERE id > ?1 ORDER BY id ASC LIMIT ?2`,
+      `SELECT id, user_id, content FROM notes
+        WHERE id > ?1 AND is_encrypted = 0 AND deleted_at IS NULL
+        ORDER BY id ASC LIMIT ?2`,
     ).bind(cursor, PAGE_SIZE).all<{ id: string; user_id: string; content: string }>()
     if (!results.length) break
     const statements: D1PreparedStatement[] = []

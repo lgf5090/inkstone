@@ -1,5 +1,5 @@
 import { aiDeleteNeededSql } from '../mcp/ai-search'
-import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY, mcpOperationNoteIdSql } from '../db/writes'
+import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY, mcpOperationNoteIdSql, pruneOrphanTags } from '../db/writes'
 import { logger } from '../lib/logger'
 import {
   NOTES_TRASH_RETENTION_DAYS_DEFAULT,
@@ -91,6 +91,7 @@ export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEna
       if (ids.length < SWEEP_PAGE_SIZE)
         break
     }
+    await pruneOrphanTags(db, userId)
   }
   // Observability: the hourly sweep is bounded, so operators need the pages/purged/duration
   // figures to tell "nothing expired" apart from "hit the page cap and fell behind".

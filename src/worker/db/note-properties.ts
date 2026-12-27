@@ -9,7 +9,9 @@ export async function backfillNoteProperties(db: D1Database): Promise<void> {
   let cursor = ''
   while (true) {
     const { results } = await db.prepare(
-      `SELECT id, user_id, content FROM notes WHERE id > ?1 ORDER BY id ASC LIMIT ?2`,
+      `SELECT id, user_id, content FROM notes
+       WHERE id > ?1 AND is_encrypted = 0 AND deleted_at IS NULL
+       ORDER BY id ASC LIMIT ?2`,
     ).bind(cursor, BACKFILL_PAGE_SIZE).all<{ id: string; user_id: string; content: string }>()
     if (!results.length) break
     const ids = results.map((row) => row.id)
