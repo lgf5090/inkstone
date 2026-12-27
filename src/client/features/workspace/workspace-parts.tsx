@@ -98,7 +98,7 @@ export function WorkspaceNoteHeader(props: WorkspaceNoteHeaderProps) {
             ref={props.titleInputRef}
             type="text"
             value={note.title}
-            readOnly={isMobile && props.layout === 'preview'}
+            readOnly={Boolean(note.deletedAt) || (isMobile && props.layout === 'preview')}
             maxLength={LIMITS.titleMaxLength}
             aria-label={t("workspace.note_title")}
             placeholder={t("common.untitled_note")}

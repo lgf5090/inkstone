@@ -52,6 +52,7 @@ notesLinkRoutes.post('/:id/link-mention', async (c) => {
   const target = await loadNoteRow(store(c), targetId)
   if (target.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before linking to it')
   const sourceRow = await loadNoteRow(store(c), sourceId)
+  if (sourceRow.deleted_at !== null) throw ApiError.notFound('Note not found')
   if (sourceRow.is_encrypted === 1) throw ApiError.conflict('This note is locked; unlock it before linking from it')
   const title = target.title
   if (target.deleted_at !== null) throw ApiError.notFound('Note not found')

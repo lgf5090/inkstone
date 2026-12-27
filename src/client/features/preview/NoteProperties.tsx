@@ -74,9 +74,10 @@ interface AnchoredMenu {
     width?: number;
 }
 
-export function NoteProperties({ noteId, onLightbox }: {
+export function NoteProperties({ noteId, onLightbox, readOnly: forcedReadOnly = false }: {
     noteId: string | null;
     onLightbox?: (src: string, alt: string) => void;
+    readOnly?: boolean;
 }) {
     const [collapsed, setCollapsed] = useState(false);
     const [adding, setAdding] = useState(false);
@@ -96,7 +97,7 @@ export function NoteProperties({ noteId, onLightbox }: {
     // The read-only panel can lag a keystroke behind (React schedules the deferred pass at lower
 // priority) while `write()` below still builds every edit on the live `content`.
     const view = usePropertyView(useDeferredValue(content));
-    const readOnly = view.errors.length > 0 || noteId === null;
+    const readOnly = view.errors.length > 0 || noteId === null || forcedReadOnly;
     const showPublishRow = role === 'owner' && noteId !== null;
     const published = view.data.isPublished === true || view.data.isPublished === 'true';
     const togglePublished = async () => {

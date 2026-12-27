@@ -93,6 +93,8 @@ export interface CodeEditorProps {
     /** Inline Tab completion, when the reader has switched it on. */
     tabCompletion?: TabCompletionOptions;
     placeholder?: string;
+    /** Previewing a note that cannot be edited, such as one sitting in the trash. */
+    readOnly?: boolean;
     className?: string;
 }
 export function DeferredCodeEditor({ visible, ...props }: CodeEditorProps & { visible: boolean }) {
@@ -103,7 +105,7 @@ export function DeferredCodeEditor({ visible, ...props }: CodeEditorProps & { vi
     // Preserve undo history across mode changes once editing has started.
     return visible || initialized ? <CodeEditor {...props}/> : null;
 }
-export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHeadings, onChange, settings, sources, handlers, onReady, onScroll, onCursorLine, onSelectionChange, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight = false, templaterIntellisenseRender = DEFAULT_SETTINGS.templater.intellisenseRender, templaterUserScripts, tabCompletion, placeholder = t("editor.start_writing"), className, }: CodeEditorProps) {
+export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHeadings, onChange, settings, sources, handlers, onReady, onScroll, onCursorLine, onSelectionChange, onRequestContextMenu, quickAskTrigger, onQuickAskTrigger, templaterHighlight = false, templaterIntellisenseRender = DEFAULT_SETTINGS.templater.intellisenseRender, templaterUserScripts, tabCompletion, placeholder = t("editor.start_writing"), readOnly = false, className, }: CodeEditorProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const [tagMenu, setTagMenu] = useState<TagMenuRequest | null>(null);
     const [blockMenu, setBlockMenu] = useState<DraggerBlockMenuRequest | null>(null);
@@ -178,6 +180,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         return runRenderedLinkGesture(event, view, target, kind, current.settings, current.noteId);
     };
     const lineNumbersCompartment = useRef(new Compartment());
+    const readOnlyCompartment = useRef(new Compartment());
     const blockMenuRef = useRef<(request: DraggerBlockMenuRequest | null) => void>(() => {});
     blockMenuRef.current = setBlockMenu;
     const draggerHost = useRef(createDraggerHost((view, line, point) => blockMenuRef.current({ view, line, ...point })));
@@ -268,6 +271,10 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
                 base: markdownLanguage,
                 addKeymap: false,
             }),
+            readOnlyCompartment.current.of([
+                EditorState.readOnly.of(readOnly),
+                EditorView.editable.of(!readOnly),
+            ]),
             editorTheme(),
             markdownDecorations,
             quotedHighlight,
@@ -491,6 +498,17 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         const view = viewRef.current;
         if (!view) return;
         view.dispatch({
+            effects: readOnlyCompartment.current.reconfigure([
+                EditorState.readOnly.of(readOnly),
+                EditorView.editable.of(!readOnly),
+            ]),
+        });
+    }, [readOnly]);
+
+    useEffect(() => {
+        const view = viewRef.current;
+        if (!view) return;
+        view.dispatch({
             effects: tabSizeCompartment.current.reconfigure(
                 indentUnit.of(' '.repeat(settings.tabSize)),
             ),
@@ -589,7 +607,7 @@ export function CodeEditor({ value, live = false, noteId, noteTitle = '', onHead
         viewRef.current?.dispatch({ effects: setFocusMode.of(settings.focusMode) });
     }, [settings.focusMode]);
     return (<>
-      <div ref={hostRef} {...longPress.handlers} className={cn('ink-editor', className)} data-live={live} data-family={settings.fontFamily} data-focus-mode={settings.focusMode} data-typewriter={settings.typewriter}/>
+      <div ref={hostRef} {...longPress.handlers} className={cn('ink-editor', className)} data-live={live} data-readonly={readOnly ? 'true' : undefined} data-family={settings.fontFamily} data-focus-mode={settings.focusMode} data-typewriter={settings.typewriter}/>
       <TagContextMenuAt request={tagMenu} onClose={() => setTagMenu(null)}/>
       <DraggerBlockMenuAt request={blockMenu} settings={settings} onClose={() => setBlockMenu(null)}/>
       {hover.card && (<WikiLinkHoverCard card={hover.card} path={hover.card.noteId ? [hover.card.noteId] : []} depth={1} dark={dark} onClose={hover.hideNow} onEnter={hover.clearPendingHide} onLeave={hover.armHide} onPin={handlePin}/>)}

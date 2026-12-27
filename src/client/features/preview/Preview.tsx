@@ -92,6 +92,8 @@ export interface PreviewProps {
    * read-only, and links are handed to the host's resolver instead of the note store.
    */
   readOnly?: boolean
+  /** Keep the properties panel visible as a read-only preview on an otherwise read-only surface. */
+  forceReadOnlyProperties?: boolean
   /** Where a wiki link goes on a public surface. Returning false leaves the link inert. */
   onWikiLink?: (target: ReturnType<typeof parseWikiTarget>) => boolean
   /** Where a tag goes on a public surface. Returning false leaves the tag inert. */
@@ -115,6 +117,7 @@ export const Preview = memo(function Preview({
   className,
   contextMenu,
   readOnly = false,
+  forceReadOnlyProperties = false,
   onWikiLink,
   onTagClick,
   resolveAttachment,
@@ -686,7 +689,7 @@ export const Preview = memo(function Preview({
         </div>
       )}
       <div className="pp-prose-column" onMouseMove={hover.handleMouseMove} onMouseLeave={onMouseLeave}>
-        {!readOnly && <NoteProperties noteId={sourceNoteId ?? null}/>}
+        {(!readOnly || forceReadOnlyProperties) && <NoteProperties noteId={sourceNoteId ?? null} readOnly={readOnly || forceReadOnlyProperties}/>}
       </div>
       <div
         ref={hostRef}

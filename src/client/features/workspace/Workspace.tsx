@@ -11,7 +11,9 @@ import type { EditorLayout } from '@shared/types';
 import { useBreakpoint, useRelativeTime } from '../../lib/hooks';
 
 import { templaterUserScripts } from '../templater/script-completion';
-import { Drawer, Menu } from '../../components/overlay'
+import { Drawer, Menu, confirm } from '../../components/overlay'
+import { Button } from '../../components/primitives'
+import { RotateCcw, Trash2 } from 'lucide-react'
 import type { ContextMenuHost, EditorContext } from './context-menu/types';
 import { DeferredCodeEditor, type EditorSelectionInfo } from '../../editor/CodeEditor';
 import { EditorSelectionBar } from './EditorSelectionBar';
@@ -71,6 +73,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         return { ...storedNote, title: visible.title, excerpt: visible.content.slice(0, 160), wordCount: counts.words, charCount: counts.chars };
     }, [storedNote, unlockedNote, encryptedDraft]);
     const content = encryptedEditing ? encryptedDraft?.content ?? unlockedNote!.content : storedContent;
+    const inTrash = Boolean(note?.deletedAt);
     const loaded = storedLoaded;
     const loadError = useNotes((s) => note ? s.noteLoadErrors[note.id] : undefined);
     const editorSettings = useSession((s) => s.settings.editor);
@@ -80,6 +83,8 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const updateSettings = useSession((s) => s.updateSettings);
     const editStoredContent = useNotes((s) => s.editContent);
     const editStoredTitle = useNotes((s) => s.editTitle);
+    const restoreStoredNote = useNotes((s) => s.restoreNote);
+    const purgeStoredNote = useNotes((s) => s.purgeNote);
     const editDraft = updateUnlockedNoteDraft;
     const patchNote = useNotes((s) => s.patchNote);
     const tags = useNotes((s) => s.tags);
@@ -119,18 +124,20 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const [view, setView] = useState<EditorView | null>(null);
     const noteEdited = useLinterDrives(note?.isEncrypted ? null : note?.id ?? null, view);
     const editContent = useCallback((id: string, next: string) => {
+        if (inTrash) return;
         if (encryptedEditing && id === note?.id) {
             const title = adoptedFrontMatterTitle(contentRef.current, next) ?? undefined;
             editDraft(id, { content: next, ...(title !== undefined ? { title } : {}) });
         } else editStoredContent(id, next);
-    }, [encryptedEditing, note?.id, editDraft, editStoredContent]);
+    }, [encryptedEditing, inTrash, note?.id, editDraft, editStoredContent]);
     const editTitle = useCallback((id: string, next: string) => {
+        if (inTrash) return;
         if (encryptedEditing && id === note?.id) {
             const title = next.slice(0, LIMITS.titleMaxLength);
             const nextContent = syncTitleIntoFrontMatter(contentRef.current, title) ?? contentRef.current;
             editDraft(id, { title, content: nextContent });
         } else editStoredTitle(id, next);
-    }, [encryptedEditing, note?.id, editDraft, editStoredTitle]);
+    }, [encryptedEditing, inTrash, note?.id, editDraft, editStoredTitle]);
     useEffect(() => {
         setEncryptedSaveState('idle');
     }, [note?.id, encryptedEditing]);
@@ -138,7 +145,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         openQuickAskFromLocation();
     }, []);
     useEffect(() => {
-        if (!encryptedEditing || !encryptedDraft || !note?.id) return;
+        if (!encryptedEditing || !encryptedDraft || !note?.id || inTrash) return;
         const noteId = note.id;
         const edit = { title: encryptedDraft.title, content: encryptedDraft.content };
         const isCurrent = () => {
@@ -167,7 +174,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             });
         }, Math.max(100, editorSettings.autoSaveDelay));
         return () => { window.clearTimeout(timer) };
-    }, [encryptedEditing, encryptedDraft, note?.id, editorSettings.autoSaveDelay, toast]);
+    }, [encryptedEditing, encryptedDraft, inTrash, note?.id, editorSettings.autoSaveDelay, toast]);
     const readingKey = userId && note ? readingPositionKey(userId, note.id) : null;
     const pendingReadingRef = useRef<{ key: string; position: ReturnType<typeof captureReadingPosition> } | null>(null);
     const readingTimerRef = useRef<number | undefined>(undefined);
@@ -222,6 +229,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     }, [readingKey, saveReadingPosition]);
     const [headings, setHeadings] = useState<Heading[]>([]);
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+    const [trashBusy, setTrashBusy] = useState(false);
     const [exportMenuOpen, setExportMenuOpen] = useState(false);
     const [mobileOutlineOpen, setMobileOutlineOpen] = useState(false);
     const [outlineWidth, setOutlineWidth] = useState(loadOutlineWidth);
@@ -374,7 +382,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         },
     }), [note?.id, note?.isEncrypted, toast, editContent]);
     const onChange = useCallback((next: string) => {
-        if (!note)
+        if (!note || note.deletedAt)
             return;
         editContent(note.id, next);
         noteEdited();
@@ -515,6 +523,31 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         if (note)
             void exportWorkspaceNote({ format, note, content, locale, toast });
     };
+    const restoreFromTrash = async () => {
+        if (trashBusy) return;
+        setTrashBusy(true);
+        try {
+            await restoreStoredNote(note.id);
+        } finally {
+            setTrashBusy(false);
+        }
+    };
+    const purgeFromTrash = async () => {
+        if (trashBusy) return;
+        setTrashBusy(true);
+        try {
+            const ok = await confirm({
+                title: t("notes.permanently_delete_this_note"),
+                description: t("notes.this_operation_cannot_be_undone"),
+                confirmLabel: t("notes.delete_permanently"),
+                tone: 'danger',
+            });
+            if (ok)
+                await purgeStoredNote(note.id);
+        } finally {
+            setTrashBusy(false);
+        }
+    };
     // Not a `useCallback`: this sits below the "no note selected" early return above, so a hook here
     // would be called on some renders and skipped on others, and React aborts the tree over that.
     // The row lists below are rebuilt every render anyway, so a stable identity bought nothing here.
@@ -583,21 +616,28 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         mobileOutlineOpen={mobileOutlineOpen} setMobileOutlineOpen={setMobileOutlineOpen} outlineShown={outlineShown} toggleOutline={handleToggleOutline}
       />
 
-      {editorSettings.showToolbar && showEditor && (<EditorToolbar runCommand={runEditorCommand} mobile={isMobile} showEmoji={editorSettings.emojiToolbarButton} onPickImage={() => pickWithFileInput('image')}/>)}
+      {inTrash && (<div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--warning-soft)] px-3 py-1.5 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+        <Trash2 size={13} className="shrink-0 text-[var(--warning)]"/>
+        <span className="min-w-0 flex-1">{t("notes.trash_read_only_banner")}</span>
+        <Button size="sm" variant="primary" icon={<RotateCcw size={12}/>} disabled={trashBusy} onClick={() => void restoreFromTrash()}>{t("common.restore")}</Button>
+        <Button size="sm" variant="ghost" icon={<Trash2 size={12}/>} disabled={trashBusy} onClick={() => void purgeFromTrash()}>{t("notes.delete_permanently")}</Button>
+      </div>)}
+
+      {editorSettings.showToolbar && showEditor && !inTrash && (<EditorToolbar runCommand={runEditorCommand} mobile={isMobile} showEmoji={editorSettings.emojiToolbarButton} onPickImage={() => pickWithFileInput('image')}/>)}
 
       <div ref={containerRef} className={cn("relative flex min-h-0 flex-1", isMobile && "flex-col")} data-editor-layout={layout} onMouseEnter={() => outlineMode === 'floating-hover' && setOutlineHovered(true)} onMouseLeave={() => outlineMode === 'floating-hover' && setOutlineHovered(false)}>
         <div hidden={!showEditor} inert={!showEditor} className="min-h-0 min-w-0" style={{ width: showSplit && !isMobile ? editorWidth : outlineVisible ? `calc(100% - ${outlineWidth}px)` : '100%', flex: isMobile ? 1 : undefined }}>
             <DeferredCodeEditor
-              key={note.id} visible={showEditor} value={content} noteId={note.id} noteTitle={note.title}
-              live={showEditor && layout === 'live' && livePreviewEnabled}
+              key={note.id} visible={showEditor} value={content} noteId={note.id} noteTitle={note.title} readOnly={inTrash}
+              live={showEditor && layout === 'live' && livePreviewEnabled && !inTrash}
               onHeadings={setHeadings} onChange={onChange} settings={editorSettings} sources={sources} handlers={handlers}
               onReady={onEditorReady} onCursorLine={setCursorLine} onSelectionChange={setEditorSelection}
               templaterHighlight={isMobile ? templaterSettings.syntaxHighlightingMobile : templaterSettings.syntaxHighlighting}
               templaterIntellisenseRender={templaterSettings.intellisenseRender} templaterUserScripts={templaterUserScripts}
               tabCompletion={assistantSettings ? { enabled: assistantSettings.tabCompletionEnabled, modelId: assistantSettings.tabCompletionModelId, constraint: assistantSettings.tabCompletionConstraint } : undefined}
-              quickAskTrigger={assistantSettings?.quickAskEnabled === false ? undefined : (assistantSettings?.quickAskTrigger ?? '@')}
+              quickAskTrigger={inTrash ? undefined : (assistantSettings?.quickAskEnabled === false ? undefined : (assistantSettings?.quickAskTrigger ?? '@'))}
               onQuickAskTrigger={({ from, to, whole, rect }) => useQuickAsk.getState().openPanel({ noteId: note.id, noteTitle: note.title, selection: '', whole, from, to }, { top: rect.top + 20, left: rect.left })}
-              onRequestContextMenu={previewSettings.contextMenu ? setEditorMenu : undefined}
+              onRequestContextMenu={inTrash ? undefined : (previewSettings.contextMenu ? setEditorMenu : undefined)}
             />
           </div>
 
@@ -608,6 +648,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
             style={{ width: layout === 'split' && !isMobile ? previewWidth : '100%' }}>
             <Preview
               key={note.id} content={content} noteId={note.id} noteTitle={note.title} encryptedAttachments={Boolean(note.isEncrypted)}
+              readOnly={inTrash} forceReadOnlyProperties={inTrash}
               onHeadings={setHeadings} scrollerRef={previewScrollerRef} onRendered={invalidateSyncAnchors}
               onInitialRender={(scroller) => restoreReading(scroller, readingKey)}
               onScroll={(scroller) => saveReadingPosition(scroller, readingKey)}
@@ -625,7 +666,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         </Suspense>)}
 
       <Menu anchor={moreButtonRef} open={moreMenuOpen} onClose={() => setMoreMenuOpen(false)} items={grouped ? groupedItems : mobileItems} align="end" width={220}/>
-      {paneActive && editorSelection && !editorMenu && (
+      {paneActive && editorSelection && !editorMenu && !inTrash && (
         <EditorSelectionBar selection={editorSelection} onDone={() => setEditorSelection(null)}/>
       )}
       <QuickAskPanel/>

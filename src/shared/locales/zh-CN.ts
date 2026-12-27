@@ -1997,6 +1997,7 @@ const ZH_CORE_MESSAGES = {
     "notes.title": "按标题",
     "notes.title_copied": "已复制标题",
     "notes.trash_is_empty": "回收站是空的",
+    "notes.trash_read_only_banner": "此笔记在回收站中，当前为只读预览",
     "notes.trash_retention_days_left": "{value0} 天后自动删除",
     "notes.trash_retention_never": "不会自动删除",
     "notes.try_another_search_or_press_shortcut_to_search_everywhere": "换个词试试，或者用 {shortcut} 全局搜索",

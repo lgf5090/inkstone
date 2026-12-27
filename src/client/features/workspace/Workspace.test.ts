@@ -233,6 +233,39 @@ describe('encrypted note editing surface', () => {
   })
 })
 
+describe('workspace trashed note preview', () => {
+  it('shows a read-only editor and preview with restore and permanent delete actions', async () => {
+    const originalRestore = useNotes.getState().restoreNote
+    const restore = vi.fn(async () => {})
+    useNotes.setState({ notes: { [note.id]: { ...note, deletedAt: 100 } }, restoreNote: restore })
+    useSession.setState({ settings: mergeSettings({ preview: { layout: 'split' } }) })
+    try {
+      await act(() => root.render(createElement(Workspace)))
+
+      expect(editorProps.last?.readOnly).toBe(true)
+      expect(previewProps.last?.readOnly).toBe(true)
+      expect(previewProps.last?.forceReadOnlyProperties).toBe(true)
+      expect([...container.querySelectorAll('[role="status"]')]
+        .some((element) => (element.textContent ?? '').includes(t('notes.trash_read_only_banner')))).toBe(true)
+
+      act(() => (editorProps.last!.onChange as (next: string) => void)('mutated'))
+      expect(useNotes.getState().contents[note.id]).toBe('# Source\n\n**Markdown**')
+
+      const buttons = [...container.querySelectorAll<HTMLButtonElement>('button')]
+      const restoreButton = buttons.find((button) => button.textContent?.trim() === t('common.restore'))
+      expect(restoreButton).toBeTruthy()
+      await act(async () => {
+        restoreButton!.click()
+        await new Promise((resolve) => window.setTimeout(resolve, 0))
+      })
+      expect(restore).toHaveBeenCalledWith(note.id)
+      expect(buttons.some((button) => button.textContent?.trim() === t('notes.delete_permanently'))).toBe(true)
+    } finally {
+      useNotes.setState({ restoreNote: originalRestore })
+    }
+  })
+})
+
 /**
  * The folder a note lives in, from the status bar.
  *

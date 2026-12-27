@@ -301,7 +301,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 return;
             setMenuOpen(false);
             menu.onContextMenu(event);
-        }} className={cn('motion-note-row group relative cursor-default rounded-[var(--r-md)] border border-transparent px-2.5 transition-[background-color,border-color,box-shadow,transform] duration-[var(--dur-fast)]', breakpoint === 'desktop' ? 'pr-[68px]' : 'pr-11', density === 'compact' ? 'py-[7px]' : 'py-2.5', selectionHighlighted
+        }} className={cn('motion-note-row group relative cursor-default rounded-[var(--r-md)] border border-transparent px-2.5 transition-[background-color,border-color,box-shadow,transform] duration-[var(--dur-fast)]', breakpoint === 'desktop' || inTrash ? 'pr-[68px]' : 'pr-11', density === 'compact' ? 'py-[7px]' : 'py-2.5', selectionHighlighted
             ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
             : active
                 ? 'border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]'
@@ -354,7 +354,24 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
               </div>)}
           </div>
         </div>
-        {breakpoint === 'desktop' && (<div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        {inTrash ? (<div className="absolute top-1.5 right-1.5 flex items-center gap-0.5">
+            <Tooltip label={t("common.restore")} side="left">
+              <IconButton label={t("common.restore")} size="sm" tabIndex={-1} disabled={offline} onClick={(event) => {
+                  event.stopPropagation();
+                  void restoreNote(note.id);
+              }}>
+                <RotateCcw size={14}/>
+              </IconButton>
+            </Tooltip>
+            <Tooltip label={t("notes.delete_permanently")} side="left">
+              <IconButton label={t("notes.delete_permanently")} size="sm" tabIndex={-1} disabled={purging || offline} onClick={(event) => {
+                  event.stopPropagation();
+                  void purge();
+              }}>
+                <Trash2 size={14}/>
+              </IconButton>
+            </Tooltip>
+          </div>) : breakpoint === 'desktop' ? (<div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <Tooltip label={t("notes.open_to_side")} side="left">
               <IconButton label={t("notes.open_to_side")} size="sm" tabIndex={-1} active={openInSecondary} onClick={(event) => {
                   event.stopPropagation();
@@ -371,8 +388,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
                 <PictureInPicture2 size={14}/>
               </IconButton>
             </Tooltip>
-          </div>)}
-        {breakpoint !== 'desktop' && (<Tooltip label={t("common.more_actions")} side="left">
+          </div>) : (<Tooltip label={t("common.more_actions")} side="left">
             <IconButton ref={menuButtonRef} label={t("common.more_actions")} size="sm" tabIndex={-1} onClick={(event) => {
                   event.stopPropagation();
                   menu.close();

@@ -120,6 +120,14 @@ describe('linking a mention over the api', () => {
     expect(contentOf(SRC)).toBe(`notes about ${TARGET_TITLE} and ideas`)
   })
 
+  it('answers 404 when either end of the mention is in the trash', async () => {
+    sqlite.prepare('UPDATE notes SET deleted_at = 2 WHERE id = ?').run(SRC)
+    expect((await link(TGT, { sourceNoteId: SRC })).status).toBe(404)
+    expect(contentOf(SRC)).toBe(`notes about ${TARGET_TITLE} and ideas`)
+    sqlite.prepare('UPDATE notes SET deleted_at = 2 WHERE id = ?').run(TGT)
+    expect((await link(TGT, { sourceNoteId: SRC })).status).toBe(404)
+  })
+
   it('answers 404 for a target note the reader cannot see', async () => {
     expect((await link(ZZS, { sourceNoteId: SRC })).status).toBe(404)
     expect(contentOf(SRC)).toBe(`notes about ${TARGET_TITLE} and ideas`)

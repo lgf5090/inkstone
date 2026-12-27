@@ -2004,6 +2004,7 @@ const CORE_MESSAGES = {
     "notes.title": "Title",
     "notes.title_copied": "Title copied",
     "notes.trash_is_empty": "Trash is empty",
+    "notes.trash_read_only_banner": "This note is in the trash and is shown as a read-only preview",
     "notes.trash_retention_days_left": "Auto-deletes in {value0} days",
     "notes.trash_retention_never": "Kept until permanently deleted",
     "notes.try_another_search_or_press_shortcut_to_search_everywhere": "Try another search, or press {shortcut} to search everywhere",
