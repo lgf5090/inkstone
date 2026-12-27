@@ -36140,6 +36140,7 @@ const allowed = new Map([
     "/** Markdown heading, summary, and plain-text statistics utilities. */",
     "/**\n * The title to drop from the start of an excerpt: front matter, the note's first heading, or a\n * container label that opens the note. Unlike `deriveTitle`, there is no \"first plain line\"\n * fallback — that line is real body text, and slicing it out left single-line notes with an empty\n * excerpt.\n */",
     "// A container fence at the top (tab set, details) contributes its label as the first text line.",
+    "/**\n * Computes the excerpt and word/character counts from one front matter parse and one code-region\n * pass. Saving a note used to run the full plain-text pipeline twice, once for the counts and once\n * again for the excerpt.\n */",
   ]],
   ["src/shared/markdown-utils.test.ts", [
     "// Greek drops the tonos when a word is capitalised, so `ΑΘΗΝΑ` differs from `Αθήνα` by",

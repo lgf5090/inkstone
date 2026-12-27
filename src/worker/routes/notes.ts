@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { LIMITS } from '@shared/constants'
 import { parseNoteLockNote } from '@shared/crypto'
-import { countText, deriveExcerpt, frontMatterTitleOf, normalizeLinkKey } from '@shared/markdown-utils'
+import { summarizeNoteText, frontMatterTitleOf, normalizeLinkKey } from '@shared/markdown-utils'
 import { duplicateNoteTitle, utf8ByteLength } from '@shared/text-utils'
 import type { CreateNoteBody, ListNotesResponse, MergeNotesBody,  PatchNoteBody, SortKey, SortOrder, ViewKind } from '@shared/types'
 import type { AppBindings } from '../env'
@@ -245,8 +245,7 @@ notesRoutes.post('/', async (c) => {
     if (existing) return c.json(toNote(existing))
     if (await s.idTakenByAnyone(id)) throw ApiError.conflict('This note id is already in use')
   }
-  const excerpt = deriveExcerpt(content)
-  const { words, chars } = countText(content)
+  const { excerpt, words, chars } = summarizeNoteText(content)
   // The quota read rides along with hashing instead of adding a serial round trip.
   const [hash] = await Promise.all([sha256Hex(content), assertNoteQuota(c.env.DB, userId)])
   const folderId = await resolveFolderId(c, body.folderId ?? null)
@@ -384,8 +383,8 @@ notesRoutes.patch('/:id', async (c) => {
         columns.word_count = 0
         columns.char_count = 0
       } else {
-        const { words, chars } = countText(nextContent)
-        columns.excerpt = deriveExcerpt(nextContent)
+        const { excerpt, words, chars } = summarizeNoteText(nextContent)
+        columns.excerpt = excerpt
         columns.word_count = words
         columns.char_count = chars
       }
@@ -418,10 +417,10 @@ notesRoutes.patch('/:id', async (c) => {
       contentChanged = true
       newHash = candidateHash
       newContent = candidateContent
-      const { words, chars } = countText(candidateContent)
+      const { excerpt, words, chars } = summarizeNoteText(candidateContent)
       columns.content = candidateContent
       columns.content_hash = candidateHash
-      columns.excerpt = deriveExcerpt(candidateContent)
+      columns.excerpt = excerpt
       columns.word_count = words
       columns.char_count = chars
     }
@@ -727,14 +726,14 @@ notesRoutes.post('/:id/versions/:versionId/restore', async (c) => {
     if (declared !== null) title = resolveNoteTitle(declared)
     restoredContent = syncedContentForTitle(restoredContent, title, settings) ?? restoredContent
   }
-  const { words, chars } = countText(restoredContent)
+  const { excerpt, words, chars } = summarizeNoteText(restoredContent)
   const hash = await sha256Hex(restoredContent)
   const { applied, row, changeSeq } = await s.restoreVersion({
     noteId: id,
     current,
     title,
     content: restoredContent,
-    excerpt: deriveExcerpt(restoredContent),
+    excerpt,
     words,
     chars,
     contentHash: hash,

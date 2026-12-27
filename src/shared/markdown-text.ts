@@ -48,10 +48,8 @@ export function trimTitle(t: string): string {
  * fallback — that line is real body text, and slicing it out left single-line notes with an empty
  * excerpt.
  */
-function excerptTitle(content: string): string {
-  const { body, meta } = splitFrontMatter(content)
+function excerptTitleFrom(meta: Record<string, string>, codeStripped: string, safe: string): string {
   if (meta.title) return trimTitle(meta.title)
-  const safe = stripContainerMarkers(stripCodeRegions(body))
   const lines = safe.split('\n')
   for (const line of lines) {
     const h = /^[ \t]{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
@@ -61,7 +59,7 @@ function excerptTitle(content: string): string {
     }
   }
   // A container fence at the top (tab set, details) contributes its label as the first text line.
-  const rawFirst = stripCodeRegions(body).split('\n').find((line) => line.trim() !== '')
+  const rawFirst = codeStripped.split('\n').find((line) => line.trim() !== '')
   const firstText = lines.find((line) => line.trim() !== '')
   if (rawFirst && firstText && /^[ \t]{0,3}(:{3,}|@tab\b)/.test(rawFirst)) {
     const t = inlinePlain(firstText)
@@ -70,14 +68,43 @@ function excerptTitle(content: string): string {
   return ''
 }
 
-export function deriveExcerpt(content: string, max = 220): string {
-  const plain = toPlainText(content)
-  const title = excerptTitle(content)
+function excerptFromPlain(plain: string, title: string, max: number): string {
   let text = plain
   if (title && text.startsWith(title)) text = text.slice(title.length)
   text = text.replace(/^[\s\n]+/, '').replace(/\s*\n\s*/g, ' ').trim()
   if (text.length <= max) return text
   return truncateText(text, max).replace(/\s+\S*$/, '') + '…'
+}
+
+export function deriveExcerpt(content: string, max = 220): string {
+  const { body, meta } = splitFrontMatter(content)
+  const codeStripped = stripCodeRegions(body)
+  const safe = stripContainerMarkers(codeStripped)
+  const plain = plainTextFromCodeStripped(codeStripped)
+  return excerptFromPlain(plain, excerptTitleFrom(meta, codeStripped, safe), max)
+}
+
+export interface NoteTextSummary {
+  excerpt: string
+  words: number
+  chars: number
+}
+
+/**
+ * Computes the excerpt and word/character counts from one front matter parse and one code-region
+ * pass. Saving a note used to run the full plain-text pipeline twice, once for the counts and once
+ * again for the excerpt.
+ */
+export function summarizeNoteText(content: string, max = 220): NoteTextSummary {
+  const { body, meta } = splitFrontMatter(content)
+  const codeStripped = stripCodeRegions(body)
+  const safe = stripContainerMarkers(codeStripped)
+  const plain = plainTextFromCodeStripped(codeStripped)
+  const title = excerptTitleFrom(meta, codeStripped, safe)
+  return {
+    excerpt: excerptFromPlain(plain, title, max),
+    ...countPlainText(content, plain),
+  }
 }
 
 /**
@@ -201,7 +228,11 @@ export function inlinePlain(line: string): string {
 }
 
 export function toPlainText(md: string): string {
-  let t = stripCodeRegions(splitFrontMatter(md).body)
+  return plainTextFromCodeStripped(stripCodeRegions(splitFrontMatter(md).body))
+}
+
+function plainTextFromCodeStripped(stripped: string): string {
+  let t = stripped
   t = t.replace(/^ {0,3}(?:[-*_][ \t]*){3,}$/gm, '')
   t = t.replace(/^[ \t]{0,3}#{1,6}\s+/gm, '')
   t = t.replace(/^[ \t]{0,3}>[ \t]?/gm, '')
@@ -242,8 +273,7 @@ export function codePointLength(text: string): number {
   return total
 }
 
-export function countText(md: string): { words: number; chars: number } {
-  const plain = toPlainText(md)
+function countPlainText(md: string, plain: string): { words: number; chars: number } {
   let cjk = 0
   // The CJK ranges are all BMP, so scanning UTF-16 units matches the per-code-point test
   // while surrogate pairs (which decode outside those ranges) stay uncounted either way.
@@ -253,6 +283,10 @@ export function countText(md: string): { words: number; chars: number } {
   }
   const latin = plain.match(/[A-Za-z0-9_'’-]+/g)?.length ?? 0
   return { words: cjk + latin, chars: codePointLength(md) }
+}
+
+export function countText(md: string): { words: number; chars: number } {
+  return countPlainText(md, toPlainText(md))
 }
 
 export function segmentCJK(text: string): string {

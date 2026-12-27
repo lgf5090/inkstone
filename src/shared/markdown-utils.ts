@@ -35,25 +35,25 @@ export function stripCodeRegions(text: string): string {
 }
 
 export function stripObsidianComments(text: string): string {
-  const chars = text.split('')
+  let out = ''
+  let copied = 0
   let start = -1
   for (let index = 0; index < text.length - 1; index++) {
     if (!text.startsWith('%%', index) || isEscaped(text, index)) continue
-    if (start < 0) start = index
-    else {
-      for (let cursor = start; cursor <= index + 1; cursor++) {
-        if (chars[cursor] !== '\n' && chars[cursor] !== '\r') chars[cursor] = ' '
-      }
+    if (start < 0) {
+      start = index
+    } else {
+      out += text.slice(copied, start) + text.slice(start, index + 2).replace(/[^\r\n]/g, ' ')
+      copied = index + 2
       start = -1
     }
     index++
   }
   if (start >= 0) {
-    for (let cursor = start; cursor < chars.length; cursor++) {
-      if (chars[cursor] !== '\n' && chars[cursor] !== '\r') chars[cursor] = ' '
-    }
+    out += text.slice(copied, start) + text.slice(start).replace(/[^\r\n]/g, ' ')
+    return out
   }
-  return chars.join('')
+  return copied === 0 ? text : out + text.slice(copied)
 }
 
 export * from './markdown-frontmatter'

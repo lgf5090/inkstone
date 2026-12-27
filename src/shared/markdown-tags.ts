@@ -78,6 +78,18 @@ export function tagSearchText(input: string): string {
     lineStart = lineEnd
   }
 
+  const backticksByLength = new Map<number, number[]>()
+  for (let position = 0; position < text.length;) {
+    const start = text.indexOf('`', position)
+    if (start < 0) break
+    let end = start + 1
+    while (text[end] === '`') end++
+    const length = end - start
+    const starts = backticksByLength.get(length)
+    if (starts) starts.push(start)
+    else backticksByLength.set(length, [start])
+    position = end
+  }
   for (let i = 0; i < text.length;) {
     if (protectedChars[i] || text[i] !== '`' || isEscaped(text, i)) {
       i++
@@ -86,22 +98,24 @@ export function tagSearchText(input: string): string {
     let markerEnd = i + 1
     while (text[markerEnd] === '`') markerEnd++
     const markerLength = markerEnd - i
-    let closing = markerEnd
-    let matched = false
-    while (closing < text.length) {
-      closing = text.indexOf('`', closing)
-      if (closing < 0) break
-      let closingEnd = closing + 1
-      while (text[closingEnd] === '`') closingEnd++
-      if (closingEnd - closing === markerLength) {
-        protect(i, closingEnd)
-        i = closingEnd
-        matched = true
-        break
+    const starts = backticksByLength.get(markerLength)
+    let closing = -1
+    if (starts) {
+      let low = 0
+      let high = starts.length
+      while (low < high) {
+        const mid = (low + high) >> 1
+        if (starts[mid]! < markerEnd) low = mid + 1
+        else high = mid
       }
-      closing = closingEnd
+      closing = low < starts.length ? starts[low]! : -1
     }
-    if (!matched) i = markerEnd
+    if (closing >= 0) {
+      protect(i, closing + markerLength)
+      i = closing + markerLength
+    } else {
+      i = markerEnd
+    }
   }
 
   const protectPattern = (pattern: RegExp) => {
@@ -144,6 +158,7 @@ export function tagSearchText(input: string): string {
     lineStart = lineEnd
   }
 
+  const lastCloseParen = text.lastIndexOf(')')
   const bracketStack: Array<{ start: number; image: boolean }> = []
   for (let i = 0; i < text.length; i++) {
     if (protectedChars[i] || isEscaped(text, i)) continue
@@ -191,6 +206,10 @@ export function tagSearchText(input: string): string {
     const opening = bracketStack.pop()!
     const destinationStart = i + 1
     if (text[destinationStart] === '(') {
+      if (destinationStart > lastCloseParen) {
+        if (opening.image) protect(opening.start - 1, i + 1)
+        continue
+      }
       let depth = 1
       let quote = ''
       let end = destinationStart + 1
@@ -225,25 +244,33 @@ export function tagSearchText(input: string): string {
 
   protectPattern(/(?:https?|ftp):\/\/[^\s<>]+|mailto:[^\s<>]+|\bwww\.[^\s<>]+/giu)
 
-  const chars = text.split('')
-  for (let i = 0; i < chars.length; i++) {
-    if (protectedChars[i] && chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' '
+  let masked = ''
+  let copied = 0
+  for (let i = 0; i < text.length; i++) {
+    if (!protectedChars[i] || text[i] === '\n' || text[i] === '\r') continue
+    let end = i + 1
+    while (end < text.length && protectedChars[end] && text[end] !== '\n' && text[end] !== '\r') end++
+    masked += text.slice(copied, i) + ' '.repeat(end - i)
+    copied = end
+    i = end - 1
   }
-  return chars.join('')
+  return copied === 0 ? text : masked + text.slice(copied)
 }
 
-export function bodyTagOccurrences(content: string): BodyTagOccurrence[] {
+export function* iterateBodyTagOccurrences(content: string): Generator<BodyTagOccurrence> {
   const safe = tagSearchText(content)
-  const occurrences: BodyTagOccurrence[] = []
   for (const match of safe.matchAll(TAG_RE)) {
     const raw = match[2]!
     const name = raw.replace(/[.,\uff0c\u3002;\uff1b:\uff1a!\uff01?\uff1f\u3001·/]+$/u, '')
     if (!name || /^\d+$/.test(name) || name.length > 60) continue
     const hashStart = match.index! + match[1]!.length
     const nameStart = hashStart + 1
-    occurrences.push({ name, hashStart, nameStart, nameEnd: nameStart + name.length })
+    yield { name, hashStart, nameStart, nameEnd: nameStart + name.length }
   }
-  return occurrences
+}
+
+export function bodyTagOccurrences(content: string): BodyTagOccurrence[] {
+  return [...iterateBodyTagOccurrences(content)]
 }
 
 export function compareTagNames(a: string, b: string): number {
@@ -336,7 +363,7 @@ export function extractTags(content: string): string[] {
     if (isUsableTagName(normalized) && normalized.length <= 60 && !/^\d+$/.test(normalized)) add(normalized)
     if (out.size >= 64) return sortTagNames(out.values())
   }
-  for (const occurrence of bodyTagOccurrences(frontMatter.body)) {
+  for (const occurrence of iterateBodyTagOccurrences(frontMatter.body)) {
     add(occurrence.name)
     if (out.size >= 64) break
   }
