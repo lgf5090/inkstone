@@ -228,6 +228,8 @@ export interface MusicObjectSummary {
   title: string | null
   artists: MusicArtist[]
   durationMs: number | null
+  displayName: string | null
+  folderPath: string
 }
 
 export interface MusicTrackDeleteResult {
@@ -284,6 +286,8 @@ export interface ObjectRow {
   title: string | null
   artists: string | null
   duration_ms: number | null
+  display_name: string | null
+  folder_path: string
 }
 
 export interface PlaylistFolderRow {
@@ -528,6 +532,8 @@ export function toObjectSummary(row: ObjectRow): MusicObjectSummary {
     title: row.title,
     artists: row.artists ? parseArtists(row.artists) : [],
     durationMs: row.duration_ms,
+    displayName: row.display_name ?? null,
+    folderPath: row.folder_path ?? '',
   }
 }
 

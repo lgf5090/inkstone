@@ -377,6 +377,10 @@ export interface MusicDriveR2Entry {
   key: string
   trackId: string | null
   title: string
+  /** User assigned display name; empty when the row falls back to the track title or file name. */
+  displayName: string
+  /** Logical directory path inside the cloud drive; empty for the root directory. */
+  folderPath: string
   artists: string[]
   format: string
   size: number
@@ -403,8 +407,17 @@ export interface MusicDriveR2Impact {
 
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
+  /** Logical directory currently listed. */
+  dir?: string
+  /** Every logical folder path owned by the account, including empty folders. */
+  folders?: string[]
   truncated: boolean
   page: number
+}
+
+export interface MusicDriveR2MoveResult {
+  moved: string[]
+  skipped: string[]
 }
 
 export interface MusicDriveBatchResult {

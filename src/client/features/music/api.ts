@@ -40,6 +40,7 @@ import type {
   MusicPublicPlaylistPayload,
   MusicDriveBatchResult,
   MusicDriveR2Listing,
+  MusicDriveR2MoveResult,
   MusicDriveR2QuotaBreakdown,
   MusicTrackDeleteResult,
 } from '@shared/music/api'
@@ -116,7 +117,19 @@ export const musicApi = {
   health: () => request<MusicHealth>('/api/music/health'),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
-  driveR2: (page = 1) => request<MusicDriveR2Listing>(`/api/music/drive/r2${query({ page })}`),
+  driveR2: (page = 1, dir = '') =>
+    request<MusicDriveR2Listing>(`/api/music/drive/r2${query({ page, dir })}`),
+  driveR2Rename: (key: string, displayName: string) =>
+    request<{ ok: true; displayName: string }>('/api/music/drive/r2/objects', {
+      method: 'PATCH',
+      body: { key, displayName },
+    }),
+  driveR2Move: (keys: string[], targetDir: string) =>
+    request<MusicDriveR2MoveResult>('/api/music/drive/r2/move', { method: 'POST', body: { keys, targetDir } }),
+  driveR2CreateFolder: (path: string) =>
+    request<{ ok: true; path: string }>('/api/music/drive/r2/folders', { method: 'POST', body: { path } }),
+  driveR2DeleteFolder: (path: string) =>
+    request<{ ok: true }>('/api/music/drive/r2/folders', { method: 'DELETE', body: { path } }),
   driveR2Delete: (keys: string[]) =>
     request<MusicDriveBatchResult>('/api/music/drive/r2/delete', { method: 'POST', body: { keys } }),
   alistMounts: () => request<{ mounts: MusicMount[] }>('/api/music/drive/alist'),

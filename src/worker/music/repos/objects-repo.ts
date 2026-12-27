@@ -98,11 +98,12 @@ export async function findDownloadByObjectKey(store: MusicStore, r2Key: string):
   return row?.id ?? null
 }
 
-export async function listObjects(store: MusicStore, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
+export async function listObjects(store: MusicStore, limit = 100, offset = 0, dir = ''): Promise<MusicObjectSummary[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
+            o.display_name, o.folder_path,
             COALESCE(t.title, c.title) AS title,
             COALESCE(t.artists, c.artists) AS artists,
             COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
@@ -113,14 +114,83 @@ export async function listObjects(store: MusicStore, limit = 100, offset = 0): P
           WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
           ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
        )
-      WHERE o.user_id = ?1 AND o.deleted_at IS NULL ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
-  ).bind(store.userId, capped, start).all<ObjectRow>()
+      WHERE o.user_id = ?1 AND o.deleted_at IS NULL AND o.folder_path = ?4
+      ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
+  ).bind(store.userId, capped, start, dir).all<ObjectRow>()
   return results.map(toObjectSummary)
+}
+
+/** Renames the logical display name only; the physical R2 key and playback URLs stay unchanged. */
+export async function renameObject(store: MusicStore, r2Key: string, displayName: string): Promise<boolean> {
+  const result = await store.db.prepare(
+    `UPDATE music_object SET display_name = ?3
+      WHERE user_id = ?1 AND r2_key = ?2 AND deleted_at IS NULL`,
+  ).bind(store.userId, r2Key, displayName).run()
+  return (result.meta.changes ?? 0) > 0
+}
+
+/** Moves active objects into a logical directory. Missing or trashed keys are skipped. */
+export async function moveObjects(
+  store: MusicStore,
+  keys: readonly string[],
+  targetDir: string,
+): Promise<{ moved: string[]; skipped: string[] }> {
+  const unique = [...new Set(keys.filter((key) => key.length > 0))]
+  if (!unique.length) return { moved: [], skipped: [] }
+  const placeholders = unique.map((_, index) => `?${index + 2}`).join(', ')
+  const { results } = await store.db.prepare(
+    `SELECT r2_key FROM music_object
+      WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (${placeholders})`,
+  ).bind(store.userId, ...unique).all<{ r2_key: string }>()
+  const active = new Set(results.map((row) => row.r2_key))
+  const moved = unique.filter((key) => active.has(key))
+  const skipped = unique.filter((key) => !active.has(key))
+  if (moved.length) {
+    const set = moved.map((_, index) => `?${index + 3}`).join(', ')
+    await store.db.prepare(
+      `UPDATE music_object SET folder_path = ?2
+        WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (${set})`,
+    ).bind(store.userId, targetDir, ...moved).run()
+  }
+  return { moved, skipped }
+}
+
+export async function createFolder(store: MusicStore, path: string, now = Date.now()): Promise<void> {
+  await store.db.prepare(
+    `INSERT OR IGNORE INTO music_r2_folder (user_id, path, created_at) VALUES (?1, ?2, ?3)`,
+  ).bind(store.userId, path, now).run()
+}
+
+/** Returns every logical folder path, including empty ones explicitly created by the user. */
+export async function listFolders(store: MusicStore): Promise<string[]> {
+  const { results } = await store.db.prepare(
+    `SELECT path FROM music_r2_folder WHERE user_id = ?1
+     UNION
+     SELECT DISTINCT folder_path AS path FROM music_object
+      WHERE user_id = ?1 AND deleted_at IS NULL AND folder_path <> ''`,
+  ).bind(store.userId).all<{ path: string }>()
+  return results.map((row) => row.path).sort((a, b) => a.localeCompare(b))
+}
+
+/** Deletes an empty folder marker; returns false when the folder still holds objects or subfolders. */
+export async function deleteFolder(store: MusicStore, path: string): Promise<boolean> {
+  const prefix = `${path}/`
+  const row = await store.db.prepare(
+    `SELECT COUNT(*) AS total FROM music_object
+      WHERE user_id = ?1 AND deleted_at IS NULL AND (folder_path = ?2 OR folder_path LIKE ?3)
+     UNION ALL
+     SELECT COUNT(*) AS total FROM music_r2_folder WHERE user_id = ?1 AND path LIKE ?3`,
+  ).bind(store.userId, path, `${prefix}%`).all<{ total: number }>()
+  const occupied = row.results.some((item) => item.total > 0)
+  if (occupied) return false
+  await store.db.prepare(`DELETE FROM music_r2_folder WHERE user_id = ?1 AND path = ?2`).bind(store.userId, path).run()
+  return true
 }
 
 export async function getObject(store: MusicStore, r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
   const row = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
+            o.display_name, o.folder_path,
             COALESCE(t.title, c.title) AS title,
             COALESCE(t.artists, c.artists) AS artists,
             COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
@@ -141,6 +211,7 @@ export async function listTrashedObjects(store: MusicStore, limit = 100, offset 
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
+            o.display_name, o.folder_path,
             COALESCE(t.title, c.title) AS title,
             COALESCE(t.artists, c.artists) AS artists,
             COALESCE(t.duration_ms, c.duration_ms) AS duration_ms

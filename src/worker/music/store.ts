@@ -525,8 +525,28 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.findDownloadByObjectKey(this, r2Key)
   }
 
-    async listObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
-    return objectsRepo.listObjects(this, limit, offset)
+    async listObjects(limit = 100, offset = 0, dir = ''): Promise<MusicObjectSummary[]> {
+    return objectsRepo.listObjects(this, limit, offset, dir)
+  }
+
+  async renameObject(r2Key: string, displayName: string): Promise<boolean> {
+    return objectsRepo.renameObject(this, r2Key, displayName)
+  }
+
+  async moveObjects(keys: readonly string[], targetDir: string): Promise<{ moved: string[]; skipped: string[] }> {
+    return objectsRepo.moveObjects(this, keys, targetDir)
+  }
+
+  async createFolder(path: string): Promise<void> {
+    return objectsRepo.createFolder(this, path)
+  }
+
+  async listFolders(): Promise<string[]> {
+    return objectsRepo.listFolders(this)
+  }
+
+  async deleteFolder(path: string): Promise<boolean> {
+    return objectsRepo.deleteFolder(this, path)
   }
 
     async getObject(r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {

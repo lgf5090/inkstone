@@ -1559,3 +1559,74 @@ describe('r2 drive', () => {
     expect(body.partSize).toBeGreaterThan(0)
   })
 })
+
+describe('R2 logical folders and rename', () => {
+  it('renames, moves and lists objects through logical folders without changing keys', async () => {
+    const key = `music/mp3/${OWNER}/logical-song.mp3`
+    await bucket.put(key, new Uint8Array([1, 2, 3]))
+    await store.registerObject({ r2Key: key, trackId: null, format: 'mp3', quality: 'original', size: 3 })
+    const headers = { 'content-type': 'application/json' }
+
+    const renamed = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key, displayName: '我的歌.mp3' }),
+    })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ ok: boolean; displayName: string }>(renamed)).toEqual({ ok: true, displayName: '我的歌.mp3' })
+
+    const created = await send('/api/music/drive/r2/folders', {
+      method: 'POST', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(created.status).toBe(200)
+
+    const moved = await send('/api/music/drive/r2/move', {
+      method: 'POST', headers, body: JSON.stringify({ keys: [key, 'missing-key'], targetDir: '华语/2026' }),
+    })
+    const movedBody = await moved.clone().text()
+    expect(moved.status, movedBody).toBe(200)
+    expect(await json<{ moved: string[]; skipped: string[] }>(moved)).toEqual({ moved: [key], skipped: ['missing-key'] })
+
+    const root = await json<{ entries: Array<{ key: string }>; folders: string[] }>(
+      await send('/api/music/drive/r2?dir='),
+    )
+    expect(root.entries).toEqual([])
+    expect(root.folders).toContain('华语/2026')
+
+    const dirListing = await json<{ entries: Array<{ key: string; displayName: string; folderPath: string }> }>(
+      await send(`/api/music/drive/r2?dir=${encodeURIComponent('华语/2026')}`),
+    )
+    expect(dirListing.entries).toHaveLength(1)
+    expect(dirListing.entries[0]).toMatchObject({ key, displayName: '我的歌.mp3', folderPath: '华语/2026' })
+
+    const occupiedDelete = await send('/api/music/drive/r2/folders', {
+      method: 'DELETE', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(occupiedDelete.status).toBe(409)
+
+    await send('/api/music/drive/r2/move', {
+      method: 'POST', headers, body: JSON.stringify({ keys: [key], targetDir: '' }),
+    })
+    const emptyDelete = await send('/api/music/drive/r2/folders', {
+      method: 'DELETE', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(emptyDelete.status).toBe(200)
+    expect(await store.listFolders()).toEqual([])
+  })
+
+  it('rejects unsafe folder paths and display names', async () => {
+    const headers = { 'content-type': 'application/json' }
+    for (const path of ['../escape', 'a//b', 'a/../b', 'bad\\path']) {
+      const response = await send('/api/music/drive/r2/folders', {
+        method: 'POST', headers, body: JSON.stringify({ path }),
+      })
+      expect(response.status).toBe(400)
+    }
+    const badName = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key: 'any', displayName: 'bad/name' }),
+    })
+    expect(badName.status).toBe(400)
+    const missing = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key: 'missing-key', displayName: 'ok.mp3' }),
+    })
+    expect(missing.status).toBe(404)
+  })
+})

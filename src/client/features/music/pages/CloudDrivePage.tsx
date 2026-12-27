@@ -95,6 +95,7 @@ export function CloudDrivePage(): ReactElement {
   const [source, setSource] = useState<CloudSource>(requestedSource ?? 'r2')
   const [path, setPath] = useState('')
   const [r2Page, setR2Page] = useState(1)
+  const [r2Dir, setR2Dir] = useState('')
   const [trashOpen, setTrashOpen] = useState(() => new URLSearchParams(search).get('trash') === '1')
   const [trashPage, setTrashPage] = useState(1)
   const [pendingPath, setPendingPath] = useState<string | null>(null)
@@ -119,11 +120,19 @@ export function CloudDrivePage(): ReactElement {
   const r2Query = useMusicQuery(async () => {
     const [drive, r2, uploads] = await Promise.all([
       musicApi.drive(),
-      musicApi.driveR2(r2Page),
+      musicApi.driveR2(r2Page, r2Dir),
       musicApi.tracks('upload'),
     ])
-    return { drive, entries: r2.entries, truncated: r2.truncated, page: r2.page, tracks: uploads.items }
-  }, [r2Page], { enabled: source === 'r2' })
+    return {
+      drive,
+      entries: r2.entries,
+      dir: r2.dir ?? '',
+      folders: r2.folders ?? [],
+      truncated: r2.truncated,
+      page: r2.page,
+      tracks: uploads.items,
+    }
+  }, [r2Page, r2Dir], { enabled: source === 'r2' })
   const trashQuery = useMusicQuery(() => r2TrashApi.list(trashPage), [trashPage], { enabled: source === 'r2' && trashOpen })
   const webdavQuery = useMusicQuery(async () => {
     const [tracks, listing] = await Promise.all([musicApi.tracks('webdav'), musicApi.driveWebdav(path)])
@@ -283,8 +292,8 @@ export function CloudDrivePage(): ReactElement {
     }
   }
 
-  const deleteR2Selection = async (): Promise<void> => {
-    const keys = [...selectedKeys]
+  const deleteR2Selection = async (requestedKeys?: readonly string[]): Promise<void> => {
+    const keys = requestedKeys ? [...requestedKeys] : [...selectedKeys]
     if (keys.length === 0) return
     const impact = await readR2Impact(keys, 'trash')
     const approved = await confirm({
@@ -364,8 +373,50 @@ export function CloudDrivePage(): ReactElement {
     }
   }
 
+  const navigateR2Dir = (dir: string): void => {
+    setR2Dir(dir)
+    setR2Page(1)
+    setSelectedKeys(new Set())
+  }
+
+  const renameR2Entry = async (entry: MusicDriveR2Entry, displayName: string): Promise<void> => {
+    try {
+      await musicApi.driveR2Rename(entry.key, displayName)
+      useUi.getState().toast({ title: musicText('music.cloud.renamed'), tone: 'success' })
+      r2Query.reload()
+    } catch (error) {
+      toastFailure(musicText('music.cloud.rename_failed'), error)
+    }
+  }
+
+  const moveR2Entries = async (keys: readonly string[], targetDir: string): Promise<void> => {
+    if (keys.length === 0) return
+    try {
+      const result = await musicApi.driveR2Move([...keys], targetDir)
+      useUi.getState().toast({
+        title: musicText('music.cloud.moved', { count: result.moved.length }),
+        description: result.skipped.length > 0 ? musicText('music.cloud.move_skipped', { count: result.skipped.length }) : undefined,
+        tone: result.skipped.length > 0 ? 'warning' : 'success',
+      })
+      setSelectedKeys(new Set())
+      r2Query.reload()
+    } catch (error) {
+      toastFailure(musicText('music.cloud.move_failed'), error)
+    }
+  }
+
+  const createR2Folder = async (path: string): Promise<void> => {
+    try {
+      await musicApi.driveR2CreateFolder(path)
+      useUi.getState().toast({ title: musicText('music.cloud.folder_created'), tone: 'success' })
+      r2Query.reload()
+    } catch (error) {
+      toastFailure(musicText('music.cloud.folder_failed'), error)
+    }
+  }
+
   const editR2Entry = async (entry: MusicDriveR2Entry): Promise<void> => {
-    if (!entry.trackId) return
+    if (!entry.trackId || entry.format === 'cover') return
     try {
       const answer = await musicApi.track(entry.trackId)
       setEditingTrack(answer.track)
@@ -441,6 +492,13 @@ export function CloudDrivePage(): ReactElement {
           onToggle={(key) => setSelectedKeys(toggle(selectedKeys, key))}
           onEdit={(entry) => { void editR2Entry(entry) }}
           onDelete={() => { void deleteR2Selection() }}
+          onTrashEntry={(entry) => { void deleteR2Selection([entry.key]) }}
+          dir={r2Dir}
+          folders={r2Data.folders}
+          onNavigate={navigateR2Dir}
+          onCreateFolder={(name) => { void createR2Folder(r2Dir ? `${r2Dir}/${name}` : name) }}
+          onRename={(entry, name) => { void renameR2Entry(entry, name) }}
+          onMoveSelected={(targetDir) => { void moveR2Entries([...selectedKeys], targetDir) }}
           onClear={() => setSelectedKeys(new Set())}
           onEditTrack={setEditingTrack}
           onRemoveTrack={() => { r2Query.reload(); void useMusicLibrary.getState().load() }}

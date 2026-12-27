@@ -224,7 +224,15 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     sha256 TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     deleted_at INTEGER,
+    display_name TEXT,
+    folder_path TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, r2_key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS music_r2_folder (
+    user_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, path)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_sha ON music_object(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_track ON music_object(user_id, track_id)`,
@@ -540,7 +548,8 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'id', 'track_id', 'quality', 'format', 'status', 'progress', 'size', 'r2_key',
     'error', 'attempts', 'created_at', 'updated_at', 'completed_at',
   ],
-  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at', 'deleted_at'],
+  music_object: ['user_id', 'r2_key', 'track_id', 'format', 'quality', 'size', 'sha256', 'created_at', 'deleted_at', 'display_name', 'folder_path'],
+  music_r2_folder: ['user_id', 'path', 'created_at'],
   music_upload: [
     'user_id', 'id', 'filename', 'mime', 'size', 'format', 'status', 'r2_key', 'track_id',
     'cover_key', 'metadata_json', 'upload_id', 'parts_json', 'error', 'created_at', 'updated_at',
