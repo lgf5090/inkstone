@@ -45,6 +45,8 @@ import { patchChildren } from './preview-dom-patch'
 import { capturePreviewViewport, restorePreviewViewport, type PreviewViewport } from './preview-viewport'
 import { rewriteAssetUrls } from './preview-scroll'
 import { createPreviewClickHandler } from './preview-click-handler'
+import { parseSerializedNoteButtonSpec } from '@shared/note-button'
+import { canRunButtonInReadOnly } from './note-button-runner'
 import { closeBlockToolbarOverlay, enhanceBlockToolbars } from './block-actions'
 import { attachMediaLayoutHost } from './media-layout-drag'
 import { applyMediaEdit } from '../../lib/markdown/media-layout-source'
@@ -425,6 +427,13 @@ export const Preview = memo(function Preview({
       if (readOnly && hostRef.current) {
         for (const input of hostRef.current.querySelectorAll<HTMLInputElement>('input.task-list-item-checkbox')) {
           input.disabled = true
+        }
+        for (const button of hostRef.current.querySelectorAll<HTMLButtonElement>('[data-note-button]')) {
+          const spec = parseSerializedNoteButtonSpec(decodeDataValue(button.dataset.buttonSpec))
+          if (!spec || !canRunButtonInReadOnly(spec)) {
+            button.disabled = true
+            button.setAttribute('aria-disabled', 'true')
+          }
         }
       }
       // Query blocks and inline fields are filled on the live host after the swap, because their answer

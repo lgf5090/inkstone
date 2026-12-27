@@ -2,15 +2,15 @@
 import DOMPurify from 'dompurify';
 
 const DATA_ATTRIBUTE_PREFIXES = [
-  'data-chart-', 'data-code-', 'data-cols-', 'data-example-', 'data-excalidraw-', 'data-json-',
+  'data-button-', 'data-chart-', 'data-code-', 'data-cols-', 'data-example-', 'data-excalidraw-', 'data-json-',
   'data-jt-', 'data-jv-', 'data-kanban-', 'data-media-', 'data-mindmap-', 'data-note-view-', 'data-outline-',
   'data-panel-', 'data-pp-', 'data-property-', 'data-tabs-', 'data-timeline-', 'data-tree-',
 ] as const
 const DATA_ATTRIBUTE_NAMES = new Set([
   'data-accent', 'data-align', 'data-attr', 'data-background',
-  'data-col', 'data-cols', 'data-completed', 'data-cover-position', 'data-crossref', 'data-datetime',
+  'data-button-spec', 'data-col', 'data-cols', 'data-completed', 'data-cover-position', 'data-crossref', 'data-datetime',
   'data-day', 'data-font', 'data-heading-level', 'data-hl',
-  'data-item-id', 'data-jm', 'data-kind', 'data-mdlink', 'data-media',
+  'data-item-id', 'data-jm', 'data-kind', 'data-mdlink', 'data-media', 'data-note-button',
   'data-note-properties', 'data-path',
   'data-render-group', 'data-slug', 'data-status', 'data-theme',
   'data-view-type',
@@ -34,6 +34,8 @@ function allowedDataAttribute(name: string): boolean {
 export const PURIFY_CONFIG = {
     ADD_ATTR: [
         'data-line',
+        'data-button-spec',
+        'data-note-button',
         'data-math',
         'data-mermaid',
         'data-chart',
@@ -142,7 +144,8 @@ colorStylePurify.addHook('uponSanitizeAttribute', (node, data) => {
             data.keepAttr = false;
             return;
         }
-        if (data.attrValue.length > DATA_ATTRIBUTE_VALUE_MAX || /[\u0000-\u001f]/.test(data.attrValue)) {
+        const max = data.attrName === 'data-button-spec' ? 4096 : DATA_ATTRIBUTE_VALUE_MAX;
+        if (data.attrValue.length > max || /[\u0000-\u001f]/.test(data.attrValue)) {
             data.keepAttr = false;
             return;
         }

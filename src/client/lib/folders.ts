@@ -65,6 +65,13 @@ export function folderPathLabel(folders: Folder[], folderId: string | null, sepa
     return folderPath(folders, folderId).map((folder) => folder.name).join(separator);
 }
 
+/** The vault-relative markdown path of a note, using `/` between folder levels. */
+export function noteVaultPath(folders: Folder[], note: { folderId: string | null; title: string }): string {
+    const dir = folderPathLabel(folders, note.folderId, '/');
+    const filename = `${note.title || 'untitled'}.md`;
+    return dir ? `${dir}/${filename}` : filename;
+}
+
 export function openFolderView(folders: Folder[], folderId: string): void {
     const ancestors = folderPath(folders, folderId).slice(0, -1).map((folder) => folder.id);
     if (ancestors.length) {

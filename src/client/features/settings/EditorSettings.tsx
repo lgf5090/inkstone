@@ -6,7 +6,7 @@ import { t } from "../../lib/i18n";
 import { clearRecentEmojis, RECENT_EMOJI_LIMIT, useEmojiPreferences } from '../../lib/emoji-prefs';
 import { EMOJI_TONE_LABEL_KEYS, EMOJI_TONE_SLOTS, emojiToneHand } from '../../lib/emoji-unicode';
 import { LINK_EDITOR_ALIAS_SEPARATOR_MAX } from '@shared/constants';
-import type { CodeFormatKeywordCase, EmojiInsertFormat, LinkEditorAliasMode, LinkEditorModifier, LinkEditorTrigger, OutlinerCursorStick, OutlinerGuideClick, OutlineAutoExpandName, OutlineModeName, OutlineTextDirectionName, PasteLinkNothing, SkinTone } from '@shared/types';
+import type { CodeFormatKeywordCase, EmojiInsertFormat, LinkEditorAliasMode, LinkEditorModifier, LinkEditorTrigger, NoteLinkPathFormat, NoteLinkShape, OutlinerCursorStick, OutlinerGuideClick, OutlineAutoExpandName, OutlineModeName, OutlineTextDirectionName, PasteLinkNothing, SkinTone } from '@shared/types';
 export function EditorSettings() {
     const editor = useSession((s) => s.settings.editor);
     const preview = useSession((s) => s.settings.preview);
@@ -182,6 +182,25 @@ export function EditorSettings() {
               <Switch checked={editor.linkEditorPadNew} onChange={(linkEditorPadNew) => void update({ editor: { linkEditorPadNew } })} label={t("settings.link_editor_pad_new")}/>
             </SettingRow>
           </>}
+      </section>
+
+      <section>
+        <h3 data-setting-title={t("settings.note_link_group")} className="mb-1 text-[length:var(--text-11)] font-semibold tracking-[0.06em] text-[var(--text-quaternary)]">{t("settings.note_link_group")}</h3>
+
+        <SettingRow title={t("settings.note_link_path_format")} description={t("settings.note_link_path_format_description")}>
+          <Segmented<NoteLinkPathFormat> label={t("settings.note_link_path_format")} value={editor.noteLinkPathFormat} onChange={(noteLinkPathFormat) => void update({ editor: { noteLinkPathFormat } })} options={[
+            { value: 'shortest', label: t("settings.note_link_path_shortest") },
+            { value: 'relative', label: t("settings.note_link_path_relative") },
+            { value: 'fullPath', label: t("settings.note_link_path_full") },
+          ]}/>
+        </SettingRow>
+
+        <SettingRow title={t("settings.note_link_shape")} description={t("settings.note_link_shape_description")}>
+          <Segmented<NoteLinkShape> label={t("settings.note_link_shape")} value={editor.noteLinkShape} onChange={(noteLinkShape) => void update({ editor: { noteLinkShape } })} options={[
+            { value: 'wiki', label: t("settings.note_link_shape_wiki") },
+            { value: 'markdown', label: t("settings.note_link_shape_markdown") },
+          ]}/>
+        </SettingRow>
       </section>
 
       <section>

@@ -1,6 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
 import { normalizeLinkKey } from '@shared/markdown-utils';
+import { formatNoteLink, type NoteLinkNote } from '@shared/note-link-format';
 import { truncateText } from '@shared/text-utils';
 import { fuzzyMatch } from '../lib/fuzzy';
 import { LAYOUT_CONTAINER_WORDS } from '../lib/markdown/panel-options';
@@ -13,21 +14,21 @@ export interface CompletionSources {
         id: string;
         title: string;
         excerpt: string;
+        path?: string | null;
     }[];
     tags: () => {
         name: string;
         count: number;
     }[];
+    current?: () => NoteLinkNote | null;
 }
 
 /**
- * closeBrackets() already paired the `[[` the user typed, so the caret usually sits in front of
- * a `]]` that is already there; appending another one produced `[[Title]]]]`.
+ * Replaces the whole `[[query]]` span (including an auto-closed pair when present) with the text
+ * the reader's link-format preference asks for.
  */
-function applyWikiTitle(view: EditorView, from: number, to: number | undefined, title: string): void {
-    const end = to ?? from;
-    const alreadyClosed = view.state.sliceDoc(end, end + 2) === ']]';
-    const insert = alreadyClosed ? title : `${title}]]`;
+function applyNoteLink(view: EditorView, from: number, to: number, insert: string, consumeClosing: boolean): void {
+    const end = consumeClosing && view.state.sliceDoc(to, to + 2) === ']]' ? to + 2 : to;
     view.dispatch({
         changes: { from, to: end, insert },
         selection: { anchor: from + insert.length },
@@ -45,6 +46,13 @@ export function wikiLinkSource(getSources: () => CompletionSources) {
         const query = before.text.slice(2);
         const options: Completion[] = [];
         const seenTitles = new Set<string>();
+        const prefs = useSession.getState().settings.editor;
+        const current = getSources().current?.() ?? null;
+        const linkFor = (note: NoteLinkNote) => formatNoteLink(
+            note,
+            current,
+            { pathFormat: prefs.noteLinkPathFormat, shape: prefs.noteLinkShape },
+        );
         for (const note of getSources().notes()) {
             if (!note.title)
                 continue;
@@ -55,26 +63,29 @@ export function wikiLinkSource(getSources: () => CompletionSources) {
             const match = query ? fuzzyMatch(note.title, query) : { score: 0, ranges: [] };
             if (!match)
                 continue;
+            const linkText = linkFor({ title: note.title, path: note.path ?? null });
             options.push({
                 label: note.title,
                 detail: note.excerpt ? truncateText(note.excerpt, 34) : undefined,
                 boost: match.score / 10,
-                apply: (view, _completion, from, to) => applyWikiTitle(view, from, to, note.title),
+                apply: (view, _completion, from, to) => applyNoteLink(view, from, to, linkText, true),
             });
         }
         if (query.trim() && !options.some((o) => o.label === query.trim())) {
+            const title = query.trim();
+            const linkText = linkFor({ title, path: null });
             options.push({
-                label: query.trim(),
+                label: title,
                 detail: t("editor.create_new_note"),
                 boost: -20,
-                apply: (view, _completion, from, to) => applyWikiTitle(view, from, to, query.trim()),
+                apply: (view, _completion, from, to) => applyNoteLink(view, from, to, linkText, true),
             });
         }
         return {
-            from: before.from + 2,
+            from: before.from,
             options: options.slice(0, 24),
             filter: false,
-            validFor: /^[^[\]\n]*$/,
+            validFor: /^\[\[[^[\]\n]*$/,
         };
     };
 }

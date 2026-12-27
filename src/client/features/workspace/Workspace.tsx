@@ -4,6 +4,7 @@ import { loadOutlineWidth, OUTLINE_DEFAULT_WIDTH, saveOutlineWidth } from "@/fea
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { cn } from '../../lib/cn';
+import { noteVaultPath } from '../../lib/folders';
 import { insertRenderedTemplate, insertText } from "@/editor/commands";
 import { countText } from '@shared/markdown-utils';
 import { LIMITS } from '@shared/constants';
@@ -342,13 +343,22 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
         void updateSettings({ preview: { layout: next } });
     }, [grouped, pane, setWorkspacePaneLayout, updateSettings]);
     const sources = useMemo(() => ({
-        notes: () => Object.values(useNotes.getState().notes ?? {})
-            .filter((n) => !n.deletedAt && n.id !== note?.id)
-            .sort((a, b) => b.updatedAt - a.updatedAt)
-            .slice(0, LINK_SUGGESTION_LIMIT)
-            .map((n) => ({ id: n.id, title: n.title, excerpt: n.excerpt })),
+        notes: () => {
+            const state = useNotes.getState();
+            const folders = state.folders ?? [];
+            return Object.values(state.notes ?? {})
+                .filter((n) => !n.deletedAt && n.id !== note?.id)
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+                .slice(0, LINK_SUGGESTION_LIMIT)
+                .map((n) => ({ id: n.id, title: n.title, excerpt: n.excerpt, path: noteVaultPath(folders, n) }));
+        },
         tags: () => useNotes.getState().tags.map((t) => ({ name: t.name, count: t.count })),
-    }), [note?.id]);
+        current: () => {
+            if (!note) return null;
+            const folders = useNotes.getState().folders ?? [];
+            return { title: note.title, path: noteVaultPath(folders, note) };
+        },
+    }), [note]);
     const handlers = useMemo(() => ({
         uploadFile: async (file: File) => {
             try {

@@ -71,6 +71,8 @@ export interface EditorSettings {
   pasteLinkBareAddress: boolean
   pasteLinkInternalNote: boolean
   pasteLinkRetarget: boolean
+  noteLinkPathFormat: NoteLinkPathFormat
+  noteLinkShape: NoteLinkShape
   outliner: boolean
   outlinerEnter: boolean
   outlinerShiftEnter: boolean
@@ -166,6 +168,12 @@ export interface DraggerBlockStyle {
 /** What a paste does when the author selected nothing: the plain paste, the word under the caret, an
  * empty `[](url)` with the caret waiting inside the brackets, or the bare `<url>` autolink. */
 export type PasteLinkNothing = 'plain' | 'word' | 'inline' | 'bare'
+
+/** How much of a note's vault path a newly written link spells out. */
+export type NoteLinkPathFormat = 'shortest' | 'relative' | 'fullPath'
+
+/** Which syntax newly written internal links use. */
+export type NoteLinkShape = 'wiki' | 'markdown'
 
 export type OutlinerCursorStick = 'never' | 'bullet' | 'bullet-and-checkbox'
 

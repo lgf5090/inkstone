@@ -15,6 +15,7 @@ import { emptyEnvironment, renderEnv, stripObsidianComments } from './renderer-e
 import { renderTabsContainer, renderTimelineContainer, stripBracketTitle } from './renderer-containers'
 
 import { parseFrontMatter, slugifyHeading } from '@shared/markdown-utils'
+import { parseNoteButtonSpec, type NoteButtonSpec } from '@shared/note-button'
 
 import { t } from '../i18n'
 
@@ -529,6 +530,10 @@ md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
     if (info.language === 'view') {
         return viewEmbedHostMarkup(line, token.info, token.content);
     }
+    if (info.language === 'button') {
+        const spec = parseNoteButtonSpec(token.content);
+        if (spec) return renderNoteButtonBlock(spec, line);
+    }
     if (dataviewModeOf(info.language)) {
         // A query block answers from other notes, which are behind a store and a throttled endpoint, so
         // the fence emits an empty host and `renderDataviewBlocks` fills it in after the render.
@@ -591,6 +596,22 @@ md.renderer.rules.fence = (tokens, index, _options, rendererEnv) => {
         `</div>`,
     ].join('');
 };
+
+function renderNoteButtonBlock(spec: NoteButtonSpec, line: string): string {
+    const styleClass = spec.style === 'default' ? '' : ` note-button-${spec.style}`;
+    const icon = spec.icon
+        ? `<span class="note-button-icon" aria-hidden="true">${escapeHtml(spec.icon)}</span>`
+        : '';
+    const serialized = encodeDataValue(JSON.stringify(spec));
+    return [
+        `<div class="note-button-block"${line}>`,
+        `<button type="button" class="note-button${styleClass}" data-note-button="" data-button-spec="${escapeAttr(serialized)}">`,
+        icon,
+        `<span class="note-button-label">${escapeHtml(spec.label)}</span>`,
+        `</button>`,
+        `</div>`,
+    ].join('');
+}
 
 function renderMindmapBlock(token: Token, line: string, rendererEnv: unknown): string {
     const env = renderEnv(rendererEnv);

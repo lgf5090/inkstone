@@ -1,5 +1,6 @@
 /** Settings merge, patch and default-clone helpers. */
 import type { SkinTone, TasksSettings, UserSettings } from './types'
+import { NOTE_LINK_PATH_FORMATS, NOTE_LINK_SHAPES } from './note-link-format'
 import { COVER_POSITIONS, COVER_SHAPES } from './property-decorations'
 import { DEFAULT_LINTER_SETTINGS, normalizeLinterSettings } from './linter'
 import { BACKUP_SCHEDULES } from './constants-backup'
@@ -197,6 +198,16 @@ export function mergeSettings(partial: unknown): UserSettings {
   base.editor.pasteLinkBareAddress = booleanValue(editor.pasteLinkBareAddress, base.editor.pasteLinkBareAddress)
   base.editor.pasteLinkInternalNote = booleanValue(editor.pasteLinkInternalNote, base.editor.pasteLinkInternalNote)
   base.editor.pasteLinkRetarget = booleanValue(editor.pasteLinkRetarget, base.editor.pasteLinkRetarget)
+  base.editor.noteLinkPathFormat = enumValue(
+    editor.noteLinkPathFormat,
+    NOTE_LINK_PATH_FORMATS,
+    base.editor.noteLinkPathFormat,
+  )
+  base.editor.noteLinkShape = enumValue(
+    editor.noteLinkShape,
+    NOTE_LINK_SHAPES,
+    base.editor.noteLinkShape,
+  )
   base.editor.outliner = booleanValue(editor.outliner, base.editor.outliner)
   base.editor.outlinerEnter = booleanValue(editor.outlinerEnter, base.editor.outlinerEnter)
   base.editor.outlinerShiftEnter = booleanValue(editor.outlinerShiftEnter, base.editor.outlinerShiftEnter)

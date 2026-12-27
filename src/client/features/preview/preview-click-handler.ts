@@ -1,6 +1,8 @@
 import type * as React from 'react'
 import { t } from '../../lib/i18n'
 import { decodeDataValue } from '../../lib/markdown/data-attr'
+import { parseSerializedNoteButtonSpec } from '@shared/note-button'
+import { canRunButtonInReadOnly, runNoteButtonSpec } from './note-button-runner'
 import { parseWikiTarget } from '../../lib/markdown/renderer'
 import { toggleCodeBlockCollapse } from '../../lib/markdown/enhance'
 import { useNotes } from '../../store/notes'
@@ -63,6 +65,27 @@ export function createPreviewClickHandler({
     const target = event.target as HTMLElement
 
     if (handleBlockToolbarClick(event, target, blockActionContext())) return
+
+    const noteButton = target.closest<HTMLButtonElement>('[data-note-button]')
+    if (noteButton) {
+      event.preventDefault()
+      if (noteButton.disabled) return
+      const spec = parseSerializedNoteButtonSpec(decodeDataValue(noteButton.dataset.buttonSpec))
+      if (!spec) {
+        toast({ title: t('preview.button_invalid'), tone: 'warning' })
+        return
+      }
+      if (readOnly && !canRunButtonInReadOnly(spec)) return
+      void runNoteButtonSpec(spec, {
+        noteId: sourceNoteId ?? null,
+        content,
+        readOnly,
+        openNote,
+        editContent,
+        ...(onWikiLink ? { onWikiLink } : {}),
+      }).catch(() => toast({ title: t('preview.button_action_failed'), tone: 'danger' }))
+      return
+    }
 
     const mermaidRetry = target.closest<HTMLElement>('[data-mermaid-retry]')
     if (mermaidRetry) {

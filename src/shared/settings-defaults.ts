@@ -57,6 +57,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
     pasteLinkBareAddress: true,
     pasteLinkInternalNote: true,
     pasteLinkRetarget: true,
+    noteLinkPathFormat: 'shortest',
+    noteLinkShape: 'wiki',
     outliner: true,
     outlinerEnter: true,
     outlinerShiftEnter: true,

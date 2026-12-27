@@ -1,8 +1,11 @@
 import { EditorSelection } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { EditorSettings } from '@shared/types';
+import { formatNoteLink, type NoteLinkNote, type NoteLinkPrefs } from '@shared/note-link-format';
 import { t } from '../lib/i18n';
+import { noteVaultPath } from '../lib/folders';
 import { isImageTarget, isWikiSafeTarget, wikiLink } from '../features/links/link-syntax';
+import { useNotes } from '../store/notes';
 import { noteById } from '../store/notes-selectors';
 import { useSession } from '../store/session';
 import { useUi } from '../store/ui';
@@ -19,6 +22,9 @@ export interface PasteLinkProbe {
     after: string;
     /** The note an address of this notebook names, or null when it names nothing the reader can reach. */
     noteTitleFor?: (url: string) => string | null;
+    /** The same lookup with the note's vault path, when the caller can provide one. */
+    noteFor?: (url: string) => NoteLinkNote | null;
+    currentNote?: NoteLinkNote | null;
 }
 
 /** Which part of the note the written text replaces. */
@@ -136,14 +142,26 @@ function isWholeLink(text: string): boolean {
 }
 
 /**
- * The shape the note is written in: a wiki link for anything the notebook itself holds, markdown for an
- * address. A note title carrying brackets cannot live in a wiki link, so it keeps the markdown shape and
- * the address it came from, rather than writing a link that resolves to nothing.
+ * The shape the note is written in, following the reader's link-format preference for internal notes.
+ * A target that cannot live inside a wiki link falls back to markdown rather than resolving to nothing.
  */
-function buildLink(url: string, label: string, editor: EditorSettings, internal: string | null): { insert: string, cursor: number | null } {
+function buildLink(
+    url: string,
+    label: string,
+    editor: EditorSettings,
+    internal: NoteLinkNote | null,
+    current: NoteLinkNote | null,
+): { insert: string, cursor: number | null } {
     const clipboardWiki = WIKI_SHAPE_RE.exec(url);
-    if (internal && isWikiSafeTarget(internal)) {
-        return { insert: wikiLink(internal, label.trim()), cursor: null };
+    if (internal && (editor.noteLinkShape === 'markdown' || isWikiSafeTarget(internal.path || internal.title))) {
+        const prefs: NoteLinkPrefs = {
+            pathFormat: editor.noteLinkPathFormat,
+            shape: editor.noteLinkShape,
+        };
+        return {
+            insert: formatNoteLink(internal, current, prefs, { alias: label.trim() || undefined }),
+            cursor: null,
+        };
     }
     if (clipboardWiki) {
         const target = (clipboardWiki[2] ?? '').split('|')[0]!.trim();
@@ -215,10 +233,10 @@ export function resolvePasteLink(probe: PasteLinkProbe, editor: EditorSettings):
         }
     }
 
-    const internal = editor.pasteLinkInternalNote && probe.noteTitleFor && /^https?:\/\//i.test(url)
-        ? probe.noteTitleFor(url)
+    const internal = editor.pasteLinkInternalNote && /^https?:\/\//i.test(url)
+        ? (probe.noteFor?.(url) ?? (probe.noteTitleFor?.(url) ? { title: probe.noteTitleFor(url)! } : null))
         : null;
-    return { ...buildLink(url, label, editor, internal), scope };
+    return { ...buildLink(url, label, editor, internal, probe.currentNote ?? null), scope };
 }
 
 /** The note id a copied direct link of this deployment points at, or null for any other address. */
@@ -235,11 +253,22 @@ export function ownNoteIdOf(url: string, origin: string): string | null {
     }
 }
 
-function ownNoteTitle(url: string): string | null {
+function noteLinkInfo(note: { title: string; folderId: string | null }): NoteLinkNote {
+    return { title: note.title, path: noteVaultPath(useNotes.getState().folders ?? [], note) };
+}
+
+function ownNoteTarget(url: string): NoteLinkNote | null {
     const id = ownNoteIdOf(url, window.location.origin);
     if (!id) return null;
     const note = noteById(id);
-    return note && !note.deletedAt ? note.title : null;
+    return note && !note.deletedAt ? noteLinkInfo(note) : null;
+}
+
+function ownCurrentNote(): NoteLinkNote | null {
+    const id = useUi.getState().activeNoteId;
+    if (!id) return null;
+    const note = useNotes.getState().notes[id];
+    return note ? noteLinkInfo(note) : null;
 }
 
 /** The text a destination may hold: control characters and angle brackets encoded, parentheses kept
@@ -291,7 +320,8 @@ export function applyPasteLink(view: EditorView, clipboard: string): boolean {
         selection: view.state.sliceDoc(range.from, range.to),
         before: fromLine.text.slice(0, range.from - fromLine.from),
         after: toLine.text.slice(range.to - toLine.from),
-        noteTitleFor: ownNoteTitle,
+        noteFor: ownNoteTarget,
+        currentNote: ownCurrentNote(),
     }, editor);
     if (!plan) return false;
     const target = targetRange(view, plan, editor);
