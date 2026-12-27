@@ -586,12 +586,14 @@ describe('title and front matter stay in step on every server write path', () =>
     const first = await (await call('GET', `/views/${created.view.id}/rows?limit=1`)).json() as { rows: Array<{ note: Record<string, unknown>; properties: Record<string, unknown> }>; nextCursor: string | null }
     expect(first.rows).toHaveLength(1)
     expect(first.rows[0]?.properties.status).toBe('open')
+    expect(first.rows[0]?.properties.priority).toBe(2)
     expect('content' in (first.rows[0]?.note ?? {})).toBe(false)
     expect(first.nextCursor).toBeTruthy()
     const second = await (await call('GET', `/views/${created.view.id}/rows?limit=1&cursor=${encodeURIComponent(first.nextCursor!)}`)).json() as typeof first
     expect(second.rows).toHaveLength(1)
+    expect(second.rows[0]?.properties.priority).toBe(10)
     expect(second.nextCursor).toBeNull()
-    expect(new Set([...first.rows, ...second.rows].map((row) => (row.note as { id: string }).id))).toEqual(new Set([openA, openB]))
+    expect([...first.rows, ...second.rows].map((row) => (row.note as { id: string }).id)).toEqual([openA, openB])
 
     const tagView = await (await call('POST', '/views', { name: 'Work', config: {
       columns: ['status'], filters: { and: [{ key: 'tags', op: 'tagHas', value: 'work' }, { key: 'status', op: 'notEmpty' }], sort: [] },

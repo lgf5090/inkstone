@@ -238,7 +238,13 @@ function sortExpression(key: string, params: unknown[]): string {
   if (lower === 'title') return `COALESCE(n.title, '')`
   if (lower === 'updatedat' || lower === 'updated_at') return `n.updated_at`
   const keyParam = bind(params, lower)
-  return `COALESCE((SELECT np.value_text FROM note_properties np WHERE np.user_id = n.user_id AND np.note_id = n.id AND np.key_key = ${keyParam} ORDER BY np.ordinal ASC LIMIT 1), '')`
+  const valueExpr = `CASE
+    WHEN np.kind = 'number' THEN np.value_number
+    WHEN np.kind = 'date' OR np.value_date IS NOT NULL THEN np.value_date
+    WHEN np.kind = 'boolean' THEN np.value_boolean
+    ELSE np.value_text
+  END`
+  return `COALESCE((SELECT ${valueExpr} FROM note_properties np WHERE np.user_id = n.user_id AND np.note_id = n.id AND np.key_key = ${keyParam} ORDER BY np.ordinal ASC LIMIT 1), '')`
 }
 
 function encodeCursor(value: { id: string; v: unknown[] }): string {
