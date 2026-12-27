@@ -37,6 +37,9 @@ interface CloudUploadsState {
   tasks: CloudUploadTask[]
   /** Bumped whenever a task reaches a terminal or cancelled state so open listings refresh. */
   revision: number
+  paused: boolean
+  pauseAll: () => void
+  resumeAll: () => void
   addFiles: (files: readonly File[], target: CloudUploadTarget) => number
   cancel: (id: string) => void
   cancelAll: () => void
@@ -46,10 +49,13 @@ interface CloudUploadsState {
 }
 
 const MAX_UPLOAD_LABEL = Math.round(MUSIC_DRIVE_UPLOAD_MAX_BYTES / (1024 * 1024))
+/** Two uploads run at once; more would fight for the same uplink and make every progress bar crawl. */
+const CONCURRENCY_LIMIT = 2
 
 const files = new Map<string, File>()
 const controllers = new Map<string, AbortController>()
-let pumping = false
+const running = new Set<string>()
+let paused = false
 
 function localId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -188,24 +194,32 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
     }
   }
 
-  const pump = async (): Promise<void> => {
-    if (pumping) return
-    pumping = true
-    try {
-      for (;;) {
-        const next = get().tasks.find((task) => task.status === 'queued')
-        if (!next) break
-        await runTask(next.id)
-      }
-    } finally {
-      pumping = false
+  const pump = (): void => {
+    if (paused) return
+    while (running.size < CONCURRENCY_LIMIT) {
+      const next = get().tasks.find((task) => task.status === 'queued' && !running.has(task.id))
+      if (!next) break
+      running.add(next.id)
+      void runTask(next.id).finally(() => {
+        running.delete(next.id)
+        if (get().tasks.some((task) => task.status === 'queued')) pump()
+      })
     }
-    if (get().tasks.some((task) => task.status === 'queued')) void pump()
   }
 
   return {
     tasks: [],
     revision: 0,
+    paused: false,
+    pauseAll: () => {
+      paused = true
+      set({ paused: true })
+    },
+    resumeAll: () => {
+      paused = false
+      set({ paused: false })
+      pump()
+    },
     addFiles: (incoming, target) => {
       const valid = incoming.filter((file) => file.size > 0
         && file.size <= MUSIC_DRIVE_UPLOAD_MAX_BYTES
