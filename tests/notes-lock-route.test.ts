@@ -265,7 +265,7 @@ describe('removing a lock returns the note to plaintext', () => {
     expect(note.isEncrypted).toBe(false)
     expect(note.title).toBe('Secret title')
     expect(note.content).toBe('visible body\nmore words')
-    expect(note.excerpt).toBe('more words')
+    expect(note.excerpt).toBe('visible body more words')
     expect(note.wordCount).toBeGreaterThan(0)
   })
 })

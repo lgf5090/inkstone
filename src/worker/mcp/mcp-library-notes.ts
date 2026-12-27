@@ -2,7 +2,7 @@
 import { parseFrontMatter } from '@shared/markdown-utils'
 import { stringify as stringifyYaml } from 'yaml'
 import { ApiError } from '../lib/errors'
-import { createMcpNote, editMcpNote } from './writes'
+import { createMcpNote, editMcpNote, type McpWriteContext } from './writes'
 import { assertPropertyValue, duplicateTitle, propertyMatches, requireOwnedNote } from './mcp-library-support'
 import { FRONT_MATTER_SCAN_CHARS, FRONT_MATTER_SCAN_NOTES, INDEXED_PROPERTY_KEY_CHARS_MAX } from './mcp-library-types'
 import type { LibraryContext } from './mcp-library-types'
@@ -114,7 +114,7 @@ export async function getMcpNoteProperties(db: D1Database, userId: string, noteI
 }
 
 export async function updateMcpNoteProperties(
-  context: LibraryContext,
+  context: McpWriteContext,
   input: {
     operationId: string
     noteId: string

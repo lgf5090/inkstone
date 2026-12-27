@@ -387,30 +387,32 @@ describe('folder row menu', () => {
         return menu();
     }
 
+    const expectedFolderMenu = (includeLinter: boolean) => [
+        t('sidebar.rename'),
+        t('notes.add_bookmark'),
+        t('sidebar.create_new_note_here'),
+        t('templater.cmd.create'),
+        t('sidebar.create_new_drawing_here'),
+        t('sidebar.create_new_ink_here'),
+        t('sidebar.create_new_mindmap_here'),
+        t('sidebar.new_subfolder'),
+        t('folders.color'),
+        t('folders.icon'),
+        t('folders.set_as_inbox'),
+        t('folders.move_to'),
+        t('folders.group_arrange'),
+        t('folders.group_archive'),
+        ...(includeLinter ? [t('linter.command.lint_this_folder'), t('linter.command.ignore_folder')] : []),
+        t('assistant.scope.about_folder'),
+        t('assistant.folder_summary.command'),
+        t('notelock.menu_folder_lock'),
+        t('notelock.menu_folder_remove'),
+        t('sidebar.delete_folder'),
+    ];
+
     it('lists every folder action in order', async () => {
         const scope = await openFolderMenu();
-        expect(labels(scope)).toEqual([
-            t('sidebar.rename'),
-            t('sidebar.create_new_note_here'),
-            t('templater.cmd.create'),
-            t('sidebar.create_new_drawing_here'),
-            t('sidebar.create_new_ink_here'),
-            t('sidebar.create_new_mindmap_here'),
-            t('sidebar.new_subfolder'),
-            t('folders.color'),
-            t('folders.icon'),
-            t('folders.set_as_inbox'),
-            t('folders.move_to'),
-            t('folders.group_arrange'),
-            t('folders.group_archive'),
-            t('linter.command.lint_this_folder'),
-            t('linter.command.ignore_folder'),
-            t('assistant.scope.about_folder'),
-            t('assistant.folder_summary.command'),
-            t('notelock.menu_folder_lock'),
-            t('notelock.menu_folder_remove'),
-            t('sidebar.delete_folder'),
-        ]);
+        expect(labels(scope)).toEqual(expectedFolderMenu(true));
     });
 
     it('keeps the linter out of the menu once the reader turned it off', async () => {
@@ -419,26 +421,7 @@ describe('folder row menu', () => {
         try {
             const scope = await openFolderMenu();
 
-            expect(labels(scope)).toEqual([
-                t('sidebar.rename'),
-                t('sidebar.create_new_note_here'),
-                t('templater.cmd.create'),
-                t('sidebar.create_new_drawing_here'),
-            t('sidebar.create_new_ink_here'),
-            t('sidebar.create_new_mindmap_here'),
-                t('sidebar.new_subfolder'),
-                t('folders.color'),
-                t('folders.icon'),
-                t('folders.set_as_inbox'),
-                t('folders.move_to'),
-                t('folders.group_arrange'),
-                t('folders.group_archive'),
-                t('assistant.scope.about_folder'),
-                t('assistant.folder_summary.command'),
-                t('notelock.menu_folder_lock'),
-                t('notelock.menu_folder_remove'),
-                t('sidebar.delete_folder'),
-            ]);
+            expect(labels(scope)).toEqual(expectedFolderMenu(false));
         }
         finally {
             useSession.setState({ settings: { ...useSession.getState().settings, linter } });

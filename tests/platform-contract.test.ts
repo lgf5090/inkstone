@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { securityHeaders } from '../src/worker/lib/security-headers'
 import { isDrainFire } from '../src/worker/index'
 import { SCHEDULED_CRON, scheduledSlot } from '../src/worker/scheduled-plan'
+import { LIMITS } from '../src/shared/constants'
 
 // Nothing else in this repository reads the deployment configs or the lockfile, so the
 // claims in SECURITY.md had no mechanical check at all. These assertions are that check.
@@ -114,7 +115,7 @@ it('SECURITY.md keeps describing the guards that actually exist', () => {
   expect(security).toContain('SETUP_TOKEN')
   expect(security).toContain('DO_AUTH_KEY')
 
-  const minChars = Number(/sharePasscodeMinLength: (\d+)/.exec(read('../src/shared/constants.ts'))![1])
+  const minChars = LIMITS.sharePasscodeMinLength
   expect(passcode).toContain('LIMITS.sharePasscodeMinLength')
   expect(security).toContain(`at least ${minChars} characters`)
 
