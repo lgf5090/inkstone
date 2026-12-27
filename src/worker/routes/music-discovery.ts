@@ -27,8 +27,48 @@ import type {
   MusicProvider,
   MusicRadioListQuery,
 } from '../music/providers/types'
+import { isMusicSourceId, type MusicSourceId } from '../music/providers/capabilities'
 import type { MusicRouteDeps } from './music'
 import { logger } from '../lib/logger'
+
+const SEARCH_SOURCES_MAX = 6
+
+/** Merges per-source search results, tagging failed sources so the UI can retry them individually. */
+function mergeSearchResults(
+  type: MusicSearchType,
+  entries: Array<{ source: MusicSourceId; result: MusicSearchResult }>,
+): MusicSearchResult {
+  const merged: MusicSearchResult = {
+    type,
+    tracks: [],
+    artists: [],
+    albums: [],
+    playlists: [],
+    users: [],
+    mvs: [],
+    radios: [],
+    total: 0,
+    hasMore: false,
+  }
+  const seenTracks = new Set<string>()
+  for (const { result } of entries) {
+    merged.total += result.total
+    merged.hasMore = merged.hasMore || result.hasMore
+    merged.artists.push(...result.artists)
+    merged.albums.push(...result.albums)
+    merged.playlists.push(...result.playlists)
+    merged.users.push(...result.users)
+    merged.mvs.push(...result.mvs)
+    merged.radios.push(...result.radios)
+    for (const track of result.tracks) {
+      const key = `${track.provider}:${track.id}`
+      if (seenTracks.has(key)) continue
+      seenTracks.add(key)
+      merged.tracks.push(track)
+    }
+  }
+  return merged
+}
 
 const KEYWORDS_MAX = 200
 const ID_MAX = 128
@@ -214,13 +254,46 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     })
   })
 
-  routes.get('/search', (c) => {
+  routes.get('/search', async (c) => {
     const type = c.req.query('type') ?? 'song'
     if (!isSearchType(type)) throw ApiError.badRequest('The search type is not supported')
     const keywords = (c.req.query('q') ?? '').trim()
     if (!keywords) throw ApiError.badRequest('The q parameter is required')
     if (keywords.length > KEYWORDS_MAX) {
       throw ApiError.badRequest(`The search query is longer than ${KEYWORDS_MAX} characters`)
+    }
+    const rawSources = c.req.query('sources')
+    if (rawSources !== undefined) {
+      const requested = [...new Set(rawSources.split(',').map((value) => value.trim()).filter(Boolean))]
+      if (requested.length === 0 || requested.length > SEARCH_SOURCES_MAX) {
+        throw ApiError.badRequest(`Select between 1 and ${SEARCH_SOURCES_MAX} music sources`)
+      }
+      if (requested.some((value) => !isMusicSourceId(value))) {
+        throw ApiError.badRequest('The music source is not supported')
+      }
+      const sources = requested as MusicSourceId[]
+      const page = pageOf(c)
+      const settled = await Promise.allSettled(sources.map(async (source) => {
+        const provider = await deps.provider(c, { source })
+        const result = await provider.search({ type, keywords, ...page })
+        return { source, result }
+      }))
+      const fulfilled = settled.flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : [])
+      if (fulfilled.length === 0) {
+        const first = settled.find((entry) => entry.status === 'rejected')
+        throw first?.status === 'rejected' ? first.reason : new Error('No music source answered')
+      }
+      const sourceErrors: Record<string, string> = {}
+      settled.forEach((entry, index) => {
+        if (entry.status !== 'rejected') return
+        const translated = deps.translate(entry.reason) as { code?: unknown }
+        sourceErrors[sources[index]] = typeof translated?.code === 'string' ? translated.code : 'music_provider_unavailable'
+      })
+      const merged: MusicSearchResult = {
+        ...mergeSearchResults(type, fulfilled),
+        sourceErrors,
+      }
+      return c.json(merged)
     }
     return guarded(c, async (provider) => {
       const page = pageOf(c)

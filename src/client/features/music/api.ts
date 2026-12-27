@@ -31,6 +31,7 @@ import type {
   MusicRadioDetail,
   MusicRadioSummary,
   MusicSearchResult,
+  MusicProviderInfo,
   MusicSearchSuggestion,
   MusicToplistSummary,
   MusicUploadInit,
@@ -250,8 +251,13 @@ export const musicApi = {
       body: { commentId, liked },
     }),
 
-  search: (type: MusicSearchType, keywords: string, page = 1, limit = 30, signal?: AbortSignal) =>
-    request<MusicSearchResult>(`/api/music/search${query({ type, q: keywords, page, limit })}`, { signal }),
+  search: (type: MusicSearchType, keywords: string, page = 1, limit = 30, signal?: AbortSignal, sources: readonly string[] = []) =>
+    request<MusicSearchResult>(
+      `/api/music/search${query({ type, q: keywords, page, limit, ...(sources.length > 0 ? { sources: sources.join(',') } : {}) })}`,
+      { signal },
+    ),
+  providers: (signal?: AbortSignal) =>
+    request<{ items: MusicProviderInfo[] }>('/api/music/providers', { signal }),
   suggest: (keywords: string) =>
     request<{ items: MusicSearchSuggestion[] }>(`/api/music/search/suggest${query({ q: keywords })}`),
   hot: () => request<{ items: string[] }>('/api/music/search/hot'),

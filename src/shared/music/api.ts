@@ -145,6 +145,16 @@ export interface MusicSearchResult {
   radios: MusicRadioSummary[]
   total: number
   hasMore: boolean
+  /** Per-source failure codes when an aggregate search partially succeeds. */
+  sourceErrors?: Record<string, string>
+}
+
+/** Provider capability row returned by the source management endpoint. */
+export interface MusicProviderInfo {
+  id: string
+  enabled: boolean
+  connected: boolean
+  capabilities: Record<string, unknown>
 }
 
 export type MusicSuggestionKind = 'song' | 'artist' | 'album' | 'playlist'

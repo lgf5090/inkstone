@@ -35,6 +35,19 @@ import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
+const PROVIDER_LABEL_KEYS: Record<string, string> = {
+  netease: 'music.provider.netease',
+  qq: 'music.provider.qq',
+  kugou: 'music.provider.kugou',
+  bilibili: 'music.provider.bilibili',
+  subsonic: 'music.provider.subsonic',
+  custom: 'music.provider.custom',
+}
+
+function providerLabel(id: string): string {
+  const key = PROVIDER_LABEL_KEYS[id]
+  return key ? musicText(key) : id.toUpperCase()
+}
 
 const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
   song: 'music.search.type.song',
@@ -71,6 +84,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const [term, setTerm] = useState(query.trim())
   const [type, setType] = useState<MusicSearchType>('song')
   const [page, setPage] = useState(1)
+  const [sources, setSources] = useState<string[]>([])
   /** The trimmed term whose address this box wrote last, so its own address echo cannot reset typing. */
   const addressed = useRef(query.trim())
   const hotId = useId()
@@ -80,10 +94,29 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const removeSearchHistory = useMusicUi((state) => state.removeSearchHistory)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const searching = term.length > 0
+  const providersQuery = useMusicQuery(() => musicApi.providers(), [])
+  const providerOptions = (providersQuery.data?.items ?? []).filter(
+    (item) => item.enabled && item.capabilities.search !== false,
+  )
+  const activeSources = sources.length > 0 ? sources : ['netease']
+  const toggleSource = (id: string): void => {
+    setPage(1)
+    setSources((previous) => {
+      const base = previous.length > 0 ? previous : ['netease']
+      if (base.includes(id)) {
+        if (base.length <= 1) return previous
+        return base.filter((value) => value !== id)
+      }
+      return [...base, id]
+    })
+  }
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
+  const selectedSources = sources.length > 0 ? sources : undefined
   const resultQuery = useMusicQuery(
-    (signal) => musicApi.search(type, term, page, PAGE_SIZE, signal),
-    [term, type, page],
+    (signal) => (selectedSources
+      ? musicApi.search(type, term, page, PAGE_SIZE, signal, selectedSources)
+      : musicApi.search(type, term, page, PAGE_SIZE, signal)),
+    [term, type, page, selectedSources?.join(',') ?? ''],
     { enabled: searching, keepPreviousData: false },
   )
 
@@ -153,6 +186,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const result = resultQuery.data
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
+  const failedSources = Object.keys(result?.sourceErrors ?? {})
 
   const playSearchResult = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     const continuation = result?.hasMore && queue[0]
@@ -160,7 +194,9 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
           firstTrackId: queue[0].id,
           initialPage: page,
           initialHasMore: result.hasMore,
-          fetchPage: (nextPage) => musicApi.search(type, term, nextPage, PAGE_SIZE),
+          fetchPage: (nextPage) => (selectedSources
+            ? musicApi.search(type, term, nextPage, PAGE_SIZE, undefined, selectedSources)
+            : musicApi.search(type, term, nextPage, PAGE_SIZE)),
         })
       : undefined
     playTracks(queue, track, continuation)
@@ -364,6 +400,28 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
         </Button>
       </form>
 
+      {providerOptions.length > 1 && (
+        <div role="group" aria-label={musicText('music.search.sources.label')} className="flex flex-wrap items-center gap-2">
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {musicText('music.search.sources.label')}
+          </span>
+          {providerOptions.map((item) => {
+            const active = activeSources.includes(item.id)
+            return (
+              <Button
+                key={item.id}
+                size="sm"
+                variant={active ? 'primary' : 'secondary'}
+                aria-pressed={active}
+                onClick={() => toggleSource(item.id)}
+              >
+                {providerLabel(item.id)}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+
       {searching ? (
         <>
           <MusicTabs
@@ -378,6 +436,19 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
             }}
             label={musicText('music.search.tabs.label')}
           />
+          {failedSources.length > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
+            >
+              <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {failedSources.map((id) => musicText('music.search.source_failed', { source: providerLabel(id) })).join(', ')}
+              </span>
+              <Button size="sm" variant="ghost" onClick={resultQuery.reload}>
+                {musicText('music.search.source_retry')}
+              </Button>
+            </div>
+          )}
           <section aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
             {renderResults()}
           </section>

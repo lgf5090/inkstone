@@ -253,6 +253,66 @@ describe('discovery routes', () => {
     expect(homeCalls).toBe(4)
   })
 
+  it('merges multiple search sources and reports the ones that failed', async () => {
+    const seen: string[] = []
+    const local = new Hono<AppBindings>()
+    local.onError((err, c) => errorResponse(c, err))
+    local.route('/api/music', createMusicDiscoveryRoutes({
+      provider: async (_c, options) => {
+        const source = options?.source ?? 'netease'
+        seen.push(source)
+        if (source === 'qq') throw new Error('qq timeout')
+        return {
+          search: async (query: { type: string }) => ({
+            type: query.type,
+            tracks: [{
+              id: `${source}-1`,
+              provider: source,
+              providerId: `${source}-1`,
+              kind: 'song',
+              title: `${source} song`,
+              artists: [],
+              album: '',
+              albumId: '',
+              coverUrl: '',
+              coverKey: '',
+              durationMs: 1_000,
+              format: 'mp3',
+              bitrate: null,
+              size: null,
+              sha256: '',
+              r2Key: null,
+              source,
+              sourceQuality: '',
+            }],
+            artists: [],
+            albums: [],
+            playlists: [],
+            users: [],
+            mvs: [],
+            radios: [],
+            total: 1,
+            hasMore: false,
+          }),
+        } as unknown as MusicProvider
+      },
+      translate: () => ({ code: 'music_provider_unavailable', message: 'down' }),
+    }))
+    const response = await local.fetch(new Request(
+      'http://localhost/api/music/search?q=hello&type=song&sources=netease,qq,kugou',
+    ))
+    expect(response.status).toBe(200)
+    const body = await json<{ tracks: Array<{ provider: string }>; sourceErrors: Record<string, string> }>(response)
+    expect(seen.sort()).toEqual(['kugou', 'netease', 'qq'])
+    expect(body.tracks.map((item) => item.provider).sort()).toEqual(['kugou', 'netease'])
+    expect(body.sourceErrors).toEqual({ qq: 'music_provider_unavailable' })
+
+    const invalid = await local.fetch(new Request(
+      'http://localhost/api/music/search?q=hello&type=song&sources=netease,unknown',
+    ))
+    expect(invalid.status).toBe(400)
+  })
+
   it('clamps page and limit before they reach the provider', async () => {
     const { local, calls } = discoveryApp()
 
