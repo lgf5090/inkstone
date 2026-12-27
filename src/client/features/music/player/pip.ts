@@ -80,11 +80,13 @@ export async function openMusicPip(): Promise<boolean> {
   const onNext = (): void => { void useMusicPlayer.getState().next('user') }
   playButton.addEventListener('click', onPlay)
   nextButton.addEventListener('click', onNext)
-  pipWindow.addEventListener('pagehide', () => {
+  const onPageHide = (): void => {
+    // The picture-in-picture window is closing: drop the store subscription and button listeners.
     unsubscribe()
     playButton.removeEventListener('click', onPlay)
     nextButton.removeEventListener('click', onNext)
-  }, { once: true })
+  }
+  pipWindow.addEventListener('pagehide', onPageHide, { once: true })
   render()
   return true
 }

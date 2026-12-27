@@ -139,18 +139,6 @@ function LegacyPageBody({ page, onSaved }: { page: BlogPageItem; onSaved: () => 
     setBody(page.body)
   }, [page.id, page.body])
 
-  // Native beforeunload is the only reliable unsaved-changes hook across browsers; the app's own
-  // dialog cannot block navigation, so this wrapper is the sanctioned exception.
-  useEffect(() => {
-    if (!dirty) return
-    const handler = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [dirty])
-
   const save = async () => {
     setBusy(true)
     try {

@@ -389,10 +389,6 @@ describe('VideoDetail', () => {
     expect(notesInput().value).toBe('Recovered draft')
     expect(view.container.textContent).toContain(t('youtube.detail.notes_restored'))
     expect(saveNotesButton().disabled).toBe(false)
-    const guarded = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(guarded)
-    expect(guarded.defaultPrevented).toBe(true)
-
     act(() => {
       saveNotesButton().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
@@ -400,9 +396,6 @@ describe('VideoDetail', () => {
     expect(api.putVideo).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Recovered draft' }))
     expect(localStorage.getItem(noteDraftKey(subject.id))).toBeNull()
     expect(saveNotesButton().disabled).toBe(true)
-    const clean = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(clean)
-    expect(clean.defaultPrevented).toBe(false)
   })
 
   it('discards an unsaved draft explicitly without changing the saved note', async () => {

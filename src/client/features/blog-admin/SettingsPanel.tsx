@@ -127,39 +127,6 @@ export function SettingsPanel({ settings, onSaved }: { settings: BlogSettings | 
     prevSettingsRef.current = settings
   }, [settings])
 
-  const unsaved = settings !== null && (
-    ([
-      ['site', site],
-      ['display', display],
-      ['article', article],
-      ['discussion', discussion],
-      ['comment', comment],
-      ['announcement', announcement],
-      ['footer', footer],
-      ['license', license],
-      ['music', music],
-      ['umami', umami],
-      ['fab', fab],
-      ['contextMenu', contextMenu],
-      ['llms', llms],
-      ['permalink', permalink],
-    ] as [BlogSettingKey, Record<string, unknown>][]).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(settings[key]))
-    || musicTracksText !== JSON.stringify(settings.music.tracks ?? [], null, 2)
-    || advancedJson !== JSON.stringify(settings[advancedDomain], null, 2)
-  )
-
-  // Native beforeunload is the only reliable unsaved-guard across browsers; the app's own dialog
-  // cannot block navigation, so this wrapper is the sanctioned exception.
-  useEffect(() => {
-    if (!unsaved) return
-    const handler = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [unsaved])
-
   const saveDomain = async (key: BlogSettingKey, value: Record<string, unknown>) => {
     setSavingKey(key)
     try {

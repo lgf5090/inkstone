@@ -27,7 +27,7 @@ import { useYoutubeStore } from '../store'
 import { MetadataRefreshButton } from '../MetadataRefreshButton'
 import { YOUTUBE_MAX_NOTES_LENGTH } from '@shared/youtube/validate'
 import { CommentList } from './CommentList'
-import { clearNoteDraft, readNoteDraft, registerNoteLeaveGuard, writeNoteDraft } from './notes-draft'
+import { clearNoteDraft, readNoteDraft, writeNoteDraft } from './notes-draft'
 import { Player } from './Player'
 import { Description } from './Description'
 
@@ -246,7 +246,6 @@ function NotesEditor({ video }: { video: YouTubeVideo }) {
     setDraft(savedNotes)
   }, [savedNotes])
 
-  useEffect(() => registerNoteLeaveGuard(dirty), [dirty])
 
   const discardDraft = () => {
     clearNoteDraft(video.id)

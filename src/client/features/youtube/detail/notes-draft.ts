@@ -62,17 +62,3 @@ export function hasNoteDraft(videoId: string): boolean {
     return false
   }
 }
-
-/**
- * `beforeunload` is the sanctioned forced-API exception to the no-native-dialog rule; this wrapper
- * keeps the listener encapsulated so callers never touch `window.confirm`.
- */
-export function registerNoteLeaveGuard(active: boolean): () => void {
-  if (!active || typeof window === 'undefined') return () => {}
-  const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-    event.preventDefault()
-    event.returnValue = ''
-  }
-  window.addEventListener('beforeunload', onBeforeUnload)
-  return () => window.removeEventListener('beforeunload', onBeforeUnload)
-}

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearNoteDraft, hasNoteDraft, noteDraftKey, readNoteDraft, registerNoteLeaveGuard, writeNoteDraft } from './notes-draft'
+import { clearNoteDraft, hasNoteDraft, noteDraftKey, readNoteDraft, writeNoteDraft } from './notes-draft'
 
 beforeEach(() => {
   localStorage.clear()
@@ -25,19 +25,4 @@ describe('video note drafts', () => {
     expect(hasNoteDraft('vid1')).toBe(false)
   })
 
-  it('only registers the leave guard while active', () => {
-    const dispose = registerNoteLeaveGuard(true)
-    const active = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(active)
-    expect(active.defaultPrevented).toBe(true)
-    dispose()
-    const inactive = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(inactive)
-    expect(inactive.defaultPrevented).toBe(false)
-
-    registerNoteLeaveGuard(false)
-    const disabled = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(disabled)
-    expect(disabled.defaultPrevented).toBe(false)
   })
-})

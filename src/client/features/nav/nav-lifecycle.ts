@@ -3,7 +3,8 @@ let installed = false
 export function installNavListeners(flush: () => void, reload: () => void): void {
   if (installed || typeof window === 'undefined') return
   installed = true
-  window.addEventListener('pagehide', flush)
+  const onPageHide = () => flush()
+  window.addEventListener('pagehide', onPageHide)
   window.addEventListener('online', reload)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flush()

@@ -59,7 +59,6 @@ export function XgetApp() {
   const [history, setHistory] = useState<XgetHistoryItem[]>([])
   const [selectedPlatform, setSelectedPlatform] = useState<XgetPlatform | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
-  const [settingsDirty, setSettingsDirty] = useState(false)
   const settingsDirtyRef = useRef(false)
   const confirmPendingRef = useRef<Promise<boolean> | null>(null)
   const bypassLeaveGuardRef = useRef(false)
@@ -67,7 +66,6 @@ export function XgetApp() {
 
   const handleSettingsDirty = useCallback((dirty: boolean): void => {
     settingsDirtyRef.current = dirty
-    setSettingsDirty(dirty)
   }, [])
 
   const confirmLeaveSettings = useCallback((): Promise<boolean> => {
@@ -80,7 +78,6 @@ export function XgetApp() {
       confirmPendingRef.current = null
       if (ok) {
         settingsDirtyRef.current = false
-        setSettingsDirty(false)
       }
       return ok
     })
@@ -123,18 +120,6 @@ export function XgetApp() {
     })
     return dispose
   }, [confirmLeaveSettings])
-
-  // `beforeunload` cannot use the app dialog because the browser owns the prompt; register it
-  // only while the settings form is dirty so ordinary tab closes stay silent.
-  useEffect(() => {
-    if (!settingsDirty) return
-    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [settingsDirty])
 
   const loadSettings = useCallback(async (): Promise<void> => {
     setSettingsLoading(true)
