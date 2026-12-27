@@ -225,7 +225,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     void load()
   }, [load, reloadTick])
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (): Promise<boolean> => {
     let next = cursor
     let merged = rows
     let pages = 0
@@ -240,8 +240,10 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
       }
       setRows(merged)
       setCursor(next)
+      return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
+      return false
     }
   }, [cursor, rows, debouncedQuery, selectedViewId])
 
@@ -433,7 +435,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const toggleSort = (key: string) => {
+  const toggleSort = async (key: string) => {
     const current = selectedViewId ? config.sort?.[0] : sort
     const next = current?.key === key
       ? { key, dir: current.dir === 'asc' ? 'desc' as const : 'asc' as const }
@@ -442,9 +444,12 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
       void persistConfig(configWithDrafts({ sort: [next] }))
       return
     }
+    if (cursor) {
+      const loadedAll = await loadAll()
+      if (!loadedAll) return
+    }
     setSort(next)
     setConfig((previous) => ({ ...previous, sort: [next] }))
-    if (cursor) void loadAll()
   }
 
   const toggleColumn = (key: string) => {
@@ -522,6 +527,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
       footer={<div className="flex items-center justify-between gap-3">
         <span role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
           {loading ? t('notes.table_loading') : t('notes.table_count', { value0: rows.length })}
+          {!loading && !selectedViewId && sort && cursor ? ` · ${t('notes.table_sort_partial', { value0: rows.length })}` : ''}
         </span>
         {cursor && <Button size="sm" variant="secondary" disabled={loadingMore} onClick={() => void load(cursor)}>
           {loadingMore ? t('notes.table_loading') : t('notes.table_load_more')}
