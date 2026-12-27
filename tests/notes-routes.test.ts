@@ -445,6 +445,11 @@ describe('title and front matter stay in step on every server write path', () =>
     const explicit = await (await call('POST', '/', { title: 'Explicit', content: '---\ntitle: From FM\n---\nbody' })).json() as { title: string; content: string }
     expect(explicit.title).toBe('Explicit')
     expect(explicit.content).toBe('---\ntitle: Explicit\n---\nbody')
+
+    const heading = await (await call('POST', '/', { content: '# Heading title\nbody' })).json() as { title: string }
+    expect(heading.title).toBe('Heading title')
+    const plain = await (await call('POST', '/', { content: 'First line title\nsecond line' })).json() as { title: string }
+    expect(plain.title).toBe('First line title')
   })
 
   it('restores a version with its title and front matter kept consistent', async () => {

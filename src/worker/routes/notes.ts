@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { LIMITS } from '@shared/constants'
 import { parseNoteLockNote } from '@shared/crypto'
-import { summarizeNoteText, frontMatterTitleOf, normalizeLinkKey } from '@shared/markdown-utils'
+import { summarizeNoteText, frontMatterTitleOf, deriveTitle, normalizeLinkKey } from '@shared/markdown-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import type { CreateNoteBody, ListNotesResponse, PatchNoteBody, SortKey, SortOrder, ViewKind } from '@shared/types'
 import type { AppBindings } from '../env'
@@ -202,7 +202,7 @@ notesRoutes.post('/', async (c) => {
   }
   let content = typeof body.content === 'string' ? body.content : ''
   const now = Date.now()
-  const title = resolveNoteTitle(body.title ?? frontMatterTitleOf(content))
+  const title = resolveNoteTitle(body.title ?? (frontMatterTitleOf(content) || deriveTitle(content, '')))
   if (title && content.startsWith('---')) {
     const settings = await loadNoteTitleSyncSettings(c.env.DB, userId)
     content = syncedContentForTitle(content, title, settings) ?? content
