@@ -8,6 +8,8 @@ import type { MusicStoreContract as MusicStore } from '../store-contract'
 
 import { toObjectSummary } from '../store-shared'
 import type { MusicObjectInput, MusicCleanupEntry, MusicQuota, MusicObjectSummary, ObjectRow } from '../store-shared'
+import type { MusicDriveR2QuotaBreakdown } from '@shared/music/api'
+import { MUSIC_LIMITS } from '@shared/music/constants'
 
 export async function registerObject(store: MusicStore, input: MusicObjectInput): Promise<void> {
   await store.db.prepare(
@@ -42,6 +44,36 @@ export async function quotaUsage(store: MusicStore): Promise<MusicQuota> {
     `SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS count FROM music_object WHERE user_id = ?1`,
   ).bind(store.userId).first<{ bytes: number; count: number }>()
   return { bytes: row?.bytes ?? 0, count: row?.count ?? 0 }
+}
+
+/**
+ * Split the physical usage into active audio, active covers and trashed objects. The three byte
+ * buckets add up to `quotaUsage().bytes`, so the UI can explain why a trashed file still counts.
+ */
+export async function quotaBreakdown(store: MusicStore): Promise<MusicDriveR2QuotaBreakdown> {
+  const row = await store.db.prepare(
+    `SELECT
+       COALESCE(SUM(CASE WHEN deleted_at IS NULL AND format <> 'cover' THEN size ELSE 0 END), 0) AS active_audio_bytes,
+       COALESCE(SUM(CASE WHEN deleted_at IS NULL AND format = 'cover' THEN size ELSE 0 END), 0) AS cover_bytes,
+       COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN size ELSE 0 END), 0) AS trash_bytes,
+       COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS object_count,
+       COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS trash_object_count
+     FROM music_object WHERE user_id = ?1`,
+  ).bind(store.userId).first<{
+    active_audio_bytes: number
+    cover_bytes: number
+    trash_bytes: number
+    object_count: number
+    trash_object_count: number
+  }>()
+  return {
+    activeAudioBytes: row?.active_audio_bytes ?? 0,
+    coverBytes: row?.cover_bytes ?? 0,
+    trashBytes: row?.trash_bytes ?? 0,
+    objectCount: row?.object_count ?? 0,
+    trashObjectCount: row?.trash_object_count ?? 0,
+    quotaBytes: MUSIC_LIMITS.quotaBytes,
+  }
 }
 
 export async function objectReferenceCount(store: MusicStore, r2Key: string): Promise<number> {

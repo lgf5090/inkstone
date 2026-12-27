@@ -40,6 +40,7 @@ import type {
   MusicPublicPlaylistPayload,
   MusicDriveBatchResult,
   MusicDriveR2Listing,
+  MusicDriveR2QuotaBreakdown,
   MusicTrackDeleteResult,
 } from '@shared/music/api'
 import type { MusicCommentPage } from '@shared/music/comments'
@@ -94,7 +95,7 @@ export interface MusicCloudEntry {
 }
 
 export interface MusicDriveSummary {
-  r2: { bytes: number; objects: number }
+  r2: { bytes: number; objects: number; breakdown?: MusicDriveR2QuotaBreakdown }
   webdav: { configured: boolean }
   mounts: number
 }

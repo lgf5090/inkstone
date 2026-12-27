@@ -19,7 +19,7 @@ import { useMusicQuery } from '../query'
 import { EditTrackDialog } from '../components/EditTrackDialog'
 import { musicText } from '../components/labels'
 import { useMusicLibrary } from '../store/library'
-import { useMusicPlayer, selectCurrentTrack } from '../store/player'
+import { useMusicPlayer } from '../store/player'
 import { r2TrashApi } from '../r2-trash-api'
 import { toastFailure } from './parts/P2QueryState'
 import { MusicPageBody } from './parts/PageState'
@@ -310,15 +310,20 @@ export function CloudDrivePage(): ReactElement {
     if (!approved) return
     let removed = 0
     let skipped = 0
+    const removedKeys = new Set<string>()
     try {
       for (const batch of chunks(keys, R2_DELETE_BATCH)) {
         const result = await r2TrashApi.trash(batch)
         removed += result.removed.length
         skipped += result.skipped.length
+        for (const key of result.removed) removedKeys.add(key)
       }
-      const current = selectCurrentTrack(useMusicPlayer.getState())
-      if (current && r2Data?.entries.some((entry) => selectedKeys.has(entry.key) && entry.trackId === current.id)) {
-        useMusicPlayer.getState().setQueue([])
+      // Only a primary audio entry hides its library track; trashing a cover keeps the song queued.
+      const affectedTrackIds = (r2Data?.entries ?? [])
+        .filter((entry) => removedKeys.has(entry.key) && entry.trackId && entry.format !== 'cover')
+        .map((entry) => entry.trackId as string)
+      if (affectedTrackIds.length > 0) {
+        await useMusicPlayer.getState().removeTracksByIds(affectedTrackIds)
       }
       useUi.getState().toast({
         title: musicText('music.cloud.trashed_selected', { count: removed }),

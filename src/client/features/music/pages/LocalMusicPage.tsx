@@ -295,7 +295,7 @@ export function LocalMusicPage(): ReactElement {
         removed.push(...answer.removed)
         skipped.push(...answer.skipped)
       }
-      for (const id of removed) await useMusicPlayer.getState().removeFromQueue(id)
+      if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
       useMusicLibrary.getState().bumpTrackRevision()
       setSelectedIds(new Set())
       useUi.getState().toast({
@@ -306,7 +306,7 @@ export function LocalMusicPage(): ReactElement {
         tone: skipped.length > 0 ? 'warning' : 'success',
       })
     } catch (error) {
-      for (const id of removed) await useMusicPlayer.getState().removeFromQueue(id)
+      if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
       useMusicLibrary.getState().bumpTrackRevision()
       query.reload()
       useUi.getState().toast({

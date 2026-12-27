@@ -12,7 +12,7 @@
  */
 import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicFavoriteTrack, MusicHistoryEntry, MusicLyric, MusicMount, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicRecentEntry, MusicSettings, MusicSourceOverride, MusicSubscription, MusicTrack } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
-import type { MusicHistorySummary, MusicPage } from '@shared/music/api'
+import type { MusicDriveR2QuotaBreakdown, MusicHistorySummary, MusicPage } from '@shared/music/api'
 import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { newId } from '../lib/id'
 import { MUSIC_HISTORY_LIMIT, MUSIC_RECENT_LIMIT, TRACK_COLUMNS, parseStoredObject } from './store-shared'
@@ -505,6 +505,11 @@ export class MusicStore implements MusicStoreContract {
   /** Usage across every format and quality; one row per object, so deduplicated content counts once. */
     async quotaUsage(): Promise<MusicQuota> {
     return objectsRepo.quotaUsage(this)
+  }
+
+  /** Usage split by active audio, active covers and trash, for the storage card breakdown. */
+  async quotaBreakdown(): Promise<MusicDriveR2QuotaBreakdown> {
+    return objectsRepo.quotaBreakdown(this)
   }
 
     async objectReferenceCount(r2Key: string): Promise<number> {

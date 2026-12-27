@@ -491,6 +491,33 @@ describe('music player store', () => {
     expect(engineMock.stop).toHaveBeenCalled()
   })
 
+  it('removes several queued tracks at once and keeps the rest playing', async () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => track(id))
+    useMusicPlayer.getState().setQueue(many)
+    await useMusicPlayer.getState().playTrack(many[2]!)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['b', 'c', 'e'])).toBe(3)
+    expect(useMusicPlayer.getState().queue.tracks.map((entry) => entry.id)).toEqual(['a', 'd', 'f'])
+    expect(useMusicPlayer.getState().queue.index).toBe(1)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+    expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({ url: '/api/music/media/stream/d' })
+
+    const calls = engineMock.play.mock.calls.length
+    expect(await useMusicPlayer.getState().removeTracksByIds(['f'])).toBe(1)
+    expect(useMusicPlayer.getState().queue.index).toBe(1)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+    expect(engineMock.play).toHaveBeenCalledTimes(calls)
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['a', 'd'], { keepCurrentIfPlaying: true })).toBe(1)
+    expect(useMusicPlayer.getState().queue.tracks.map((entry) => entry.id)).toEqual(['d'])
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['d'])).toBe(1)
+    expect(useMusicPlayer.getState().queue.tracks).toEqual([])
+    expect(useMusicPlayer.getState().status).toBe('idle')
+    expect(engineMock.stop).toHaveBeenCalled()
+  })
+
   it('replaces a queue row after an imported track gains its metadata', async () => {
     const imported = track('s', {
       provider: 'webdav',

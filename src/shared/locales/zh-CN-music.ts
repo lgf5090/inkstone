@@ -68,6 +68,8 @@ export const ZH_CN_MUSIC = {
   'music.cloud.loading': '正在读取云盘',
   'music.cloud.r2_usage': 'R2 用量',
   'music.cloud.r2_objects': '对象数',
+  'music.cloud.r2_breakdown': '音乐 {audio} · 封面 {cover} · 回收站 {trash}',
+  'music.cloud.r2_breakdown_free': '清空回收站可释放 {bytes}',
   'music.cloud.r2_empty': 'R2 里还没有文件',
   'music.cloud.r2_empty_hint': '把音频拖到上方，或点“上传文件”；带标签和封面的完整上传仍可在“管理上传”里完成。',
   'music.cloud.all_files': '所有文件',

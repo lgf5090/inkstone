@@ -104,6 +104,14 @@ export interface MusicPlayerState {
   toggleMute: () => void
   setRate: (rate: number) => void
   removeFromQueue: (trackId: string) => Promise<boolean>
+  /**
+   * Remove several tracks at once. Returns how many queue rows were removed; an active current
+   * track can be protected with `keepCurrentIfPlaying`.
+   */
+  removeTracksByIds: (
+    trackIds: readonly string[],
+    options?: { keepCurrentIfPlaying?: boolean },
+  ) => Promise<number>
   /** Replace a queue row after its snapshot changed, such as when an imported file's tags were read. */
   updateTrackSnapshot: (track: MusicTrack) => void
   addNext: (track: MusicTrack) => void

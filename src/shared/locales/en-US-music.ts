@@ -68,6 +68,8 @@ export const EN_US_MUSIC = {
   'music.cloud.loading': 'Reading the drive',
   'music.cloud.r2_usage': 'R2 usage',
   'music.cloud.r2_objects': 'Objects',
+  'music.cloud.r2_breakdown': 'Music {audio} · Covers {cover} · Trash {trash}',
+  'music.cloud.r2_breakdown_free': 'Empty trash to free {bytes}',
   'music.cloud.r2_empty': 'No files in R2 yet',
   'music.cloud.r2_empty_hint': 'Drop audio above or press Upload files; the full tag-and-cover flow stays under Manage uploads.',
   'music.cloud.all_files': 'All files',

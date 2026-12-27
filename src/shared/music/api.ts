@@ -383,6 +383,16 @@ export interface MusicDriveR2Entry {
   createdAt: number
 }
 
+/** Where the R2 bytes sit: active audio, covers and trashed objects together add up to the total. */
+export interface MusicDriveR2QuotaBreakdown {
+  activeAudioBytes: number
+  coverBytes: number
+  trashBytes: number
+  objectCount: number
+  trashObjectCount: number
+  quotaBytes: number
+}
+
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
   truncated: boolean

@@ -588,6 +588,42 @@ describe('R2 trash', () => {
     expect(await store.getTrack(track.id)).toMatchObject({ id: track.id })
     expect(await store.getObject(audioKey)).not.toBeNull()
   })
+
+  it('reports R2 usage split into audio, cover and trash buckets', async () => {
+    const audioKey = `music/mp3/${OWNER}/breakdown.mp3`
+    const coverKey = `music/covers/${OWNER}/breakdown.jpg`
+    const trashKey = `music/mp3/${OWNER}/breakdown-trash.mp3`
+    await bucket.put(trashKey, new Uint8Array([1, 2, 3]))
+    await store.registerObject({ r2Key: audioKey, format: 'mp3', quality: 'original', size: 100 })
+    await store.registerObject({ r2Key: coverKey, format: 'cover', quality: 'original', size: 30 })
+    await store.registerObject({ r2Key: trashKey, format: 'mp3', quality: 'original', size: 40 })
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [trashKey] }),
+    })
+    const response = await send('/api/music/drive')
+    expect(response.status).toBe(200)
+    const summary = await json<{
+      r2: { bytes: number; objects: number; breakdown: Record<string, number> }
+    }>(response)
+    expect(summary.r2).toMatchObject({ bytes: 170, objects: 3 })
+    expect(summary.r2.breakdown).toMatchObject({
+      activeAudioBytes: 100,
+      coverBytes: 30,
+      trashBytes: 40,
+      objectCount: 2,
+      trashObjectCount: 1,
+    })
+    expect(summary.r2.breakdown.quotaBytes).toBeGreaterThan(170)
+
+    await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [trashKey] }),
+    })
+    const after = await send('/api/music/drive')
+    const next = await json<{ r2: { bytes: number; breakdown: Record<string, number> } }>(after)
+    expect(next.r2.bytes).toBe(130)
+    expect(next.r2.breakdown).toMatchObject({ trashBytes: 0, trashObjectCount: 0, activeAudioBytes: 100, coverBytes: 30 })
+  })
 })
 
 describe('library track removal', () => {

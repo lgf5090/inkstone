@@ -217,6 +217,45 @@ export function removeTrackFromQueue(queue: MusicQueue, trackId: string): QueueR
   }
 }
 
+export interface QueueTracksRemoval {
+  queue: MusicQueue
+  removedIds: string[]
+}
+
+/**
+ * Take several tracks out at once. Surviving tracks keep their order; when the current track is
+ * removed the queue lands on the next survivor, or on the previous one when the tail was removed.
+ * `keepTrackId` protects an active current track from a batch that happens to include it.
+ */
+export function removeTracksFromQueue(
+  queue: MusicQueue,
+  trackIds: Iterable<string>,
+  options: { keepTrackId?: string | null } = {},
+): QueueTracksRemoval {
+  const ids = new Set(trackIds)
+  if (options.keepTrackId) ids.delete(options.keepTrackId)
+  if (ids.size === 0) return { queue, removedIds: [] }
+  const kept: MusicTrack[] = []
+  const removedIds: string[] = []
+  let removedBeforeCurrent = 0
+  for (let position = 0; position < queue.tracks.length; position++) {
+    const track = queue.tracks[position]!
+    if (!ids.has(track.id)) {
+      kept.push(track)
+      continue
+    }
+    removedIds.push(track.id)
+    if (position < queue.index) removedBeforeCurrent++
+  }
+  if (removedIds.length === 0) return { queue, removedIds: [] }
+  const index = clampIndex(queue.index - removedBeforeCurrent, kept.length)
+  const original = queue.original ? queue.original.filter((track) => !ids.has(track.id)) : null
+  return {
+    queue: { tracks: kept, index, mode: queue.mode, original },
+    removedIds,
+  }
+}
+
 export function failureLimitReached(failures: number): boolean {
   return failures >= MAX_CONSECUTIVE_FAILURES
 }

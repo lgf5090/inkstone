@@ -1,6 +1,6 @@
 import type { HTMLAttributes, ReactElement, RefObject } from 'react'
 import { Cloud, HardDrive, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import type { MusicDriveR2Entry } from '@shared/music/api'
+import type { MusicDriveR2Entry, MusicDriveR2QuotaBreakdown } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { formatBytes } from '@shared/music/format'
 import { Button, IconButton } from '../../../../components/primitives'
@@ -40,7 +40,7 @@ export function R2DrivePane({
   onRestore,
   onPurge,
 }: {
-  data: { drive: { r2: { bytes: number; objects: number } }; entries: readonly MusicDriveR2Entry[]; page: number; truncated: boolean }
+  data: { drive: { r2: { bytes: number; objects: number; breakdown?: MusicDriveR2QuotaBreakdown } }; entries: readonly MusicDriveR2Entry[]; page: number; truncated: boolean }
   tracks: readonly MusicTrack[]
   entries: readonly MusicDriveR2Entry[]
   selectedKeys: ReadonlySet<string>
@@ -71,6 +71,9 @@ export function R2DrivePane({
 }): ReactElement {
   const filteredOut = filtered && data.entries.length > 0
   const uploading = uploadTask !== null
+  const breakdown = data.drive.r2.breakdown
+  const nearQuota = breakdown != null && breakdown.quotaBytes > 0
+    && data.drive.r2.bytes >= breakdown.quotaBytes * 0.8
   if (trashOpen) {
     return (
       <section className="flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.trash')}>
@@ -102,6 +105,20 @@ export function R2DrivePane({
           <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_objects')}</span>
           <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{data.drive.r2.objects}</span>
         </div>
+        {breakdown && (
+          <p className="w-full text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {musicText('music.cloud.r2_breakdown', {
+              audio: formatBytes(breakdown.activeAudioBytes),
+              cover: formatBytes(breakdown.coverBytes),
+              trash: formatBytes(breakdown.trashBytes),
+            })}
+            {nearQuota && breakdown.trashBytes > 0 && (
+              <span className="ml-2 text-[var(--warning)]">
+                {musicText('music.cloud.r2_breakdown_free', { bytes: formatBytes(breakdown.trashBytes) })}
+              </span>
+            )}
+          </p>
+        )}
         <span className="flex-1" />
         <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
           {musicText('music.cloud.trash_open')}
