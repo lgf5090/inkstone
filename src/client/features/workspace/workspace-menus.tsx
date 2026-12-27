@@ -3,8 +3,8 @@ import type { EditorLayout, NoteSummary } from '@shared/types'
 import { FileCode, FileDown, FileText, Globe, History, Link as LinkIcon, ListTree, Presentation, Share2, Star, Waypoints } from 'lucide-react'
 import { t } from '../../lib/i18n'
 import type { MenuItem } from '../../components/overlay'
-import { noteLockMenuItems } from '../notes/note-lock-menu'
-import { offlineNoteMenuItems } from '../notes/offline-notes'
+import { noteLockMenuItems } from '@/features/notes'
+import { offlineNoteMenuItems } from '@/features/notes'
 
 export interface WorkspaceMenuContext {
   note: NoteSummary

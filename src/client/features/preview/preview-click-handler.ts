@@ -13,7 +13,7 @@ import { revealPreviewTarget } from './markdown-tabs'
 import { scrollElementIntoView, scrollToWikiTarget } from './preview-scroll'
 import { handleBlockToolbarClick } from './block-actions'
 import type { BlockActionContext } from './block-overlay'
-import { openTagPageByName, wantsTagPage } from '../tags/tagMutations'
+import { openTagPageByName, wantsTagPage } from '@/features/tags'
 import { preferredScrollBehavior } from '../../lib/motion'
 
 export function createPreviewClickHandler({

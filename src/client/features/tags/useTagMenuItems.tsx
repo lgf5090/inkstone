@@ -6,7 +6,7 @@ import type { MenuItem } from '../../components/overlay';
 import type { Tag } from '@shared/types';
 import { TagColorMenu } from './TagAppearanceMenus';
 import { deleteTag, findTagPageIn, openTagPage, removeTagFromNote, searchTag, setTagColor, setTagPinned } from './tagMutations';
-import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes';
+import { offlineGateMenuItem, useOfflineGate } from '@/features/notes';
 import { tagNamesEqual } from '@shared/markdown-utils';
 
 export interface TagMenuOptions {

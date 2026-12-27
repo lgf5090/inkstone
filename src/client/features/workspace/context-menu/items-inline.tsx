@@ -2,7 +2,7 @@ import { CaseUpper, CheckSquare, Copy, ExternalLink, FileText, Heading, Images, 
 import { submenuFor, type MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { findNoteByTitle } from '../../../store/notes-selectors'
-import { formatMenuItems } from '../../../editor/editorMenus'
+import { formatMenuItems } from '@/editor'
 import { editLinkFromMenu } from '../../links/use-link-editor'
 import { buildNoteTaskMenuItem } from '../../chat/note-task-link'
 import { joinLines, splitLines } from '../../../lib/markdown/fence-edit'

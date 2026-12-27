@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { NoteVersionMeta } from '@shared/types';
 import { formatBytes, fullTime, relativeTime } from '../../lib/time';
-import { noteData } from '../notes/note-data';
+import { noteData } from '@/features/notes';
 import { t } from '../../lib/i18n';
 import { Button, IconButton } from '../../components/primitives';
 import { confirm, Tooltip } from '../../components/overlay';

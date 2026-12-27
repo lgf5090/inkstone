@@ -1,10 +1,10 @@
 import { OUTLINE_MIN_CONTAINER_PX, SPLIT_MIN_CONTAINER_PX } from '../../lib/layout-breakpoints';
 import { WorkspaceOutlineResizer } from './workspace-parts';
-import { loadOutlineWidth, OUTLINE_DEFAULT_WIDTH, saveOutlineWidth } from '../preview/outline-width';
+import { loadOutlineWidth, OUTLINE_DEFAULT_WIDTH, saveOutlineWidth } from '@/features/preview';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { cn } from '../../lib/cn';
-import { insertRenderedTemplate, insertText } from '../../editor/commands';
+import { insertRenderedTemplate, insertText } from '@/editor';
 import { countText } from '@shared/markdown-utils';
 import { LIMITS } from '@shared/constants';
 import type { EditorLayout } from '@shared/types';
@@ -15,20 +15,20 @@ import { Drawer, Menu, confirm } from '../../components/overlay'
 import { Button } from '../../components/primitives'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import type { ContextMenuHost, EditorContext } from './context-menu/types';
-import { DeferredCodeEditor, type EditorSelectionInfo } from '../../editor/CodeEditor';
+import { DeferredCodeEditor, type EditorSelectionInfo } from '@/editor';
 import { EditorSelectionBar } from './EditorSelectionBar';
 import { useLinterDrives } from '../../lib/linter/idle-drive';
-import { insertFiles } from '../../editor/paste';
+import { insertFiles } from '@/editor';
 import { optimizeImageFile } from '../../lib/image';
 import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../lib/export-note';
-import { Preview } from '../preview/Preview';
-import { LockedNoteView } from '../notes/LockedNoteView';
+import { Preview } from '@/features/preview';
+import { LockedNoteView } from '@/features/notes';
 
-import { uploadNoteAttachment } from '../notes/note-attachments';
+import { uploadNoteAttachment } from '@/features/notes';
 import { saveUnlockedNoteEdit, updateUnlockedNoteDraft, useNoteLocks } from '../../store/note-locks';
-import { Outline } from '../preview/Outline';
-import { FloatingOutline } from '../preview/FloatingOutline';
-import { revealPreviewTarget } from '../preview/markdown-tabs';
+import { Outline } from '@/features/preview';
+import { FloatingOutline } from '@/features/preview';
+import { revealPreviewTarget } from '@/features/preview';
 import { SplitResizer } from '../shell/Resizer';
 import { EditorToolbar } from './EditorToolbar';
 import { BacklinksPanel } from './BacklinksPanel';

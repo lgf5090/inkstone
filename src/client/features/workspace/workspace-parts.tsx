@@ -1,5 +1,5 @@
 import { Resizer } from '../shell/Resizer';
-import { OUTLINE_MAX_WIDTH, OUTLINE_MIN_WIDTH } from '../preview/outline-width';
+import { OUTLINE_MAX_WIDTH, OUTLINE_MIN_WIDTH } from '@/features/preview';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { EditorLayout, Folder, NoteSummary } from '@shared/types';

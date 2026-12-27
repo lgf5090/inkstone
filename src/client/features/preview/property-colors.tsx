@@ -4,7 +4,7 @@ import { ORGANIZER_COLORS, ORGANIZER_COLOR_MIN_CONTRAST, isOrganizerColor, organ
 import { t } from '../../lib/i18n';
 import { cn } from '../../lib/cn';
 import { isImeComposing, isEnterKey } from '../../lib/ime';
-import { normalizeHexColor } from '../../editor/text-format';
+import { normalizeHexColor } from '@/editor';
 import { paintedSurface, pushRecentColor, useRecentColors } from '../../lib/format-colors';
 import { ACCENT_COLOR_TOKEN, propertyColorCss, propertySwatchCss } from '@shared/property-style';
 import { Swatch } from '../../components/color-swatch';
