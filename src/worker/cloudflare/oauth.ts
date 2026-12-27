@@ -518,6 +518,12 @@ export interface OAuthAccountStatus {
   tokenType: string
 }
 
+export async function markOAuthAccountRevoked(db: Env['DB'], userId: string, accountId: string): Promise<void> {
+  await db.prepare(
+    'UPDATE cloudflare_account SET has_credentials = 0, is_active = 0, updated_at = ? WHERE user_id = ? AND id = ?',
+  ).bind(Date.now(), userId, accountId).run()
+}
+
 export function readOAuthStatus(env: Env, credentials: CloudflareCredentials): OAuthAccountStatus {
   const expiresAt = Number(credentials.oauth_expires_at ?? '')
   return {

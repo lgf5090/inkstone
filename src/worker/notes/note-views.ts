@@ -18,6 +18,7 @@ import { parsePropertyValueDate } from '@shared/property-values'
 import { NOTE_COLUMNS, toNoteSummary, type NoteRow } from '../db/rows'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
+import { rewriteQueueStatement } from '../db/writes'
 
 interface NoteViewRow {
   id: string
@@ -445,6 +446,41 @@ export async function updatePropertyPref(
     .bind(userId, key, hidden ? 1 : 0, alias, orderKey)
     .run()
   return { key, keyKey: key, hidden, alias, orderKey }
+}
+
+export async function renamePropertyPref(
+  db: D1Database,
+  userId: string,
+  fromKey: string,
+  toKey: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const existing = await db
+    .prepare('SELECT hidden, alias, order_key FROM note_property_prefs WHERE user_id = ? AND key = ?')
+    .bind(userId, fromKey)
+    .first<{ hidden: number; alias: string; order_key: string }>()
+  const statements = [rewriteQueueStatement(db, userId, 'property-rename', fromKey, from, to)]
+  if (existing) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO note_property_prefs (user_id, key, hidden, alias, order_key)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, key) DO UPDATE SET hidden = excluded.hidden, alias = excluded.alias, order_key = excluded.order_key`,
+        )
+        .bind(userId, toKey, existing.hidden, existing.alias, existing.order_key),
+      db.prepare('DELETE FROM note_property_prefs WHERE user_id = ? AND key = ?').bind(userId, fromKey),
+    )
+  }
+  await db.batch(statements)
+}
+
+export async function deletePropertyPref(db: D1Database, userId: string, keyKey: string, key: string): Promise<void> {
+  await db.batch([
+    rewriteQueueStatement(db, userId, 'property-delete', keyKey, key, ''),
+    db.prepare('DELETE FROM note_property_prefs WHERE user_id = ? AND key = ?').bind(userId, keyKey),
+  ])
 }
 
 export function validatePropertyRewriteKey(value: unknown, label: string): string {

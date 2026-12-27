@@ -223,8 +223,8 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
 musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { track } = await resolveLyricTrack(c, trackId)
-  if (track.kind !== 'song') {
-    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only songs can match online lyrics')
+  if (track.provider === 'netease' || track.kind !== 'song') {
+    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
   }
   const manualQuery = (c.req.query('q') ?? '').trim()
   const keywords = (manualQuery || [track.title, ...track.artists.map((artist) => artist.name)].join(' ')).trim()
@@ -275,6 +275,16 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
     const lyric = payload.lyric
     if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) {
       throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for the matched track')
+    }
+    const settings = await store.getSettings()
+    if (settings?.cacheLyrics === false) {
+      return c.json({
+        lrc: lyric.lrc,
+        tlyric: lyric.tlyric,
+        yrc: lyric.yrc,
+        source: lyric.source || provider.id,
+        fetchedAt: Date.now(),
+      })
     }
     const saved = await store.saveLyric({
       trackKey: musicTrackKey(track.provider, track.providerId),

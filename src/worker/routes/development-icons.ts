@@ -53,11 +53,13 @@ import {
   findExportDownload,
   getAsset,
   getAssetsByIds,
+  getCollectionLicenseReport,
   getJob,
   getJobItems,
   heartbeatJob,
   jobOutputRows,
   listAssets,
+  listDuplicateCandidates,
   listAssetsMissingThumb,
   listExports,
   listImports,
@@ -115,7 +117,7 @@ import { createIconToken, iconTokenFromAuthorization, listIconTokens, resolveIco
 import { suggestIconQueries } from '@shared/development/icons/search-syntax'
 import { createExportPreset, deleteExportPreset, listExportPresets } from '../development/icons/presets'
 import { buildIconsOpenApi } from '@shared/development/icons/openapi'
-import { USER_COLUMNS, rowToUser, type UserRow } from '../lib/user-row'
+import { findUserRow, rowToUser } from '../lib/user-row'
 
 export const developmentIconsRoutes = new Hono<AppBindings>()
 
@@ -188,7 +190,7 @@ developmentIconsRoutes.use('*', async (c, next) => {
     if (token) {
       const uid = await resolveIconToken(c.env.DB, token)
       if (uid) {
-        const row = await c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?1`).bind(uid).first<UserRow>()
+        const row = await findUserRow(c.env.DB, uid)
         if (row) {
           c.set('user', rowToUser(row))
           c.set('userId', uid)
@@ -387,12 +389,7 @@ developmentIconsRoutes.get('/assets/:id/duplicates', async (c) => {
   const uid = userId(c)
   const [current] = await getAssetsByIds(c.env.DB, uid, [c.req.param('id')])
   if (!current) throw ApiError.notFound('The icon was not found')
-  const { results: rows } = await c.env.DB.prepare(
-    `SELECT id, name, format, width, height, bytes, sha256, view_box, r2_key
-       FROM development_icons_assets
-      WHERE user_id=?1 AND id<>?2
-      ORDER BY created_at DESC LIMIT 200`,
-  ).bind(uid, current.id).all<{ id: string; name: string; format: string; width: number | null; height: number | null; bytes: number; sha256: string; view_box: string | null; r2_key: string }>()
+  const rows = await listDuplicateCandidates(c.env.DB, uid, current.id)
   const currentName = current.name.trim().toLowerCase()
   const sameSha: { id: string; name: string; format: string }[] = []
   const sameName: { id: string; name: string; format: string }[] = []
@@ -568,11 +565,9 @@ developmentIconsRoutes.delete('/collections/:id', async (c) => {
 developmentIconsRoutes.get('/collections/:id/license-report', async (c) => {
   readBudget(userId(c))
   const collectionId = c.req.param('id')
-  const found = await c.env.DB.prepare(`SELECT id, name, license FROM development_icons_collections WHERE user_id = ?1 AND id = ?2`).bind(userId(c), collectionId).first<{ id: string; name: string; license: string }>()
-  if (!found) throw ApiError.notFound('The collection was not found')
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, name, license, author, source_url, format FROM development_icons_assets WHERE user_id = ?1 AND collection_id = ?2 AND deleted_at IS NULL ORDER BY name_key, id`,
-  ).bind(userId(c), collectionId).all<{ id: string; name: string; license: string; author: string; source_url: string; format: string }>()
+  const report = await getCollectionLicenseReport(c.env.DB, userId(c), collectionId)
+  if (!report) throw ApiError.notFound('The collection was not found')
+  const { collection: found, assets: results } = report
   const groups = new Map<string, number>()
   for (const row of results) {
     const key = row.license.trim() || 'UNLICENSED'

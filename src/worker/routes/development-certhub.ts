@@ -32,6 +32,7 @@ import { createOrderForUser } from '../development/certhub/orders'
 import { importCertificateForUser } from '../development/certhub/import'
 import { bindOrderDomainProvider, canRunAction, handleOrderAction } from '../development/certhub/state-machine'
 import { cleanupOrderDnsRecords } from '../development/certhub/state-machine-providers'
+import { userExists } from '../development/certhub/certhub-store-support'
 import { runOrderAction } from '../development/certhub/action-result'
 import { kickOrder } from '../development/certhub/worker'
 import {
@@ -100,8 +101,7 @@ function userIdOf(c: Context<AppBindings>): string {
 }
 
 async function assertUserExists(db: D1Database, userId: string): Promise<void> {
-  const row = await db.prepare('SELECT id FROM users WHERE id = ?1').bind(userId).first<{ id: string }>()
-  if (!row) throw ApiError.notFound('The user was not found')
+  if (!(await userExists(db, userId))) throw ApiError.notFound('The user was not found')
 }
 
 async function deleteOrderAndAudit(

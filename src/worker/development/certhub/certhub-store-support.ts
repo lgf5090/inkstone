@@ -1,8 +1,14 @@
 /** Cert hub storage row types, view mapping, and cursor helpers. */
+import type { D1Database } from '@cloudflare/workers-types'
 import { fromBase64Url, toBase64Url, utf8 } from '../../lib/encoding'
 import { ApiError } from '../../lib/errors'
 import { isValidId } from '../../lib/id'
 import type { CerthubCa, CerthubChallengeMode, CerthubDomainStatus, CerthubDomainView, CerthubEventLevel, CerthubKeyAlgorithm, CerthubOrderSort, CerthubOrderSource, CerthubOrderStatus, CerthubOrderSummary, CerthubOrderView, CerthubSubject } from '@shared/development/certhub/types'
+export async function userExists(db: D1Database, userId: string): Promise<boolean> {
+  const row = await db.prepare('SELECT id FROM users WHERE id = ?1').bind(userId).first<{ id: string }>()
+  return row !== null
+}
+
 export interface AccountRow {
   user_id: string
   id: string

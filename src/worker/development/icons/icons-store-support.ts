@@ -174,6 +174,52 @@ export async function usageFor(db: D1Database, userId: string): Promise<IconUsag
   }
 }
 
+export interface IconDuplicateCandidate {
+  id: string
+  name: string
+  format: string
+  width: number | null
+  height: number | null
+  bytes: number
+  sha256: string
+  view_box: string | null
+  r2_key: string
+}
+
+export async function listDuplicateCandidates(db: D1Database, userId: string, excludeId: string): Promise<IconDuplicateCandidate[]> {
+  const { results } = await db.prepare(
+    `SELECT id, name, format, width, height, bytes, sha256, view_box, r2_key
+       FROM development_icons_assets
+      WHERE user_id=?1 AND id<>?2
+      ORDER BY created_at DESC LIMIT 200`,
+  ).bind(userId, excludeId).all<IconDuplicateCandidate>()
+  return results ?? []
+}
+
+export interface IconCollectionLicenseRow {
+  id: string
+  name: string
+  license: string
+  author: string
+  source_url: string
+  format: string
+}
+
+export async function getCollectionLicenseReport(
+  db: D1Database,
+  userId: string,
+  collectionId: string,
+): Promise<{ collection: { id: string; name: string; license: string }; assets: IconCollectionLicenseRow[] } | null> {
+  const found = await db.prepare('SELECT id, name, license FROM development_icons_collections WHERE user_id = ?1 AND id = ?2')
+    .bind(userId, collectionId)
+    .first<{ id: string; name: string; license: string }>()
+  if (!found) return null
+  const { results } = await db.prepare(
+    `SELECT id, name, license, author, source_url, format FROM development_icons_assets WHERE user_id = ?1 AND collection_id = ?2 AND deleted_at IS NULL ORDER BY name_key, id`,
+  ).bind(userId, collectionId).all<IconCollectionLicenseRow>()
+  return { collection: found, assets: results ?? [] }
+}
+
 export async function bootstrap(db: D1Database, userId: string, isOwner = false): Promise<IconBootstrap> {
   const [collectionsResult, tagsResult, settings, limits, shard, usage] = await Promise.all([
     db.prepare(

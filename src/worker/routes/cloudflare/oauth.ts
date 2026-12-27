@@ -19,6 +19,7 @@ import {
   CLOUDFLARE_OAUTH_DEFAULT_SCOPES,
   completeCloudflareOAuth,
   isCloudflareOAuthConfigured,
+  markOAuthAccountRevoked,
   readOAuthStatus,
   refreshOAuthAccount,
   revokeCloudflareOAuth,
@@ -143,9 +144,7 @@ cloudflareOAuthRouter.post('/:accountId/revoke', async (c) => {
   const credentials = (await readAccountCredentials(c.env, accountId)) ?? {}
   await revokeCloudflareOAuth(c.env, credentials)
   await deleteAccountCredentials(c.env, accountId)
-  await c.env.DB.prepare(
-    'UPDATE cloudflare_account SET has_credentials = 0, is_active = 0, updated_at = ? WHERE user_id = ? AND id = ?',
-  ).bind(Date.now(), userId, accountId).run()
+  await markOAuthAccountRevoked(c.env.DB, userId, accountId)
   await audit(c, accountId, 'oauth_revoke', row.name, 'authorization revoked')
   return c.json({ revoked: true })
 })

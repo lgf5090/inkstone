@@ -2,7 +2,7 @@ import { LIMITS } from '@shared/constants'
 import { ApiError } from '../lib/errors'
 import { readerBookKey, readerCoverKey } from '../db/reader-schema'
 import type { Env } from '../env'
-import { isPosition, requireId } from '../routes/reader-library-support'
+import { isPosition, requireId } from './validation'
 
 const VERSION = 1
 /**
