@@ -11,6 +11,7 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { Download, FileUp, Tag, Trash2, XCircle } from 'lucide-react'
 import { t } from '../../lib/i18n'
+import { isImeComposing } from '../../lib/ime'
 import { Button, IconButton } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { confirm } from '../../components/overlay'
@@ -187,6 +188,7 @@ export function BulkBar({ items }: { items: readonly SubscriptionItem[] }): Reac
                 placeholder={t('subscriptions.bulk.category_placeholder')}
                 onChange={(event) => setCategoryDraft(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return
                   if (event.key === 'Escape') setCategoryDraft(null)
                 }}
               />

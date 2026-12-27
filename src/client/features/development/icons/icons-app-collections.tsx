@@ -4,6 +4,7 @@ import { Images, Loader2, Trash2, Upload } from 'lucide-react'
 import type { IconBootstrap, IconCollection, IconJob, IconLimits, IconSettings, IconTag, IconUsageSummary } from '@shared/development/icons/types'
 import { ICON_BUILTIN_LIBRARIES } from '@shared/development/icons/builtins'
 import { t } from '../../../lib/i18n'
+import { isImeComposing } from '../../../lib/ime'
 import { cn } from '../../../lib/cn'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input } from '../../../components/form'
@@ -621,7 +622,7 @@ export function IconImportDialog({ open, onClose, bootstrap, onStart, onStartAll
             <span className="text-[length:var(--text-10)] text-[var(--text-tertiary)]">{t('development.icons.import.search_hint')}</span>
           </div>
           <div className="flex items-center gap-2">
-            <Input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void runSearch() }} placeholder={t('development.icons.import.search_placeholder')} aria-label={t('development.icons.import.search_title')} />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Enter') void runSearch() }} placeholder={t('development.icons.import.search_placeholder')} aria-label={t('development.icons.import.search_title')} />
             <Button size="sm" variant="secondary" loading={searching} onClick={() => void runSearch()}>{t('development.icons.import.search_start')}</Button>
           </div>
           {notice && <p className="text-[length:var(--text-11)] text-[var(--text-secondary)]">{notice}</p>}

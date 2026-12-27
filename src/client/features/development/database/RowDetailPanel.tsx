@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Download, Eye, Link2, Loader2, Pencil, Save, X } from 'lucide-react'
 import { INKSTONE_BLOB_KEY } from '@shared/development/database/types'
 import { t } from '../../../lib/i18n'
+import { isImeComposing } from '../../../lib/ime'
 import { Button, IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
@@ -158,6 +159,7 @@ export function RowDetailPanel({
       data-row-detail
       tabIndex={-1}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return
         if (event.key !== 'Escape') return
         event.stopPropagation()
         if (editing) setEditing(false)

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { IconBootstrap, IconFormat } from '@shared/development/icons/types'
 import { t } from '../../../../lib/i18n'
+import { isImeComposing } from '../../../../lib/ime'
 import { cn } from '../../../../lib/cn'
 import { Button } from '../../../../components/primitives'
 import { Input, Segmented } from '../../../../components/form'
@@ -214,7 +215,7 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
               aria-label={t('development.icons.filter.size_min')}
               onChange={(event) => setSizeDraft((current) => ({ ...current, min: event.target.value }))}
               onBlur={commitSizes}
-              onKeyDown={(event) => { if (event.key === 'Enter') commitSizes() }}
+              onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Enter') commitSizes() }}
               className="w-28"
             />
             <span className="text-[var(--text-tertiary)]">—</span>
@@ -227,7 +228,7 @@ export function FilterPanel({ open, onClose, bootstrap, state, onChange }: Filte
               aria-label={t('development.icons.filter.size_max')}
               onChange={(event) => setSizeDraft((current) => ({ ...current, max: event.target.value }))}
               onBlur={commitSizes}
-              onKeyDown={(event) => { if (event.key === 'Enter') commitSizes() }}
+              onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Enter') commitSizes() }}
               className="w-28"
             />
             <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{'px'}</span>

@@ -4,6 +4,7 @@ import type { GistFile, GistFilesPatch, GistItem } from '@shared/development/git
 import { MAX_GIST_TOTAL_CONTENT_BYTES } from '@shared/development/github/limits'
 import { t } from '../../../../lib/i18n'
 import { cn } from '../../../../lib/cn'
+import { isImeComposing } from '../../../../lib/ime'
 import { copyText } from '../../../../lib/clipboard'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Input, Textarea } from '../../../../components/form'
@@ -257,6 +258,7 @@ export function GistDetail({
 
   return (
     <div className="h-full min-w-0 overflow-y-auto overscroll-contain" data-slot="gist-detail" onKeyDown={(event) => {
+      if (isImeComposing(event)) return
       if (!editing) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()

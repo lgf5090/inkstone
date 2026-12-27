@@ -11,6 +11,7 @@ import { Input, SettingRow, Switch } from '../../../../components/form'
 import { regexProblemCode } from '@shared/tools/compare/engine'
 import type { LineRange, TextCompareOptions } from '@shared/tools/compare/types'
 import { cn } from '../../../../lib/cn'
+import { isImeComposing } from '../../../../lib/ime'
 import { t } from '../../../../lib/i18n'
 
 function rangeText(range: LineRange | null, field: 'from' | 'to'): string {
@@ -187,6 +188,7 @@ function RangeBoxes({
 }) {
   const errorId = useId()
   const commitOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return
     if (event.key === 'Enter') {
       event.preventDefault()
       onCommit()

@@ -27,6 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { isImeComposing } from '../../../../lib/ime'
 import type { IconBootstrap } from '@shared/development/icons/types'
 import { ICON_SEARCH_MAX_LENGTH } from '@shared/development/icons/limits'
 import { suggestIconQueries } from '@shared/development/icons/search-syntax'
@@ -222,7 +223,7 @@ export function Toolbar({
             ref={searchRef}
             value={state.q}
             onChange={(event) => onChange({ ...state, q: event.target.value.slice(0, ICON_SEARCH_MAX_LENGTH) })}
-            onKeyDown={(event) => { if (event.key === 'Enter') rememberSearch(state.q) }}
+            onKeyDown={(event) => { if (isImeComposing(event)) return; if (event.key === 'Enter') rememberSearch(state.q) }}
             list="icons-search-suggestions"
             maxLength={ICON_SEARCH_MAX_LENGTH}
             placeholder={t('development.icons.search.placeholder')}

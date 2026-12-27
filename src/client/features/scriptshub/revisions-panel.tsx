@@ -17,6 +17,7 @@ import type {
   ScriptFile,
 } from '@shared/scriptshub/types'
 import { t } from '../../lib/i18n'
+import { isImeComposing } from '../../lib/ime'
 import { relativeTime, fullTime } from '../../lib/time'
 import { cn } from '../../lib/cn'
 import { Button, IconButton, Spinner } from '../../components/primitives'
@@ -312,6 +313,7 @@ export function RevisionsPanel({ detail, activeFileId, draftFiles, confirmDiscar
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return
                   if (event.key === 'Enter' && filteredRevisions.length > 0) chooseVersion(filteredRevisions[0]!.version)
                   if (event.key === 'Escape' && search) {
                     event.preventDefault()

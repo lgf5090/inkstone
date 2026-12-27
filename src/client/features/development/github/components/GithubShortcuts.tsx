@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Keyboard, Search } from 'lucide-react'
 import { t, type MessageKey } from '../../../../lib/i18n'
+import { isImeComposing } from '../../../../lib/ime'
 import { Input } from '../../../../components/form'
 import { Modal } from '../../../../components/overlay'
 
@@ -58,6 +59,7 @@ export function GithubCommandPalette({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeComposing(event)) return
             if (event.key === 'Enter' && commands[0]) {
               event.preventDefault()
               run(commands[0].id)

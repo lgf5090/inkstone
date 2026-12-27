@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react'
 import type { MusicLyricCandidate } from '@shared/music/api'
 import { Button } from '../../../components/primitives'
+import { isImeComposing } from '../../../lib/ime'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { musicText } from './labels'
@@ -145,6 +146,7 @@ export function LyricMatchDialog({
               placeholder={musicText('music.lyrics.match.search_placeholder')}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposing(event)) return
                 if (event.key === 'Enter') void loadCandidates(query)
               }}
             />

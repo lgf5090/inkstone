@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Input } from '../../../../components/form'
+import { isImeComposing } from '../../../../lib/ime'
 
 export function NumericField({
   value,
@@ -52,6 +53,7 @@ export function NumericField({
         if (!commit(event.target.value)) setDraft(String(value))
       }}
       onKeyDown={(event) => {
+        if (isImeComposing(event)) return
         if (event.key === 'Enter') {
           event.currentTarget.blur()
         } else if (event.key === 'Escape') {

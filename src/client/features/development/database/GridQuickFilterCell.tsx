@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '../../../lib/i18n'
+import { isImeComposing } from '../../../lib/ime'
 import { Input } from '../../../components/form'
 
 const FILTER_DEBOUNCE_MS = 350
@@ -56,6 +57,7 @@ export function GridQuickFilterCell({ column, value, pinnedLeft, onApply }: {
         value={draft}
         onChange={(event) => schedule(event.target.value)}
         onKeyDown={(event) => {
+          if (isImeComposing(event)) return
           if (event.key === 'Enter') {
             event.preventDefault()
             applyNow(draft)
