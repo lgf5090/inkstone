@@ -2,7 +2,7 @@
 import { extractTags, normalizeLinkKey } from '@shared/markdown-utils'
 import { utf8ByteLength } from '@shared/text-utils'
 import { TAG_SEP_CODE, splitTags, type NoteRow } from '../db/rows'
-import { LINK_TARGET_SUBQUERY, buildNoteDerivedStatements, shiftSqlPlaceholders } from '../db/writes'
+import { LINK_TARGET_SUBQUERY, buildNoteDerivedStatements, mcpOperationNoteIdSql, shiftSqlPlaceholders } from '../db/writes'
 import { FTS_NOTE_MATCH_SQL } from '../db/fts'
 import { noteIndexQueueStatement } from '../mcp/ai-search'
 import { newId } from '../lib/id'
@@ -160,7 +160,8 @@ export abstract class NotesStorePatch extends NotesStoreVersions {
         guarded(`DELETE FROM note_task_reminders WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
         // Idempotency caches and unsent webhook payloads carry the plaintext title and excerpt;
         // both have to go with the seal, while already delivered webhook history ages out by retention.
-        guarded(`DELETE FROM mcp_operations WHERE user_id = ?1 AND note_id = ?2`, [this.userId, id]),
+        guarded(`DELETE FROM mcp_operations WHERE user_id = ?1
+          AND (note_id = ?2 OR (note_id IS NULL AND ${mcpOperationNoteIdSql('mcp_operations.response_json')} = ?2))`, [this.userId, id]),
         guarded(`DELETE FROM note_webhook_deliveries
           WHERE user_id = ?1 AND status IN ('pending', 'failed') AND instr(payload, ?2) > 0`, [this.userId, id]),
         this.db.prepare(

@@ -536,14 +536,15 @@ function withoutBody(note: Note): Note {
 }
 
 /**
- * Refuses to replay a cached write for a note that has been sealed since: the cached response
- * still holds the plaintext title and excerpt, so the caller must retry with a new operation_id.
+ * Refuses to replay a cached write for a note that has been sealed or deleted since: the cached
+ * response still holds the plaintext title and excerpt, so the caller must retry with a new
+ * operation_id.
  */
 function revalidateNote(db: D1Database, userId: string): (stored: Note) => Promise<Note | null> {
   return async (stored) => {
-    const row = await db.prepare(`SELECT is_encrypted FROM notes WHERE id = ?1 AND user_id = ?2`)
-      .bind(stored.id, userId).first<{ is_encrypted: number }>()
-    return row?.is_encrypted === 1 ? null : stored
+    const row = await db.prepare(`SELECT is_encrypted, deleted_at FROM notes WHERE id = ?1 AND user_id = ?2`)
+      .bind(stored.id, userId).first<{ is_encrypted: number; deleted_at: number | null }>()
+    return !row || row.deleted_at !== null || row.is_encrypted === 1 ? null : stored
   }
 }
 

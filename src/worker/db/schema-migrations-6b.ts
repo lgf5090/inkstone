@@ -6,6 +6,7 @@ import { IMGBED_TAG_SCHEMA_STATEMENTS, IMGBED_GUEST_CLAIM_STATEMENTS } from '../
 import { SCRIPTSHUB_PUBLICATION_PATH_NOCASE_MIGRATION } from '../scriptshub/schema'
 import { DEVELOPMENT_APITESTER_MOCKS_SCHEMA_STATEMENTS } from '../development/api-tester/schema'
 import { NOTE_BOOKMARK_STATEMENTS, NOTE_VIEW_STATEMENTS, NOTE_WEBHOOK_INSERT_TRIGGER, NOTE_WEBHOOK_UPDATE_TRIGGER } from './schema-fragments'
+import { mcpOperationNoteIdSql } from './writes'
 
 import type { SchemaMigration } from './schema-types'
 
@@ -735,5 +736,19 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
   {
     version: 637,
     statements: [...NOTE_VIEW_STATEMENTS],
+  },
+  {
+    version: 638,
+    statements: [
+      `UPDATE mcp_operations SET note_id = ${mcpOperationNoteIdSql('response_json')} WHERE note_id IS NULL`,
+      `DELETE FROM mcp_operations WHERE note_id IS NULL`,
+      `DELETE FROM mcp_operations
+        WHERE note_id IS NOT NULL AND (
+          NOT EXISTS (SELECT 1 FROM notes n
+            WHERE n.id = mcp_operations.note_id AND n.user_id = mcp_operations.user_id)
+          OR EXISTS (SELECT 1 FROM notes n
+            WHERE n.id = mcp_operations.note_id AND n.user_id = mcp_operations.user_id AND n.is_encrypted = 1)
+        )`,
+    ],
   },
 ]

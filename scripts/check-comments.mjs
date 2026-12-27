@@ -45356,6 +45356,7 @@ const allowed = new Map([
     "/**\n * The most ids one statement may name in an `IN` list.\n *\n * The ceiling that binds here is D1's bound-variable limit, which is well below SQLite's: the other\n * stores chunk an id list at ninety for exactly that reason (`tags/store.ts`, `sync/store.ts`). A\n * read that takes a whole page of ids and names every one of them in a single `IN` list crosses the\n * limit the moment the page holds a hundred rows — a task listing is `MAX_TASKS_PER_QUERY` (500)\n * rows, a completed page 200, a sweep page `TODO_TRASH_PURGE_LIMIT` 200 — and every read after that\n * fails with a 500 no retry can fix. The lists are cut into chunks that cannot reach the limit and\n * the answers are stitched back together. The chunk sits just under the ceiling rather than at it\n * because the tenant bind and any predicate binds share the same budget.\n */",
     "/** An id list in chunks no statement can choke on. */",
     "/** The `IN` placeholders for one chunk, numbered after the tenant bind at `?1`. */",
+    "/** Extracts the cached response's note id so legacy rows without note_id can still be matched. */",
   ]],
   ["src/worker/development/api-tester/body.ts", [
     "/**\n * Reads an upstream body up to `maxBytes`, cancelling the stream the moment it crosses the cap.\n *\n * Every relay in this module needs the same thing: the caller chooses the target, so a response it\n * never bounds is a response that can hold the Worker open and fill its memory.\n */",
@@ -46636,7 +46637,7 @@ const allowed = new Map([
     "// The conflict payload keeps carrying the body even when the pre-read was metadata only.",
     "// The server holds ciphertext it cannot re-seal; a plaintext edit here would overwrite the",
     "// envelope and leave the note marked encrypted while readable.",
-    "/**\n * Refuses to replay a cached write for a note that has been sealed since: the cached response\n * still holds the plaintext title and excerpt, so the caller must retry with a new operation_id.\n */",
+    "/**\n * Refuses to replay a cached write for a note that has been sealed or deleted since: the cached\n * response still holds the plaintext title and excerpt, so the caller must retry with a new\n * operation_id.\n */",
   ]],
   ["src/worker/memos/attachments.ts", [
     "/**\n * An attachment a memo row owns is not the library's to delete.\n *\n * The body check above only sees files a memo *renders*; a comment keeps its uploads in the\n * attachment row without writing every URL into its text, and a live photo keeps a video beside the\n * still. `memo_id` is the structured link those cases share, so it is the rule the delete path asks\n * first: a row still bound to a memo answers 409, and only an unbound row can be removed here.\n */",

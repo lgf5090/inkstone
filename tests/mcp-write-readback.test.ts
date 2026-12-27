@@ -111,4 +111,22 @@ describe('MCP organize/trash read-back', () => {
     await expect(organizeMcpNote(context, input)).rejects.toMatchObject({ status: 409 })
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_operations WHERE operation_id = ?').get('op-seal-0006')).toEqual({ n: 0 })
   })
+
+  it('refuses to replay a cached write after the note is trashed and drops the cache row', async () => {
+    const input = { operationId: 'op-trash-replay-0007', noteId: 'n1', expectedRev: 3, pinned: true }
+    await organizeMcpNote(context, input)
+    sqlite.prepare('UPDATE notes SET deleted_at = ? WHERE id = ?').run(Date.now(), 'n1')
+
+    await expect(organizeMcpNote(context, input)).rejects.toMatchObject({ status: 409 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_operations WHERE operation_id = ?').get('op-trash-replay-0007')).toEqual({ n: 0 })
+  })
+
+  it('refuses to replay a cached write after the note is permanently deleted and drops the cache row', async () => {
+    const input = { operationId: 'op-purge-replay-0008', noteId: 'n1', expectedRev: 3, pinned: true }
+    await organizeMcpNote(context, input)
+    sqlite.prepare('DELETE FROM notes WHERE id = ?').run('n1')
+
+    await expect(organizeMcpNote(context, input)).rejects.toMatchObject({ status: 409 })
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM mcp_operations WHERE operation_id = ?').get('op-purge-replay-0008')).toEqual({ n: 0 })
+  })
 })

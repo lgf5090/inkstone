@@ -71,7 +71,7 @@ export async function runIdempotent<T>(options: {
         await options.db.prepare(
           `DELETE FROM mcp_operations WHERE user_id = ?1 AND operation_id = ?2`,
         ).bind(options.userId, operationId).run()
-        throw ApiError.conflict('The note is locked; retry with a new operation_id')
+        throw ApiError.conflict('Cached response is no longer replayable; retry with a new operation_id')
       }
       return revalidated
     }

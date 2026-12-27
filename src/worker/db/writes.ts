@@ -21,6 +21,14 @@ export const LINK_TARGET_SUBQUERY = `(SELECT candidate.id FROM notes candidate
     AND candidate.title_key = links.target_key
   ORDER BY candidate.created_at ASC, candidate.id ASC LIMIT 1)`
 
+/** Extracts the cached response's note id so legacy rows without note_id can still be matched. */
+export function mcpOperationNoteIdSql(column: string): string {
+  return `COALESCE(
+    CASE WHEN json_valid(${column}) THEN json_extract(${column}, '$.id') END,
+    CASE WHEN json_valid(${column}) THEN json_extract(${column}, '$.note.id') END
+  )`
+}
+
 /** Fan-out above this size is deferred to the background rewrite queue. */
 export const INLINE_REWRITE_LIMIT = 20
 

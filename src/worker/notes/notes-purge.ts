@@ -1,5 +1,5 @@
 import { aiDeleteNeededSql } from '../mcp/ai-search'
-import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY } from '../db/writes'
+import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY, mcpOperationNoteIdSql } from '../db/writes'
 import { logger } from '../lib/logger'
 import {
   NOTES_TRASH_RETENTION_DAYS_DEFAULT,
@@ -115,10 +115,13 @@ export function trashPurgeStatements(
     `EXISTS (SELECT 1 FROM notes still_trashed
        WHERE still_trashed.user_id = ?1 AND still_trashed.id = ${idColumn}
          AND still_trashed.deleted_at IS NOT NULL)`
+  const cachedNoteId = mcpOperationNoteIdSql('mcp_operations.response_json')
+  const operationNoteId = `COALESCE(mcp_operations.note_id, ${cachedNoteId})`
   const statements = [
     db.prepare(
-      `DELETE FROM mcp_operations WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('mcp_operations.note_id')}`,
+      `DELETE FROM mcp_operations WHERE user_id = ?1
+         AND (mcp_operations.note_id ${inTrash} OR (mcp_operations.note_id IS NULL AND ${cachedNoteId} ${inTrash}))
+         AND ${stillTrashed(operationNoteId)}`,
     ).bind(userId, idsJson),
     db.prepare(
       `DELETE FROM note_properties WHERE user_id = ?1 AND note_id ${inTrash}
