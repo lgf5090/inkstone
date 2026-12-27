@@ -194,7 +194,7 @@ storage = "sqlite"
 binding = "AI"
 
 [triggers]
-crons = ["* * * * *", "15 * * * *", "30 * * * *"]
+crons = ["* * * * *"]
 
 [vars]
 APP_NAME = "Inkstone"

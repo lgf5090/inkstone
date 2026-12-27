@@ -36,26 +36,26 @@ it('no config leaves version preview URLs as a second public entry point', () =>
   }
 })
 
-it('separates reminders, notes trash purge and maintenance onto their own cron triggers', () => {
-  // The cadence lives in a deployment file, so no Worker-side test could ever notice it drifting back
-  // to a single every-minute pattern that stacks every heavy sweep onto one invocation's CPU budget.
+it('keeps every scheduled job on one every-minute trigger routed by UTC minute', () => {
+  // Workers Free allows five cron triggers per account, so the deployment stays on a single
+  // every-minute pattern and the Worker routes the heavy groups by minute instead of by trigger.
   for (const file of ['wrangler.toml', 'wrangler.kv.toml']) {
     const declaration = /^crons = \[(.*)\]$/m.exec(config(file))
     expect(declaration, `${file} must declare cron triggers`).not.toBeNull()
     const patterns = [...declaration![1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!)
-    expect(patterns.slice().sort(), `${file} cron triggers drifted from the schedule plan`)
-      .toEqual(Object.values(SCHEDULED_CRON).slice().sort())
+    expect(patterns, `${file} cron triggers drifted from the schedule plan`)
+      .toEqual(Object.values(SCHEDULED_CRON))
   }
-  const noon = Date.UTC(2026, 9, 18, 12, 0)
-  expect(scheduledSlot(SCHEDULED_CRON.minute, noon)).toBe('minute')
-  expect(scheduledSlot(SCHEDULED_CRON.notesTrash, noon)).toBe('notes-trash')
-  expect(scheduledSlot(SCHEDULED_CRON.maintenance, noon)).toBe('maintenance')
-  // Unknown trigger strings fall back by minute so a drifted deployment never loses a group.
-  expect(scheduledSlot(undefined, noon + 15 * 60_000)).toBe('notes-trash')
-  expect(scheduledSlot(undefined, noon + 30 * 60_000)).toBe('maintenance')
-  expect(scheduledSlot(undefined, noon + 7 * 60_000)).toBe('minute')
-  const hour = Array.from({ length: 60 }, (_, minute) => Date.UTC(2026, 9, 18, 12, minute))
+  expect(SCHEDULED_CRON.minute).toBe('* * * * *')
+  const at = (minute: number) => Date.UTC(2026, 9, 18, 12, minute)
+  expect(scheduledSlot(at(0))).toBe('minute')
+  expect(scheduledSlot(at(7))).toBe('minute')
+  expect(scheduledSlot(at(15))).toBe('notes-trash')
+  expect(scheduledSlot(at(30))).toBe('maintenance')
+  expect(scheduledSlot(at(45))).toBe('minute')
+  const hour = Array.from({ length: 60 }, (_, minute) => at(minute))
   expect(hour.filter((time) => isDrainFire(time)), 'the drains must not run sixty times an hour').toHaveLength(3)
+  expect(hour.filter((time) => isDrainFire(time)).map((time) => new Date(time).getUTCMinutes())).toEqual([0, 20, 40])
 })
 
 it('keeps lockfile sources on the pinned registries with content hashes', () => {

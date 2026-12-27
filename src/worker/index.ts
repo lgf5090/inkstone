@@ -109,7 +109,7 @@ export default {
     setLogLevel(env.LOG_LEVEL)
     ctx.waitUntil((async () => {
       const { ftsEnabled } = await initializeDatabase(env)
-      const slot = scheduledSlot(event.cron, event.scheduledTime)
+      const slot = scheduledSlot(event.scheduledTime)
       if (slot === 'notes-trash') {
         await runNotesTrashSweep(env, event.scheduledTime, ftsEnabled)
         return
@@ -122,10 +122,10 @@ export default {
         console.warn('[inkstone] project webhook secret migration failed:', (error as Error).message)
       })
       const { runCerthubTick } = await import('./development/certhub/worker')
-      // The minute pattern serves reminders and webhooks. The drains keep the three fires an hour
-      // `isDrainFire` accepts, while the notes trash purge (:15) and the heavy maintenance group
-      // (:30) arrive on their own triggers, each in its own invocation with its own CPU budget.
-      // `initializeDatabase` answers from its per-isolate cache.
+      // The single every-minute trigger serves reminders and webhooks on ordinary minutes. The
+      // drains keep the three fires an hour `isDrainFire` accepts, while the notes trash purge (:15)
+      // and the heavy maintenance group (:30) arrive on their own minutes, each in an invocation of
+      // its own with its own CPU budget. `initializeDatabase` answers from its per-isolate cache.
       // The Web Push nudges a sweep queues are handed to `waitUntil` rather than awaited: the notification
       // rows are the delivery, and a push service that answers slowly must not hold up the tick that wrote
       // them. What the sends cost comes back in the sweep result's `push` tally.
@@ -344,16 +344,15 @@ await Promise.all([assistantTick, subscriptionTick, blogScheduleTick, newsletter
 } satisfies ExportedHandler<Env>
 
 /**
- * Which minute-pattern fires keep the whole-library drains.
+ * Which ordinary minute fires keep the whole-library drains.
  *
- * The minute pattern exists for the assistant's reminders. Running the queue drains on it too would
- * multiply work the deployment never asked for, so the drains are gated to the times they had before
- * the new pattern was added. The :15 notes trash purge and :30 maintenance arrive on their own
- * triggers and never reach this gate.
+ * The minute pattern exists for the assistant's reminders. Running the queue drains on every fire
+ * would multiply work the deployment never asked for, so the drains are gated to three times an
+ * hour while staying clear of the :15 notes trash purge and :30 maintenance slots.
  */
 export function isDrainFire(scheduledTime: number): boolean {
   const minute = new Date(scheduledTime).getUTCMinutes()
-  return minute === 0 || minute === 15 || minute === 45
+  return minute === 0 || minute === 20 || minute === 40
 }
 
 /** The :15 fire's only job: purge notes past each account's trash retention window. */
