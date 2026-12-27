@@ -7,7 +7,7 @@ import { installTestGlobals, renderElement, type RenderedElement } from '../src/
 import { musicText } from '../src/client/features/music/components/labels'
 import { R2DrivePane } from '../src/client/features/music/pages/parts/CloudDriveR2Pane'
 import { WebdavDrivePane } from '../src/client/features/music/pages/parts/CloudDriveWebdavPane'
-import { CloudDriveSearch, UploadProgress } from '../src/client/features/music/pages/parts/CloudDriveToolbar'
+import { CloudDriveSearch } from '../src/client/features/music/pages/parts/CloudDriveToolbar'
 
 const r2Entry: MusicDriveR2Entry = {
   key: 'uploads/song.mp3', trackId: 'track-1', title: 'R2 song', artists: ['Artist'], format: 'mp3', size: 1_000, createdAt: 0,
@@ -104,17 +104,12 @@ describe('cloud drive presentation boundaries', () => {
     expect(props.onToggle).toHaveBeenCalledWith('/song.mp3')
   })
 
-  it('clears search and cancels upload progress through callbacks', () => {
+  it('clears the search field through the clear button', () => {
     const onChange = vi.fn()
-    const onCancel = vi.fn()
     rendered = renderElement(createElement('div', null,
       createElement(CloudDriveSearch, { filter: 'song', searchCount: 2, onChange }),
-      createElement(UploadProgress, { label: 'Uploading', target: 'R2', onCancel }),
     ))
     rendered.container.querySelector<HTMLButtonElement>('button[aria-label="' + musicText('music.cloud.clear_search') + '"]')!.click()
-    buttonByText(rendered.container, musicText('music.upload.cancel'))!.click()
     expect(onChange).toHaveBeenCalledWith('')
-    expect(onCancel).toHaveBeenCalledOnce()
-    expect(rendered.container.textContent).toContain('Uploading · R2')
   })
 })

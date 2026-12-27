@@ -31,7 +31,7 @@ import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
-import { loadFolderScanIndex, saveFolderScanIndex, scanFolderFiles } from '../player/folder-scan'
+import { commitFolderScanFiles, loadFolderScanIndex, scanFolderFiles } from '../player/folder-scan'
 import { useMusicPlayer } from '../store/player'
 import {
   UPLOAD_COVER_ACCEPT,
@@ -97,6 +97,7 @@ export function UploadsPage(): ReactElement {
     Math.ceil((uploadsQuery.data?.total ?? serverUploads.length) / MUSIC_LIMITS.taskListMax),
   )
   const reloadedCompletion = useRef(completedRevision)
+  const committedDone = useRef(new Set<string>())
 
   useEffect(() => {
     if (reloadedCompletion.current === completedRevision) return
@@ -104,8 +105,23 @@ export function UploadsPage(): ReactElement {
     uploadsQuery.reload()
   }, [completedRevision, uploadsQuery.reload])
 
+  // Folder-scan fingerprints are committed only when the server confirmed the upload. Failed,
+  // cancelled and removed items therefore remain candidates for the next incremental scan.
+  useEffect(() => {
+    const files: File[] = []
+    for (const item of items) {
+      if (item.status !== 'done' || committedDone.current.has(item.id)) continue
+      committedDone.current.add(item.id)
+      files.push(item.file)
+    }
+    if (files.length === 0) return
+    if (!commitFolderScanFiles(files)) {
+      useUi.getState().toast({ title: musicText('music.upload.folder_index_save_failed'), tone: 'warning' })
+    }
+  }, [items])
+
   const uploading = items.some(isQueueItemBusy)
-  const readyCount = items.filter((item) => item.status === 'ready').length
+  const readyCount = items.filter((item) => item.status === 'ready' || item.status === 'parsing').length
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
 
   const onFilesChosen = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -119,7 +135,7 @@ export function UploadsPage(): ReactElement {
     const files = event.target.files
     if (files && files.length > 0) {
       const result = scanFolderFiles(Array.from(files), loadFolderScanIndex())
-      saveFolderScanIndex(result.index)
+      // The index is only committed once a file finishes uploading (see the done-items effect below).
       if (result.changed.length > 0) void addFiles(result.changed, serverUploads)
       useUi.getState().toast({
         title: musicText('music.upload.folder_summary', { added: result.changed.length, skipped: result.skipped }),

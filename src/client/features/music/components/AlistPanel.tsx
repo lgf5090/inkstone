@@ -11,11 +11,10 @@ import type { MusicMount, MusicTrack } from '@shared/music/model'
 import { parseMusicAlistProviderId } from '@shared/music/model'
 import {
   MUSIC_DRIVE_IMPORT_MAX_PATHS,
-  MUSIC_DRIVE_UPLOAD_MAX_BYTES,
   type MusicAlistEntry,
   type MusicDriveSkipReason,
 } from '@shared/music/api'
-import { MUSIC_ALL_FORMATS, formatFromFilename } from '@shared/music/constants'
+import { MUSIC_ALL_FORMATS } from '@shared/music/constants'
 import { Badge, Button } from '../../../components/primitives'
 import { Checkbox, Input, Select } from '../../../components/form'
 import { Empty, LoadingBlock } from '../../../components/feedback'
@@ -28,24 +27,15 @@ import { moveCloudTrack } from '../cloud-drive-moves'
 import { CloudTrackMoveDialog } from './CloudTrackMoveDialog'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
+import { useMusicCloudUploads } from '../store/cloud-uploads'
 import { musicText } from './labels'
 import { PageError } from '../pages/parts/PageState'
 import { NON_CREDENTIAL_AUTOCOMPLETE } from '../../../lib/autocomplete'
 
 const UPLOAD_ACCEPT = MUSIC_ALL_FORMATS.map((format) => `.${format}`).join(',')
 
-interface AlistUploadTask {
-  label: string
-  target: string
-  cancelled: boolean
-}
-
 function parentOf(path: string): string {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-}
-
-function uploadable(file: File): boolean {
-  return file.size > 0 && file.size <= MUSIC_DRIVE_UPLOAD_MAX_BYTES && formatFromFilename(file.name) !== null
 }
 
 function skipReasonKey(reason: MusicDriveSkipReason): string {
@@ -222,11 +212,11 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
   const [importingPath, setImportingPath] = useState<string | null>(null)
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
   const [movingEntry, setMovingEntry] = useState<MusicAlistEntry | null>(null)
-  const [uploadTask, setUploadTask] = useState<AlistUploadTask | null>(null)
+  const cloudRevision = useMusicCloudUploads((state) => state.revision)
+  const cloudUploading = useMusicCloudUploads((state) => state.tasks.some((task) => task.status === 'queued' || task.status === 'uploading'))
   const [dragging, setDragging] = useState(false)
   const uploadInput = useRef<HTMLInputElement>(null)
   const searchToken = useRef(0)
-  const activeUpload = useRef<AlistUploadTask | null>(null)
   const active = mounts.find((mount) => mount.id === selected) ?? mounts[0] ?? null
   const movingTrack = movingEntry && active
     ? tracks.find((track) => {
@@ -252,47 +242,20 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
     return await musicApi.alistList(active.id, path)
   }, [active?.id, path])
 
-  const cancelUpload = useCallback((): void => {
-    const task = activeUpload.current
-    if (!task) return
-    task.cancelled = true
-    activeUpload.current = null
-    setUploadTask(null)
-  }, [])
-
-  const startUpload = useCallback((label: string, target: string): AlistUploadTask => {
-    cancelUpload()
-    const task: AlistUploadTask = { label, target, cancelled: false }
-    activeUpload.current = task
-    setUploadTask({ ...task })
-    return task
-  }, [cancelUpload])
-
-  const updateUpload = useCallback((task: AlistUploadTask, label: string): void => {
-    task.label = label
-    if (activeUpload.current === task) setUploadTask({ ...task })
-  }, [])
-
-  const finishUpload = useCallback((task: AlistUploadTask): void => {
-    if (activeUpload.current !== task) return
-    activeUpload.current = null
-    setUploadTask(null)
-  }, [])
-
-  const isCurrentUpload = (task: AlistUploadTask): boolean => activeUpload.current === task && !task.cancelled
-
   const goToPath = useCallback((next: string): void => {
-    cancelUpload()
     setPath(next)
     setSearch(null)
-  }, [cancelUpload])
+  }, [])
 
   useEffect(() => {
     setSelectedPaths(new Set())
-    cancelUpload()
-  }, [active?.id, path, search, cancelUpload])
+  }, [active?.id, path, search])
 
-  useEffect(() => () => cancelUpload(), [cancelUpload])
+  useEffect(() => {
+    if (cloudRevision === 0) return
+    query.reload()
+    onChanged()
+  }, [cloudRevision, query.reload, onChanged])
 
   // A search that was in flight when the mount or folder changed must not overwrite the new view.
   useEffect(() => {
@@ -301,7 +264,6 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
   }, [active?.id, path])
 
   const choose = (mount: MusicMount): void => {
-    cancelUpload()
     setSelected(mount.id)
     setPath('')
     setSearch(null)
@@ -400,67 +362,7 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
 
   const uploadFiles = async (files: readonly File[]): Promise<void> => {
     if (!active || search !== null) return
-    const valid = files.filter(uploadable)
-    if (valid.length === 0) {
-      useUi.getState().toast({
-        title: files.some((file) => file.size > MUSIC_DRIVE_UPLOAD_MAX_BYTES)
-          ? musicText('music.cloud.upload_too_large', {
-              size: Math.round(MUSIC_DRIVE_UPLOAD_MAX_BYTES / (1024 * 1024)),
-            })
-          : musicText('music.cloud.upload_none'),
-        tone: 'warning',
-      })
-      return
-    }
-    const mountId = active.id
-    const targetPath = path
-    const targetPathLabel = targetPath ? `/${targetPath.replace(/^\/+/, '')}` : '/'
-    const target = `${active.name} · ${targetPathLabel}`
-    const task = startUpload(musicText('music.cloud.upload_progress', { done: 0, total: valid.length }), target)
-    let failed = 0
-    let completed = 0
-    for (const [index, file] of valid.entries()) {
-      if (!isCurrentUpload(task)) break
-      updateUpload(task, valid.length > 1
-        ? musicText('music.cloud.upload_progress', { done: index + 1, total: valid.length })
-        : musicText('music.cloud.uploading', { name: file.name }))
-      try {
-        await musicApi.alistUpload(mountId, targetPath, file)
-        completed += 1
-        if (!isCurrentUpload(task)) break
-        if (valid.length === 1) {
-          useUi.getState().toast({
-            title: musicText('music.cloud.upload_done', { name: file.name }),
-            tone: 'success',
-          })
-        }
-      } catch (error) {
-        if (!isCurrentUpload(task)) break
-        failed += 1
-        if (valid.length === 1) {
-          useUi.getState().toast({
-            title: musicText('music.cloud.upload_failed'),
-            description: error instanceof Error ? error.message : String(error),
-            tone: 'danger',
-          })
-        }
-      }
-    }
-    if (completed > 0) {
-      query.reload()
-      onChanged()
-    }
-    if (!isCurrentUpload(task)) return
-    if (valid.length > 1) {
-      useUi.getState().toast({
-        title: musicText(failed === valid.length ? 'music.cloud.upload_failed' : 'music.cloud.upload_summary', {
-          count: valid.length - failed,
-        }),
-        description: failed > 0 ? musicText('music.cloud.upload_partial', { count: failed }) : undefined,
-        tone: failed > 0 ? 'warning' : 'success',
-      })
-    }
-    finishUpload(task)
+    useMusicCloudUploads.getState().addFiles(files, { kind: 'alist', mountId: active.id, dir: path })
   }
 
   const deleteSelected = async (): Promise<void> => {
@@ -588,7 +490,7 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
               size="sm"
               variant="secondary"
               icon={<Upload size={13} />}
-              loading={uploadTask !== null}
+              loading={cloudUploading}
               disabled={search !== null}
               onClick={() => uploadInput.current?.click()}
             >
@@ -686,16 +588,6 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
                   ? musicText('music.cloud.no_match_hint')
                   : undefined}
               />
-            )}
-            {uploadTask && (
-              <div className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2">
-                <p role="status" className="min-w-0 flex-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-                  {uploadTask.label} · {uploadTask.target}
-                </p>
-                <Button size="sm" variant="ghost" onClick={cancelUpload}>
-                  {musicText('music.upload.cancel')}
-                </Button>
-              </div>
             )}
             {(visibleEntries.some((entry) => !entry.isDirectory) || selectedPaths.size > 0) && (
               <div className="flex flex-wrap items-center gap-2">

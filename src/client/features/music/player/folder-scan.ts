@@ -22,6 +22,10 @@ export interface FolderScanResult {
 const STORAGE_KEY = 'inkstone.music.folder-scan.v1'
 const AUDIO_EXTENSIONS = new Set<string>(MUSIC_ALL_FORMATS.map((format) => format.toLowerCase()))
 
+function storageKey(namespace: string): string {
+  return namespace === 'r2' ? STORAGE_KEY : `${STORAGE_KEY}.${namespace}`
+}
+
 function fileKey(file: File): string {
   return file.webkitRelativePath || file.name
 }
@@ -64,20 +68,48 @@ export function sanitizeFolderScanIndex(input: unknown): FolderScanIndex {
   return result
 }
 
-export function loadFolderScanIndex(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): FolderScanIndex {
+/**
+ * The index is committed in a second phase: only after a file really finishes uploading. Scanning
+ * therefore never includes scanned-but-unsent files in the committed index, and failed, cancelled or
+ * removed queue items stay candidates on the next incremental scan.
+ */
+export function commitFolderScanFiles(
+  files: readonly File[],
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  namespace = 'r2',
+): boolean {
+  const current = loadFolderScanIndex(storage, namespace)
+  let changed = false
+  for (const file of files) {
+    if (!isAudioFile(file) || !file.webkitRelativePath) continue
+    current[fileKey(file)] = { size: file.size, lastModified: file.lastModified }
+    changed = true
+  }
+  if (!changed) return true
+  return saveFolderScanIndex(current, storage, namespace)
+}
+
+export function loadFolderScanIndex(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  namespace = 'r2',
+): FolderScanIndex {
   if (!storage) return {}
   try {
-    const raw = storage.getItem(STORAGE_KEY)
+    const raw = storage.getItem(storageKey(namespace))
     return raw ? sanitizeFolderScanIndex(JSON.parse(raw)) : {}
   } catch {
     return {}
   }
 }
 
-export function saveFolderScanIndex(index: FolderScanIndex, storage: Pick<Storage, 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): boolean {
+export function saveFolderScanIndex(
+  index: FolderScanIndex,
+  storage: Pick<Storage, 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  namespace = 'r2',
+): boolean {
   if (!storage) return false
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(sanitizeFolderScanIndex(index)))
+    storage.setItem(storageKey(namespace), JSON.stringify(sanitizeFolderScanIndex(index)))
     return true
   } catch {
     return false

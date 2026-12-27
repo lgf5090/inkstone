@@ -6,7 +6,7 @@
  * their own loading, empty, error and ready answers.
  */
 import { lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactElement } from 'react'
-import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, UserRound, Video } from 'lucide-react'
+import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
 import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../lib/app-history'
@@ -38,6 +38,7 @@ const ToplistPage = lazy(() => import('./pages/ToplistPage').then((module) => ({
 const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({ default: module.UploadsPage })))
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
 import { AssistantDock } from '../chat/AssistantDock'
+import { CloudUploadPanel } from './components/CloudUploadPanel'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
 import { FullLyrics } from './components/FullLyrics'
@@ -73,6 +74,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { path: '/music/favorites', labelKey: 'music.page.favorites', icon: Library },
   { path: '/music/cloud', labelKey: 'music.nav.drive', icon: Cloud },
   { path: '/music/local', labelKey: 'music.page.local', icon: HardDrive },
+  { path: '/music/uploads', labelKey: 'music.page.uploads', icon: Upload },
   { path: '/music/downloads', labelKey: 'music.page.downloads', icon: Download },
   { path: '/music/history', labelKey: 'music.page.history', icon: CalendarDays },
   { path: '/music/playlists', labelKey: 'music.page.playlists', icon: ListMusic },
@@ -313,6 +315,7 @@ export function MusicApp(): ReactElement {
       </div>
 
       <PlayBar />
+      <CloudUploadPanel />
       <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
       <QueueDrawer />
       <NowPlaying />

@@ -23,12 +23,13 @@ import { useMusicPlayer } from '../store/player'
 import { r2TrashApi } from '../r2-trash-api'
 import { toastFailure } from './parts/P2QueryState'
 import { MusicPageBody } from './parts/PageState'
-import { CloudDriveHeader, CloudDriveSearch, UploadProgress, type CloudSource } from './parts/CloudDriveToolbar'
+import { CloudDriveHeader, CloudDriveSearch, type CloudSource } from './parts/CloudDriveToolbar'
 import { CloudDriveQueryState } from './parts/CloudDriveQueryState'
 import { R2DrivePane } from './parts/CloudDriveR2Pane'
 import { WebdavDrivePane } from './parts/CloudDriveWebdavPane'
 import { AlistDrivePane } from './parts/CloudDriveAlistPane'
-import { chunks, uploadR2Files, uploadWebdavFiles, type CloudUploadRuntime } from './cloud-drive-transfers'
+import { chunks } from './cloud-drive-transfers'
+import { useMusicCloudUploads } from '../store/cloud-uploads'
 import { filterCloudEntries, filterCloudTracks, filterR2Entries, toggle, toggleAll } from './cloud-drive-selection'
 
 const LIBRARY_ADDRESS = musicPathFor({ kind: 'favorites' })
@@ -70,14 +71,6 @@ function purgeConfirmBody(count: number, impact: MusicDriveR2Impact | null): str
   return base
 }
 
-interface CloudUploadTask {
-  label: string
-  target: string
-  cancelled: boolean
-  controller: AbortController | null
-  uploadId: string | null
-}
-
 function skipReasonKey(reason: MusicDriveSkipReason): string {
   return `music.cloud.skip.${reason}`
 }
@@ -105,7 +98,9 @@ export function CloudDrivePage(): ReactElement {
   const [trashOpen, setTrashOpen] = useState(() => new URLSearchParams(search).get('trash') === '1')
   const [trashPage, setTrashPage] = useState(1)
   const [pendingPath, setPendingPath] = useState<string | null>(null)
-  const [uploadTask, setUploadTask] = useState<CloudUploadTask | null>(null)
+  const cloudRevision = useMusicCloudUploads((state) => state.revision)
+  const cloudUploading = useMusicCloudUploads((state) => state.tasks.some((task) => task.status === 'queued' || task.status === 'uploading'))
+  const uploadTask = cloudUploading ? true : null
   const [selectedPaths, setSelectedPaths] = useState<ReadonlySet<string>>(new Set())
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set())
   const [editingTrack, setEditingTrack] = useState<MusicTrack | null>(null)
@@ -114,50 +109,10 @@ export function CloudDrivePage(): ReactElement {
   const [alistFileMatches, setAlistFileMatches] = useState(0)
   const webdavInput = useRef<HTMLInputElement>(null)
   const r2Input = useRef<HTMLInputElement>(null)
-  const activeUpload = useRef<CloudUploadTask | null>(null)
-
-  const cancelUpload = useCallback((): void => {
-    const task = activeUpload.current
-    if (!task) return
-    task.cancelled = true
-    task.controller?.abort()
-    activeUpload.current = null
-    setUploadTask(null)
-  }, [])
-
-  const startUpload = useCallback((label: string, target: string): CloudUploadTask => {
-    cancelUpload()
-    const task: CloudUploadTask = { label, target, cancelled: false, controller: null, uploadId: null }
-    activeUpload.current = task
-    setUploadTask({ ...task })
-    return task
-  }, [cancelUpload])
-
-  const updateUpload = useCallback((task: CloudUploadTask, label: string): void => {
-    task.label = label
-    if (activeUpload.current === task) setUploadTask({ ...task })
-  }, [])
-
-  const finishUpload = useCallback((task: CloudUploadTask): void => {
-    if (activeUpload.current !== task) return
-    activeUpload.current = null
-    setUploadTask(null)
-  }, [])
-
-  const isCurrentUpload = (task: CloudUploadTask): boolean => activeUpload.current === task && !task.cancelled
 
   const goToPath = useCallback((next: string): void => {
-    cancelUpload()
     setPath(next)
-  }, [cancelUpload])
-
-  // A folder/source change invalidates the old target even when it was triggered by browser history or
-  // a settings shortcut rather than one of the controls below.
-  useEffect(() => {
-    cancelUpload()
-  }, [source, path, cancelUpload])
-
-  useEffect(() => () => cancelUpload(), [cancelUpload])
+  }, [])
 
   // One source, one loader. A WebDAV server that is slow or offline must not hold the R2 tab on a
   // spinner, so each tab only asks for what it is about to show.
@@ -253,27 +208,21 @@ export function CloudDrivePage(): ReactElement {
     }
   }
 
-  const uploadRuntime = (): CloudUploadRuntime => {
-    let task: CloudUploadTask | null = null
-    return {
-      start: (label, target) => { task = startUpload(label, target) },
-      isCurrent: () => task !== null && isCurrentUpload(task),
-      update: (label) => { if (task) updateUpload(task, label) },
-      setController: (controller) => { if (task) task.controller = controller },
-      setUploadId: (uploadId) => { if (task) task.uploadId = uploadId },
-      finish: () => { if (task) finishUpload(task) },
-    }
+  const uploadWebdav = (files: readonly File[]): void => {
+    useMusicCloudUploads.getState().addFiles(files, { kind: 'webdav', dir: path })
   }
 
-  const uploadWebdav = async (files: readonly File[]): Promise<void> => {
-    const completed = await uploadWebdavFiles(files, path, uploadRuntime())
-    if (completed > 0) webdavQuery.reload()
+  const uploadR2 = (files: readonly File[]): void => {
+    useMusicCloudUploads.getState().addFiles(files, { kind: 'r2' })
   }
 
-  const uploadR2 = async (files: readonly File[]): Promise<void> => {
-    const completed = await uploadR2Files(files, uploadRuntime())
-    if (completed > 0) r2Query.reload()
-  }
+  useEffect(() => {
+    if (cloudRevision === 0) return
+    if (source === 'r2') r2Query.reload()
+    else if (source === 'webdav') webdavQuery.reload()
+    else alistQuery.reload()
+    void useMusicLibrary.getState().load()
+  }, [cloudRevision, source, r2Query.reload, webdavQuery.reload, alistQuery.reload])
 
   const removeRemote = async (entry: MusicCloudEntry): Promise<void> => {
     const approved = await confirm({
@@ -425,14 +374,14 @@ export function CloudDrivePage(): ReactElement {
     }
   }
 
-  const dropProps = (upload: (files: readonly File[]) => Promise<void>, enabled = true) => ({
+  const dropProps = (upload: (files: readonly File[]) => void, enabled = true) => ({
     onDragOver: (event: DragEvent<HTMLElement>) => {
       if (!enabled || !event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
       setDragging(true)
     },
     onDragLeave: (event: DragEvent<HTMLElement>) => {
-      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+      if (!enabled || event.currentTarget.contains(event.relatedTarget as Node | null)) return
       setDragging(false)
     },
     onDrop: (event: DragEvent<HTMLElement>) => {
@@ -440,7 +389,7 @@ export function CloudDrivePage(): ReactElement {
       event.preventDefault()
       setDragging(false)
       const files = [...event.dataTransfer.files]
-      if (files.length > 0) void upload(files)
+      if (files.length > 0) upload(files)
     },
   })
 
@@ -465,16 +414,11 @@ export function CloudDrivePage(): ReactElement {
       <CloudDriveHeader
         source={source}
         onChange={(next) => {
-          cancelUpload()
           setSource(next)
           setPath('')
         }}
       />
       <CloudDriveSearch filter={filter} searchCount={searchCount} onChange={setFilter} />
-
-      {uploadTask && (
-        <UploadProgress label={uploadTask.label} target={uploadTask.target} onCancel={cancelUpload} />
-      )}
 
       <div className="min-h-0 flex-1">
         <CloudDriveQueryState active={source === 'r2'} status={r2Query.status} error={r2Query.error} hasData={r2Data !== null} onRetry={r2Query.reload} />
@@ -492,7 +436,7 @@ export function CloudDrivePage(): ReactElement {
           dragging={dragging}
           dropProps={dropProps(uploadR2)}
           inputRef={r2Input}
-          onUpload={(files) => { void uploadR2(files) }}
+          onUpload={uploadR2}
           onSelectAll={() => setSelectedKeys(toggleAll(r2Entries.map((entry) => entry.key), selectedKeys))}
           onToggle={(key) => setSelectedKeys(toggle(selectedKeys, key))}
           onEdit={(entry) => { void editR2Entry(entry) }}
@@ -530,7 +474,7 @@ export function CloudDrivePage(): ReactElement {
           dragging={dragging}
           dropProps={dropProps(uploadWebdav, webdavData.listing.configured)}
           inputRef={webdavInput}
-          onUpload={(files) => { void uploadWebdav(files) }}
+          onUpload={uploadWebdav}
           onNavigate={goToPath}
           onToggle={(next) => setSelectedPaths(toggle(selectedPaths, next))}
           onSelectAll={() => setSelectedPaths(toggleAll(webdavSelectable.map((entry) => entry.path), selectedPaths))}

@@ -93,8 +93,10 @@ function titleFromFilename(filename: string): string {
   return base || filename
 }
 
-function fileKey(name: string, size: number): string {
-  return `${name.toLocaleLowerCase()}:${size}`
+/** Same name and size in different folders (or with a newer modification time) are different files. */
+function fileKey(file: File): string {
+  const path = file.webkitRelativePath || file.name
+  return `${path}\0${file.size}\0${file.lastModified}`
 }
 
 function localId(): string {
@@ -156,7 +158,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
   async addFiles(fileList, completedUploads = []) {
     const files = Array.from(fileList)
     if (files.length === 0) return
-    const seen = new Set(get().items.map((item) => fileKey(item.file.name, item.file.size)))
+    const seen = new Set(get().items.map((item) => fileKey(item.file)))
     const parseQueue: Array<{ id: string; file: File }> = []
 
     for (const file of files) {
@@ -179,7 +181,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         }))
         continue
       }
-      const key = fileKey(file.name, file.size)
+      const key = fileKey(file)
       if (seen.has(key)) {
         useUi.getState().toast({ title: musicText('music.upload.duplicate_skip'), tone: 'warning' })
         continue
@@ -210,7 +212,8 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       return
     }
 
-    for (const entry of parseQueue) {
+    // Metadata parsing is bounded parallel; a single slow file must not hold up the rest of the batch.
+    const parseOne = async (entry: { id: string; file: File }): Promise<void> => {
       try {
         const parsed = await parseUploadMetadata(entry.file)
         if (!parsed.ok) {
@@ -219,7 +222,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
             title: titleFromFilename(entry.file.name),
             note: musicText('music.upload.metadata_failed'),
           })
-          continue
+          return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
         get().patchItem(entry.id, {
@@ -241,6 +244,10 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         })
       }
     }
+    const workerCount = Math.min(3, parseQueue.length)
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      for (let next = parseQueue.shift(); next; next = parseQueue.shift()) await parseOne(next)
+    }))
   },
 
   patchItem(id, patch) {
@@ -387,14 +394,26 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
 
   async uploadAll() {
     if (get().bulkRunning) return
-    const ids = get().items.filter((item) => item.status === 'ready').map((item) => item.id)
-    if (ids.length === 0) return
+    const hasWork = () => get().items.some((item) => item.status === 'ready' || item.status === 'parsing')
+    if (!hasWork()) return
     set({ bulkRunning: true })
     try {
-      for (const id of ids) {
-        const current = get().items.find((item) => item.id === id)
-        if (!current || current.status !== 'ready') continue
-        await get().uploadItem(id)
+      // Items still reading metadata join this run once parsing settles; ready ones start first.
+      let idleTicks = 0
+      while (get().items.some((item) => item.status === 'parsing') || get().items.some((item) => item.status === 'ready')) {
+        const ready = get().items.filter((item) => item.status === 'ready')
+        for (const item of ready) {
+          const current = get().items.find((entry) => entry.id === item.id)
+          if (!current || current.status !== 'ready') continue
+          await get().uploadItem(item.id)
+        }
+        if (get().items.some((item) => item.status === 'parsing')) {
+          await new Promise((resolve) => setTimeout(resolve, 60))
+          idleTicks += 1
+          if (idleTicks > 5000) break
+          continue
+        }
+        break
       }
     } finally {
       set({ bulkRunning: false })

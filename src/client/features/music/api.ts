@@ -135,11 +135,18 @@ export const musicApi = {
       method: 'POST',
       body: { paths },
     }),
-  alistUpload: (id: string, dir: string, file: File) =>
+  alistUpload: (
+    id: string,
+    dir: string,
+    file: File,
+    options: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal } = {},
+  ) =>
     uploadWithProgress<MusicDriveUploadResult>(
       `/api/music/drive/alist/${encodeURIComponent(id)}/upload${query({ path: dir, name: file.name })}`,
       file,
       file.size,
+      options.onProgress,
+      options.signal,
     ),
   alistDelete: (id: string, paths: string[]) =>
     request<MusicDriveBatchResult>(`/api/music/drive/alist/${encodeURIComponent(id)}/delete`, {
@@ -154,11 +161,17 @@ export const musicApi = {
       method: 'POST',
       body: targetPlaylistId ? { paths, targetPlaylistId } : { paths },
     }),
-  driveWebdavUpload: (dir: string, file: File) =>
+  driveWebdavUpload: (
+    dir: string,
+    file: File,
+    options: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal } = {},
+  ) =>
     uploadWithProgress<MusicDriveUploadResult>(
       `/api/music/drive/webdav/upload${query({ path: dir, name: file.name })}`,
       file,
       file.size,
+      options.onProgress,
+      options.signal,
     ),
   driveWebdavDelete: (path: string) =>
     request<MusicDriveDeleteResult>(`/api/music/drive/webdav/object${query({ path })}`, { method: 'DELETE' }),
