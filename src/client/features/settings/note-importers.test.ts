@@ -9,7 +9,8 @@ const decoder = new TextDecoder()
 
 async function zip(entries: Array<{ path: string, data: Uint8Array }>): Promise<File> {
   const blob = await downloadZip(entries.map((entry) => ({ name: entry.path, input: entry.data }))).blob()
-  return new File([blob], 'source.zip', { type: 'application/zip' })
+  // jsdom's File does not recognise a Node Blob created by client-zip and would stringify it instead.
+  return new File([new Uint8Array(await blob.arrayBuffer())], 'source.zip', { type: 'application/zip' })
 }
 
 async function outputEntries(file: File) {

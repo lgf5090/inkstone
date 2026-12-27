@@ -222,9 +222,21 @@ export async function getOfflineAttachmentObjectUrl(id: string): Promise<string 
   const existing = objectUrls.get(id)
   if (existing) return existing
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) return null
-  const stored = await get<{ blob?: Blob; mime?: string } | undefined>(blobKey(id), store).catch(() => undefined)
+  let stored: { blob?: Blob; mime?: string } | undefined
+  try {
+    stored = await get<{ blob?: Blob; mime?: string } | undefined>(blobKey(id), store)
+  } catch {
+    // IndexedDB is unavailable in private browsing or non-browser test environments.
+    return null
+  }
   if (!stored?.blob) return null
-  const url = URL.createObjectURL(stored.blob)
+  let url: string
+  try {
+    url = URL.createObjectURL(stored.blob)
+  } catch {
+    // Some sandboxed environments expose Blob objects without URL.createObjectURL.
+    return null
+  }
   objectUrls.set(id, url)
   const index = useOfflineAttachments.getState().index
   if (index.entries[id]) {

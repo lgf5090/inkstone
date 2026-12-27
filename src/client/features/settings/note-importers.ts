@@ -202,7 +202,7 @@ async function zipFile(name: string, entries: readonly ImportEntry[]): Promise<F
   if (bytes > LIMITS.importArchiveExpandedMaxBytes) throw new Error('The import is too large')
   const blob = await downloadZip(entries.map((entry) => ({ name: entry.path, input: entry.data }))).blob()
   if (blob.size > LIMITS.importUploadMaxBytes) throw new Error('The import is too large')
-  return new File([blob], name, { type: 'application/zip' })
+  return new File([new Uint8Array(await blob.arrayBuffer())], name, { type: 'application/zip' })
 }
 
 function readTar(bytes: Uint8Array): ImportEntry[] {

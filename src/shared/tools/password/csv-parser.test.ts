@@ -14,7 +14,7 @@ function account(overrides: Partial<Record<'title' | 'username' | 'password' | '
 
 describe('toCSV', () => {
   it('writes the plain rows the reader expects', () => {
-    expect(toCSV([account()])).toBe('title,username,password,link,remark\nGitHub,octocat,hunter2,https://github.com,')
+    expect(toCSV([account()])).toBe('title,username,password,link,remark,totp\nGitHub,octocat,hunter2,https://github.com,,')
   })
 
   it('quotes fields that contain a comma, a quote or a newline', () => {

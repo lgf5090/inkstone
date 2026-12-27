@@ -21,9 +21,12 @@ describe('attachment embeds', () => {
   afterEach(() => {
     document.body.replaceChildren()
     byName.mockReset()
+    vi.restoreAllMocks()
   })
 
   async function resolve(source: string, files: Attachment[]) {
+    // These cases expect online attachment rendering; jsdom does not define navigator.onLine consistently.
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
     byName.mockResolvedValue({ files })
     const { renderMarkdown } = await import('./renderer')
     const { resolveNoteEmbeds } = await import('./embeds')

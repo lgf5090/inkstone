@@ -225,16 +225,18 @@ describe('templater reference lookup helpers', () => {
  * read as a prelude that stopped declaring `PRELUDE`.
  */
 function preludeText(): string {
-  const sources = import.meta.glob('../worker/bootstrap.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-  const entries = Object.entries(sources).filter(([, text]) => typeof text === 'string')
-  expect(entries, `${BOOTSTRAP_GLOB} was not read as source text`).toHaveLength(1)
-  const file = entries[0]?.[1] ?? ''
-  const start = file.indexOf('const PRELUDE = `')
-  if (start < 0) throw new Error(`${BOOTSTRAP_GLOB} no longer declares a PRELUDE literal`)
-  const open = start + 'const PRELUDE = `'.length
-  const close = file.indexOf('\n})()`', open)
-  if (close < 0) throw new Error(`${BOOTSTRAP_GLOB} PRELUDE literal does not end where this gate expects`)
-  return file.slice(open, close)
+  const sources = import.meta.glob(['../worker/bootstrap-prelude-*.ts', '!../worker/bootstrap-prelude-core.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+  const order = ['core-head', 'core-tail', 'tp', 'vault', 'obsidian']
+  expect(Object.keys(sources).length, `${BOOTSTRAP_GLOB} was not read as source text`).toBe(order.length)
+  return order.map((part) => {
+    const file = sources[`../worker/bootstrap-prelude-${part}.ts`] ?? ''
+    const start = file.indexOf('= `')
+    if (start < 0) throw new Error(`${BOOTSTRAP_GLOB} ${part} no longer declares a prelude literal`)
+    const open = start + '= `'.length
+    const close = file.lastIndexOf('`')
+    if (close < open) throw new Error(`${BOOTSTRAP_GLOB} ${part} prelude literal does not end where this gate expects`)
+    return file.slice(open, close)
+  }).join('')
 }
 
 /**

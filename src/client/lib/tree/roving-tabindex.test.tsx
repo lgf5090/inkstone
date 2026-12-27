@@ -68,14 +68,18 @@ describe('roving tree tabindex', () => {
       expect(item.hasAttribute('tabindex')).toBe(false)
   })
 
-  it('leaves Tab to native order while keeping row actions reachable', () => {
+  it('keeps one row in the Tab order while fold and row actions stay reachable by keyboard', () => {
     rendered = renderElement(createElement(TreeProbe))
-    expect(sequentialStops().map((element) => element.textContent)).toEqual(['toggle A', 'A', 'A action', 'after tree'])
+    expect(sequentialStops().map((element) => element.textContent)).toEqual(['A', 'after tree'])
+    const toggle = tree().querySelector<HTMLButtonElement>('[data-tree-toggle]')!
+    const action = [...tree().querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === 'A action')!
+    expect(toggle.tabIndex).toBe(-1)
+    expect(action.tabIndex).toBe(-1)
     expect(press(row('A'), 'Tab').defaultPrevented).toBe(false)
     const stops = sequentialStops()
-    expect(stops[stops.indexOf(row('A')) + 1]?.textContent).toBe('A action')
+    expect(stops[stops.indexOf(row('A')) + 1]?.textContent).toBe('after tree')
     act(() => row('B').focus())
-    expect(sequentialStops().map((element) => element.textContent)).toEqual(['toggle A', 'A action', 'B', 'after tree'])
+    expect(sequentialStops().map((element) => element.textContent)).toEqual(['B', 'after tree'])
   })
 
   it('moves the only tab stop with arrow focus', () => {
