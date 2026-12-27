@@ -149,7 +149,7 @@ export function MusicSearchBox({
         trailing={value ? (
           <IconButton
             label={musicText('music.search.clear')}
-            size="xs"
+            size="sm"
             onClick={() => {
               onChange('')
               setSuggestions([])
@@ -158,7 +158,7 @@ export function MusicSearchBox({
               inputRef.current?.focus()
             }}
           >
-            <X size={12} />
+            <X size={14} />
           </IconButton>
         ) : undefined}
         placeholder={musicText('music.search.placeholder')}
