@@ -24,7 +24,7 @@ export function resolveMirror(
 
 export function fastestMirror(
   mirrors: readonly GithubMirrorSource[],
-  probes: readonly GithubMirrorProbeResult[],
+  probes: readonly GithubMirrorProbeResult[] = [],
 ): GithubMirrorSource | null {
   const enabled = mirrors.filter((mirror) => mirror.enabled)
   const probeById = new Map(probes.map((probe) => [probe.id, probe]))

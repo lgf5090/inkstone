@@ -11,7 +11,7 @@ export function QueryStatsPanel({ history }: { history: QueryHistoryEntry[] }) {
         <BarChart3 size={12} aria-hidden="true" />
         {t('development.database.stats.title')}
       </summary>
-      <div className="absolute right-0 top-7 z-30 w-80 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-3 text-[length:var(--text-11)] shadow-[var(--shadow-lg)]">
+      <div className="absolute right-0 top-7 z-30 w-80 rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] p-3 text-[length:var(--text-11)] shadow-[var(--shadow-pop)]">
         <dl className="mb-2 grid grid-cols-3 gap-2">
           <div>
             <dt className="text-[var(--text-tertiary)]">{t('development.database.stats.total')}</dt>

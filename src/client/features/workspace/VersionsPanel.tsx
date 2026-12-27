@@ -389,7 +389,7 @@ export function VersionsPanel({ onClose }: {
                     setBaselineReload((value) => value + 1);
                 }}>{t("common.retry")}</Button>}/>) : preview === null || !diff ? (<LoadingBlock />) : (<><div className="sticky top-0 flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-1.5 text-[length:var(--text-10-5)] text-[var(--text-quaternary)]">
               <span className="shrink-0">{baselineId ? t("workspace.differences_from_the_compared_version") : t("workspace.differences_from_current_content")}</span>
-              <button ref={compareButtonRef} type="button" aria-haspopup="menu" aria-expanded={compareOpen} onClick={() => setCompareOpen((value) => !value)} className="inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
+              <button ref={compareButtonRef} type="button" aria-haspopup="menu" aria-expanded={compareOpen} aria-label={baselineLabel ? t("workspace.differences_from_the_compared_version") : t("workspace.differences_from_current_content")} onClick={() => setCompareOpen((value) => !value)} className="inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--accent)]">
                 <GitCompare size={11} className="shrink-0"/>
                 <span className="max-w-44 truncate">{baselineLabel ? <VersionAge timestamp={baselineLabel.createdAt}/> : t("workspace.current_content")}</span>
                 <ChevronDown size={11} className="shrink-0"/>

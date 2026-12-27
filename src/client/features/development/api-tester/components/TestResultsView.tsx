@@ -51,7 +51,7 @@ export function TestResultsView({
             {results.map((result, index) => {
               const skipped = result.skipped === true
               const tone = skipped
-                ? 'border-[var(--border-subtle)] bg-[var(--surface-sunken)]'
+                ? 'border-[var(--border-subtle)] bg-[var(--bg-sunken)]'
                 : result.passed
                   ? 'border-[var(--success)] bg-[var(--success-soft)]'
                   : 'border-[var(--danger)] bg-[var(--danger-soft)]'

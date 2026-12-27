@@ -152,7 +152,7 @@ export function MockServerDialog({ open, onClose }: { open: boolean; onClose: ()
     <Modal open={open} onClose={onClose} title={t('development.apitester.mock_server_title')} description={t('development.apitester.mock_server_desc')} width={920}>
       <div className="space-y-3">
         {error && (
-          <p role="alert" className="rounded-[var(--r-sm)] border border-[var(--danger)]/40 bg-[var(--danger-softer)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
+          <p role="alert" className="rounded-[var(--r-sm)] border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2 py-1.5 text-[length:var(--text-11)] text-[var(--danger)]">
             {error}
           </p>
         )}

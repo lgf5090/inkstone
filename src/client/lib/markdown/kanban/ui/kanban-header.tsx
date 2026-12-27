@@ -301,6 +301,7 @@ function KanbanHeaderToolbar({
       {onToggleFullscreen && (
         <IconButton
           label={isFullscreen ? t('preview.kanban_exit_fullscreen') : t('preview.kanban_fullscreen')}
+          className="md:size-7"
           onClick={onToggleFullscreen}
         >
           {isFullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}

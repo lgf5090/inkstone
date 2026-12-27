@@ -203,6 +203,7 @@ export function CreateLinkModal() {
         {bundles.length > 0 && (
           <Field label={t('tools.shortlinks.modal.bundle_label')}>
             <Select
+              aria-label={t('tools.shortlinks.modal.bundle_label')}
               value={bundleId}
               onChange={(e) => setBundleId(e.target.value ? Number(e.target.value) : '')}
               className="h-9"
@@ -243,6 +244,7 @@ export function CreateLinkModal() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('tools.shortlinks.modal.redirect_status_label')}>
             <Select
+              aria-label={t('tools.shortlinks.modal.redirect_status_label')}
               value={redirectStatus}
               onChange={(e) => setRedirectStatus(e.target.value)}
               className="h-9"

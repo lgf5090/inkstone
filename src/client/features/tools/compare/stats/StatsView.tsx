@@ -116,7 +116,8 @@ export function StatsView() {
                 </div>
               ))}
             </div>
-            <table className="sr-only">
+            <div className="sr-only">
+            <table>
               <caption>{t('tools.compare.stats.trend_table')}</caption>
               <thead>
                 <tr>
@@ -133,6 +134,7 @@ export function StatsView() {
                 ))}
               </tbody>
             </table>
+            </div>
           </section>
 
           {stats.topExtensions.length > 0 && (

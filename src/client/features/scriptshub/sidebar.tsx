@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react'
 import { BarChart3, FolderPlus, Plus, Radio } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
+import { Z_INDEX } from '../../lib/z-index'
 
 import { navigateToPath } from '../../lib/app-history'
 import { IconButton, Button, Spinner } from '../../components/primitives'
@@ -435,7 +436,7 @@ export function SnippetsSidebar({ mobile = false, open = true, onNavigate, onCre
         excludedIds={tagExcludedIds}
         allowRoot
         rootLabel={t('scriptshub.tag.top_level')}
-        zIndex={210}
+        zIndex={Z_INDEX.workspace}
         onSelect={(parentId) => {
           if (!movingTag) return
           const target = movingTag
