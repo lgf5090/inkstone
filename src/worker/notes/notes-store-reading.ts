@@ -180,10 +180,10 @@ export abstract class NotesStoreReading extends NotesStoreBase {
       titleFilter = ` AND n.title LIKE ?${binds.length} ESCAPE '\\'`
     }
     const noteRows = (await this.db.prepare(
-      `SELECT ${NOTE_COLUMNS_FULL} FROM notes n
+      `SELECT ${NOTE_COLUMNS} FROM notes n
         WHERE n.user_id = ?1 AND n.id > ?2 AND n.deleted_at IS NULL AND n.is_encrypted = 0${titleFilter}
         ORDER BY n.id ASC LIMIT ?3`,
-    ).bind(...binds).all<NoteRow>()).results
+    ).bind(...binds).all<Omit<NoteRow, 'content'>>()).results
     const page = noteRows.slice(0, limit)
     if (!page.length) return { rows: [], nextCursor: null }
     const ids = page.map((row) => row.id)
@@ -228,7 +228,7 @@ export abstract class NotesStoreReading extends NotesStoreBase {
           ? values.length === 1 && decoded[0] === '' ? [] : decoded
           : decoded[0]
       }
-      return { note: toNoteSummary(note), properties }
+      return { note: toNoteSummary({ ...note, content: '' }), properties }
     })
     return { rows, nextCursor: noteRows.length > limit ? page[page.length - 1]!.id : null }
   }
