@@ -15,7 +15,7 @@ import { Field, Input } from '../../components/form';
 import { useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
 import { openOmnisearch } from '../omnisearch/store';
-import { useOfflineGate } from '@/features/notes';
+import { useOfflineGate } from "@/features/notes/offline-notes";
 
 const CACHE_KEY = 'inkstone.bookmarks.cache.v1';
 const COLLAPSE_KEY = 'inkstone.bookmarks.collapsed.v1';

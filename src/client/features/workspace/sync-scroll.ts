@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import type { EditorView } from '@codemirror/view'
-import { previewSourceAnchors } from '@/features/preview'
+import { previewSourceAnchors } from "@/features/preview/preview-anchors"
 
 export interface PreviewAnchor {
   line: number

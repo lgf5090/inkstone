@@ -10,7 +10,7 @@ import type { MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { formatMarkdownTable, parseMarkdownTable, type ParsedTable } from '../../../lib/markdown/table-editor'
 import { joinLines, splitLines } from '../../../lib/markdown/fence-edit'
-import type { BlockToast } from '@/features/preview'
+import type { BlockToast } from "@/features/preview/block-overlay"
 import { buildCanvasItems } from './items-canvas'
 import { FENCE_BUILDERS } from './items-blocks'
 import { buildTableItems } from './items-table'

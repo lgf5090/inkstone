@@ -57,12 +57,12 @@ import { useExcalidrawBlocks } from './use-excalidraw-blocks'
 import { NoteProperties } from './NoteProperties'
 import { WikiLinkHoverCard } from './wiki-link-hover-card'
 import { useLinkHoverHost } from './link-hover-host'
-import { TagContextMenuAt, tagMenuRequestFrom, type TagMenuRequest } from '@/features/tags'
-import { EditorContextMenu } from '@/features/workspace'
-import { detectPreviewContext } from '@/features/workspace'
-import { useLongPress } from '@/features/workspace'
+import { TagContextMenuAt, tagMenuRequestFrom, type TagMenuRequest } from "@/features/tags/TagContextMenuAt"
+import { EditorContextMenu } from "@/features/workspace/context-menu/EditorContextMenu"
+import { detectPreviewContext } from "@/features/workspace/context-menu/detect-preview"
+import { useLongPress } from "@/features/workspace/context-menu/use-long-press"
 import { Button } from '../../components/primitives'
-import type { ContextMenuHost, PreviewContext } from '@/features/workspace'
+import type { ContextMenuHost, PreviewContext } from "@/features/workspace/context-menu/types"
 
 const PREVIEW_LARGE_DOCUMENT_CHARS = 200_000
 const PREVIEW_VERY_LARGE_DOCUMENT_CHARS = 1_000_000
@@ -72,7 +72,7 @@ import { TableBubbleLayer } from './table-bubble/TableBubbleLayer'
 import { useTableBubble } from './table-bubble/use-table-bubble'
 import { joinLines, splitLines } from '../../lib/markdown/fence-edit'
 import type { ParsedTable } from '../../lib/markdown/table-editor'
-import { beginTagDrag, endTagDrag } from '@/features/tags'
+import { beginTagDrag, endTagDrag } from "@/features/tags/tagDrag"
 
 export interface PreviewProps {
   content: string

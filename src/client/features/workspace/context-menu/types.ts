@@ -1,6 +1,6 @@
 import type { EditorView } from '@codemirror/view'
 import type { EditorLayout } from '@shared/types'
-import type { BlockToast } from '@/features/preview'
+import type { BlockToast } from "@/features/preview/block-overlay"
 import type { ParsedTable } from '../../../lib/markdown/table-editor'
 
 /**

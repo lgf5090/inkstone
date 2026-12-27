@@ -2,7 +2,7 @@ import { EditorSelection } from '@codemirror/state'
 import { ArrowDownToLine, ArrowUpToLine, CheckSquare, Columns2, Copy, Download, FileCode, FileDown, FileText, Pencil, Presentation } from 'lucide-react'
 import { submenuFor, type MenuItem } from '../../../components/overlay'
 import { t, type MessageKey } from '../../../lib/i18n'
-import { insertMenuItem } from '@/editor'
+import { insertMenuItem } from "@/editor/editorMenus"
 import { preferredScrollBehavior } from '../../../lib/motion'
 import { APP_SHORTCUTS } from '../../../lib/shortcuts'
 import type { EditorLayout } from '@shared/types'

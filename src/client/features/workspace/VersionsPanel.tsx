@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, HardDrive, ChevronDown, GitCompare, History, RotateCcw, Trash2 } from 'lucide-react';
 import type { NoteVersionMeta } from '@shared/types';
-import { noteData } from '@/features/notes';
+import { noteData } from '@/features/notes/note-data';
 import { cn } from '../../lib/cn';
 import { formatBytes, fullTime } from '../../lib/time';
 import { useRelativeTime } from '../../lib/hooks';

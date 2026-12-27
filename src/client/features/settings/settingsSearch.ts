@@ -241,6 +241,10 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { section: 'notes', titleKey: 'settings.sync_title_to_frontmatter', detailKey: 'settings.sync_title_to_frontmatter_desc' },
   { section: 'notes', titleKey: 'settings.sync_frontmatter_title', detailKey: 'settings.sync_frontmatter_title_desc' },
   { section: 'notes', titleKey: 'settings.version_retention', detailKey: 'settings.version_retention_desc' },
+  { section: 'notes', titleKey: 'settings.trash_retention', detailKey: 'settings.trash_retention_desc', termKeys: ['settings.trash_retention_never'] },
+  { section: 'notes', titleKey: 'settings.local_snapshot_interval', detailKey: 'settings.local_snapshot_interval_desc' },
+  { section: 'notes', titleKey: 'settings.local_snapshot_retention', detailKey: 'settings.local_snapshot_retention_desc' },
+  { section: 'notes', titleKey: 'settings.offline_attachment_quota', detailKey: 'settings.offline_attachment_quota_desc', termKeys: ['settings.offline_attachment_quota_value'] },
   { section: 'notes', titleKey: 'notelock.settings_title', detailKey: 'notelock.settings_desc' },
 
   { section: 'search', titleKey: 'settings.omnisearch_enabled', detailKey: 'settings.omnisearch_enabled_desc', termKeys: ['settings.search_ribbon_button', 'settings.search_rebuild', 'settings.search_clear_cache'] },

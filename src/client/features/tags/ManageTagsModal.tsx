@@ -11,7 +11,7 @@ import { TagNameHighlight, TagRenameField } from './tag-row-parts';
 import { useNotes } from '../../store/notes';
 import { t } from '../../lib/i18n';
 import { deleteTag, renameTag, setTagColor, setTagPinned } from './tagMutations';
-import { offlineGateMenuItem, useOfflineGate } from '@/features/notes';
+import { offlineGateMenuItem, useOfflineGate } from "@/features/notes/offline-notes";
 import { TagColorMenu } from './TagAppearanceMenus';
 import { usePinyinVersion } from '../../lib/pinyin'
 

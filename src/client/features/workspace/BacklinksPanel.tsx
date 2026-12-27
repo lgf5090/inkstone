@@ -3,7 +3,7 @@ import { ArrowUpRight, Brain, Link2, Link as LinkIcon, MessageSquareText, Messag
 import type { ProjectNoteCardLink } from '@shared/project/model';
 import type { AssistantConversation, AssistantMemory } from '@shared/assistant';
 import type { Backlink } from '@shared/types';
-import { noteData } from '@/features/notes';
+import { noteData } from "@/features/notes/note-data";
 import { Button } from '../../components/primitives';
 import { useNotes } from '../../store/notes';
 import { t } from "../../lib/i18n";

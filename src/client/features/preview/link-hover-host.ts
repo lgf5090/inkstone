@@ -4,7 +4,7 @@ import { parseWikiTarget } from '../../lib/markdown/renderer'
 import { useNotes } from '../../store/notes'
 import { findNoteByTitle, noteById } from '../../store/notes-selectors'
 import { linkCardTitle, linkPreviewFromElement, type OwnNote } from './link-preview'
-import { findTagPage } from '@/features/tags'
+import { findTagPage } from "@/features/tags/tagMutations"
 import { useSession } from '../../store/session'
 import { usePinnedWindows } from '../../store/pinned-windows'
 import { withPinnedWindowSize } from '../../lib/pinned-window-size'

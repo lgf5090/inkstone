@@ -65,8 +65,9 @@
 
 # 模块边界
 
-- 核心笔记目录（`editor`、`features/{workspace,preview,notes,list,tags,sidebar}`）的跨 feature 导入只能走目标根目录公开入口 `index.ts`（如 `@/features/notes`、`@/editor`），禁止继续新增兄弟 feature 深路径相对导入；`npm run check:feature-boundaries` 已纳入 `gates`。公开入口只导出被跨 feature 使用的符号，新增跨 feature 符号时同步更新对应 `index.ts`。
+- 核心笔记目录（`editor`、`features/{workspace,preview,notes,list,tags,sidebar}`）的跨 feature 导入必须使用显式公共模块路径 `@/editor/<module>` 或 `@/features/<feature>/<module>`，禁止用 `../` 相对路径穿越到兄弟 feature；不要用根 `index.ts` 汇聚无关模块，避免把整个 feature 的运行时依赖拖进只需一个纯函数或小组件的调用方。`npm run check:feature-boundaries` 已纳入 `gates`。
 - 笔记模块涉及 chat/blog/import_mappings 的级联 SQL 由各领域语句工厂导出，通过参数化语句与返回的语句列表进入同一个事务批次，笔记仓储不再直接书写跨域表名。
+
 
 # Commit 规范
 

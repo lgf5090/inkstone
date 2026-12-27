@@ -18,11 +18,11 @@ import { ManageTagsModal } from './ManageTagsModal';
 import { TAG_RENAME_INPUT_CLASS, TagNameHighlight, TagRenameField } from './tag-row-parts';
 import { useTagMenuItems } from './useTagMenuItems';
 import { createTag, moveTag, renameTag, tagMoveTarget } from './tagMutations';
-import { useOfflineGate } from '@/features/notes';
+import { useOfflineGate } from "@/features/notes/offline-notes";
 import { hasTagFilter } from './tag-filter';
 import { beginTagDrag, currentTagDrag, droppedTagName, endTagDrag, findDroppedTag, isTagDrag } from './tagDrag';
-import { useLinkHoverHost } from '@/features/preview';
-import { WikiLinkHoverCard } from '@/features/preview';
+import { useLinkHoverHost } from "@/features/preview/link-hover-host";
+import { WikiLinkHoverCard } from "@/features/preview/wiki-link-hover-card";
 import { encodeDataValue } from '../../lib/markdown/data-attr';
 import { usePinyinVersion } from '../../lib/pinyin'
 

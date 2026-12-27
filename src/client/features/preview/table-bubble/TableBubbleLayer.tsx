@@ -25,7 +25,7 @@ import { getVisibleViewport } from '../../../lib/viewport'
 import { cn } from '../../../lib/cn'
 import { t } from '../../../lib/i18n'
 import { isImeComposing } from '../../../lib/ime'
-import { tableMenuItems } from '@/features/workspace'
+import { tableMenuItems } from "@/features/workspace/context-menu/items-table"
 import {
   clearTableColumn,
   clearTableRow,

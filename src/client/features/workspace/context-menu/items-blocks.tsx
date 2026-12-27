@@ -3,10 +3,10 @@ import { submenuFor, type MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { formatCode } from '../../../lib/markdown/code-formatter'
 import { FORMATTABLE_LANGUAGES } from '../../../lib/markdown/code-formatter/types'
-import { CHART_TEMPLATES, KANBAN_TEMPLATES, MERMAID_TEMPLATES, MINDMAP_TEMPLATES } from '@/editor'
+import { CHART_TEMPLATES, KANBAN_TEMPLATES, MERMAID_TEMPLATES, MINDMAP_TEMPLATES } from "@/editor/diagram-templates"
 import { resolveChartMode } from '../../../lib/markdown/chart/body'
 import { parseStyleValue, readFenceStyle } from '../../../lib/markdown/chart/style'
-import { convertChartFence } from '@/features/preview'
+import { convertChartFence } from "@/features/preview/chart-block-toolbar"
 import { detectMindmapMode } from '../../../lib/markdown/mindmap/body'
 import type { ContextKind, MenuCtx, FenceInfoData } from './types'
 import { isSourceMenu } from './types'
