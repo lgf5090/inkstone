@@ -71,9 +71,16 @@ export async function listObjects(store: MusicStore, limit = 100, offset = 0): P
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
-            t.title, t.artists, t.duration_ms
+            COALESCE(t.title, c.title) AS title,
+            COALESCE(t.artists, c.artists) AS artists,
+            COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
        FROM music_object o
        LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
+       LEFT JOIN music_track c ON c.id = (
+         SELECT t2.id FROM music_track t2
+          WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
+          ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
+       )
       WHERE o.user_id = ?1 AND o.deleted_at IS NULL ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
   ).bind(store.userId, capped, start).all<ObjectRow>()
   return results.map(toObjectSummary)
@@ -82,9 +89,16 @@ export async function listObjects(store: MusicStore, limit = 100, offset = 0): P
 export async function getObject(store: MusicStore, r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
   const row = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
-            t.title, t.artists, t.duration_ms
+            COALESCE(t.title, c.title) AS title,
+            COALESCE(t.artists, c.artists) AS artists,
+            COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
        FROM music_object o
        LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
+       LEFT JOIN music_track c ON c.id = (
+         SELECT t2.id FROM music_track t2
+          WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
+          ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
+       )
       WHERE o.user_id = ?1 AND o.r2_key = ?2${includeDeleted ? '' : ' AND o.deleted_at IS NULL'}`,
   ).bind(store.userId, r2Key).first<ObjectRow>()
   return row ? toObjectSummary(row) : null
@@ -95,9 +109,16 @@ export async function listTrashedObjects(store: MusicStore, limit = 100, offset 
   const start = Math.max(0, Math.trunc(offset))
   const { results } = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
-            t.title, t.artists, t.duration_ms
+            COALESCE(t.title, c.title) AS title,
+            COALESCE(t.artists, c.artists) AS artists,
+            COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
        FROM music_object o
        LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
+       LEFT JOIN music_track c ON c.id = (
+         SELECT t2.id FROM music_track t2
+          WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
+          ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
+       )
       WHERE o.user_id = ?1 AND o.deleted_at IS NOT NULL
       ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
   ).bind(store.userId, capped, start).all<ObjectRow>()
