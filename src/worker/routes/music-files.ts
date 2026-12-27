@@ -74,7 +74,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const userId = c.get('userId')
   const caller = new MusicStore(c.env.DB, userId)
-  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
   const access = localTrack ? { ownerId: userId } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const playbackUserId = access.ownerId
@@ -302,11 +302,11 @@ async function ownedTrack(
   // stream before the reader has saved it to the library.
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const caller = new MusicStore(c.env.DB, c.get('userId'))
-  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
   const access = localTrack ? { ownerId: c.get('userId') } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
-  const track = await store.getTrack(id) ?? await store.findTrack('netease', id)
+  const track = await store.getTrack(id) ?? await store.findTrackByProviderId(id)
   if (!track) throw ApiError.notFound('Track not found')
   return track
 }

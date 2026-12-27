@@ -98,6 +98,10 @@ export class MusicStore implements MusicStoreContract {
     return tracksRepo.findTrack(this, provider, providerId)
   }
 
+  async findTrackByProviderId(providerId: string): Promise<MusicTrack | null> {
+    return tracksRepo.findTrackByProviderId(this, providerId)
+  }
+
   /**
    * Save the snapshot a provider returned, or refresh the one already saved.
    *

@@ -51,11 +51,24 @@ const ONLINE_STREAM_NO_STORE = 'private, no-store'
  * refused before any fetch: a provider payload must not be able to turn the worker into an open
  * proxy for an arbitrary host.
  */
+const MUSIC_CDN_SUFFIXES = [
+  'music.126.net',
+  'music.127.net',
+  'music.163.com',
+  'qqmusic.qq.com',
+  'qq.com',
+  'kugou.com',
+  'kugou.net',
+  'kuwo.cn',
+  'bilivideo.com',
+  'bilivideo.cn',
+  'hdslb.com',
+]
+
+/** Provider CDN hosts the stream proxy may fetch; anything else stays blocked to avoid an open proxy. */
 export function isAllowedMusicSourceHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '')
-  return host === 'music.126.net' || host.endsWith('.music.126.net') ||
-    host === 'music.127.net' || host.endsWith('.music.127.net') ||
-    host === 'music.163.com' || host.endsWith('.music.163.com')
+  return MUSIC_CDN_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
 }
 
 /**

@@ -58,7 +58,7 @@ export async function resolveMusicTrackRefs(
   for (const ref of refs) {
     const providerId = ref.startsWith('netease:') ? ref.slice('netease:'.length).trim() : ''
     const track = providerId
-      ? await store.findTrack('netease', providerId)
+      ? await store.findTrackByProviderId(providerId)
       : await store.getTrack(ref)
     if (!track) {
       throw new ToolError(providerId

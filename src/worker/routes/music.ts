@@ -65,11 +65,11 @@ async function resolveLyricTrack(c: Ctx, trackId: string): Promise<{
 }> {
   if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrackByProviderId(trackId)
   const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
   if (!access) throw ApiError.notFound('That track does not exist')
   const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
-  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrackByProviderId(trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   return { store, trackStore, track }
 }
@@ -181,11 +181,11 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const localTrack = await store.getTrack(trackId) ?? await store.findTrack('netease', trackId)
+  const localTrack = await store.getTrack(trackId) ?? await store.findTrackByProviderId(trackId)
   const access = localTrack ? { ownerId: c.get('userId') } : await store.resolveTrackAccess(trackId)
   if (!access) throw ApiError.notFound('That track does not exist')
   const trackStore = access.ownerId === c.get('userId') ? store : new MusicStore(c.env.DB, access.ownerId)
-  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrack('netease', trackId)
+  const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrackByProviderId(trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
