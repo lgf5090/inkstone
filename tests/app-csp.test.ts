@@ -185,7 +185,7 @@ it('lets the memo map load OpenStreetMap tiles and look up place names', async (
  */
 it('allows the browser to reach every built-in provider preset', async () => {
   const sources = directive(await cspOf('http://localhost/robots.txt'), 'connect-src')
-  const presets = readFileSync('src/client/features/settings/ExcalidrawSettings.tsx', 'utf8')
+  const presets = readFileSync('src/client/features/settings/ExcalidrawAiSection.tsx', 'utf8')
     .match(/defaultBaseURL: '(https:\/\/[^']+)'/g) ?? []
   expect(presets.length).toBeGreaterThanOrEqual(5)
   for (const preset of presets) {

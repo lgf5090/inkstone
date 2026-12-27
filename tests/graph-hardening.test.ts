@@ -82,7 +82,7 @@ describe('graph storage and route hardening', () => {
   })
 
   it('header action rows wrap instead of pushing controls off the window', () => {
-    const workspace = read('../src/client/features/workspace/Workspace.tsx')
+    const workspace = read('../src/client/features/workspace/workspace-parts.tsx')
     const headers = workspace.match(/<header className="flex min-h-11[^"]*"/g) ?? []
     expect(headers.length).toBe(2)
     for (const header of headers) expect(header).toContain('flex-wrap')

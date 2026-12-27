@@ -32,6 +32,7 @@ describe('the sidebar calendar block', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     stubBreakpoint(true)
     localStorage.clear()
+    localStorage.setItem(CALENDAR_PERSIST_KEY, JSON.stringify({ collapsed: false, view: 'month' }))
     await setLocaleAsync('zh-CN')
     vi.useFakeTimers({ now: new Date(2026, 9, 15, 12).getTime(), toFake: ['Date'] })
     useNotes.setState({
@@ -172,6 +173,7 @@ describe('the sidebar calendar clock', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     stubBreakpoint(true)
     localStorage.clear()
+    localStorage.setItem(CALENDAR_PERSIST_KEY, JSON.stringify({ collapsed: false, view: 'month' }))
     await setLocaleAsync('zh-CN')
     useNotes.setState({ ...originalNotes, notes: clockNotes, folders: [], tags: [] })
     useUi.setState({ ...originalUi, view: 'all', folderId: null, dateFilter: null, calendarJump: null, toasts: [] })
@@ -211,6 +213,7 @@ describe('the diary lookup is not the display language', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     stubBreakpoint(true)
     localStorage.clear()
+    localStorage.setItem(CALENDAR_PERSIST_KEY, JSON.stringify({ collapsed: false, view: 'month' }))
     // The diary was filed while the interface was Chinese, and is looked up in English.
     await setLocaleAsync('zh-CN')
     const filedUnderChinese = t('sidebar.diary_title_value0', { value0: '2026-10-04' })
@@ -261,6 +264,7 @@ describe('the calendar jump is consumed', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     stubBreakpoint(true)
     localStorage.clear()
+    localStorage.setItem(CALENDAR_PERSIST_KEY, JSON.stringify({ collapsed: false, view: 'month' }))
     await setLocaleAsync('zh-CN')
     useNotes.setState({ ...originalNotes, notes: NOTES, folders: [], tags: [] })
     useUi.setState({ ...originalUi, view: 'all', folderId: null, dateFilter: null, calendarJump: null, toasts: [] })

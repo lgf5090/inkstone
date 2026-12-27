@@ -183,7 +183,11 @@ describe('ErdView edit mode', () => {
     const labels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((entry) => entry.textContent)
     expect(labels).toEqual([
       t('development.database.doc.export_png'),
+      t('development.database.doc.export_png_light'),
+      t('development.database.doc.export_png_dark'),
       t('development.database.doc.export_svg'),
+      t('development.database.doc.export_svg_light'),
+      t('development.database.doc.export_svg_dark'),
       t('development.database.doc.export_mermaid'),
       t('development.database.doc.export_markdown'),
     ])

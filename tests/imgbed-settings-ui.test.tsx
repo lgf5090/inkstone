@@ -73,27 +73,33 @@ describe('imgbed settings UI', () => {
     await settle(() => Boolean(document.querySelector('[role=dialog]')))
     const dialog = document.querySelector('[role=dialog]') as HTMLElement
     const name = dialog.querySelector('input:not([type=checkbox])') as HTMLInputElement
-    const submit = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === t('imgbed.settings.create_token'))!
-    await act(async () => { submit.click() })
+    const submitDialog = async (target: HTMLElement) => {
+      const form = target.querySelector('form') as HTMLFormElement
+      await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    }
+    await submitDialog(dialog)
     expect(dialog.textContent).toContain(t('imgbed.error.required'))
     await act(async () => {
       setInput(name, 'CI token')
       const upload = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role=checkbox]')).find((input) => input.textContent === t('imgbed.token.scope_upload'))
       upload!.click()
     })
-    await act(async () => { submit.click() })
+    await submitDialog(dialog)
     expect(dialog.textContent).toContain(t('imgbed.error.scope_required'))
     const list = Array.from(dialog.querySelectorAll<HTMLButtonElement>('[role=checkbox]')).find((input) => input.textContent === t('imgbed.token.scope_list'))!
     await act(async () => { list.click() })
-    await act(async () => { setInput(dialog.querySelector('input[type=number]') as HTMLInputElement, '0'); submit.click() })
+    await act(async () => { setInput(dialog.querySelector('input[type=number]') as HTMLInputElement, '0') })
+    await submitDialog(dialog)
     expect(dialog.textContent).toContain(t('imgbed.settings.token_expires_invalid'))
     const cancel = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === t('imgbed.common.cancel'))!
     await act(async () => { cancel.click(); open!.click() })
     await settle(() => Boolean(document.querySelector('[role=dialog]')))
     const reopened = document.querySelector('[role=dialog]') as HTMLElement
     expect(reopened.querySelector('[role=alert]')).toBeNull()
-    await act(async () => { setInput(reopened.querySelector('input[type=number]') as HTMLInputElement, '7'); submit.click() })
+    await act(async () => { setInput(reopened.querySelector('input[type=number]') as HTMLInputElement, '7') })
+    await submitDialog(reopened)
     expect(createCalls).toHaveLength(1)
+    const submit = Array.from(reopened.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === t('imgbed.settings.create_token'))!
     expect(submit.disabled).toBe(true)
     await act(async () => { releaseCreate!(jsonResponse({ token: 'created-token' })) })
     expect(rendered.container.textContent).toContain('created-token')

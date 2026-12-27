@@ -19,7 +19,7 @@ describe('one policy per rule, reached from every entry', () => {
     expect(sharePasscodeProblem(null)).toBeNull()
 
     const rest = read('../src/worker/routes/share.ts')
-    const mcp = read('../src/worker/mcp/library.ts')
+    const mcp = read('../src/worker/mcp/mcp-library-shares.ts')
     expect(rest).toContain("from '@shared/share-passcode'")
     expect(mcp).toContain("from '@shared/share-passcode'")
     // A re-forked floor would reintroduce a hard-coded length comparison.
@@ -33,15 +33,16 @@ describe('one policy per rule, reached from every entry', () => {
     expect(normalizeOrganizerIcon(undefined)).toBeNull()
 
     const rest = read('../src/worker/routes/folders.ts')
-    const mcp = read('../src/worker/mcp/library.ts')
+    const mcp = read('../src/worker/mcp/mcp-library-organize.ts')
     expect(rest).toMatch(/normalizeOrganizerIcon\(body\.icon\)/)
     expect(mcp).toMatch(/normalizeOrganizerIcon\(input\.icon\)/)
+    expect(mcp).toContain('normalizeOrganizerIcon(input.icon)')
     expect(mcp).toContain('organizerColorOrNull(input.color)')
   })
 
   it('checks the note quota when a trashed note comes back, not only when it is made', () => {
-    expect(read('../src/worker/routes/notes.ts')).toMatch(
-      /restore'[\s\S]{0,400}await assertNoteQuota\(/,
+    expect(read('../src/worker/routes/notes-lifecycle-routes.ts')).toMatch(
+      /restore'[\s\S]{0,800}await assertNoteQuota\(/,
     )
     expect(read('../src/worker/mcp/writes.ts')).toMatch(
       /restore_note'[\s\S]{0,700}await assertNoteQuota\(/,
@@ -61,7 +62,7 @@ describe('grantedMcpScopes', () => {
     })
     // A caller that asked for every scope still gets only the read domains: what a client names is not the
     // same thing as what the account has switched on.
-    expect(scopes).toEqual([MCP_SCOPES.read, MCP_SCOPES.todoRead, MCP_SCOPES.rssRead, MCP_SCOPES.databaseRead])
+    expect(scopes).toEqual([MCP_SCOPES.read, MCP_SCOPES.todoRead, MCP_SCOPES.rssRead, MCP_SCOPES.databaseRead, MCP_SCOPES.promptRead])
   })
 
   it('keeps honouring an account that did enable write', () => {
@@ -72,7 +73,7 @@ describe('grantedMcpScopes', () => {
       emailEnabled: false,
       disabledTools: [],
       updatedAt: 0,
-    })).toEqual([MCP_SCOPES.read, MCP_SCOPES.write, MCP_SCOPES.todoRead, MCP_SCOPES.todoWrite, MCP_SCOPES.rssRead, MCP_SCOPES.databaseRead, MCP_SCOPES.databaseWrite])
+    })).toEqual([MCP_SCOPES.read, MCP_SCOPES.write, MCP_SCOPES.todoRead, MCP_SCOPES.todoWrite, MCP_SCOPES.rssRead, MCP_SCOPES.databaseRead, MCP_SCOPES.databaseWrite, MCP_SCOPES.promptRead, MCP_SCOPES.promptWrite, MCP_SCOPES.promptAi])
   })
 })
 

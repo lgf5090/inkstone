@@ -113,7 +113,7 @@ describe('no drawing insert spreads an unbounded array into Math.min/max', () =>
 
 describe('the AI default carries no baked credential', () => {
   it('ships an empty key and one source of defaults', () => {
-    const store = fs.readFileSync('src/client/features/excalidraw/excalidraw-settings-store.ts', 'utf8')
+    const store = fs.readFileSync('src/client/store/excalidraw-settings-store.ts', 'utf8')
     const standalone = fs.readFileSync('src/client/features/excalidraw/ExcalidrawStandaloneEditor.tsx', 'utf8')
     expect(store).not.toMatch(/apiKey: '(?!\s*')[^']+'/)
     expect(standalone).not.toContain("baseURL: 'https://api.deepseek.com'")

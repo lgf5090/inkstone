@@ -28,7 +28,21 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
  * premise is checked below rather than trusted, and it fails here the day that stops being true. And one
  * site is recorded as a live violation of the same class, which is what the last test is for.
  */
-const FILES = ['src/worker/assistant/store.ts', 'src/worker/notes/store.ts']
+const FILES = [
+  'src/worker/assistant/assistant-store-chat-messages.ts',
+  'src/worker/assistant/assistant-store-conversation-lifecycle.ts',
+  'src/worker/assistant/assistant-store-conversations.ts',
+  'src/worker/assistant/assistant-store-maintenance.ts',
+  'src/worker/assistant/assistant-store-messages.ts',
+  'src/worker/assistant/assistant-store-runs.ts',
+  'src/worker/assistant/assistant-store-telemetry.ts',
+  'src/worker/notes/notes-store-lifecycle.ts',
+  'src/worker/notes/notes-store-patch.ts',
+  'src/worker/notes/notes-store-reading.ts',
+  'src/worker/notes/notes-store-versions.ts',
+]
+/** The shared Query helper whose first clause supplies the tenant predicate. */
+const QUERY_HELPER = 'src/worker/assistant/assistant-store-core.ts'
 /** The helper whose `where` clause stands in for a tenant predicate this scan cannot see. */
 const INTERPOLATED_WHERE = /\$\{\s*q\.where\s*\}/
 /** SQL words that sit where an alias would, so they are not read as one. */
@@ -54,7 +68,7 @@ interface Ref {
  * site no longer misses fails here just the same.
  */
 const RECORDED_MISSES = new Map<string, string>([
-  ['src/worker/assistant/store.ts # cleanupRequestLogs # chat_request_logs',
+  ['src/worker/assistant/assistant-store-telemetry.ts # cleanupRequestLogs # chat_request_logs',
     'The filter prefix comes from logClauses(), whose first clause is `user_id = ?1`; the scanner reads SQL literals and cannot follow the interpolated variable, so the tenant predicate is present but invisible to it.'],
 ])
 
@@ -200,7 +214,7 @@ describe('an indexed reference names the column its index starts from', () => {
     expect(SCANNED.length, 'not one indexed reference was read').toBeGreaterThan(10)
     expect(SCANNED.filter((ref) => ref.ok).length, 'every reference misses, so the rule is not reading the fix').toBeGreaterThan(5)
     // The premise behind the `${q.where}` allowance, checked rather than trusted.
-    const query = fs.readFileSync(FILES[0]!, 'utf8')
+    const query = fs.readFileSync(QUERY_HELPER, 'utf8')
     expect(query, 'Query no longer scopes every read to one account, so the allowance is void').toMatch(/clauses\.push\(`user_id = \?1`\)/)
   })
 

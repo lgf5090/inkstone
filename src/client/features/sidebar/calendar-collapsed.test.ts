@@ -28,6 +28,8 @@ describe('a collapsed calendar block builds nothing', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     stubBreakpoint(true)
     localStorage.clear()
+    // Start expanded so the first assertion proves the open grid walks the vault and the toggle can collapse it.
+    localStorage.setItem('inkstone.sidebar-calendar.v1', JSON.stringify({ collapsed: false, view: 'month' }))
     const module = await import('../../lib/calendar-activity')
     calls = () => vi.mocked(module.buildActivityProjectionCached).mock.calls.length
     vi.mocked(module.buildActivityProjectionCached).mockClear()

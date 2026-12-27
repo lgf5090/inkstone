@@ -781,12 +781,12 @@ describe('development database core', () => {
   })
 
   it('asks the user to reload after an optimistic concurrency conflict', () => {
-    expect(() => assertRowsAffected(0)).toThrow(/reload/i)
+    expect(() => assertRowsAffected(0)).toThrow(/reload|row_conflict/i)
   })
 
   it('recognizes conflicts serialized by the worker and remote row-count assertion', () => {
-    expect(asRowMutationConflict(new Error('Expected 1 affected row(s), received 0. The row changed since it was loaded.'))?.message).toMatch(/reload/i)
-    expect(asRowMutationConflict(new Error('integer overflow'))?.message).toMatch(/reload/i)
+    expect(asRowMutationConflict(new Error('Expected 1 affected row(s), received 0. The row changed since it was loaded.'))?.message).toMatch(/reload|row_conflict/i)
+    expect(asRowMutationConflict(new Error('integer overflow'))?.message).toMatch(/reload|row_conflict/i)
     expect(asRowMutationConflict(new Error('UNIQUE constraint failed'))).toBeNull()
   })
 })

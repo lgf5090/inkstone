@@ -393,7 +393,11 @@ describe('LinkCheckerModal', () => {
     expect(document.body.textContent).toContain(`${BROKEN.title}: ${rewritten.url}`)
     expect(document.body.textContent).toContain(`${WARNING.title}: ${t('nav.checker.error.invalid_url')}`)
     expect(document.body.textContent).toContain(t('nav.checker.selected', { count: 1 }))
-    expect(bootstrapSpy).toHaveBeenCalled()
+    expect(batchSpy).toHaveBeenCalledWith({
+      action: 'rewrite',
+      ids: [BROKEN.id, WARNING.id, OK.id, SKIPPED.id],
+      template: 'https://fixed.example{path}',
+    }, expect.any(Array))
   })
 
   it('ignores cached results older than the 24 hour window', async () => {

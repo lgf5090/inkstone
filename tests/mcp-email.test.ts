@@ -658,6 +658,9 @@ describe('the scope catalogue hides email while the switch is off', () => {
       MCP_SCOPES.rssRead,
       MCP_SCOPES.databaseRead,
       MCP_SCOPES.databaseWrite,
+      MCP_SCOPES.promptRead,
+      MCP_SCOPES.promptWrite,
+      MCP_SCOPES.promptAi,
     ])
   })
 
@@ -677,6 +680,9 @@ describe('the scope catalogue hides email while the switch is off', () => {
       MCP_SCOPES.rssRead,
       MCP_SCOPES.databaseRead,
       MCP_SCOPES.databaseWrite,
+      MCP_SCOPES.promptRead,
+      MCP_SCOPES.promptWrite,
+      MCP_SCOPES.promptAi,
       MCP_SCOPES.emailRead,
       MCP_SCOPES.emailWrite,
       MCP_SCOPES.emailSend,

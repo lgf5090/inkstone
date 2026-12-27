@@ -201,6 +201,7 @@ describe('the relation property', () => {
     expect(exported.status, await exported.clone().text()).toBe(200)
     const bytes = new Uint8Array(await exported.arrayBuffer())
     sqlite.exec(`DELETE FROM project_card_relations; DELETE FROM project_property_configs; DELETE FROM project_properties;
+      DELETE FROM project_views; DELETE FROM project_card_contents; DELETE FROM project_comments; DELETE FROM project_card_links;
       DELETE FROM project_board_members; DELETE FROM project_boards; DELETE FROM project_cards; DELETE FROM project_card_values`)
     const imported = await reqZip('alice', '/boards/import', bytes)
     expect(imported.status, await imported.clone().text()).toBe(201)

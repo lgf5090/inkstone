@@ -369,7 +369,7 @@ describe('imgbed library workbench', () => {
     await click(card().querySelector<HTMLElement>('[data-card-action="more"]')!)
     await settle(() => Boolean(document.querySelector('[role="menu"]')))
     await click([...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].find((row) => row.textContent === 'Copy BBCode')!)
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringMatching(/^\[img\]http:\/\/localhost(?::\d+)?\/imgbed\/file\/travel\/photo\.png\?v=/))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringMatching(/^\[img\]http:\/\/localhost(?::\d+)?\/imgbed\/file\/travel\/photo\.png(?:\?v=[^\[]*)?\[\/img\]$/))
     expect(fetchMock).toHaveBeenCalled()
   })
 

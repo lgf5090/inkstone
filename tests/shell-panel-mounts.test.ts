@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const UI_STORE = new URL('../src/client/store/ui.ts', import.meta.url)
+const UI_STORE = new URL('../src/client/store/ui-types.ts', import.meta.url)
 const SHELL = new URL('../src/client/features/shell/AppShell.tsx', import.meta.url)
 const APP = new URL('../src/client/App.tsx', import.meta.url)
 

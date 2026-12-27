@@ -532,7 +532,7 @@ describe('local lyric matching', () => {
     return requests
   }
 
-  it('matches normalized title and artists, caches under the local key, and returns the lyric response shape', async () => {
+  it('ranks candidates, caches the applied lyric under the local key, and returns the lyric response shape', async () => {
     const store = new MusicStore(env.DB, OWNER)
     const local = await store.upsertTrack(track({
       id: 'local-1',
@@ -546,7 +546,17 @@ describe('local lyric matching', () => {
       onlineSong('matched', 'A   Song', ['SECOND ARTIST', 'ARTIST ONE']),
     ])
 
-    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    const candidates = await call('GET', `/api/music/library/lyrics/${local.id}/candidates`)
+    expect(candidates.status).toBe(200)
+    const ranked = await json<{ items: { providerId: string, score: number }[] }>(candidates)
+    expect(ranked.items[0]?.providerId).toBe('matched')
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch'])
+    expect(requests[0]?.searchParams.get('keywords')).toContain('Ａ　Song')
+    expect(requests[0]?.searchParams.get('limit')).toBe('20')
+
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/apply`, {
+      body: { provider: 'netease', providerId: 'matched' },
+    })
     expect(response.status).toBe(200)
     await expect(json(response)).resolves.toEqual({
       lrc: '[00:01.00]Hello',
@@ -556,8 +566,6 @@ describe('local lyric matching', () => {
       fetchedAt: expect.any(Number),
     })
     expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch', '/api/lyric/new'])
-    expect(requests[0]?.searchParams.get('keywords')).toContain('Ａ　Song')
-    expect(requests[0]?.searchParams.get('limit')).toBe('20')
     expect(requests[1]?.searchParams.get('id')).toBe('matched')
     await expect(store.getLyric('upload:upload-file-1')).resolves.toMatchObject({
       trackKey: 'upload:upload-file-1',
@@ -572,7 +580,7 @@ describe('local lyric matching', () => {
     expect(requests).toHaveLength(2)
   })
 
-  it('rejects a same-title result when the artist differs and never fetches its lyrics', async () => {
+  it('lists ranked candidates without fetching lyrics until the user applies one', async () => {
     const store = new MusicStore(env.DB, OWNER)
     const local = await store.upsertTrack(track({
       provider: 'webdav',
@@ -586,9 +594,11 @@ describe('local lyric matching', () => {
       onlineSong('wrong-title', 'A Song (Live)', ['Artist One']),
     ])
 
-    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
-    expect(response.status).toBe(404)
-    await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_not_found' } })
+    const response = await call('GET', `/api/music/library/lyrics/${local.id}/candidates`)
+    expect(response.status).toBe(200)
+    const body = await json<{ items: { providerId: string, score: number }[] }>(response)
+    expect(body.items).toHaveLength(3)
+    expect(body.items.map((item) => item.providerId)).toContain('partial-artist')
     expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch'])
     await expect(store.getLyric('webdav:target:song.mp3')).resolves.toBeNull()
   })
@@ -605,14 +615,14 @@ describe('local lyric matching', () => {
     env.MUSIC_UPSTREAM_API = 'https://music.example/api'
 
     for (const sample of samples) {
-      const response = await call('POST', `/api/music/library/lyrics/${sample.id}/match`)
+      const response = await call('GET', `/api/music/library/lyrics/${sample.id}/candidates`)
       expect(response.status).toBe(409)
       await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_unsupported' } })
     }
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('returns an explicit miss when local metadata cannot identify an artist', async () => {
+  it('falls back to the title as the candidate query when no artist is known', async () => {
     const store = new MusicStore(env.DB, OWNER)
     const local = await store.upsertTrack(track({
       provider: 'alist',
@@ -620,13 +630,13 @@ describe('local lyric matching', () => {
       title: 'A Song',
       artists: [],
     }))
-    const fetchSpy = vi.fn(async () => { throw new Error('provider must not be called') })
-    vi.stubGlobal('fetch', fetchSpy)
+    const requests = providerFetch([onlineSong('matched', 'A Song', ['Someone Else'])])
 
-    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
-    expect(response.status).toBe(404)
-    await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyric_match_not_found' } })
-    expect(fetchSpy).not.toHaveBeenCalled()
+    const response = await call('GET', `/api/music/library/lyrics/${local.id}/candidates`)
+    expect(response.status).toBe(200)
+    await expect(json(response)).resolves.toMatchObject({ items: [expect.objectContaining({ providerId: 'matched' })] })
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/cloudsearch'])
+    await expect(store.getLyric('alist:mount:song.mp3')).resolves.toBeNull()
   })
 
   it('honors disabled lyric caching while still returning the matched lyric', async () => {
@@ -640,7 +650,11 @@ describe('local lyric matching', () => {
     }))
     providerFetch([onlineSong('matched', 'A Song', ['Artist One'])])
 
-    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    const candidates = await call('GET', `/api/music/library/lyrics/${local.id}/candidates`)
+    expect(candidates.status).toBe(200)
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/apply`, {
+      body: { provider: 'netease', providerId: 'matched' },
+    })
     expect(response.status).toBe(200)
     await expect(json(response)).resolves.toMatchObject({ lrc: '[00:01.00]Hello' })
     await expect(store.getLyric('upload:uncached-file')).resolves.toBeNull()
@@ -656,7 +670,11 @@ describe('local lyric matching', () => {
     }))
     providerFetch([onlineSong('matched', 'A Song', ['Artist One'])], '')
 
-    const response = await call('POST', `/api/music/library/lyrics/${local.id}/match`)
+    const candidates = await call('GET', `/api/music/library/lyrics/${local.id}/candidates`)
+    expect(candidates.status).toBe(200)
+    const response = await call('POST', `/api/music/library/lyrics/${local.id}/apply`, {
+      body: { provider: 'netease', providerId: 'matched' },
+    })
     expect(response.status).toBe(404)
     await expect(json(response)).resolves.toMatchObject({ error: { code: 'music_lyrics_unavailable' } })
     await expect(store.getLyric('upload:empty-file')).resolves.toBeNull()

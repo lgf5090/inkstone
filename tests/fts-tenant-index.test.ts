@@ -100,7 +100,7 @@ it('supports per-tenant DELETE through the same indexed column', async () => {
 })
 
 it('regression guard: shipped schema keeps notes_fts.user_id indexed', async () => {
-  const src = await readFile(new URL('../src/worker/db/schema.ts', import.meta.url), 'utf8')
+  const src = await readFile(new URL('../src/worker/db/schema-statements.ts', import.meta.url), 'utf8')
   expect(src).toMatch(/CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5\(\n  note_id,\n  user_id,\n/)
   expect(src).not.toMatch(/CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts[\s\S]{0,120}?user_id UNINDEXED/)
 })

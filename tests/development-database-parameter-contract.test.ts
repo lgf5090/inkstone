@@ -285,7 +285,7 @@ describe.each<DriverKind>(['sqlite', 'd1', 'turso'])('%s parameter and schema co
     const paramsFor = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
 
     if (kind === 'd1') {
-      expect(() => driver.query(sqlFor(101), paramsFor(101))).toThrow(/at most 100|100.*parameters/i)
+      expect(() => driver.query(sqlFor(101), paramsFor(101))).toThrow(/at most 100|100.*parameters|d1_parameter_limit/i)
       expect(fetchMock).not.toHaveBeenCalled()
     }
     const result = await driver.query(sqlFor(100), paramsFor(100))
@@ -368,7 +368,7 @@ describe('remote parameter wire encoding', () => {
       { sql: 'SELECT ?, ?', params: Array.from({ length: 101 }, () => 1) },
     ]
 
-    await expect(driver.transaction(statements)).rejects.toThrow(/at most 100|100.*parameters/i)
+    await expect(driver.transaction(statements)).rejects.toThrow(/d1_parameter_limit|at most 100|100.*parameters/i)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })

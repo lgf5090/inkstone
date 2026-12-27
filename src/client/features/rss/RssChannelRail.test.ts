@@ -138,14 +138,15 @@ describe('RssChannelRail folder row', () => {
     expect(collapsedState()).toBe(true)
   })
 
-  it('keeps the collapse toggle in the tab order ahead of the folder itself', () => {
+  it('keeps the collapse toggle inside the tree row and operable as a button', () => {
     const container = rail()
     const row = folderRow(container)
     const toggle = toggleOf(row)
 
     expect(toggle.tagName).toBe('BUTTON')
     expect(toggle.disabled).toBe(false)
-    expect(toggle.tabIndex).toBe(0)
+    // The tree owns one tab stop and moves focus with arrow keys, so nested toggles stay out of the tab order.
+    expect(toggle.tabIndex).toBe(-1)
     act(() => toggle.focus())
     expect(document.activeElement).toBe(toggle)
 

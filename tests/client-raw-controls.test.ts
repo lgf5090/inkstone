@@ -99,8 +99,8 @@ const SHARED_RAW_BUTTONS = new Map<string, string>([
     'Form primitives (chips, the segmented control, the switch and its rows) — the same position as `primitives.tsx`: this is the layer features call, not a caller of it.',
   ],
   [
-    'src/client/components/overlay.tsx',
-    'The one menu row both menu surfaces draw; this fork keeps it in `overlay.tsx` rather than a menu-row module. A row is a fixed-height track holding an icon, a label that has to stretch and truncate, a check mark and a shortcut or a panel arrow as siblings, and `Button` fixes a size and wraps its children in one non-stretching span, so the row owns its own element.',
+    'src/client/components/overlay-menu.tsx',
+    'The one menu row both menu surfaces draw; this fork keeps its raw menu-row buttons in `overlay-menu.tsx` rather than a menu-row component. A row is a fixed-height track holding an icon, a label that has to stretch and truncate, a check mark and a shortcut or a panel arrow as siblings, and `Button` fixes a size and wraps its children in one non-stretching span, so the row owns its own element.',
   ],
   [
     'src/client/components/color-swatch.tsx',
@@ -367,8 +367,8 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
   [
     'src/client/features/development/github/components/GistList.tsx',
     {
-      sites: 2,
-      reason: 'The gist row and card select on click for the pointer path while their titles are real buttons for the keyboard path; the checkbox wrapper and every action stop propagation so selecting and checking do not fight.',
+      sites: 1,
+      reason: 'The gist row selects on click for the pointer path while its title is a real button for the keyboard path; every action stops propagation so selecting and checking do not fight.',
     },
   ],
   [
@@ -376,6 +376,20 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
     {
       sites: 1,
       reason: 'The "All folders" root row: it clears the folder filter on click and owns a hover menu button, so it is not a plain button, and it sits outside `role="tree"` because it is not a branch of that tree. The stencil tiles and folder rows that used to be registered here are real buttons now.',
+    },
+  ],
+  [
+    'src/client/features/todos/calendar-view-parts.tsx',
+    {
+      sites: 1,
+      reason: 'A calendar day cell is the pointer target that selects the day while its nested event buttons open their own items; each nested action stops propagation so the two do not fight.',
+    },
+  ],
+  [
+    'src/client/features/tools/compare/folders/DirectoryCompareView.tsx',
+    {
+      sites: 1,
+      reason: 'A directory row selects on click for the pointer path while its checkbox and action buttons act independently and stop propagation; the row is a selection affordance, not a control container.',
     },
   ],
   [
@@ -447,14 +461,7 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
       reason: 'The memo card opens on click for the pointer path and keeps an explicit Open memo link plus real action buttons for keyboard and screen-reader users; nested controls stop propagation, so the article is a pointer shortcut rather than the control container.',
     },
   ],
-  [
-    'src/client/features/list/NoteListRows.tsx',
-    {
-      sites: 1,
-      reason: 'The note row selects and opens a note on click for the pointer path while its tag-remove, open-to-side, floating-window and more buttons are real controls that stop propagation; the row is the list\'s own selection affordance, exactly like the file, gist and host rows above, so it is not treated as a control container.',
-    },
-  ],
-  // The archive shelf and the import/export panel used to be listed here: each wrote its own
+    // The archive shelf and the import/export panel used to be listed here: each wrote its own
   // `stopPropagation` div. Both are drawn by the board's shared panel now, which stops the same
   // presses at one place (`ui/kanban-panel.tsx`) while placing them under their own control, so the
   // written shape is gone from those two files and the entries had to go with it — the guard reads
@@ -472,13 +479,6 @@ const CLICK_CONTAINER_EXCEPTIONS = new Map<string, { sites: number; reason: stri
     {
       sites: 1,
       reason: 'The selection toolbar is a role="toolbar" whose children are the action buttons. Its mouse-down handler only stops the press from collapsing the editor selection before a button can act; it is not an affordance of its own.',
-    },
-  ],
-  [
-    'src/client/features/todos/CalendarView.tsx',
-    {
-      sites: 1,
-      reason: 'The day column is a drag-to-schedule surface: a press on it starts a box-select that files a task across the dragged hours, and the slot buttons inside it are the click-to-add affordance for the same gesture. A drag handle is a hit target that legitimately holds buttons.',
     },
   ],
   [
@@ -623,7 +623,8 @@ const LIST_FILTER_BASELINE = new Map<string, { sites: number; reason: string }>(
   ['src/client/features/settings/FeedSettings.tsx', { sites: 1, reason: 'The read-only subscription address that selects on focus (236); a copy field, not a list filter.' }],
   ['src/client/features/share/ConversationSharePanel.tsx', { sites: 1, reason: 'The same read-only share link field as SharePanel (178), for a published conversation. Not a filter at all.' }],
   ['src/client/features/tags/tag-row-parts.tsx', { sites: 1, reason: 'Tag rename row (`tags.rename` at 42) with autoFocus and a default value; an inline editor, not a list filter.' }],
-  ['src/client/features/workspace/Workspace.tsx', { sites: 1, reason: 'Inline text field in the workspace surface (557). Not verified as a list filter; baseline so the rule can block new ones.' }],
+  ['src/client/features/workspace/workspace-parts.tsx', { sites: 1, reason: 'Inline text field in the workspace surface (557). Not verified as a list filter; baseline so the rule can block new ones.' }],
+  ['src/client/features/sidebar/FolderRow.tsx', { sites: 1, reason: 'The inline folder rename draft edits one row’s existing name in place, so it is a form field with no result list to filter.' }],
   ['src/client/features/inkpad/InkNoteEditor.tsx', { sites: 1, reason: 'The note title field in the editor header: it renames the open drawing, not a list filter, and has no result list to narrow.' }],
   ['src/client/features/inknote/InknoteApp.tsx', { sites: 1, reason: 'The open note title field in the editor header (`inknote.rename`): it renames the current note on blur or Enter, not a list filter, the same shape as the inkpad editor title.' }],
   ['src/client/features/todos/task-time-section.test.tsx', { sites: 1, reason: 'The DatePicker test double renders one deterministic form field; it is not a list filter.' }],
@@ -691,7 +692,8 @@ const TREE_SPACING_KEYS = new Set(['paddingLeft', 'marginLeft', 'paddingInlineSt
 const ARITHMETIC_KINDS = new Set([ts.SyntaxKind.BinaryExpression, ts.SyntaxKind.PrefixUnaryExpression, ts.SyntaxKind.PostfixUnaryExpression])
 /** Residual formulas that predate this guard, keyed `file:line` so a new one fails and a fix fails too. */
 const INLINE_TREE_INDENT_BASELINE = new Map<string, string>([
-  ['src/client/features/preview/Outline.tsx:704', 'Competing formula `OUTLINE_INDENT_BASE + tier * OUTLINE_INDENT_STEP` with its own constants — a real second source of truth that should call treeIndent(tier). Recorded, not audited as correct.'],
+  ['src/client/features/preview/Outline.tsx:729', 'The outline’s own indent scale (`OUTLINE_INDENT_BASE + tier * OUTLINE_INDENT_STEP`) deliberately differs from `treeIndent`: a heading hierarchy in a 168px rail cannot spend 13px per level. Recorded, not audited as correct.'],
+  ['src/client/features/development/database/ExplainPlanView.tsx:162', 'Query-plan rows indent by their own diagram spacing (`8 + depth * 18`) inside the plan diagram, not the file-tree scale. Recorded, not audited as correct.'],
 ])
 
 /** Inline tree indents today: a spacing property whose value does arithmetic on a depth variable. */
@@ -833,8 +835,9 @@ const RAW_Z_INDEX_BASELINE = new Map<string, { value: string; reason: string }>(
   ['src/client/features/graph/graph-panel/overlays.tsx:49', { value: '1', reason: 'Local stacking lift inside the graph panel, not a shell layer.' }],
   ['src/client/features/graph/graph-panel/overlays.tsx:173', { value: '3', reason: 'Local stacking lift inside the graph panel, not a shell layer.' }],
   ['src/client/features/graph/graph-panel/settings.tsx:53', { value: '235', reason: 'The panel’s own settings drawer: deliberately above the workspace tier it opens from and below every prompt, which no band in the scale names. A band would be invented for one site; arithmetic on two bands would be a tier nobody can look up.' }],
-  ['src/client/features/inkpad/ink-elements.tsx:42', { value: '1', reason: 'Local card-body layer inside the ink canvas; the shell z-index scale does not describe layers between a drawing and its cards.' }],
-  ['src/client/features/inkpad/ink-elements.tsx:47', { value: '3', reason: 'Local card-control layer inside the ink canvas; it must sit above the drawing but has no shell tier of its own.' }],
+  ['src/client/features/inkpad/ink-elements.tsx:43', { value: '1', reason: 'Local card-body layer inside the ink canvas; the shell z-index scale does not describe layers between a drawing and its cards.' }],
+  ['src/client/features/inkpad/ink-elements.tsx:48', { value: '3', reason: 'Local card-control layer inside the ink canvas; it must sit above the drawing but has no shell tier of its own.' }],
+  ['src/client/features/development/database/GridQuickFilterCell.tsx:54', { value: '25', reason: 'Sticky quick-filter header cell inside a horizontally scrolling data grid; it orders only the grid’s own sticky cells.' }],
   ['src/client/features/inkpad/ink-hud.tsx:73', { value: '4', reason: 'Local HUD layer inside the ink canvas; it sits above the drawing surface and below app menus.' }],
 ])
 
@@ -851,27 +854,31 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/blog-admin/MediaPanel.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/clouddrive/album/AlbumPage.tsx', { values: { '10': 2 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/clouddrive/album/MediaViewer.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
-  ['src/client/features/development/api-tester/components/RawViewer.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
+    ['src/client/features/development/database/ErdCanvas.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/database/ErdView.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/database/MassDropPanel.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
-  ['src/client/features/development/database/QueryTab.tsx', { values: { '20': 2 }, reason: 'Query side panels layered inside the database workspace on narrow screens.' }],
-  ['src/client/features/development/database/ResultGrid.tsx', { values: { '10': 4, '20': 2, '30': 3 }, reason: 'Sticky headers, pinned columns, resize handles and grid overlays share this local table stacking context.' }],
-  ['src/client/features/development/database/SchemaEditor.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
+  ['src/client/features/development/database/QueryStatsPanel.tsx', { values: { '30': 1 }, reason: LOCAL_OVERLAY_REASON }],
+  ['src/client/features/development/database/QueryTabView.tsx', { values: { '20': 3 }, reason: 'Query side panels and result overlays layered inside the database workspace.' }],
+  ['src/client/features/development/database/ResultGrid.tsx', { values: { '10': 4, '20': 2, '30': 4 }, reason: 'Sticky headers, pinned columns, resize handles and grid overlays share this local table stacking context.' }],
+  ['src/client/features/development/database/SchemaEditorView.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/development/database/SvgFlow.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/github/components/DiscoverCard.tsx', { values: { '10': 3 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/development/github/components/FavoritesView.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
-  ['src/client/features/development/icons/IconsApp.tsx', { values: { '10': 1, '30': 1 }, reason: 'Sticky table head and development jobs overlay are local to the icon catalog surface.' }],
+  ['src/client/features/development/github/components/GistList.tsx', { values: { '10': 5 }, reason: 'Gist row overlays and hover/selection layers are ordered inside the gist list surface.' }],
+  ['src/client/features/development/icons/icons-app-collections.tsx', { values: { '30': 1 }, reason: 'The import-job progress overlay is layered inside the icon collections panel.' }],
+  ['src/client/features/development/icons/IconsApp.tsx', { values: { '10': 1 }, reason: 'Sticky table head is local to the icon catalog surface.' }],
   ['src/client/features/folders/FolderAppearanceMenus.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/imgbed/library/LibraryPage.tsx', { values: { '20': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/list/NoteListRows.tsx', { values: { '20': 1 }, reason: 'Scroll-to-bottom control layered over the note list’s own scrollport.' }],
   ['src/client/features/music/components/FullLyrics.tsx', { values: { '10': 4, '20': 1 }, reason: 'Header, lyric scroller, comments and controls are ordered within the full-lyrics surface.' }],
-  ['src/client/features/nav/NavApp.tsx', { values: { '30': 1 }, reason: 'Search suggestions are layered over the navigation header.' }],
   ['src/client/features/nav/NavLinkCard.tsx', { values: { '0': 1, '10': 6, '20': 1 }, reason: 'Stretched link, text and hover actions form one local nav-card stacking context.' }],
+  ['src/client/features/nav/NavSearchForm.tsx', { values: { '30': 1 }, reason: 'Search suggestions are layered over the navigation search form.' }],
   ['src/client/features/preview/FloatingOutline.tsx', { values: { '20': 2 }, reason: 'Outline button and anchored panel are layered inside the reading surface.' }],
   ['src/client/features/preview/Outline.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/quickadd/note-name-input.tsx', { values: { '20': 1 }, reason: 'Suggestion list layered over the quick-add field’s own row.' }],
-  ['src/client/features/rss/RssApp.tsx', { values: { '40': 1 }, reason: 'Mobile navigation panel layered inside the RSS shell.' }],
+  ['src/client/features/rss/RssApp.tsx', { values: { '30': 1, '40': 1 }, reason: 'Search suggestions and the mobile navigation panel are layered inside the RSS shell.' }],
   ['src/client/features/rss/RssListParts.tsx', { values: { '10': 1, '20': 1 }, reason: 'Sticky section head and resize handle are local to the RSS list.' }],
+  ['src/client/features/scriptshub/snippet-list-rows.tsx', { values: { '0': 1, '10': 3 }, reason: 'Stretched row link and row action overlays share one local snippet-row stacking context.' }],
   ['src/client/features/settings/ExcalidrawSettings.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/share/ConversationSharePage.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/share/SharePage.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
@@ -882,6 +889,7 @@ const PLAIN_Z_INDEX_BASELINE = new Map<string, { values: Record<string, number>;
   ['src/client/features/templates/template-card.tsx', { values: { '0': 1, '10': 4, '20': 1 }, reason: 'Stretched link, card content and format badge form one local template-card stacking context.' }],
   ['src/client/features/tools/color/components/ColorSlider.tsx', { values: { '10': 1 }, reason: 'Slider input lifted over its track inside the color-control surface.' }],
   ['src/client/features/tools/color/components/GradientBarController.tsx', { values: { '10': 1, '20': 1 }, reason: 'Gradient control and selected stop are layered inside the controller.' }],
+  ['src/client/features/tools/compare/images/ImageCompareView.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
   ['src/client/features/tools/compare/lib/VirtualDiffView.tsx', { values: { '10': 1 }, reason: LOCAL_STICKY_REASON }],
   ['src/client/features/tools/id-photo/preview/IdPhotoPreviewCard.tsx', { values: { '10': 1 }, reason: LOCAL_OVERLAY_REASON }],
     ['src/client/features/tools/shortlinks/BundlesView.tsx', { values: { '0': 1, '10': 1 }, reason: 'Stretched row link and action cluster form one local bundle-row stacking context.' }],
@@ -975,22 +983,25 @@ describe('converged z-index keeps using the token scale', () => {
  * block whose only content is a comment is still silent — the reason belongs outside the braces.
  */
 const WORKER_CATCH_BASELINE = new Map<string, { sites: number; reason: string }>([
-  ['src/worker/assistant/upstream.ts', { sites: 1, reason: 'Line 200 cancels a streaming reader and ignores a failed cancel — nothing to report when the stream is already being discarded.' }],
   ['src/worker/avatars/storage.ts', { sites: 1, reason: 'Line 82 discards a best-effort avatar delete failure.' }],
   ['src/worker/backup/archive.ts', { sites: 2, reason: 'Lines 88 and 144 drain pending stream promises so an unobserved rejection does not surface as an unhandled error during archiving.' }],
   ['src/worker/backup/common.ts', { sites: 1, reason: 'Line 50 is the shared body-discard helper itself; the swallow is the helper\'s whole purpose.' }],
   ['src/worker/backup/s3.ts', { sites: 3, reason: 'Lines 82 and 306 cancel a stream or reader that is being discarded, and lines 441-442 swallow a failed XML parse of an error body where the raw text is used instead.' }],
-  ['src/worker/backup/snapshot.ts', { sites: 4, reason: 'Lines 476, 480, 484 and 501 cancel or abort snapshot bodies on every discard path; a failed cancel cannot change the outcome.' }],
   ['src/worker/backup/webdav.ts', { sites: 2, reason: 'Lines 133 and 258 cancel an archive stream and a replaced remote body while uploading.' }],
   ['src/worker/lib/update-check.ts', { sites: 2, reason: 'Lines 93 and 99 drain the response body before and after reading it so Workers does not report a dangling stream.' }],
   ['src/worker/mcp/operations.ts', { sites: 1, reason: 'Line 84 persists operation state on a fire-and-forget path; the row is re-derived on read.' }],
   ['src/worker/middleware/auth.ts', { sites: 1, reason: 'Line 104 swallows an optional background write inside the auth middleware.' }],
   ['src/worker/routes/excalidraw-library.ts', { sites: 1, reason: 'Line 278 swallows a fire-and-forget queue write behind a library route response.' }],
   ['src/worker/routes/mcp-settings.ts', { sites: 2, reason: 'Lines 121 and 134 hand `waitUntil` a drain whose failure must not fail the already-sent response.' }],
-  ['src/worker/routes/tools-password.ts', { sites: 1, reason: 'Line 319 deletes a backup object from R2 after its record is already gone from D1; a failed delete leaves one unreachable blob, and the response has no surface left to report it on.' }],
-  ['src/worker/routes/transfer.ts', { sites: 2, reason: 'Both roll ordinary and encrypted attachments back after a failed mapping write; the original import failure is returned, and a failed best-effort rollback has no second response surface.' }],
   ['src/worker/imgbed/storage.ts', { sites: 20, reason: 'Each cancels or aborts an upstream body after its status has decided the outcome (S3/Discord/HF/WebDAV reads and deletes, plus a Telegram deleteMessage response), and one discards a WebDAV MKCOL answer when creating the destination folder before MOVE, where a 405 already means the folder exists; a failed cancel cannot change a response already chosen.' }],
   ['src/worker/imgbed/upload-routes.ts', { sites: 3, reason: 'One discards a redirect body while following the fetch-url guard, and two release a response body when the capped fetch-url reader stops; all are cleanup after the status or size has already decided the answer.' }],
+  ['src/worker/assistant/upstream-shared.ts', { sites: 1, reason: 'Best-effort stream cancellation while discarding an upstream response whose outcome is already decided.' }],
+  ['src/worker/backup/snapshot-files.ts', { sites: 4, reason: 'Cancels or aborts snapshot response bodies on discard paths; a failed cancel cannot change the already-decided snapshot result.' }],
+  ['src/worker/imgbed/serve.ts', { sites: 1, reason: 'Discards a response body while serving media when the status has already decided the answer.' }],
+  ['src/worker/imgbed/storage-providers.ts', { sites: 9, reason: 'Each cancels or aborts an upstream body after its status decided the outcome; a failed cancel cannot change the response.' }],
+  ['src/worker/routes/reader-library.ts', { sites: 1, reason: 'Best-effort body discard on a reader-library response path where the status already decided the outcome.' }],
+  ['src/worker/routes/rss.ts', { sites: 3, reason: 'Drains or discards upstream RSS response bodies after the HTTP status or size limit has already decided the answer.' }],
+  ['src/worker/routes/transfer-import-backup.ts', { sites: 2, reason: 'Best-effort rollback or cleanup after a failed import; the original failure is the one returned to the caller.' }],
 ])
 
 /**
@@ -1090,21 +1101,12 @@ describe('worker swallows state their reason beside the catch', () => {
 const CLIENT_CATCH_BASELINE = new Map<string, { sites: number; reason: string }>([
   ['src/client/features/project/offline-cache.test.tsx', { sites: 1, reason: 'The test deliberately drives refresh through its expected offline rejection and asserts the cached board remains visible.' }],
   ['src/client/features/project/use-watch.test.tsx', { sites: 1, reason: 'The test rejects a superseded watch write on purpose and asserts the newer local watch state remains intact.' }],
-  ['src/client/editor/paste.ts', { sites: 1, reason: 'settleUploads: a refused upload falls into the in-document upload_failed marker a few lines below, which is the report the reader sees; the catch keeps one bad file from cancelling every sibling of the same paste.' }],
-  ['src/client/features/calendar/CalendarEventExtras.tsx', { sites: 1, reason: 'The address book only suggests attendee addresses; a failed suggestion load leaves the manual invite form usable and is logged for diagnostics.' }],
-  ['src/client/features/chat/assistant-store.ts', { sites: 2, reason: 'dropAttachment releases an object the draft no longer references, and stop sends a cancel after the request was already aborted and the turn marked done locally; both are notices about work the reader can see finished.' }],
   ['src/client/features/chat/multi-model-store.ts', { sites: 1, reason: 'closePane deletes a pane\'s ephemeral conversation after the pane has already left the screen; the hourly sweep removes a thread a failed delete leaves behind, so there is nothing to report to a reader who asked to close it.' }],
   ['src/client/features/chat/pdf-text.ts', { sites: 1, reason: 'The finally that destroys the opened PDF: the words have already been read, and a document that refuses to be closed has nowhere to be reported from — the upload keeps the file either way.' }],
   ['src/client/features/chat/voice-realtime.ts', { sites: 1, reason: 'The audio element is primed inside the Start press with no source yet; a refused play is not the failure that matters, because the remote track plays again when it arrives and that second refusal is reported.' }],
-  ['src/client/features/excalidraw/excalidraw-canvas-actions.ts', { sites: 2, reason: 'fitView tries the engine scrollToContent, then zoomToFit, then its own arithmetic: the first two catches only fall through to the next mechanism in the same ladder, and the third is the un-caught answer.' }],
-  ['src/client/features/excalidraw/excalidraw-settings-store.ts', { sites: 1, reason: 'persistSettings writes a localStorage mirror of settings already applied to the in-memory store; a refused write (quota, private mode) costs the next reload, not this change.' }],
-  ['src/client/features/excalidraw/ExcalidrawStandaloneEditor.tsx', { sites: 2, reason: 'One is the code-to-canvas round trip that still switches the view to the canvas it just failed to parse, and one is a localStorage chat-log write for the text-to-diagram panel inside a third-party callback.' }],
   ['src/client/features/excalidraw/library/ExcalidrawLibraryTree.tsx', { sites: 2, reason: 'A vendor-chunk warm-up whose null state is the one the panel is already in, and the official-catalog prefetch — the modal that draws the catalog asks again on open and owns that error state on screen.' }],
-  ['src/client/features/excalidraw/library/ExcalidrawOfficialLibraryModal.tsx', { sites: 1, reason: 'Unwrapping an addLibrary= query parameter: on a malformed value the download keeps the raw URL it was given, and the fetch that follows reports the failure.' }],
-  ['src/client/features/excalidraw/library/library-store.ts', { sites: 3, reason: 'Two are the localStorage mirror of a manifest held in memory (read side falls back to the server copy), and one is the boot-time name heal whose next real edit carries the rename up regardless.' }],
   ['src/client/features/excalidraw/library/LibraryFolderRow.tsx', { sites: 1, reason: 'exitFullscreen refuses only when the document is not fullscreen, which the guard on the same line just established it is; unreachable, and the delete continues to its confirmation either way.' }],
   ['src/client/features/links/LinkEditorPopover.tsx', { sites: 1, reason: 'A debounced heading check on a note this tab does not hold: a rejected read leaves targetState at idle, which the popover renders as not checked rather than as a verified link, and the link the reader saves does not depend on the probe.' }],
-  ['src/client/features/mindmap/mindmap-settings-store.ts', { sites: 1, reason: 'persistSettings writes a localStorage mirror of settings already applied in memory; a refused write costs the next reload only.' }],
   ['src/client/features/mindmap/MindmapStandaloneEditor.tsx', { sites: 1, reason: 'exitFullscreen on the branch that has just read document.fullscreenElement — unreachable rejection, and the request branch beside it is the one that can genuinely be refused and toasts.' }],
   ['src/client/features/reading/engine/chapter.ts', { sites: 1, reason: 'A srcset assembled from several resolutions of one image: on failure the element keeps the plain src it was given, so the picture draws and only the resolution switch is lost.' }],
   ['src/client/features/reading/engine/zip.ts', { sites: 3, reason: 'Two drain a ZipWriter whose error the inflate call already reported, and one cancels a reader being discarded on the over-limit path that throws immediately after.' }],
@@ -1113,39 +1115,34 @@ const CLIENT_CATCH_BASELINE = new Map<string, { sites: number; reason: string }>
   ['src/client/features/reading/store/library.ts', { sites: 5, reason: 'Four are evictions and an offline-copy write under keys the shelf no longer reads, and one is deleteBookOnServer whose row the next shelf push drops anyway because replace() re-inserts only the payload it is given.' }],
   ['src/client/features/reading/store/reader-settings.ts', { sites: 1, reason: 'removeFont evicts bytes for a font already taken out of state and persisted below; a failure leaves bytes under a key the font list no longer names.' }],
   ['src/client/features/settings/sections.ts', { sites: 2, reason: 'warmSettingsSection prefetches a panel chunk and a resource cache entry; each panel calls the same loader itself and owns the error state beside it (BackupSettings sets loadError from its own catch).' }],
-  ['src/client/features/settings/SettingsPanel.tsx', { sites: 1, reason: 'Remembering which section was last open in localStorage; the section has already been switched in state, and the read beside it falls back to appearance.' }],
   ['src/client/features/settings/SharedNotes.tsx', { sites: 1, reason: 'visitNote pulls to find a source note, and the same check two lines later is that pull error path — it says source_note_unavailable as a toast; swallowing only avoids reporting the missing note twice.' }],
   ['src/client/features/settings/TotpSettings.tsx', { sites: 1, reason: 'cancelSetup deletes a pending secret the reader walked away from; the row is bound to this session and expires before the confirm route could read it, and the form is already reset.' }],
-  ['src/client/features/share/SharePage.tsx', { sites: 1, reason: 'Rewriting one asset URL in exported share markup: a href that does not parse or does not match the file route is left as it is and skipped, exactly like the origin check above it.' }],
   ['src/client/features/tags/tagMutations.ts', { sites: 3, reason: 'Two are the re-read that follows an optimistic rollback whose own failure the caller is told with the server reason, and one is a write queue tail kept un-rejecting so a failed link cannot become an unhandled rejection.' }],
   ['src/client/features/templates/gallery-actions.ts', { sites: 1, reason: 'communityTemplates.use bumps an author usage counter; the import itself was created and reported on the line above, and nothing on screen reads the count this answers with.' }],
-  ['src/client/lib/ai/stream-client.ts', { sites: 3, reason: 'Two read an error response body for a nicer message and fall back to the HTTP status text they return to the caller, and one skips one malformed SSE frame of a stream that keeps going.' }],
   ['src/client/lib/db.ts', { sites: 13, reason: 'Every IndexedDB cache write and eviction in the layer (session, shell, note bodies, search bodies, RSS articles, omnisearch cache), plus the outbox replay lease heartbeat and release whose lease expires on its own after 90 s, and a BroadcastChannel post to tabs that may already be gone.' }],
-  ['src/client/lib/emoji-prefs.ts', { sites: 1, reason: 'writeStorage persists preferences already applied in memory; no storage means the next load re-reads defaults.' }],
-  ['src/client/lib/export-note.ts', { sites: 1, reason: 'Inlining one image into an exported note: a fetch or conversion that fails leaves that img src pointing at the original URL, which is what the same loop does for a non-OK response above.' }],
-  ['src/client/lib/folder-prefs.ts', { sites: 1, reason: 'writeStorage persists preferences already applied in memory.' }],
-  ['src/client/lib/format-colors.ts', { sites: 1, reason: 'pushRecentColor has already rebuilt the recent list in memory and notified listeners; only the cross-session memory of it is lost.' }],
-  ['src/client/lib/i18n.ts', { sites: 1, reason: 'detectInitialLocale reads a saved choice; on a storage it cannot read it falls through to the navigator.language answer two lines below, which is the intended default.' }],
-  ['src/client/lib/image.ts', { sites: 1, reason: 'Closing a bitmap the caller already replaced with an optimized File; the finally block runs on the success path too, and a bitmap that refuses to close has nowhere to be reported from.' }],
   ['src/client/lib/linter/drive.ts', { sites: 1, reason: 'lintMany refreshes the library after its own toast has already counted what changed and what failed; the bodies this run wrote are in the client own copies.' }],
   ['src/client/lib/markdown/enhance.ts', { sites: 1, reason: 'getPele prefetches the renderer chunk; the diagram that needed it is still drawn by the pass that awaits the same loader and owns its own error state.' }],
-  ['src/client/lib/markdown/excalidraw/registry.tsx', { sites: 1, reason: 'Unmounting a React root on a deferred destroy, after the instance was already removed from the registry; the drawing surface is gone from the document either way.' }],
   ['src/client/lib/markdown/kanban/ui/kanban-file-preview-modal.tsx', { sites: 1, reason: 'Cancelling a reader that is being discarded on the over-limit path; the TextPreviewTooLargeError thrown on the next line is what the reader is told.' }],
   ['src/client/lib/sync.ts', { sites: 10, reason: 'Three are a passive cross-tab notice to re-read the session, settings or site — no reader action waits on them and the next auth check or reload re-reads the same fields; three are the engine own pull, replay and bootstrap, where lastPullAt is not advanced on failure so the next scheduled tick retries, the outbox rows a replay did not drain are still queued, and the engine starts regardless in the then below the bootstrap catch. The four task-stream sites are the same best-effort shape: the leadership takeover replay, the todo cursor read and write, and the online replay all leave the row queued or the same delta to be read again, and the applied delta is idempotent.' }],
-  ['src/client/features/todos/store.ts', { sites: 5, reason: 'Five IndexedDB bookkeeping writes on the replay path: advancing revisions, marking a poisoned row, retargeting a local id after a create, marking an invalid snooze, and recording a failure after its toast. Each is best-effort — the row stays queued and the same pass retries — and none is a reader action that can be reported twice.' }],
-  ['src/client/store/note-templates.ts', { sites: 1, reason: 'Mirroring a template library that was just written to the server, after the fetch that answered it; a failed local copy is re-written by the next mutation and re-read on the next boot.' }],
   ['src/client/store/notes.ts', { sites: 20, reason: 'The outbox and cache bookkeeping around a write that already succeeded or already failed loudly: cross-tab refresh pings, post-mutation re-pulls, markOutboxFailure and advanceOutboxDependents writes whose loss only means a retry, plus a folder reconcile whose next pull rewrites the list. The three former empty catch clauses now log their failure instead of swallowing it. The two newest are both markOutboxFailure bookkeeping on the offline-create replay: the oversized-content branch, where the next line toasts and the queue keeps the edit, and the failed-create branch, where the offline case has already set a visible offline status and any other error only needs the row left queued. A refused marker write in either leaves the local row for the next replay, with the reader text still in the editor and cache.' }],
-  ['src/client/store/pinned-windows.ts', { sites: 1, reason: 'Persisting pinned windows that are live in the store; lastPersisted is only advanced on success, so a refused write is retried by the next change.' }],
   ['src/client/store/pwa.ts', { sites: 2, reason: 'A background update check fired on visibilitychange, and the guard around registering the service worker at all: an app with no registered worker still runs, it just is not installable or offline-ready.' }],
-  ['src/client/store/quickadd.ts', { sites: 1, reason: 'Mirroring QuickAdd settings that were just pushed and answered by the server; the local row is rewritten by the next mutation and re-read on boot.' }],
   ['src/client/store/session.ts', { sites: 3, reason: 'Two await an in-flight session cache write purely so it settles before localDb.clear() wipes it on sign-out, and one keeps the queue chain un-rejecting while the caller still awaits the task itself.' }],
   ['src/client/store/ui.ts', { sites: 2, reason: 'A localStorage write of UI state already applied in the store, and a ViewTransition clip-path reveal that the browser skips when the transition is skipped — the theme change it wraps is applied inside the callback.' }],
-  ['src/client/store/update.ts', { sites: 1, reason: 'writeIgnoredVersion records a dismissal the reader already got; if storage refuses, the same update offer returns on the next check, which is the safe direction.' }],
-  ['src/client/features/tools/qrcode/api.ts', { sites: 1, reason: 'Reading an error response body for a nicer sentence; a body that is not JSON falls through to the generic message thrown on the next line, which is the report the caller gets.' }],
-  ['src/client/features/tools/qrcode/content/QrContentEditor.tsx', { sites: 1, reason: 'Restoring a saved draft is best-effort: an unreadable draft leaves the editor empty instead of stopping the reader from typing a new one.' }],
 
-  ['src/client/features/development/certhub/CerthubApp.tsx', { sites: 1, reason: 'Remembering that the intro card was dismissed is a convenience: a storage refusal in a private window leaves the card on screen for this visit, which is exactly what the reader saw before dismissing it.' }],
   ['src/client/features/tools/network-panel/FullscreenScreen.tsx', { sites: 3, reason: 'Three best-effort releases of a browser capability during the overlay teardown, none with a reader left to report a refusal to: one releases a wake lock that only arrived after the effect was cancelled, one releases the live wake-lock sentinel in the effect cleanup, and one exits fullscreen in the cleanup as the overlay unmounts. A refused release or exit cannot change the overlay going away, and the two refused requests beside them (the wake-lock request and the fullscreen request) are the ones whose failure the file already leaves a usable overlay for.' }],
+  ['src/client/features/calendar/useEventExtras.ts', { sites: 1, reason: 'Best-effort persisted calendar extras fall back to defaults when storage or decoding refuses.' }],
+  ['src/client/features/chat/assistant-store-actions-attachments.ts', { sites: 1, reason: 'Best-effort release of an attachment reference after the store action has already updated or removed it.' }],
+  ['src/client/features/chat/assistant-store-actions-send.ts', { sites: 1, reason: 'Cancel or cleanup notice after a chat send was already aborted and marked finished locally.' }],
+  ['src/client/features/development/database/DataTable.tsx', { sites: 1, reason: 'Best-effort browser clipboard or DOM cleanup after the table action already completed.' }],
+  ['src/client/features/development/database/TaskTemplatesDialog.tsx', { sites: 1, reason: 'Best-effort preference or draft cleanup where the dialog already closed and defaults apply next time.' }],
+  ['src/client/features/imgbed/settings/backup-export.ts', { sites: 5, reason: 'Object URL revocation and export download cleanup; the export result was already produced and cannot be reported twice.' }],
+  ['src/client/features/inknote/tools/RecordingPanel.tsx', { sites: 2, reason: 'Recorder stream or media element cleanup after the recording has already stopped.' }],
+  ['src/client/features/todos/todos-store-sync.ts', { sites: 1, reason: 'Best-effort todo sync bookkeeping that the next replay or pull retries.' }],
+  ['src/client/features/tools/compare/lib/files.ts', { sites: 1, reason: 'Best-effort file read or decode fallback where the caller keeps its original input when the probe fails.' }],
+  ['src/client/lib/offline-attachments.ts', { sites: 3, reason: 'Offline attachment cache cleanup and eviction; a failed write or delete leaves work for the next online pass.' }],
+  ['src/client/store/notes-folder-slice.ts', { sites: 1, reason: 'Best-effort folder cache bookkeeping; the next pull rewrites the list from the server.' }],
+  ['src/client/store/notes-mutation-runtime.ts', { sites: 2, reason: 'Outbox failure and retry bookkeeping after the mutation result is already known; the row stays queued for replay.' }],
+  ['src/client/store/notes-trash-slice.ts', { sites: 1, reason: 'Best-effort trash cache or local state cleanup that the next trash pull reconciles.' }],
 ])
 
 /**
@@ -1172,13 +1169,27 @@ const INPUT_ELEMENTS = new Set(['input', 'Input'])
 /** Sites that keep a native date field, each with the reason it was not converged. */
 const NATIVE_DATE_BASELINE = new Map<string, { sites: number; reason: string }>([
   [
-    'src/client/features/development/database/ConnectionDialog.tsx',
+    'src/client/features/cloudflare/screens/storage/D1TimeTravelDialog.tsx',
     {
       sites: 1,
-      reason:
-        'The Turso point-in-time recovery field takes a full timestamp from the keyboard; the shared DatePicker opens a calendar popover and has no way to type one in a single pass.',
+      reason: 'The D1 Time Travel restore point takes a full timestamp typed from the keyboard; the shared DatePicker opens a calendar popover and has no way to type a full timestamp in one pass.',
     },
-  ],  [
+  ],
+  [
+    'src/client/features/development/database/TursoPlatformPanel.tsx',
+    {
+      sites: 1,
+      reason: 'The Turso point-in-time recovery field takes a full timestamp from the keyboard; the shared DatePicker opens a calendar popover and has no way to type one in a single pass.',
+    },
+  ],
+  [
+    'src/client/features/tools/qrcode/content/VEventContentForm.tsx',
+    {
+      sites: 2,
+      reason: 'The iCalendar VEVENT form edits event start and end timestamps with time-of-day precision from the keyboard; the shared DatePicker cannot carry a full local timestamp in one pass.',
+    },
+  ],
+  [
     'src/client/features/project/CardDialog.tsx',
     {
       sites: 1,
@@ -1196,7 +1207,7 @@ const NATIVE_DATE_BASELINE = new Map<string, { sites: number; reason: string }>(
     'src/client/features/settings/TodoSettings.tsx',
     {
       sites: 1,
-      reason: 'The daily digest schedule (234) edits a time of day with no date attached. The shared `TimeField` carries neither the disabled state the row needs while the schedule loads and saves nor the described-by that points at its hint, so converging it means widening the shared control first.',
+      reason: 'The daily digest schedule edits a time of day with no date attached. The shared `TimeField` carries neither the disabled state the row needs while the schedule loads and saves nor the described-by that points at its hint, so converging it means widening the shared control first.',
     },
   ],
 ])

@@ -297,7 +297,7 @@ describe('CsvImportDialog strict import states', () => {
 
   it('shows an explicit encoding error rather than a preview', async () => {
     mountImport()
-    await chooseFile(csvFile(utf16le('name\nAda')))
+    await chooseFile(csvFile(new Uint8Array([0xfe, 0xff, 0x00, 0x6e])))
     expect(document.querySelector('[data-csv-state="invalid"]')?.textContent).toContain('UTF-16')
     expect(document.querySelector('table')).toBeNull()
     expect(button(t('development.database.import.run')).disabled).toBe(true)

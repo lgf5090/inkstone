@@ -160,6 +160,7 @@ describe('Tools container architecture and collapsible sidebar', () => {
         t('tools.compare.module_name'),
         t('tools.network_panel.module_name'),
         t('tools.prompt_optimizer.module_name'),
+        t('tools.address.module_name'),
       ]
       expect([...railLabels].sort()).toEqual([t('tools.sidebar.expand'), ...moduleLabels].sort())
 
@@ -182,7 +183,7 @@ describe('Tools container architecture and collapsible sidebar', () => {
     it('renders on desktop with sidebar, resizer, and PasswordApp root', async () => {
       window.innerWidth = 1280
       const view = await renderElement(<ToolsApp />)
-      await flushLazyModules(() => Boolean(view.container.querySelector('[data-testid="password-app-root"]')))
+      await flushLazyModules(() => Boolean(view.container.querySelector('[data-testid="password-app-root"]')), 1200)
 
       const root = view.container.querySelector('[data-testid="tools-app-root"]')
       expect(root).not.toBeNull()

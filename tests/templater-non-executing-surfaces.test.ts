@@ -120,11 +120,11 @@ const ALLOWED_IMPORTERS: Record<string, string> = {
   'src/client/App.tsx': 'mounts the command wiring, the file-creation trigger and the start-up bridge',
   'src/client/editor/templater.ts': 'highlights template syntax in the note the reader is writing',
   'src/client/editor/templater-completion.ts': 'offers completions from the syntax reference',
-  'src/client/features/command/registry.ts': 'registers the four commands and the cursor-jump key',
   'src/client/features/templates/gallery-modals.tsx': 'mounts the template code editor the gallery opens',
   'src/client/features/templates/template-gallery.tsx': 'hosts the chooser that raises the library',
   'src/client/features/workspace/Workspace.tsx': 'hands the note editor the `tp.user` completion source, which reaches the store only through `features/templater/script-completion.ts` behind a dynamic import',
-  'src/client/features/sidebar/Sidebar.tsx': 'the folder menu raises the template chooser, through `features/templater/picker-request.ts` — a request signal that imports no engine and no worker',
+    'src/client/features/sidebar/FolderRow.tsx': 'a folder row raises the same template chooser, through `features/templater/picker-request.ts` — a request signal that imports no engine and no worker',
+  'src/client/features/command/registry-domains.ts': 'registers the Templater commands, which only raise `features/templater/picker-request.ts` or resolve the open editor surface; the engine is pulled when a template is picked',
   'src/client/features/templates/template-risk.ts': 'the gallery’s badge/filter judgement, read from `lib/templater/detection.ts`: a regex over text already in memory, no parser, no engine, no worker',
   'src/client/features/templates/template-engine.ts': 'the gallery’s route: which of the two renderers a library body gets. It reads `detection.ts` statically and reaches the QuickJS worker only through a dynamic import, so pressing a card is not what downloads the engine',
   'src/client/features/settings/TemplaterSettings.tsx': 'the settings page: it draws the chord list with `planTemplaterHotkeys` — the same pure planner the key bindings come from, which imports `run-shell` only on the tick a chord is pressed — the syntax reference button, which loads `reference-panel.tsx` on a click and reads only the documentation table, and the two device-only switches, which are `lib/templater/device-prefs.ts`: a localStorage read, no parser, no engine, no worker',
@@ -221,12 +221,12 @@ describe('a surface that shows a note cannot run a template', () => {
     // The choice editor only paints the warning that says what a body is written in — a regex over text the
     // reader already has — so a static edge is honest there, and the ban that matters is on running anything.
     expect(
-      reachesEngine('src/client/features/quickadd/choice-editor.tsx').map((edge) => edge.form),
+      reachesEngine('src/client/features/quickadd/choice-editor-fields.tsx').map((edge) => edge.form),
       'the choice editor reads the badge judgement, statically and on purpose',
     ).toEqual(['static'])
     for (const path of ['src/client/lib/quickadd', 'src/client/features/quickadd']) {
       for (const file of shippedSources(path)) {
-        if (file === 'src/client/lib/quickadd/runner.ts' || file === 'src/client/features/quickadd/choice-editor.tsx') continue
+        if (file === 'src/client/lib/quickadd/runner.ts' || file === 'src/client/features/quickadd/choice-editor-fields.tsx') continue
         expect(
           reachesEngine(file).length,
           `${file} reaches the template engine too, and the two seams above are no longer the whole route`,

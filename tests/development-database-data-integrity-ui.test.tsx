@@ -313,7 +313,7 @@ describe('QueryTab cancellation', () => {
     await settle()
 
     expect(document.body.textContent).toContain(t('tasks.edit_cancelled'))
-    expect(document.body.textContent).toContain('cannot be cancelled after submission')
+    expect(document.body.textContent).toContain('The main-thread SQLite fallback cannot interrupt an active query; Worker cancellation requires a file-backed Worker.')
     expect(mocks.toast).not.toHaveBeenCalled()
   })
 

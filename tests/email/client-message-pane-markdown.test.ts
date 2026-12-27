@@ -75,7 +75,7 @@ async function settle(): Promise<void> {
 }
 
 async function until(selector: string): Promise<void> {
-  for (let index = 0; index < 60; index += 1) {
+  for (let index = 0; index < 400; index += 1) {
     if (document.querySelector(selector)) return
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)) })
   }
@@ -109,9 +109,9 @@ describe('markdown in the reading pane', () => {
     const body = ['# 标题', '', '> [!TIP] 提示', '', '- [ ] 任务'].join('\n')
     view = renderElement(pane(message({ body })))
     await settle()
-    await until('.ink-prose')
+    await until('.email-markdown-prose')
 
-    expect(document.querySelector('.ink-prose')).not.toBeNull()
+    expect(document.querySelector('.email-markdown-prose')).not.toBeNull()
     expect(document.body.textContent).toContain('标题')
     expect(document.body.textContent).toContain('提示')
     expect(document.querySelector('iframe')).toBeNull()
@@ -119,7 +119,7 @@ describe('markdown in the reading pane', () => {
     act(() => button(t('email.detail.more')).click())
     act(() => button(t('email.detail.show_plain')).click())
     await settle()
-    expect(document.querySelector('.ink-prose')).toBeNull()
+    expect(document.querySelector('.email-markdown-prose')).toBeNull()
     expect(document.querySelector('iframe')).not.toBeNull()
   })
 

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEVELOPMENT_CERTHUB_SCHEMA_STATEMENTS } from '../src/worker/development/certhub/schema'
 import { assertCanCreateOrder, quotaContext } from '../src/worker/development/certhub/quota'
-import { countLiveCertificates, releaseUsage, tryReserveUsage } from '../src/worker/development/certhub/store'
+import { countLiveCertificates, releaseUsage, tryReserveUsage, usageDay } from '../src/worker/development/certhub/store'
 import { newId } from '../src/worker/lib/id'
 import { makeD1 } from './doubles/d1-sqlite'
 
@@ -65,14 +65,15 @@ describe('certificate quota accounting', () => {
   })
 
   it('reserves usage atomically at the limit', async () => {
+    const period = usageDay()
     const results = await Promise.all(
-      Array.from({ length: 5 }, () => tryReserveUsage(db, USER, 'orders_created', '2026-12-23', 2)),
+      Array.from({ length: 5 }, () => tryReserveUsage(db, USER, 'orders_created', period, 2)),
     )
     expect(results.filter(Boolean)).toHaveLength(2)
     expect((await quotaContext(db, USER)).quota.dailyUsed).toBe(2)
-    await releaseUsage(db, USER, 'orders_created', '2026-12-23')
+    await releaseUsage(db, USER, 'orders_created', period)
     expect((await quotaContext(db, USER)).quota.dailyUsed).toBe(1)
-    expect(await tryReserveUsage(db, USER, 'orders_created', '2026-12-23', 2)).toBe(true)
-    expect(await tryReserveUsage(db, USER, 'orders_created', '2026-12-23', 2)).toBe(false)
+    expect(await tryReserveUsage(db, USER, 'orders_created', period, 2)).toBe(true)
+    expect(await tryReserveUsage(db, USER, 'orders_created', period, 2)).toBe(false)
   })
 })

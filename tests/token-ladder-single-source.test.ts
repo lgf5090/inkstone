@@ -26,7 +26,7 @@ import { describe, expect, it } from 'vitest'
  * entry says "this array is a token ladder, and here is why it is not the setting's ladder". Today it is
  * empty, and an entry whose ladder has since been converged fails the same way a new one does.
  */
-const SHARED_FILE = path.join('src', 'shared', 'assistant.ts')
+const SHARED_FILE = path.join('src', 'shared', 'assistant-models.ts')
 const SRC_DIR = 'src'
 /** The one ladder the shared module is allowed to export. */
 const CANONICAL_LADDER = 'TOKEN_STEPS'

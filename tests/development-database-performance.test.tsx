@@ -151,8 +151,9 @@ describe('database Studio performance budgets', () => {
 
     expect(development).not.toMatch(/import\s+\{\s*DatabaseApp\s*\}\s+from/)
     expect(development).toMatch(/const DatabaseApp = lazy\(\(\) =>\s*import\('\.\/database\/DatabaseApp'\)/)
+    const studioSupport = source('../src/client/features/development/database/studio-app-support.tsx')
     expect(studio).not.toMatch(/import\s+\{\s*ErdView\s*\}\s+from/)
-    expect(studio).toMatch(/const ErdView = lazy\(\(\) =>\s*import\('\.\/ErdView'\)/)
+    expect(studioSupport).toMatch(/const ErdView = lazy\(\(\) =>\s*import\('\.\/ErdView'\)/)
     expect(studio).toMatch(/<Suspense[\s\S]*?<ErdView/)
     expect(editor).toContain("import('./SqlEditorImpl')")
     expect(drivers).not.toMatch(/import\s+\{\s*MemorySqliteDriver\s*\}\s+from/)

@@ -68,6 +68,16 @@ function seed(role: 'owner' | 'member' = 'owner'): Seeded {
       file_id TEXT NOT NULL, tag TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (file_id, tag)
     );
     CREATE INDEX idx_imgbed_file_tags_tag ON imgbed_file_tags(tag, file_id);
+    CREATE TABLE imgbed_albums (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      share_token_hash TEXT UNIQUE, share_password_hash TEXT NOT NULL DEFAULT '',
+      share_expires_at INTEGER, share_revoked_at INTEGER, cover_file_id TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE imgbed_album_files (
+      album_id TEXT NOT NULL, file_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, PRIMARY KEY (album_id, file_id)
+    );
   `)
 
   const ownerId = role === 'owner' ? OWNER : MEMBER
