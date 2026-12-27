@@ -6,6 +6,8 @@ import type { NoteRow } from '../db/rows'
 import { NOTE_COLUMNS_FULL, splitTags } from '../db/rows'
 import { buildNoteDerivedStatements } from '../db/writes'
 import { sha256Hex } from '../lib/encoding'
+import { chatNoteReassignStatements } from '../assistant/chat-note-cleanup-statements'
+import { blogNoteWithdrawStatements } from '../blog/note-cleanup-statements'
 import { ApiError } from '../lib/errors'
 import { isValidId, newId } from '../lib/id'
 import { noteIndexQueueStatement } from '../mcp/ai-search'
@@ -358,17 +360,12 @@ export async function mergeNotesIntoNew(
     const guardedMove = (table: string, column: string) => db.prepare(
       `UPDATE ${table} SET ${column} = ? WHERE user_id = ? AND ${column} IN (${idPlaceholders}) AND ${moveGuard}`,
     ).bind(newNoteId, userId, ...allIds, ...moveValues)
-    statements.push(
+    const reassignBindValues = [...allIds, ...moveValues]
+      statements.push(
       guardedMove('attachments', 'note_id'),
       guardedMove('note_versions', 'note_id'),
-      guardedMove('chat_artifacts', 'note_id'),
-      guardedMove('chat_conversations', 'note_id'),
-      guardedMove('chat_memories', 'note_id'),
-      guardedMove('chat_runs', 'note_id'),
-      db.prepare(`UPDATE blog_pages SET published_at = NULL WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${moveGuard}`)
-        .bind(userId, ...allIds, ...moveValues),
-      db.prepare(`UPDATE blog_posts SET status = 'withdrawn' WHERE user_id = ? AND note_id IN (${idPlaceholders}) AND ${moveGuard}`)
-        .bind(userId, ...allIds, ...moveValues),
+      ...chatNoteReassignStatements(db, newNoteId, userId, idPlaceholders, moveGuard, reassignBindValues),
+      ...blogNoteWithdrawStatements(db, userId, idPlaceholders, moveGuard, reassignBindValues),
       db.prepare(`UPDATE notes SET deleted_at = ?, updated_at = ?, rev = rev + 1
         WHERE user_id = ? AND deleted_at IS NULL AND id IN (${idPlaceholders}) AND ${moveGuard}`)
         .bind(now, now, userId, ...allIds, ...moveValues),

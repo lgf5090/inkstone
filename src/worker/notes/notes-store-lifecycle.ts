@@ -5,6 +5,9 @@ import { utf8ByteLength } from '@shared/text-utils'
 import { NOTE_COLUMNS_FULL, splitTags, type NoteRow } from '../db/rows'
 import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY, buildNoteDerivedStatements, shiftSqlPlaceholders } from '../db/writes'
 import { aiDeleteNeededSql, noteIndexQueueStatement } from '../mcp/ai-search'
+import { chatNotePurgeStatements, chatNoteReassignStatements } from '../assistant/chat-note-cleanup-statements'
+import { blogNoteWithdrawStatements } from '../blog/note-cleanup-statements'
+import { importMappingPurgeStatements } from '../transfer/import-mapping-cleanup-statements'
 import { sha256Hex } from '../lib/encoding'
 import { trashPurgeStatements } from './notes-purge'
 import type { NoteCreateInput, NoteDuplicateInput, NoteMergeInput, NoteMergeResult, NoteMutationResult, NoteRestoreInput, NoteTrashInput, NoteWriteResult } from './notes-types'
@@ -183,21 +186,12 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
         WHERE user_id = ? AND (target_note_id IN (${idPlaceholders}) OR target_key IN (${keyPlaceholders}))
           AND ${postMergeGuard}`,
     ).bind(target.id, targetKey, target.title, this.userId, ...sourceIds, ...sourceKeys, ...postMergeGuardValues)
+    const moveBindValues = [...sourceIds, ...preMergeGuardValues]
     const prefixStatements = [
       guardedMove('attachments', 'note_id'),
       guardedMove('note_versions', 'note_id'),
-      guardedMove('chat_artifacts', 'note_id'),
-      guardedMove('chat_conversations', 'note_id'),
-      guardedMove('chat_memories', 'note_id'),
-      guardedMove('chat_runs', 'note_id'),
-      this.db.prepare(
-        `UPDATE blog_pages SET published_at = NULL WHERE user_id = ? AND note_id IN (${idPlaceholders})
-          AND ${preMergeGuard}`,
-      ).bind(this.userId, ...sourceIds, ...preMergeGuardValues),
-      this.db.prepare(
-        `UPDATE blog_posts SET status = 'withdrawn' WHERE user_id = ? AND note_id IN (${idPlaceholders})
-          AND ${preMergeGuard}`,
-      ).bind(this.userId, ...sourceIds, ...preMergeGuardValues),
+      ...chatNoteReassignStatements(this.db, target.id, this.userId, idPlaceholders, preMergeGuard, moveBindValues),
+      ...blogNoteWithdrawStatements(this.db, this.userId, idPlaceholders, preMergeGuard, moveBindValues),
     ]
     const suffixStatements = [
       retargetLinks,
@@ -378,6 +372,8 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
     const guarded = (sql: string) => this.db
       .prepare(`${sql} AND ${shiftSqlPlaceholders(guard, 1)}`)
       .bind(id, id, this.userId, current.rev)
+    const shiftedPurgeGuard = shiftSqlPlaceholders(guard, 2)
+    const purgeBindValues = [id, this.userId, current.rev]
     const statements: D1PreparedStatement[] = [
       guarded(`DELETE FROM note_tags WHERE note_id = ?1`),
       guarded(`DELETE FROM links WHERE source_note_id = ?1`),
@@ -406,49 +402,16 @@ export abstract class NotesStoreLifecycle extends NotesStoreReading {
       ).bind(id, this.userId, id, this.userId, current.rev),
       guarded(`DELETE FROM shares WHERE note_id = ?1`),
       guarded(`UPDATE attachments SET note_id = NULL WHERE note_id = ?1`),
-      // The chat's side of the same cascade. These four columns are written by the assistant, so the
-      // notes store names their tables directly — the dependency already runs the other way (the
-      // assistant reads `notes`), both apps share this one database, and nothing but this batch can make
-      // the cleanup land with the delete. `tests/worker-layering.test.ts` forbids SQL in a route and a
-      // store importing a route; it does not forbid this, and every statement keeps `user_id`.
-      //
-      // Which columns are nulled and which are deleted is per column, not per table:
-      //  - an artifact and a conversation keep their own text, so only the pointer to the gone note is
-      //    dropped; deleting the row would destroy writing the reader never asked to lose;
-      //  - `chat_note_writes` exists only to say "this note came from that thread", so with the note gone
-      //    the row has no remaining meaning and is deleted rather than left pointing at nothing;
-      //  - a memory is a fact the reader kept; the note it was once written out as is a detail, so the
-      //    pointer goes and the memory stays.
-      // `updated_at` is deliberately untouched on the two lists that sort by it: a note being purged is
-      // not the reader editing their memory or reopening a thread, and it should not reorder either list.
-      this.db.prepare(
-        `UPDATE chat_artifacts SET note_id = NULL
-          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
-      ).bind(this.userId, id, id, this.userId, current.rev),
-      this.db.prepare(
-        `UPDATE chat_conversations SET note_id = NULL
-          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
-      ).bind(this.userId, id, id, this.userId, current.rev),
-      this.db.prepare(
-        `DELETE FROM chat_note_writes
-          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
-      ).bind(this.userId, id, id, this.userId, current.rev),
-      this.db.prepare(
-        `UPDATE chat_memories SET note_id = NULL
-          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
-      ).bind(this.userId, id, id, this.userId, current.rev),
-      // The run row is the account's history of what a schedule did, so it stays while the pointer to the
-      // note that no longer exists goes.
-      this.db.prepare(
-        `UPDATE chat_runs SET note_id = NULL
-          WHERE user_id = ?1 AND note_id = ?2 AND ${shiftSqlPlaceholders(guard, 2)}`,
-      ).bind(this.userId, id, id, this.userId, current.rev),
-      this.db.prepare(
-        `DELETE FROM import_mappings
-          WHERE user_id = ?1 AND entity = 'note' AND target_id = ?2
-            AND EXISTS (SELECT 1 FROM notes
-              WHERE id = ?2 AND user_id = ?1 AND rev = ?3 AND deleted_at IS NOT NULL)`,
-      ).bind(this.userId, id, current.rev),
+      // Chat, blog and import tables are owned by their domains. The statement factories keep the
+      // cascade inside this single batch without teaching the notes store their schemas.
+      ...chatNotePurgeStatements(this.db, this.userId, id, shiftedPurgeGuard, purgeBindValues),
+      ...importMappingPurgeStatements(
+        this.db,
+        this.userId,
+        id,
+        `EXISTS (SELECT 1 FROM notes WHERE id = ?2 AND user_id = ?1 AND rev = ?3 AND deleted_at IS NOT NULL)`,
+        [current.rev],
+      ),
     ]
     if (this.ftsEnabled) {
       statements.push(

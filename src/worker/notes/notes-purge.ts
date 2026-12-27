@@ -1,4 +1,6 @@
 import { aiDeleteNeededSql } from '../mcp/ai-search'
+import { chatNoteTrashPurgeStatements } from '../assistant/chat-note-cleanup-statements'
+import { importMappingTrashPurgeStatements } from '../transfer/import-mapping-cleanup-statements'
 import { FTS_QUEUE_CONFLICT_SQL, LINK_TARGET_SUBQUERY, mcpOperationNoteIdSql, pruneOrphanTags } from '../db/writes'
 import { logger } from '../lib/logger'
 import {
@@ -118,6 +120,7 @@ export function trashPurgeStatements(
          AND still_trashed.deleted_at IS NOT NULL)`
   const cachedNoteId = mcpOperationNoteIdSql('mcp_operations.response_json')
   const operationNoteId = `COALESCE(mcp_operations.note_id, ${cachedNoteId})`
+  const stillTrashedPredicate = (table: string, column: string) => stillTrashed(`${table}.${column}`)
   const statements = [
     db.prepare(
       `DELETE FROM mcp_operations WHERE user_id = ?1
@@ -162,32 +165,8 @@ export function trashPurgeStatements(
       `UPDATE attachments SET note_id = NULL WHERE user_id = ?1 AND note_id ${inTrash}
          AND ${stillTrashed('attachments.note_id')}`,
     ).bind(userId, idsJson),
-    // The same chat-side cascade `purge` runs for one note; see the comment there for why each column is
-    // nulled and why `chat_note_writes` is deleted instead.
-    db.prepare(
-      `UPDATE chat_artifacts SET note_id = NULL WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('chat_artifacts.note_id')}`,
-    ).bind(userId, idsJson),
-    db.prepare(
-      `UPDATE chat_conversations SET note_id = NULL WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('chat_conversations.note_id')}`,
-    ).bind(userId, idsJson),
-    db.prepare(
-      `DELETE FROM chat_note_writes WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('chat_note_writes.note_id')}`,
-    ).bind(userId, idsJson),
-    db.prepare(
-      `UPDATE chat_memories SET note_id = NULL WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('chat_memories.note_id')}`,
-    ).bind(userId, idsJson),
-    db.prepare(
-      `UPDATE chat_runs SET note_id = NULL WHERE user_id = ?1 AND note_id ${inTrash}
-         AND ${stillTrashed('chat_runs.note_id')}`,
-    ).bind(userId, idsJson),
-    db.prepare(
-      `DELETE FROM import_mappings WHERE user_id = ?1 AND entity = 'note' AND target_id ${inTrash}
-         AND ${stillTrashed('import_mappings.target_id')}`,
-    ).bind(userId, idsJson),
+    ...chatNoteTrashPurgeStatements(db, userId, idsJson, inTrash, stillTrashedPredicate),
+    ...importMappingTrashPurgeStatements(db, userId, idsJson, inTrash, stillTrashedPredicate),
   ]
   if (ftsEnabled) {
     statements.push(
