@@ -5,9 +5,9 @@ import {
   extractWikiLinks,
   parseFrontMatter,
   summarizeNoteText,
-} from './markdown-utils'
-import { indexNoteProperties } from './note-properties'
-import { noteTaskReminderRows } from '../worker/db/note-task-reminders'
+} from '../src/shared/markdown-utils'
+import { indexNoteProperties } from '../src/shared/note-properties'
+import { noteTaskReminderRows } from '../src/worker/db/note-task-reminders'
 
 function mixedNote(lines: number): string {
   const head = ['---', 'title: 性能基线', 'tags: [perf, benchmark]', 'created: 2026-12-25', '---']
