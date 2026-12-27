@@ -16,6 +16,10 @@ import { adoptNote, advanceDependentOutboxWrites, advanceDirtyRevision, discardN
 
 const OUTBOX_RETRY_MAX_WAIT_MS = 60_000;
 
+function logOutboxWarning(message: string, error: unknown): void {
+    console.warn(`[notes] ${message}`, error);
+}
+
 export interface CompletedNoteReplay {
     item: OutboxItem;
     result?: Pick<OutboxResult, 'outcome' | 'recoveryReason' | 'rev' | 'updatedAt' | 'savedTitle' | 'savedNote' | 'copyId'>;
@@ -144,7 +148,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                 const queuedRev = typeof item.payload.rev === 'number' && Number.isInteger(item.payload.rev) ? item.payload.rev : 0;
                 let metaRev = Math.max(get().notes[item.entityId]?.rev ?? 0, queuedRev);
                 if (!meta || metaRev < 1) {
-                    await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline metadata payload', { permanent: true }).catch(() => { });
+                    await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline metadata payload', { permanent: true }).catch((error: unknown) => logOutboxWarning('could not mark invalid offline metadata payload', error));
                     continue;
                 }
                 let savedMeta: Note | NoteSummary | undefined;
@@ -176,7 +180,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                             item.writeId,
                             err instanceof Error ? err.message : String(err),
                             outboxFailureOptions(err),
-                        ).catch(() => { });
+                        ).catch((error: unknown) => logOutboxWarning('could not record metadata patch failure', error));
                         break;
                     }
                 }
@@ -207,7 +211,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
             const title = typeof queuedTitle === 'string' ? queuedTitle : undefined;
             const rev = latestLocal?.rev ?? item.payload.rev;
             if (typeof content !== 'string' || !Number.isInteger(rev) || (rev as number) < 1) {
-                await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline journal payload', { permanent: true }).catch(() => { });
+                await localDb.markOutboxFailure(item.id, item.writeId, 'invalid offline journal payload', { permanent: true }).catch((error: unknown) => logOutboxWarning('could not mark invalid offline journal payload', error));
                 continue;
             }
             // The first write of a note that was created while offline is a create, not a patch.
@@ -215,7 +219,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
             // create answers with the note if a previous attempt landed.
             if (item.payload.create === true) {
                 if (noteContentTooLarge(content)) {
-                    await localDb.markOutboxFailure(item.id, item.writeId, 'note content exceeds the save limit', { permanent: true }).catch(() => { });
+                    await localDb.markOutboxFailure(item.id, item.writeId, 'note content exceeds the save limit', { permanent: true }).catch((error: unknown) => logOutboxWarning('could not mark oversized offline create', error));
                     warnOversizedContent(item.entityId, t("notes.content_too_large"));
                     continue;
                 }
@@ -250,7 +254,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                         break;
                     }
                     await localDb.markOutboxFailure(item.id, item.writeId,
-                        error instanceof Error ? error.message : String(error), outboxFailureOptions(error)).catch(() => { });
+                        error instanceof Error ? error.message : String(error), outboxFailureOptions(error)).catch((error: unknown) => logOutboxWarning('could not record offline create failure', error));
                 }
                 continue;
             }
@@ -259,7 +263,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
             // pure cost. The queue keeps the edit (the reader's text is still in the editor and the
             // local cache) and the toast says why it is not reaching the server.
             if (contentDirty && noteContentTooLarge(content)) {
-                await localDb.markOutboxFailure(item.id, item.writeId, 'note content exceeds the save limit').catch(() => { });
+                await localDb.markOutboxFailure(item.id, item.writeId, 'note content exceeds the save limit').catch((error: unknown) => logOutboxWarning('could not mark oversized body on the outbox row', error));
                 warnOversizedContent(item.entityId, t("notes.content_too_large"));
                 continue;
             }
@@ -275,7 +279,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                 else
                     adoptNote(saved, set, get);
                 if (typeof title === 'string')
-                    void get().pull().catch(() => { });
+                    void get().pull().catch((error: unknown) => logOutboxWarning('could not pull after saving a title', error));
                 await advanceDependentOutboxWrites(
                     item.entityId,
                     item.writeId,
@@ -337,11 +341,11 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                         continue;
                     }
                     if (!server) {
-                        await localDb.markOutboxFailure(item.id, item.writeId, 'conflict response did not include the server note', outboxFailureOptions(err)).catch(() => { });
+                        await localDb.markOutboxFailure(item.id, item.writeId, 'conflict response did not include the server note', outboxFailureOptions(err)).catch((error: unknown) => logOutboxWarning('could not record conflict without server note', error));
                         continue;
                     }
                     if (server.isEncrypted) {
-                        await localDb.markOutboxFailure(item.id, item.writeId, t('notes.locked_elsewhere_pending_description'), { permanent: true }).catch(() => { });
+                        await localDb.markOutboxFailure(item.id, item.writeId, t('notes.locked_elsewhere_pending_description'), { permanent: true }).catch((error: unknown) => logOutboxWarning('could not mark locked-note conflict', error));
                         if (!notifiedLockedConflicts.has(item.entityId)) {
                             notifiedLockedConflicts.add(item.entityId);
                             useUi.getState().toast({
@@ -375,7 +379,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                             item.payload = { ...item.payload, recoveryId };
                         }
                         catch {
-                            await localDb.markOutboxFailure(item.id, recoveredWriteId, 'could not persist the recovery note id').catch(() => { });
+                            await localDb.markOutboxFailure(item.id, recoveredWriteId, 'could not persist the recovery note id').catch((error: unknown) => logOutboxWarning('could not mark missing recovery note id', error));
                             continue;
                         }
                     }
@@ -414,7 +418,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
                             if (openPane)
                                 useUi.getState().setWorkspaceNote(openPane, copyId, wasActive);
                             if (deletionCursor === null)
-                                void get().pull({ force: true }).catch(() => { });
+                                void get().pull({ force: true }).catch((error: unknown) => logOutboxWarning('could not pull after recovering a deleted note', error));
                         }
                         showOfflineRecoveryToast(copyId, Boolean(server), get);
                     }

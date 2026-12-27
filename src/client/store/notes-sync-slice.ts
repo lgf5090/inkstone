@@ -412,7 +412,9 @@ export function createNotesSyncSlice(set: SetNotesState, get: () => NotesState):
                             createdAt: cached.updatedAt,
                         }).then(async () => {
                             if (existing)
-                                await localDb.completeOutboxItem(existing.id, existing.writeId).catch(() => { });
+                                await localDb.completeOutboxItem(existing.id, existing.writeId).catch((error: unknown) => {
+                                    console.warn('[notes] could not clear the superseded outbox row', error);
+                                });
                             return true;
                         }, () => false);
                         dirty.set(id, {
@@ -602,11 +604,21 @@ export function createNotesSyncSlice(set: SetNotesState, get: () => NotesState):
     setOnline(online) {
         set({ online });
         if (online) {
-            void get()
-                .pull()
-                .catch(() => { })
-                .then(() => replayOutbox(get, set))
-                .catch(() => { });
+            void (async () => {
+                try {
+                    await get().pull();
+                }
+                catch (error) {
+                    console.warn('[notes] could not pull after reconnecting; outbox replay deferred', error);
+                    return;
+                }
+                try {
+                    await replayOutbox(get, set);
+                }
+                catch (error) {
+                    console.warn('[notes] could not replay outbox after reconnecting', error);
+                }
+            })();
         }
     },
     };
