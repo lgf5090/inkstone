@@ -496,6 +496,7 @@ function ListEmpty({ view, filtering, dayFiltering }: {
     filtering: boolean;
     dayFiltering: boolean;
 }) {
+    const trashRetentionDays = useSession((s) => s.settings.notes.trashRetentionDays);
     const shortcut = (combo: string) => prettyCombo(combo).join('+');
     if (filtering) {
         return <Empty art="search" title={t("notes.no_matching_notes")} description={t("notes.try_another_search_or_press_shortcut_to_search_everywhere", { shortcut: shortcut(APP_SHORTCUTS.search) })}/>;
