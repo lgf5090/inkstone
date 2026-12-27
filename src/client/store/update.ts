@@ -97,6 +97,5 @@ function writeIgnoredVersion(version: string): void {
   // being taken as accepted.
   try {
     localStorage.setItem(IGNORED_VERSION_KEY, version)
-  } catch {
-  }
+  } catch { /* Remembering the dismissed version is best-effort; the prompt may reappear next session. */ }
 }

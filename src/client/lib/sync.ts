@@ -429,15 +429,11 @@ export class SyncEngine {
     try {
       await useNotes.getState().pull()
       pulled = true
-    } catch {
-
-    }
+    } catch { /* Online pull failure is reported by the notes store; replay still runs below. */ }
     try {
 
       await useNotes.getState().replayPending()
-    } catch {
-
-    }
+    } catch { /* Replay failure leaves pending mutations queued for the next reconnect. */ }
     // Tasks travel on their own cursor; asking here keeps both streams moving together after a wake,
     // a focus or a poll, and the run coalesces with any task pull already in flight.
     await this.pullTodos(shouldBroadcast)

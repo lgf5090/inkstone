@@ -83,8 +83,7 @@ function persistSettings(data: unknown): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-  }
+  } catch { /* Persisting mindmap settings is best-effort; the in-memory settings stay active. */ }
 }
 
 export const useMindmapSettingsStore = create<MindmapSettingsState>((set) => ({

@@ -206,6 +206,7 @@ async function settleUploads(
             result = await handlers.uploadFile(file);
         }
         catch {
+            // Upload failure is expected; the fallback marker below reports it in the document.
         }
         const markdown = result
             ? uploadedFileMarkdown(result)

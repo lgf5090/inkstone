@@ -54,6 +54,15 @@
 16. 文件规模与拆分门禁：手写 TypeScript/TSX 源码实行 800 行软预算、1200 行硬上限；测试（`*.test.*`/`*.spec.*`/`__tests__`）、语言资源（`src/shared/locales/**`）与声明文件（`*.d.ts`）豁免，硬上限由 `npm run file-size:check`（已纳入 `npm run gates`）强制执行。新增或重构模块优先保持在 600 行以内，文件接近 800 行应评估按职责/领域拆分，超过 1200 行禁止提交；不得通过压缩格式、合并语句或拆注释规避行数。拆分须保持单一职责与模块边界，公共入口保留原导出契约，并按模块原子提交，禁止把多个模块的重构混在同一提交。
 
 
+# 注释与错误处理规范
+
+- 源码注释统一使用英文；中文只出现在字符串字面量或 locale 资源中，需要描述中文文本时写 `\uXXXX` 转义。`npm run comments:check` 按此语言规则检查，不再维护逐条注释白名单。
+- TS/TSX/JS/CSS 注释必须位于代码注释位置，不得靠字符串、正则或 JSX 文本绕过检查；`// @vitest-environment <env>` 是唯一允许的 runner 指令例外。
+- HTML 与 TOML 允许注释，但注释中的中文同样会被 `comments:check` 拦截；能写成配置说明的文字优先放到配置旁或文档中。
+- 仅 best-effort 后台操作可以吞错，且 catch 内必须写明英文原因并尽量记录低级别日志/指标；禁止空 catch，`eslint.config.js` 已开启 `no-empty`（`allowEmptyCatch: false`）。
+- 业务行为测试必须调用函数、渲染组件或发请求断言真实输出，禁止读取源码字符串并用 `toContain` 锁死表名、SQL 片段、组件内部实现或 ARIA 写法；架构约束放进 `scripts/check-*.mjs` 门禁。
+
+
 # Commit 规范
 
 基于 Conventional Commits；正文逐文件写到方法/组件级；琐碎提交可省/合并。

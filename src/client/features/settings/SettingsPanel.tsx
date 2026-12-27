@@ -108,7 +108,7 @@ export function SettingsPanel({ onClose }: {
         // Remembering which panel was last open, after `setSection` has switched to it and
         // `warmSettingsSection` has started the load. A refused write only means the next open starts at
         // the fallback the read above already answers with.
-        try { localStorage.setItem(storageKey, next); } catch { }
+        try { localStorage.setItem(storageKey, next); } catch { /* Remembering the last panel is best-effort; the fallback section is still shown. */ }
     };
     const openPanel = useUi((s) => s.openPanel);
     const panelRef = useRef<HTMLDivElement>(null);

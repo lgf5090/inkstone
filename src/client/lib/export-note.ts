@@ -251,6 +251,7 @@ async function inlinePrivateImages(doc: Document): Promise<void> {
           image.setAttribute('src', dataUrl)
       }
       catch {
+          // An attachment that fails to fetch stays linked; the rest of the export still proceeds.
       }
     }
   }

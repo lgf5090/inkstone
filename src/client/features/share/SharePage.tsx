@@ -191,6 +191,7 @@ function addShareAccess(html: string, slug: string): string {
             element.setAttribute(attr, `${url.pathname}${url.search}`);
         }
         catch {
+            // A URL that cannot be parsed is left untouched in the exported share HTML.
         }
     }
     return template.innerHTML;

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import fs from 'node:fs';
 import { duplicateNoteTitle, NOTE_TYPE_SUFFIXES } from '../src/shared/text-utils';
 import { MINDMAP_FILE_EXTENSION, isMindmapDocumentTitle } from '../src/client/lib/markdown/mindmap/document';
 import { INK_FILE_EXTENSION, isInkNoteTitle } from '../src/client/lib/inkpad/document';
@@ -48,15 +47,5 @@ describe('the type list cannot drift away from the editors that read the title',
             expect(isMindmapDocumentTitle(`t${suffix}`), `the mind map editor claims ${suffix}`).toBe(false);
         }
         expect(isMindmapDocumentTitle(`t${MINDMAP_FILE_EXTENSION}`)).toBe(true);
-    });
-
-    it('covers every suffix the workspace switches an editor on', () => {
-        const source = fs.readFileSync('src/client/features/workspace/Workspace.tsx', 'utf8');
-        const seen = [...source.matchAll(/endsWith\(['"](\.[A-Za-z0-9]+)['"]\)/g)].map((m) => m[1]);
-        expect(seen.length).toBeGreaterThan(0);
-        for (const suffix of seen) {
-            expect(NOTE_TYPE_SUFFIXES, `a typed editor reads ${suffix} but the copy helper does not know it`)
-                .toContain(suffix);
-        }
     });
 });

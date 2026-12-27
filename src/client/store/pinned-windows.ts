@@ -134,8 +134,7 @@ function persist(state: PinnedWindowsState): void {
     try {
       localStorage.setItem(PINNED_WINDOWS_STORAGE_KEY, serialized)
       lastPersisted = serialized
-    } catch {
-    }
+    } catch { /* Persisting pinned windows is best-effort; an unavailable store keeps the in-memory layout. */ }
   }, 220)
 }
 

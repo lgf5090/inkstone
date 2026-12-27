@@ -98,8 +98,7 @@ function persistLocal(manifest: ExcalidrawLibraryManifest) {
   if (typeof window === 'undefined') return
   try {
     localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...manifest, items: withoutPreviews(manifest.items) }))
-  } catch {
-  }
+  } catch { /* Local cache persistence is best-effort; the in-memory library remains the source for this session. */ }
 }
 
 function readLocal(): ExcalidrawLibraryManifest | null {
@@ -107,8 +106,7 @@ function readLocal(): ExcalidrawLibraryManifest | null {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY)
     if (raw) return JSON.parse(raw)
-  } catch {
-  }
+  } catch { /* A corrupt or unavailable cache falls back to loading the remote manifest. */ }
   return null
 }
 
@@ -346,8 +344,7 @@ export const useExcalidrawLibraryStore = create<LibraryStoreState>((set, get) =>
         // A heal renames shapes the store already has; pushing it back on every boot would spend a
         // full-manifest upload per device per session. The next real edit carries the names along.
       }
-    } catch {
-    } finally {
+    } catch { /* A failed remote manifest load keeps the local library and clears loading in finally. */ } finally {
       set({ loading: false })
     }
   },

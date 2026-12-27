@@ -293,8 +293,7 @@ async function pushLibrary(): Promise<void> {
       syncedAt: saved.savedAt,
       pendingPush: mutations !== at,
     })
-  } catch {
-  }
+  } catch { /* A failed background push stays pending and is retried on the next change or boot. */ }
 }
 
 async function readRemoteLibrary(): Promise<TemplateLibraryData | null> {

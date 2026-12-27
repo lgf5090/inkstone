@@ -55,7 +55,7 @@ describe('CloudDrive ZIP streaming', () => {
     const archive = await buildFolderZip(env, db, USER, mount, '/', () => false)
     expect(opened).toBeLessThanOrEqual(8)
     const reader = archive.stream.getReader()
-    while (!(await reader.read()).done) {}
+    while (!(await reader.read()).done) { /* drain the archive stream to count opened handles */ }
     expect(opened).toBe(20)
   })
 })

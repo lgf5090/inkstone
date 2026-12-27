@@ -21,6 +21,7 @@ export default tseslint.config(
     },
     rules: {
       'no-debugger': 'error',
+      'no-empty': ['error', { allowEmptyCatch: false }],
       'no-alert': 'error',
       'no-eval': 'error',
       'no-implied-eval': 'error',

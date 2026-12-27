@@ -150,15 +150,13 @@ export function zoomToFitScene(api: any, container?: HTMLElement | null): void {
                 animate: true,
             });
             fitted = true;
-        } catch {
-        }
+        } catch { /* Fitting the canvas is best-effort; a stale viewport during teardown must not break mounting. */ }
     }
     if (!fitted && typeof api.zoomToFit === 'function') {
         try {
             api.zoomToFit(elements, 2, 0.15);
             fitted = true;
-        } catch {
-        }
+        } catch { /* The retry fit is best-effort; the canvas keeps its current viewport if it fails. */ }
     }
 
     if (!fitted && typeof api.updateScene === 'function') {

@@ -121,6 +121,7 @@ export function pushRecentColor(kind: ColorKind, color: string): void {
         storage?.setItem(FORMAT_COLOR_STORAGE_KEY, JSON.stringify(recent));
     }
     catch {
+        // Persisting recent format colors is best-effort; listeners update regardless of storage.
     }
     for (const listener of listeners)
         listener();

@@ -120,8 +120,7 @@ export async function testAIConnection(
         if (errJson?.error?.message) {
           errText = errJson.error.message;
         }
-      } catch {
-      }
+      } catch { /* A non-JSON error body is optional; errText already carries the HTTP status. */ }
       return { ok: false, latencyMs, model, error: errText };
     }
 
@@ -200,8 +199,7 @@ export async function streamChatCompletion(
       if (errJson?.error?.message) {
         errMessage = errJson.error.message;
       }
-    } catch {
-    }
+    } catch { /* A non-JSON error body is optional; errMessage already carries the HTTP status. */ }
     const e = new Error(errMessage);
     options.onError?.(e);
     throw e;
@@ -261,8 +259,7 @@ export async function streamChatCompletion(
             accumulatedContent += delta.content;
             options.onChunk?.(delta.content, accumulatedContent);
           }
-        } catch {
-        }
+        } catch { /* A malformed stream chunk is skipped; the next chunk continues the same response. */ }
       }
     }
 

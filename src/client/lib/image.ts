@@ -40,8 +40,7 @@ export async function optimizeImageFile(file: File): Promise<File> {
   } finally {
     try {
       source?.bitmap.close()
-    } catch {
-    }
+    } catch { /* Closing the bitmap is best-effort cleanup after the image has already been drawn. */ }
   }
 }
 

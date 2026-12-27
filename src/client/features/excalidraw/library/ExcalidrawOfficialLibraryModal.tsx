@@ -315,8 +315,7 @@ export const ExcalidrawOfficialLibraryModal: React.FC<ExcalidrawOfficialLibraryM
           if (match && match[1]) {
             downloadTarget = decodeURIComponent(match[1])
           }
-        } catch {
-        }
+        } catch { /* A malformed addLibrary parameter falls back to the raw URL below. */ }
       }
 
       if (

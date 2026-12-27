@@ -632,8 +632,7 @@ export async function mountExcalidrawBlocks(root: ParentNode, options: Excalidra
                 window.setTimeout(() => {
                     try {
                         reactRoot.unmount();
-                    } catch {
-                    }
+                    } catch { /* Unmounting a torn-down React root is best-effort during editor cleanup. */ }
                 }, 0);
             },
             updateScene: (nextData: ExcalidrawSceneData) => {

@@ -266,8 +266,7 @@ export function useEmailComposeSend(options: ComposeSendOptions): ComposeSend {
         return
       }
       showUnresolved(stored.draftId, stored.jobId, result.status)
-    } catch {
-    }
+    } catch { /* A failed status check leaves the pending banner in place; there is no new state to show. */ }
   }
 
   useEffect(() => {

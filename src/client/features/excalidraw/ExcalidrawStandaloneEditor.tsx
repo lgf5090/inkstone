@@ -462,8 +462,7 @@ export const ExcalidrawStandaloneEditor: React.FC<ExcalidrawStandaloneEditorProp
                                         saveChats: async (chats: any) => {
                                             try {
                                                 localStorage.setItem('inkstone-excalidraw-ttd-chats', JSON.stringify(chats));
-                                            } catch {
-                                            }
+                                            } catch { /* Saving the transcript cache is best-effort; a full or blocked store must not break the editor. */ }
                                         },
                                     }}
                                     onTextSubmit={async (props: any) => {

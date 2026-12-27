@@ -23,8 +23,7 @@ function write(name: 'document' | 'settings' | 'history', value: string): void {
 export function removeLegacyTextCalcKeys(): void {
   try {
     for (const name of LEGACY_KEYS) localStorage.removeItem(`inkstone.tools.textcalc.${name}`)
-  } catch {
-    }
+  } catch { /* Removing legacy textcalc keys is best-effort; unavailable storage is ignored. */ }
 }
 
 export const TEXTCALC_HISTORY_LIMIT = 30

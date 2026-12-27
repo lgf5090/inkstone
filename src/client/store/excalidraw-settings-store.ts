@@ -252,8 +252,7 @@ function persistSettings(data: unknown): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-  }
+  } catch { /* Persisting Excalidraw settings is best-effort; the in-memory settings stay active. */ }
 }
 
 export const useExcalidrawSettings = create<ExcalidrawSettingsState>((set, get) => ({

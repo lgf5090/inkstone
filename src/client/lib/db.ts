@@ -28,8 +28,7 @@ export const localDb = {
     try {
       await bindLocalUser(info.user.id)
       await set(KEY.session, info, store)
-    } catch {
-    }
+    } catch { /* Caching the session only skips the next round trip; a refused write is harmless. */ }
   },
 
   // Dropping the cached session on sign-out. The read side re-checks the stored user id before it trusts

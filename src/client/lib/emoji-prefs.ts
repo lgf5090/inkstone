@@ -69,6 +69,7 @@ function writeStorage(next: EmojiPreferences): void {
         storage.setItem(EMOJI_PREFS_STORAGE_KEY, JSON.stringify(next));
     }
     catch {
+        // Persisting emoji preferences is best-effort; an unavailable store keeps the in-memory choice.
     }
 }
 

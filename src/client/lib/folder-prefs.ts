@@ -59,6 +59,7 @@ function writeStorage(next: FolderPreferences): void {
         storage.setItem(FOLDER_PREFS_STORAGE_KEY, JSON.stringify(next));
     }
     catch {
+        // Persisting folder preferences is best-effort; an unavailable store keeps the in-memory choice.
     }
 }
 

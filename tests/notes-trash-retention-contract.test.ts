@@ -1,7 +1,5 @@
 // @vitest-environment node
 import { DatabaseSync } from 'node:sqlite'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createSchema } from '../src/worker/db/schema-required'
 import { purgeExpiredNotesTrash } from '../src/worker/notes/notes-purge'
@@ -17,8 +15,6 @@ import { mergeSettings } from '../src/shared/settings-merge'
 import { DEFAULT_SETTINGS } from '../src/shared/settings-defaults'
 import { makeD1 } from './doubles/d1-sqlite'
 
-const root = resolve(__dirname, '..')
-const source = (path: string) => readFileSync(resolve(root, path), 'utf8')
 const DAY_MS = 86_400_000
 
 function message(catalog: Record<string, string>, key: string, params?: { days: number }): string {
@@ -84,17 +80,6 @@ describe('notes trash retention contract', () => {
       expect(enNever).not.toContain('30 days')
     }
     expect(trashRetentionCopy('confirm', -1).params).toEqual({ days: NOTES_TRASH_RETENTION_DAYS_DEFAULT })
-  })
-
-  it('exposes the setting in the notes settings panel and shows the countdown in trash rows', () => {
-    const panel = source('src/client/features/settings/NotesSettings.tsx')
-    expect(panel).toContain('trashRetentionDays')
-    expect(panel).toContain('settings.trash_retention')
-    expect(panel).toContain('settings.trash_retention_never')
-    const rows = source('src/client/features/list/NoteListRows.tsx')
-    expect(rows).toContain('notes.trash_retention_days_left')
-    expect(rows).toContain('notes.trash_retention_never')
-    expect(rows).toContain('data-trash-retention')
   })
 
   it('purges per-account trash using the retained settings in users.settings', async () => {

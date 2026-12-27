@@ -403,7 +403,9 @@ function detectInitialLocale(): AppLocale {
         if (saved === 'zh-CN' || saved === 'en-US')
             return saved;
     }
-    catch { }
+    catch {
+        // Stored language is optional; fall back to the browser language below.
+    }
     return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
 }
 function applyLocaleToDom(): void {

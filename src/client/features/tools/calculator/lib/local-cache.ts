@@ -19,8 +19,7 @@ export function textCalcStorageKey(name: 'document' | 'settings' | 'history'): s
 export function removeLegacyCalculatorSnapshot(): void {
   try {
     localStorage.removeItem(LEGACY_SNAPSHOT_KEY)
-  } catch {
-    }
+  } catch { /* Removing the legacy snapshot is best-effort; a blocked storage must not block calculator startup. */ }
 }
 
 export function clearCalculatorLocalCaches(): void {
@@ -31,6 +30,5 @@ export function clearCalculatorLocalCaches(): void {
       if (key && (key.startsWith(SNAPSHOT_PREFIX) || key.startsWith(TEXT_CALC_PREFIX))) keys.push(key)
     }
     for (const key of keys) localStorage.removeItem(key)
-  } catch {
-    }
+  } catch { /* Clearing calculator keys is best-effort; blocked or partial storage must not break sign-out. */ }
 }

@@ -80,8 +80,7 @@ export function createBroadcast(
       // action for. Nothing awaits `post`, and the receiving tab re-reads through the sync engine anyway.
       try {
         channel.postMessage({ ...payload, userId: dbState.activeUserId })
-      } catch {
-      }
+      } catch { /* Posting to a closed broadcast channel is best-effort; the other tab re-reads through sync. */ }
     },
     close: () => channel.close(),
   }

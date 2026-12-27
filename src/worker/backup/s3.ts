@@ -438,8 +438,7 @@ async function describeError(res: Response, key: string): Promise<string> {
       800,
     )
     detail = /<Message>([\s\S]*?)<\/Message>/.exec(text)?.[1] ?? text.replace(/<[^>]+>/g, ' ').trim()
-  } catch {
-  }
+  } catch { /* The error body may not be readable; the status hints below still describe the failure. */ }
 
   const hints: Record<number, string> = {
     301: 'The bucket region does not match. Check region and endpoint',

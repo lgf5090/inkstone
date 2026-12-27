@@ -33,9 +33,7 @@ function schedulePersist(): void {
     try {
       localStorage.setItem(STORAGE_KEY, serialized)
       lastPersisted = serialized
-    } catch {
-
-    }
+    } catch { /* Persisting UI state is best-effort; refusing a write must not break interaction. */ }
   }, 220)
 }
 

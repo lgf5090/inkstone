@@ -164,8 +164,7 @@ export async function matchRecognizedSources(
       try {
         const direct = await provider.songDetail([directNeteaseId])
         if (direct[0]) tracks.unshift(direct[0])
-      } catch {
-      }
+      } catch { /* The direct track lookup is optional; search results below still answer the request. */ }
     }
     return tracks.map((track) => ({
       source,
