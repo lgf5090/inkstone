@@ -52,6 +52,26 @@ describe('notes property table', () => {
     expect(second.nextCursor).toBeNull()
   })
 
+  it('sorts on the server with a keyset cursor instead of sorting one loaded page', async () => {
+    const store = new NotesStore(db, USER, false)
+    const priorities = [10, 2, 20, 1] as const
+    for (const [index, priority] of priorities.entries()) {
+      const id = String.fromCharCode(102 + index).repeat(26)
+      const title = `Priority ${priority}`
+      const content = `---\npriority: ${priority}\n---\nBody`
+      seed(id, title, content)
+      await derive(id, title, content)
+    }
+    const first = await store.propertyTablePage('', 2, 'Priority', { key: 'priority', dir: 'asc' })
+    expect(first.rows.map((row) => row.properties.priority)).toEqual([1, 2])
+    expect(first.nextCursor).toBeTruthy()
+    const second = await store.propertyTablePage(first.nextCursor!, 2, 'Priority', { key: 'priority', dir: 'asc' })
+    expect(second.rows.map((row) => row.properties.priority)).toEqual([10, 20])
+    expect(second.nextCursor).toBeNull()
+    const descending = await store.propertyTablePage('', 2, 'Priority', { key: 'priority', dir: 'desc' })
+    expect(descending.rows.map((row) => row.properties.priority)).toEqual([20, 10])
+  })
+
   it('filters by title without crossing account or encryption boundaries', async () => {
     const store = new NotesStore(db, USER, false)
     expect((await store.propertyTablePage('', 20, 'alpha')).rows.map((row) => row.note.id)).toEqual([A])

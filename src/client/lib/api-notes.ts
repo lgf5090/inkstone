@@ -10,7 +10,7 @@ export const notesApi = {
       request<{ title: string; url: string; html: string }>('/api/notes/clip', { method: 'POST', body: { url }, timeoutMs: 20_000 }),
     list: (params: Record<string, string | number | undefined>) =>
       request<ListNotesResponse>(`/api/notes${toQuery(params)}`),
-    propertyTable: (params: { cursor?: string; limit?: number; q?: string } = {}) =>
+    propertyTable: (params: { cursor?: string; limit?: number; q?: string; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
       request<import('@shared/types').NotePropertyTablePage>(`/api/notes/property-table${toQuery(params)}`),
     views: {
       list: () => request<{ views: import('@shared/types').NoteView[] }>('/api/notes/views'),

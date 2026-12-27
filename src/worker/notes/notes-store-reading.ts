@@ -1,7 +1,9 @@
 /** Note list query, row mapping, and lookup helper methods. */
 import { likePattern, normalizeLinkKey } from '@shared/markdown-utils'
-import type { NotePropertyTablePage } from '@shared/types'
+import type { NotePropertyTablePage, NotePropertyTableSort } from '@shared/types'
+import { ApiError } from '../lib/errors'
 import { NOTE_COLUMNS, NOTE_COLUMNS_FULL, NOTE_COLUMNS_NOTAGS, attachNoteTags, noteTagsQueryForPage, tagScopePredicate, toNoteSummary, type NoteRow, type NoteTagRow } from '../db/rows'
+import { decodeCursor, encodeCursor, sortExpression } from './note-views'
 import type { NotesListPage, NotesListQuery } from './notes-types'
 import { NotesStoreBase } from './notes-store-base'
 export abstract class NotesStoreReading extends NotesStoreBase {
@@ -172,19 +174,57 @@ export abstract class NotesStoreReading extends NotesStoreBase {
     return row ? { ...row, content: '' } : null
   }
 
-  async propertyTablePage(afterId: string, limit: number, query = ''): Promise<NotePropertyTablePage> {
-    const binds: unknown[] = [this.userId, afterId, limit + 1]
-    let titleFilter = ''
-    if (query) {
-      binds.push(likePattern(query))
-      titleFilter = ` AND n.title LIKE ?${binds.length} ESCAPE '\\'`
+  async propertyTablePage(
+    afterId: string,
+    limit: number,
+    query = '',
+    sort?: NotePropertyTableSort,
+  ): Promise<NotePropertyTablePage> {
+    let page: Array<Omit<NoteRow, 'content'> & { s0?: unknown }>
+    let nextCursor: string | null
+    if (sort) {
+      const params: unknown[] = [this.userId]
+      const where = ['n.user_id = ?1', 'n.deleted_at IS NULL', 'n.is_encrypted = 0']
+      if (query) {
+        params.push(likePattern(query))
+        where.push(`n.title LIKE ?${params.length} ESCAPE '\\'`)
+      }
+      const orderExpr = sortExpression(sort.key, params)
+      const inner = `SELECT ${NOTE_COLUMNS}, ${orderExpr} AS s0 FROM notes n WHERE ${where.join(' AND ')}`
+      let keyset = ''
+      if (afterId) {
+        const cursor = decodeCursor(afterId)
+        if (cursor.v.length !== 1) throw ApiError.badRequest('cursor does not match property table sort')
+        params.push(cursor.v[0])
+        const valueParam = `?${params.length}`
+        params.push(cursor.id)
+        const idParam = `?${params.length}`
+        const comparator = sort.dir === 'desc' ? '<' : '>'
+        keyset = ` WHERE (q.s0 ${comparator} ${valueParam} OR (q.s0 = ${valueParam} AND q.id > ${idParam}))`
+      }
+      params.push(limit + 1)
+      const fetched = (await this.db.prepare(
+        `SELECT * FROM (${inner}) q${keyset}
+          ORDER BY q.s0 ${sort.dir === 'desc' ? 'DESC' : 'ASC'}, q.id ASC LIMIT ?${params.length}`,
+      ).bind(...params).all<Omit<NoteRow, 'content'> & { s0: unknown }>()).results
+      page = fetched.slice(0, limit)
+      const last = page[page.length - 1]
+      nextCursor = fetched.length > limit && last ? encodeCursor({ id: last.id, v: [last.s0] }) : null
+    } else {
+      const binds: unknown[] = [this.userId, afterId, limit + 1]
+      let titleFilter = ''
+      if (query) {
+        binds.push(likePattern(query))
+        titleFilter = ` AND n.title LIKE ?${binds.length} ESCAPE '\\'`
+      }
+      const noteRows = (await this.db.prepare(
+        `SELECT ${NOTE_COLUMNS} FROM notes n
+          WHERE n.user_id = ?1 AND n.id > ?2 AND n.deleted_at IS NULL AND n.is_encrypted = 0${titleFilter}
+          ORDER BY n.id ASC LIMIT ?3`,
+      ).bind(...binds).all<Omit<NoteRow, 'content'>>()).results
+      page = noteRows.slice(0, limit)
+      nextCursor = noteRows.length > limit && page.length ? page[page.length - 1]!.id : null
     }
-    const noteRows = (await this.db.prepare(
-      `SELECT ${NOTE_COLUMNS} FROM notes n
-        WHERE n.user_id = ?1 AND n.id > ?2 AND n.deleted_at IS NULL AND n.is_encrypted = 0${titleFilter}
-        ORDER BY n.id ASC LIMIT ?3`,
-    ).bind(...binds).all<Omit<NoteRow, 'content'>>()).results
-    const page = noteRows.slice(0, limit)
     if (!page.length) return { rows: [], nextCursor: null }
     const ids = page.map((row) => row.id)
     const placeholders = ids.map(() => '?').join(', ')
@@ -230,7 +270,7 @@ export abstract class NotesStoreReading extends NotesStoreBase {
       }
       return { note: toNoteSummary({ ...note, content: '' }), properties }
     })
-    return { rows, nextCursor: noteRows.length > limit ? page[page.length - 1]!.id : null }
+    return { rows, nextCursor }
   }
 
   /**

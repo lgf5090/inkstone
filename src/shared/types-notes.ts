@@ -192,6 +192,11 @@ export interface NoteWebhookCreateResult {
   signingSecret: string
 }
 
+export interface NotePropertyTableSort {
+  key: string
+  dir: 'asc' | 'desc'
+}
+
 export interface NotePropertyTableRow {
   note: NoteSummary
   properties: Record<string, unknown>

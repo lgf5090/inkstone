@@ -29,7 +29,7 @@ export const noteData = {
     api.notes.deleteVersion(id, versionId),
   backlinks: (id: string, signal?: AbortSignal): Promise<{ backlinks: Backlink[]; unlinked: Backlink[] }> =>
     signal ? api.notes.backlinks(id, signal) : api.notes.backlinks(id),
-  propertyTable: (params: { cursor?: string; limit?: number; q?: string } = {}): Promise<NotePropertyTablePage> =>
+  propertyTable: (params: { cursor?: string; limit?: number; q?: string; sort?: string; dir?: 'asc' | 'desc' } = {}): Promise<NotePropertyTablePage> =>
     api.notes.propertyTable(params),
   webhooks: {
     list: (): Promise<{ webhooks: NoteWebhook[] }> => api.notes.webhooks.list(),

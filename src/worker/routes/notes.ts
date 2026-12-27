@@ -166,10 +166,13 @@ notesRoutes.post('/trash/empty', async (c) => {
 
 notesRoutes.get('/property-table', async (c) => {
   const cursor = (c.req.query('cursor') ?? '').trim()
-  if (cursor && !isValidId(cursor)) throw ApiError.badRequest('cursor must be a valid note id')
+  const sortKey = (c.req.query('sort') ?? '').trim().slice(0, 80)
+  const sortDir = c.req.query('dir') === 'desc' ? 'desc' : 'asc'
+  if (cursor && !sortKey && !isValidId(cursor)) throw ApiError.badRequest('cursor must be a valid note id')
   const query = (c.req.query('q') ?? '').trim().slice(0, 200)
   const limit = clampInt(c.req.query('limit'), 20, 100, 50)
-  return c.json(await store(c).propertyTablePage(cursor, limit, query))
+  const sort = sortKey ? { key: sortKey, dir: sortDir as 'asc' | 'desc' } : undefined
+  return c.json(await store(c).propertyTablePage(cursor, limit, query, sort))
 })
 
 notesRoutes.get('/:id', async (c) => {

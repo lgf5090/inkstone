@@ -27,7 +27,6 @@ import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 
 const DATE_VALUE = /^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+-]+)?$/
-const PROPERTY_TABLE_PAGE_CAP = 20
 
 interface FlatFilter {
   key: string
@@ -208,7 +207,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     try {
       const page = selectedViewId
         ? await notesApi.notes.views.rows(selectedViewId, { cursor: afterId, limit: 50 })
-        : await noteData.propertyTable({ cursor: afterId, q: debouncedQuery })
+        : await noteData.propertyTable({ cursor: afterId, q: debouncedQuery, sort: sort?.key, dir: sort?.dir })
       setRows((current) => afterId ? [...current, ...page.rows] : page.rows)
       setCursor(page.nextCursor)
     } catch (cause) {
@@ -217,35 +216,13 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [debouncedQuery, selectedViewId])
+  }, [debouncedQuery, selectedViewId, sort])
 
   useEffect(() => {
     setRows([])
     setCursor(null)
     void load()
   }, [load, reloadTick])
-
-  const loadAll = useCallback(async (): Promise<boolean> => {
-    let next = cursor
-    let merged = rows
-    let pages = 0
-    try {
-      while (next && pages < PROPERTY_TABLE_PAGE_CAP) {
-        const page = selectedViewId
-          ? await notesApi.notes.views.rows(selectedViewId, { cursor: next, limit: 50 })
-          : await noteData.propertyTable({ cursor: next, q: debouncedQuery })
-        merged = [...merged, ...page.rows]
-        next = page.nextCursor
-        pages++
-      }
-      setRows(merged)
-      setCursor(next)
-      return true
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-      return false
-    }
-  }, [cursor, rows, debouncedQuery, selectedViewId])
 
   const derivedColumns = useMemo(() => {
     const counts = new Map<string, number>()
@@ -281,17 +258,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     return match ? row.properties[match] : undefined
   }, [])
 
-  const visibleRows = useMemo(() => {
-    if (selectedViewId) return rows
-    if (!sort) return rows
-    const direction = sort.dir === 'asc' ? 1 : -1
-    return [...rows].sort((left, right) => {
-      const a = sort.key === 'title' ? left.note.title : propertyValue(left, sort.key)
-      const b = sort.key === 'title' ? right.note.title : propertyValue(right, sort.key)
-      if (typeof a === 'number' && typeof b === 'number') return (a - b) * direction
-      return displayValue(a).localeCompare(displayValue(b), undefined, { numeric: true }) * direction
-    })
-  }, [rows, sort, selectedViewId, propertyValue])
+  const visibleRows = rows
 
   const updateProperty = async (row: NotePropertyTableRow, key: string, value: unknown) => {
     const requestKey = `${row.note.id}:${key}`
@@ -435,7 +402,7 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const toggleSort = async (key: string) => {
+  const toggleSort = (key: string) => {
     const current = selectedViewId ? config.sort?.[0] : sort
     const next = current?.key === key
       ? { key, dir: current.dir === 'asc' ? 'desc' as const : 'asc' as const }
@@ -443,10 +410,6 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
     if (selectedViewId) {
       void persistConfig(configWithDrafts({ sort: [next] }))
       return
-    }
-    if (cursor) {
-      const loadedAll = await loadAll()
-      if (!loadedAll) return
     }
     setSort(next)
     setConfig((previous) => ({ ...previous, sort: [next] }))
@@ -527,7 +490,6 @@ export function NotesPropertyTable({ onClose }: { onClose: () => void }) {
       footer={<div className="flex items-center justify-between gap-3">
         <span role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
           {loading ? t('notes.table_loading') : t('notes.table_count', { value0: rows.length })}
-          {!loading && !selectedViewId && sort && cursor ? ` · ${t('notes.table_sort_partial', { value0: rows.length })}` : ''}
         </span>
         {cursor && <Button size="sm" variant="secondary" disabled={loadingMore} onClick={() => void load(cursor)}>
           {loadingMore ? t('notes.table_loading') : t('notes.table_load_more')}
