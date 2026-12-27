@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react'
-import { ChevronDown, ChevronUp, Trash2, Upload, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pause, Play, Trash2, Upload, X } from 'lucide-react'
 import { formatBytes } from '@shared/music/format'
 import { Button } from '../../../../components/primitives'
 import { navigateToAddress } from '../../../../lib/app-history'
@@ -17,6 +17,9 @@ export function CloudUploadPanel(): ReactElement | null {
   const retry = useMusicCloudUploads((state) => state.retry)
   const remove = useMusicCloudUploads((state) => state.remove)
   const clearFinished = useMusicCloudUploads((state) => state.clearFinished)
+  const paused = useMusicCloudUploads((state) => state.paused)
+  const pauseAll = useMusicCloudUploads((state) => state.pauseAll)
+  const resumeAll = useMusicCloudUploads((state) => state.resumeAll)
   const [collapsed, setCollapsed] = useState(false)
   if (tasks.length === 0) return null
 
@@ -34,6 +37,16 @@ export function CloudUploadPanel(): ReactElement | null {
         <p className="min-w-0 flex-1 truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {musicText('music.cloud.upload_panel_summary', { done: finished, total: summary.total })}
         </p>
+        {(summary.total - finished > 0) && (
+          <button
+            type="button"
+            aria-label={musicText(paused ? 'music.cloud.upload_panel_resume' : 'music.cloud.upload_panel_pause')}
+            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            onClick={() => (paused ? resumeAll() : pauseAll())}
+          >
+            {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+          </button>
+        )}
         <button
           type="button"
           aria-label={musicText(collapsed ? 'music.cloud.upload_panel_expand' : 'music.cloud.upload_panel_collapse')}

@@ -97,6 +97,8 @@ export const EN_US_MUSIC = {
   'music.cloud.folder_failed': 'Could not create the folder',
   'music.cloud.r2_root': 'Music drive',
   'music.cloud.folders': 'Folders',
+  'music.cloud.upload_panel_pause': 'Pause uploads',
+  'music.cloud.upload_panel_resume': 'Resume uploads',
   'music.cloud.track_load_failed': 'The track details could not be loaded',
   'music.cloud.upload_files': 'Upload files',
   'music.cloud.upload_none': 'No audio files to upload',

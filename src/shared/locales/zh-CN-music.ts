@@ -97,6 +97,8 @@ export const ZH_CN_MUSIC = {
   'music.cloud.folder_failed': '创建文件夹失败',
   'music.cloud.r2_root': '音乐云盘',
   'music.cloud.folders': '文件夹',
+  'music.cloud.upload_panel_pause': '暂停上传',
+  'music.cloud.upload_panel_resume': '继续上传',
   'music.cloud.track_load_failed': '曲目信息读取失败',
   'music.cloud.upload_files': '上传文件',
   'music.cloud.upload_none': '没有可上传的音频文件',
