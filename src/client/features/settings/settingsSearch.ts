@@ -177,6 +177,8 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { section: 'editor', titleKey: 'settings.link_editor_embed_toggle', detailKey: 'settings.link_editor_embed_toggle_description' },
   { section: 'editor', titleKey: 'settings.link_editor_pad_new', detailKey: 'settings.link_editor_pad_new_description' },
   { section: 'editor', titleKey: 'settings.paste_link_group', termKeys: ['settings.paste_link', 'command.paste_as_link'] },
+  { section: 'editor', titleKey: 'settings.note_link_path_format', detailKey: 'settings.note_link_path_format_description', termKeys: ['settings.note_link_path_shortest', 'settings.note_link_path_relative', 'settings.note_link_path_full'] },
+  { section: 'editor', titleKey: 'settings.note_link_shape', detailKey: 'settings.note_link_shape_description', termKeys: ['settings.note_link_shape_wiki', 'settings.note_link_shape_markdown'] },
   { section: 'editor', titleKey: 'settings.paste_link', detailKey: 'settings.paste_link_description' },
   { section: 'editor', titleKey: 'settings.paste_link_nothing', detailKey: 'settings.paste_link_nothing_description', termKeys: ['settings.paste_link_nothing_plain', 'settings.paste_link_nothing_word', 'settings.paste_link_nothing_inline', 'settings.paste_link_nothing_bare'] },
   { section: 'editor', titleKey: 'settings.paste_link_reverse', detailKey: 'settings.paste_link_reverse_description' },

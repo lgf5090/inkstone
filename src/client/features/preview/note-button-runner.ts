@@ -3,6 +3,7 @@
  * every action here calls an existing typed app service, and read-only surfaces only allow
  * navigation to a note the public host can resolve.
  */
+import { renderNewNoteTemplate } from '@shared/note-template-render'
 import { setFrontMatterValue, type FrontMatterValue } from '@shared/markdown-utils'
 import type { NoteButtonAction, NoteButtonSpec } from '@shared/note-button'
 import type { NoteTemplate } from '@shared/types'
@@ -51,22 +52,16 @@ async function runAction(action: NoteButtonAction, ctx: NoteButtonContext): Prom
         useUi.getState().toast({ title: t('preview.button_template_missing'), tone: 'warning' })
         return
       }
-      const { renderTemplateBodyText } = await import('@/features/templater/run-shell')
       const current = useNotes.getState().notes[ctx.noteId]
       const base = latestContent(ctx)
       if (base === null) return
-      const note = current ? { ...current, content: base } : null
-      const rendered = await renderTemplateBodyText(template, note, current?.title ?? '')
-      if (!rendered) {
-        useUi.getState().toast({ title: t('preview.button_action_failed'), tone: 'danger' })
-        return
-      }
+      const rendered = renderNewNoteTemplate(template.content, { title: current?.title ?? '' })
       const separator = base.length === 0 || base.endsWith('\n\n')
         ? ''
         : base.endsWith('\n')
           ? '\n'
           : '\n\n'
-      ctx.editContent(ctx.noteId, `${base}${separator}${rendered.text}`)
+      ctx.editContent(ctx.noteId, `${base}${separator}${rendered.content}`)
       useUi.getState().toast({ title: t('preview.button_action_done'), tone: 'success' })
       return
     }
