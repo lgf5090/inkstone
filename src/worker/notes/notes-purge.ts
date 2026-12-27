@@ -29,11 +29,11 @@ const SWEEP_MAX_PAGES = 20
  * to keep trashed notes forever; an absent, malformed or out-of-range value falls back to the
  * default window so a bad blob can never turn into "never purge".
  */
-function retentionDaysFromConfig(config: string | null | undefined): number {
-  if (!config)
+function retentionDaysFromSettings(settingsJson: string | null | undefined): number {
+  if (!settingsJson)
     return NOTES_TRASH_RETENTION_DAYS_DEFAULT
   try {
-    const parsed = JSON.parse(config) as { notes?: { trashRetentionDays?: unknown } }
+    const parsed = JSON.parse(settingsJson) as { notes?: { trashRetentionDays?: unknown } }
     const raw = parsed?.notes?.trashRetentionDays
     if (raw === 0)
       return 0
@@ -66,10 +66,10 @@ export async function purgeExpiredNotesTrash(db: D1Database, now: number, ftsEna
     if (pages >= SWEEP_MAX_PAGES)
       break
     const stored = await db
-      .prepare(`SELECT config FROM chat_settings WHERE user_id = ?1`)
+      .prepare(`SELECT settings FROM users WHERE id = ?1`)
       .bind(userId)
-      .first<{ config: string }>()
-    const days = retentionDaysFromConfig(stored?.config)
+      .first<{ settings: string | null }>()
+    const days = retentionDaysFromSettings(stored?.settings)
     if (days <= 0)
       continue
     const cutoff = now - days * DAY_MS

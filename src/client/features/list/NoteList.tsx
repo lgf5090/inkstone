@@ -18,6 +18,7 @@ import { Empty, NoteListSkeleton } from '../../components/feedback';
 import { useUi } from '../../store/ui';
 import { useQuickAdd } from '../../store/quickadd';
 import { createContextualNote, useNotes } from '../../store/notes';
+import { useSession } from '../../store/session';
 import { useVisibleNotes } from '../../store/notes-selectors';
 import { useNoteLocks } from '../../store/note-locks';
 import { folderPathLabel } from '../../lib/folders';
@@ -31,6 +32,7 @@ import { MobileLibraryFilters } from '../shell/MobileLibraryFilters';
 import { useBlogNoteStatus } from '../../store/blog-note-status';
 import { pinyinIsLoaded, usePinyinVersion, warmPinyinKeys } from '../../lib/pinyin';
 import { useVirtualList } from './virtual-list';
+import { trashRetentionCopy } from './trash-retention-copy';
 
 const searchKeyCache = new Map<string, { rev: number; title: string; body: string; tags: string; text: string }>();
 /** The concatenated key is the only copied string; bound it by characters, not entries. */
@@ -77,6 +79,7 @@ const SEARCH_FILTER_LIMIT = 200;
 export function NoteList() {
     const locale = useLocale();
     const breakpoint = useBreakpoint();
+    const trashRetentionDays = useSession((s) => s.settings.notes.trashRetentionDays);
     const quickAddOn = useQuickAdd((s) => s.settings.enabled);
     const view = useUi((s) => s.view);
     const searchList = useUi((s) => s.searchList);
@@ -284,9 +287,10 @@ export function NoteList() {
             const ids = ui.selectedIds.length ? ui.selectedIds : activeNoteId ? [activeNoteId] : [];
             const targets = ids.filter((id) => filteredIds.includes(id));
             void (async () => {
+                const confirmCopy = trashRetentionCopy('confirm', trashRetentionDays);
                 if (targets.length > 1 && !await confirm({
                     title: t('notes.move_value0_notes_to_trash', { value0: targets.length }),
-                    description: t('notes.restore_it_from_trash_at_any_time'),
+                    description: t(confirmCopy.key, confirmCopy.params),
                     confirmLabel: t('common.move_to_trash'), tone: 'danger',
                 })) return;
                 for (const id of targets) await useNotes.getState().deleteNote(id);
@@ -500,6 +504,7 @@ function ListEmpty({ view, filtering, dayFiltering }: {
         return (<Empty art="search" title={t("notes.no_notes_on_this_day")} description={t("notes.no_notes_on_this_day_desc")} action={<button type="button" onClick={() => useUi.getState().setDateFilter(null)} className="inline-flex h-8 items-center gap-1.5 rounded-[var(--r-md)] border border-[var(--border-default)] px-3 text-[length:var(--text-12-5)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]">
             <X size={13}/>{t("notes.clear_day_filter")}</button>}/>);
     }
+    const trashEmptyCopy = trashRetentionCopy('empty', trashRetentionDays);
     const config: Record<string, {
         art: 'notes' | 'starred' | 'trash' | 'archive' | 'folder' | 'tag';
         title: string;
@@ -512,7 +517,7 @@ function ListEmpty({ view, filtering, dayFiltering }: {
         pinned: { art: 'starred', title: t("notes.no_pinned_yet"), desc: t("notes.right_click_a_note_or_use_its_menu_to_pin_it") },
         unfiled: { art: 'folder', title: t("notes.every_note_is_filed"), desc: t("notes.everything_is_neatly_organized") },
         archived: { art: 'archive', title: t("notes.archive_is_empty"), desc: t("notes.keep_notes_here_when_you_want_them_out_of_the_way_but_not_deleted") },
-        trash: { art: 'trash', title: t("notes.trash_is_empty"), desc: t("notes.deleted_notes_remain_until_you_restore_or_clear_them") },
+        trash: { art: 'trash', title: t("notes.trash_is_empty"), desc: t(trashEmptyCopy.key, trashEmptyCopy.params) },
         folder: { art: 'folder', title: t("notes.this_folder_is_still_empty"), desc: t("notes.drag_notes_in_or_create_new_ones_here") },
         untagged: { art: 'tag', title: t("notes.every_note_has_a_tag"), desc: t("notes.write_tags_in_the_note_to_link_them_automatically") },
         tag: { art: 'tag', title: t("notes.there_are_no_notes_with_this_tag"), desc: t("notes.write_tags_in_the_note_to_link_them_automatically") },

@@ -9474,6 +9474,9 @@ const allowed = new Map([
     "// `calendar-activity.test.ts` can hold the fast answer against this slow oracle.",
     "/** The newest edit the note list could actually show (archived and deleted are out); null when nothing qualifies. */",
   ]],
+  ["src/client/features/list/trash-retention-copy.ts", [
+    "/**\n * Picks the confirmation or empty-state copy that matches the account's trash retention setting.\n * A zero window promises indefinite retention; any positive window names its own day count instead\n * of hard-coding the default 30.\n */",
+  ]],
   ["src/client/features/list/virtual-list.ts", [
     "// Keep callers such as the music queue in sync without waiting for the browser's next scroll",
     "// event; that also makes the target row available to focus immediately.",

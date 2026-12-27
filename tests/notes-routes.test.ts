@@ -43,6 +43,14 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
   }), env(), ctx)
 }
 
+function withSettings(settings: Record<string, unknown>) {
+  return db.prepare(
+    `INSERT INTO users (id, username, password_hash, login, settings, created_at, last_seen_at)
+     VALUES (?1, ?2, 'hash', ?2, ?3, 1, 1)
+     ON CONFLICT(id) DO UPDATE SET settings = excluded.settings`,
+  ).bind(USER, USER, JSON.stringify(settings)).run()
+}
+
 beforeEach(() => {
   const sqlite = new DatabaseSync(':memory:')
   for (const statement of SCHEMA_STATEMENTS) sqlite.exec(statement)
@@ -372,10 +380,7 @@ describe('notes routes', () => {
   })
 
   it('keeps trashed notes forever when the account sets retention to zero', async () => {
-    await db.prepare(
-      `INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
-    ).bind(USER, JSON.stringify({ notes: { trashRetentionDays: 0 } }), Date.now()).run()
+    await withSettings({ notes: { trashRetentionDays: 0 } })
     const note = await (await call('POST', '/', { title: 'Forever', content: 'old' })).json() as { id: string }
     await call('DELETE', `/${note.id}`)
     const now = Date.now()
@@ -386,10 +391,7 @@ describe('notes routes', () => {
   })
 
   it('honours a shorter per-account retention window', async () => {
-    await db.prepare(
-      `INSERT INTO chat_settings (user_id, config, updated_at) VALUES (?1, ?2, ?3)
-       ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
-    ).bind(USER, JSON.stringify({ notes: { trashRetentionDays: 7 } }), Date.now()).run()
+    await withSettings({ notes: { trashRetentionDays: 7 } })
     const note = await (await call('POST', '/', { title: 'Short', content: 'old' })).json() as { id: string }
     await call('DELETE', `/${note.id}`)
     const now = Date.now()
@@ -401,12 +403,6 @@ describe('notes routes', () => {
 })
 
 describe('title and front matter stay in step on every server write path', () => {
-  const withSettings = (settings: Record<string, unknown>) => db.prepare(
-    `INSERT INTO users (id, username, password_hash, login, settings, created_at, last_seen_at)
-     VALUES (?1, ?2, 'hash', ?2, ?3, 1, 1)
-     ON CONFLICT(id) DO UPDATE SET settings = excluded.settings`,
-  ).bind(USER, USER, JSON.stringify(settings)).run()
-
   it('adopts a front matter title changed by a body patch', async () => {
     const note = await (await call('POST', '/', { title: 'Old', content: '---\ntitle: Old\n---\nbody' })).json() as { id: string }
     const patched = await call('PATCH', `/${note.id}`, { rev: 1, content: '---\ntitle: Declared\n---\nbody' })

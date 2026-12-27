@@ -23,6 +23,7 @@ import { useLongPress } from '../workspace/context-menu/use-long-press';
 import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
 import { noteLockMenuItems } from '../notes/note-lock-menu';
 import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from '../notes/offline-notes';
+import { trashRetentionCopy } from './trash-retention-copy';
 import { t, useLocale } from "../../lib/i18n";
 import { removeTagFromNote } from '../tags/tagMutations';
 import { addTagToNoteContent } from '../tags/bulk-tag';
@@ -392,6 +393,8 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
 const BULK_CONCURRENCY = 4;
 export function BulkBar() {
     const selectedIds = useUi((s) => s.selectedIds);
+    const trashRetentionDays = useSession((s) => s.settings.notes.trashRetentionDays);
+    const trashDeleteCopy = trashRetentionCopy('confirm', trashRetentionDays);
     const setSelected = useUi((s) => s.setSelected);
     const patchNote = useNotes((s) => s.patchNote);
     const deleteNote = useNotes((s) => s.deleteNote);
@@ -549,7 +552,7 @@ export function BulkBar() {
           <IconButton label={t("common.move_to_trash")} size="sm" disabled={busy || offline} className="text-[var(--text-tertiary)] hover:text-[var(--danger)]" onClick={() => void runAll(async () => {
             const ok = await confirm({
                 title: t("notes.move_value0_notes_to_trash", { value0: ids.length }),
-                description: t("notes.restore_it_from_trash_at_any_time"),
+                description: t(trashDeleteCopy.key, trashDeleteCopy.params),
                 confirmLabel: t("common.move_to_trash"),
                 tone: 'danger',
             });

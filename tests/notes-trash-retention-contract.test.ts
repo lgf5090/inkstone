@@ -1,7 +1,13 @@
 // @vitest-environment node
+import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { createSchema } from '../src/worker/db/schema-required'
+import { purgeExpiredNotesTrash } from '../src/worker/notes/notes-purge'
+import { trashRetentionCopy } from '../src/client/features/list/trash-retention-copy'
+import { EN_US_MESSAGES } from '../src/shared/locales/en-US'
+import { ZH_CN_MESSAGES } from '../src/shared/locales/zh-CN'
 import {
   NOTES_TRASH_RETENTION_DAYS_DEFAULT,
   NOTES_TRASH_RETENTION_DAYS_MAX,
@@ -9,9 +15,38 @@ import {
 } from '../src/shared/constants-notes'
 import { mergeSettings } from '../src/shared/settings-merge'
 import { DEFAULT_SETTINGS } from '../src/shared/settings-defaults'
+import { makeD1 } from './doubles/d1-sqlite'
 
 const root = resolve(__dirname, '..')
 const source = (path: string) => readFileSync(resolve(root, path), 'utf8')
+const DAY_MS = 86_400_000
+
+function message(catalog: Record<string, string>, key: string, params?: { days: number }): string {
+  const template = catalog[key] ?? ''
+  if (!params)
+    return template
+  return template.replace(/\{days\}/g, String(params.days))
+}
+
+async function freshDb(): Promise<D1Database> {
+  const db = makeD1(new DatabaseSync(':memory:'))
+  await createSchema(db)
+  return db
+}
+
+async function seedUser(db: D1Database, id: string, settings: Record<string, unknown>): Promise<void> {
+  await db.prepare(
+    `INSERT INTO users (id, username, password_hash, login, settings, created_at, last_seen_at)
+     VALUES (?1, ?1, 'hash', ?1, ?2, 1, 1)`,
+  ).bind(id, JSON.stringify(settings)).run()
+}
+
+async function seedTrashedNote(db: D1Database, id: string, userId: string, deletedAt: number): Promise<void> {
+  await db.prepare(
+    `INSERT INTO notes (id, user_id, title, content, created_at, updated_at, deleted_at)
+     VALUES (?1, ?2, 'Trashed', 'old', ?3, ?3, ?4)`,
+  ).bind(id, userId, deletedAt, deletedAt).run()
+}
 
 describe('notes trash retention contract', () => {
   it('defaults to 30 days and clamps stored values to 0 or the supported window', () => {
@@ -27,23 +62,28 @@ describe('notes trash retention contract', () => {
     expect(mergeSettings({ notes: { trashRetentionDays: '14' } }).notes.trashRetentionDays).toBe(30)
   })
 
-  it('the shipped copy names the automatic deletion window instead of promising indefinite recovery', () => {
-    const zh = source('src/shared/locales/zh-CN.ts')
-    const en = source('src/shared/locales/en-US.ts')
-    const zhRemain = zh.match(/"notes\.deleted_notes_remain_until_you_restore_or_clear_them": "([^"]+)"/)?.[1] ?? ''
-    const zhRestore = zh.match(/"notes\.restore_it_from_trash_at_any_time": "([^"]+)"/)?.[1] ?? ''
-    const enRemain = en.match(/"notes\.deleted_notes_remain_until_you_restore_or_clear_them": "([^"]+)"/)?.[1] ?? ''
-    const enRestore = en.match(/"notes\.restore_it_from_trash_at_any_time": "([^"]+)"/)?.[1] ?? ''
-    for (const value of [zhRemain, zhRestore]) {
-      expect(value).toContain('30 天')
-      expect(value).toContain('自动永久删除')
+  it('names the account retention window in both languages and has an indefinite-retention variant', () => {
+    const zh = ZH_CN_MESSAGES as Record<string, string>
+    const en = EN_US_MESSAGES as Record<string, string>
+    for (const kind of ['confirm', 'empty'] as const) {
+      const daysCopy = trashRetentionCopy(kind, 90)
+      const zhDays = message(zh, daysCopy.key, daysCopy.params)
+      const enDays = message(en, daysCopy.key, daysCopy.params)
+      expect(zhDays).toContain('90 天')
+      expect(zhDays).not.toContain('30 天')
+      expect(enDays).toContain('90 days')
+      expect(enDays).not.toContain('30 days')
+
+      const neverCopy = trashRetentionCopy(kind, 0)
+      expect(neverCopy.params).toBeUndefined()
+      const zhNever = message(zh, neverCopy.key)
+      const enNever = message(en, neverCopy.key)
+      expect(zhNever).toContain('一直')
+      expect(zhNever).not.toContain('30 天')
+      expect(enNever.toLowerCase()).toContain('indefinitely')
+      expect(enNever).not.toContain('30 days')
     }
-    for (const value of [enRemain, enRestore]) {
-      expect(value).toContain('30 days')
-      expect(value.toLowerCase()).toContain('automatically')
-    }
-    expect(zhRestore).not.toBe('可以随时从回收站恢复。')
-    expect(enRestore).not.toBe('Restore it from trash at any time.')
+    expect(trashRetentionCopy('confirm', -1).params).toEqual({ days: NOTES_TRASH_RETENTION_DAYS_DEFAULT })
   })
 
   it('exposes the setting in the notes settings panel and shows the countdown in trash rows', () => {
@@ -57,10 +97,21 @@ describe('notes trash retention contract', () => {
     expect(rows).toContain('data-trash-retention')
   })
 
-  it('the server sweep resolves each account retention from stored settings', () => {
-    const purge = source('src/worker/notes/notes-purge.ts')
-    expect(purge).toContain('chat_settings')
-    expect(purge).toContain('trashRetentionDays')
-    expect(purge).not.toContain('NOTES_TRASH_RETENTION_DAYS = 30')
+  it('purges per-account trash using the retained settings in users.settings', async () => {
+    const db = await freshDb()
+    const now = 1_700_000_000_000
+    await seedUser(db, 'forever', { notes: { trashRetentionDays: 0 } })
+    await seedUser(db, 'short', { notes: { trashRetentionDays: 7 } })
+    await seedUser(db, 'long', { notes: { trashRetentionDays: 90 } })
+
+    await seedTrashedNote(db, 'forever-note', 'forever', now - 400 * DAY_MS)
+    await seedTrashedNote(db, 'short-purged', 'short', now - 8 * DAY_MS)
+    await seedTrashedNote(db, 'short-kept', 'short', now - 6 * DAY_MS)
+    await seedTrashedNote(db, 'long-purged', 'long', now - 100 * DAY_MS)
+    await seedTrashedNote(db, 'long-kept', 'long', now - 45 * DAY_MS)
+
+    expect(await purgeExpiredNotesTrash(db, now, false)).toBe(2)
+    const remaining = await db.prepare('SELECT id FROM notes ORDER BY id').all<{ id: string }>()
+    expect((remaining.results ?? []).map((row) => row.id)).toEqual(['forever-note', 'long-kept', 'short-kept'])
   })
 })
