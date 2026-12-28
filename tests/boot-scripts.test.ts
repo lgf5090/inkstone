@@ -261,6 +261,46 @@ it('leaves a script that fails after the app booted to the feature that loaded i
   expect(document.querySelector('#boot .boot-failure')).toBeNull()
 })
 
+it('lets the feature error boundary handle a lazy preload failure after boot', async () => {
+  document.body.innerHTML = '<div id="boot"></div>'
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
+  const unregister = vi.fn(async () => true)
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { getRegistrations: async () => [{ unregister }] },
+  })
+  const deleteCache = vi.fn(async () => true)
+  vi.stubGlobal('caches', { keys: async () => ['inkstone-shell-old'], delete: deleteCache })
+  try {
+    const recovery = startBootScript()
+    recovery.ready()
+
+    const event = new Event('vite:preloadError', { cancelable: true })
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+    expect(unregister).not.toHaveBeenCalled()
+    expect(deleteCache).not.toHaveBeenCalled()
+  } finally {
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  }
+})
+
+it('uses the boot recovery guard for a preload failure before the app renders', () => {
+  document.body.innerHTML = '<div id="boot"></div>'
+  const reload = vi.fn()
+  vi.stubGlobal('location', { reload })
+  startBootScript()
+
+  const event = new Event('vite:preloadError', { cancelable: true })
+  window.dispatchEvent(event)
+
+  expect(event.defaultPrevented).toBe(true)
+  expect(reload).toHaveBeenCalledTimes(1)
+})
+
 it('frees the reload guard for the next deploy once the app renders', () => {
   document.body.innerHTML = '<div id="boot"></div>'
   const reload = vi.fn()

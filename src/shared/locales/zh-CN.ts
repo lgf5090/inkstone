@@ -2894,7 +2894,7 @@ const ZH_CORE_MESSAGES = {
     "pwa.update_ready": "应用更新已就绪",
     "pwa.update_ready_description": "方便时刷新即可；刷新前会先保存待处理的笔记更改。",
     "pwa.update_stuck": "Inkstone 没能装上新版本",
-    "pwa.update_stuck_description": "重新加载只会重复同一次失败的安装。清除已保存的副本会重新开始下载；笔记存在服务器上。",
+    "pwa.update_stuck_description": "自动重试后仍未装上。可先保存笔记，再清除离线应用缓存并重新下载；已同步笔记和离线邮件缓存不受影响。",
     "pwa.clear_and_reload": "清除并重新加载",
     "session.could_not_connect_to_the_server": "无法连接服务器",
     "session.could_not_save_settings": "设置未能保存",

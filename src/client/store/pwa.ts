@@ -41,9 +41,13 @@ let reloadForUpdate = false
 let serviceWorkerRegistration: ServiceWorkerRegistration | null = null
 let warmupRequested = false
 let warmupScheduled = false
+let failedInstallCount = 0
+const watchedWorkers = new WeakSet<ServiceWorker>()
 
-/** What every cache this app's worker owns is named for — `inkstone-shell-<build>`, `inkstone-assets-<build>`. */
-const CACHE_PREFIX = 'inkstone-'
+/** Build cache prefixes only: `inkstone-email-private` is cross-build offline data, not build output. */
+const BUILD_CACHE_PREFIXES = ['inkstone-shell-', 'inkstone-assets-'] as const
+/** One discarded install can be edge rollout skew or an external unregister; retry once before alarming. */
+const MAX_FAILED_INSTALLS_BEFORE_NOTICE = 2
 
 export const usePwa = create<PwaState>((set, get) => ({
   installAvailable: false,
@@ -86,16 +90,8 @@ export const usePwa = create<PwaState>((set, get) => ({
     if (!worker) return
     if (get().applyingUpdate) return
     set({ applyingUpdate: true })
-    const { useNotes } = await import('./notes')
-    try {
-      await useNotes.getState().flush({ immediate: true })
-    } catch (error) {
+    if (!(await flushNotesBeforeReload())) {
       set({ applyingUpdate: false })
-      useUi.getState().toast({
-        title: t('common.save_failed'),
-        description: error instanceof Error ? error.message : String(error),
-        tone: 'danger',
-      })
       return
     }
     reloadForUpdate = true
@@ -104,36 +100,55 @@ export const usePwa = create<PwaState>((set, get) => ({
   },
 
   /**
-   * Clears the worker that cannot finish installing, together with the copy it cached.
+   * Saves pending notes, then clears build caches and registrations so a jammed update can start over.
    *
-   * This is the reader's own way out of a jammed update channel, and the only one that works from inside
-   * the page: unregistering drops the worker that keeps serving the previous build, and deleting the
-   * caches drops what it was serving from — the start-up guard included, whose stale copy is what made the
-   * jam permanent. The reload then registers a worker against the current build.
-   *
-   * What it costs is the offline copy, which the new worker downloads again, so the card says that out
-   * loud and nothing here runs unasked. Both steps are best-effort: a browser that refuses to delete a
-   * cache is not a reason to stop the reload, and if the jam is still there the card simply comes back.
+   * Only shell and asset caches are removed: the email cache is cross-build data, and IndexedDB notes
+   * are left alone. If the local note flush fails, nothing is cleared and the reader keeps the page.
    */
   async clearStuckUpdate() {
     if (get().clearingUpdate) return
     set({ clearingUpdate: true })
+    if (!(await flushNotesBeforeReload())) {
+      set({ clearingUpdate: false })
+      return
+    }
     try {
-      await serviceWorkerRegistration?.unregister()
+      if (typeof navigator.serviceWorker.getRegistrations === 'function') {
+        const registrations = await navigator.serviceWorker.getRegistrations()
+        await Promise.all(registrations.map((registration) => registration.unregister()))
+      } else {
+        await serviceWorkerRegistration?.unregister()
+      }
     } catch {
-      // Best-effort, for the reason above: the press is answered by the reload, not by this step.
+      // Best-effort: the press is answered by the reload, not by unregister succeeding.
     }
     try {
       const keys = await caches.keys()
       await Promise.all(keys
-        .filter((key) => key.startsWith(CACHE_PREFIX))
+        .filter((key) => BUILD_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)))
         .map((key) => caches.delete(key)))
     } catch {
-      // Same: cache storage the browser will not hand over still leaves a reload worth having.
+      // Best-effort: cache storage being unavailable is not a reason to skip the reload.
     }
+    set({ clearingUpdate: false })
     location.reload()
   },
 }))
+
+async function flushNotesBeforeReload(): Promise<boolean> {
+  const { useNotes } = await import('./notes')
+  try {
+    await useNotes.getState().flush({ immediate: true })
+    return true
+  } catch (error) {
+    useUi.getState().toast({
+      title: t('common.save_failed'),
+      description: error instanceof Error ? error.message : String(error),
+      tone: 'danger',
+    })
+    return false
+  }
+}
 
 export function initializePwa(): void {
   if (initialized || typeof window === 'undefined') return
@@ -243,20 +258,10 @@ async function registerServiceWorker(): Promise<void> {
     serviceWorkerRegistration = registration
 
     if (registration.waiting && wasControlled) notifyUpdate(registration.waiting)
+    if (registration.installing) watchInstallingWorker(registration, registration.installing)
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing
-      if (!worker) return
-      let reachedInstall = false
-      worker.addEventListener('statechange', () => {
-        if (worker.state === 'installed') {
-          // `installed` and not `activated`: this is the moment the new build has finished caching its own
-          // shell, which is what makes the card's promise — reload, and this page still opens — true.
-          reachedInstall = true
-          if (navigator.serviceWorker.controller) notifyUpdate(worker)
-          return
-        }
-        reportFailedInstall(worker, reachedInstall)
-      })
+      if (worker) watchInstallingWorker(registration, worker)
     })
 
     await navigator.serviceWorker.ready
@@ -265,10 +270,8 @@ async function registerServiceWorker(): Promise<void> {
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
-        // Best-effort: a check that fails here — offline, a dropped connection, a worker the browser
-        // would not fetch — is answered by the next time the tab is shown, and an error thrown into a
-        // visibility handler would only take the page down over a question nobody asked.
-        void registration.update().catch(() => {})
+        // Best-effort, and never overlapping an install that is already in progress.
+        if (!registration.installing) void registration.update().catch(() => {})
         scheduleOfflineWarmup()
       }
     })
@@ -357,26 +360,46 @@ function handleServiceWorkerMessage(event: MessageEvent): void {
  */
 function notifyUpdate(worker: ServiceWorker): void {
   waitingWorker = worker
+  failedInstallCount = 0
   usePwa.setState({ updateAvailable: true, updateStuck: false })
 }
 
+function watchInstallingWorker(registration: ServiceWorkerRegistration, worker: ServiceWorker): void {
+  if (watchedWorkers.has(worker)) return
+  watchedWorkers.add(worker)
+  let reachedInstall = false
+  worker.addEventListener('statechange', () => {
+    if (worker.state === 'installed') {
+      // `installed` means this build cached its shell and is ready to take over when asked.
+      reachedInstall = true
+      failedInstallCount = 0
+      if (navigator.serviceWorker.controller) notifyUpdate(worker)
+      return
+    }
+    reportFailedInstall(registration, worker, reachedInstall)
+  })
+}
+
 /**
- * Names the update that will not arrive.
+ * Flags a build whose update keeps failing after one automatic retry.
  *
- * A worker the browser throws away before it ever reaches `installed` is the update channel jammed: the
- * page keeps running the build it opened with, served by a worker that keeps failing to be replaced, and
- * nothing the reader does to the page — reload, hard reload — touches the file that is wrong. This is the
- * only place that failure can be seen: the browser reports it inside the worker's own console, which a
- * reader has no reason to open.
- *
- * `redundant` is the state a discarded worker lands in, and it is also where a worker goes when a newer
- * one takes its place, so only one that never finished installing counts as a jam. A first visit is left
- * out for the reason the waiting notice is: with no controller there is no previous build to be stuck on,
- * and the only thing that failed is the offline copy.
+ * `redundant` alone is ambiguous: an external unregister (another tab's recovery, or this page's own
+ * reset), a newer install replacing this one, or a brief edge rollout skew all pass through it. Only a
+ * repeat failure while still controlled, with no newer install and no reset in progress, raises the card.
  */
-function reportFailedInstall(worker: ServiceWorker, reachedInstall: boolean): void {
+function reportFailedInstall(
+  registration: ServiceWorkerRegistration,
+  worker: ServiceWorker,
+  reachedInstall: boolean,
+): void {
   if (worker.state !== 'redundant' || reachedInstall) return
-  if (!navigator.serviceWorker.controller) return
+  if (!navigator.serviceWorker.controller || usePwa.getState().clearingUpdate) return
+  if (registration.installing && registration.installing !== worker) return
+  failedInstallCount += 1
+  if (failedInstallCount < MAX_FAILED_INSTALLS_BEFORE_NOTICE) {
+    if (navigator.onLine) void registration.update().catch(() => {})
+    return
+  }
   usePwa.setState({ updateStuck: true })
 }
 

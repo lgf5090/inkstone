@@ -147,6 +147,10 @@ function buildServiceWorker() {
       asset('vendor/excalidraw/fonts/Xiaolai/Xiaolai-Regular-abc.woff2', 'font'),
     'vendor/excalidraw/locales/zh-CN-XYZ.js':
       asset('vendor/excalidraw/locales/zh-CN-XYZ.js', 'locale'),
+    'vendor/pdfjs/cmaps/78-H.bcmap':
+      asset('vendor/pdfjs/cmaps/78-H.bcmap', 'cmap'),
+    'vendor/tesseract/eng.traineddata.gz':
+      asset('vendor/tesseract/eng.traineddata.gz', 'traineddata'),
   }
 }
 
@@ -227,6 +231,7 @@ function bootServiceWorker(options: {
     },
     clients: {
       matchAll: async () => [{ postMessage: (message: Record<string, unknown>) => statuses.push(message) }],
+      claim: async () => undefined,
     },
     skipWaiting: () => {},
   }
@@ -245,6 +250,7 @@ function bootServiceWorker(options: {
   }
 
   const install = () => dispatch('install', () => ({}))
+  const activate = () => dispatch('activate', () => ({}))
   const message = (data: Record<string, unknown>) => dispatch('message', () => ({ data }))
   const requestPath = async (path: string, mode = 'cors') => {
     let respondWith: Promise<unknown> | null = null
@@ -279,7 +285,8 @@ function bootServiceWorker(options: {
   }
 
   return {
-    install, message, requestPath, assetCache, shellCache, emailCache, fetched, statuses,
+    install, activate, message, requestPath, assetCache, shellCache, emailCache, fetched, statuses,
+    cacheKeys: () => caches.keys(),
     setFailing, setDocuments, setMissing,
   }
 }
@@ -289,15 +296,18 @@ const manifestPath = async (worker: ReturnType<typeof bootServiceWorker>) => {
   return [...entries.keys()].filter((key) => key.includes('/.inkstone-offline-manifest/'))
 }
 
-it('keeps the drawing engine out of the background download but warms ordinary chunks', async () => {
+it('keeps heavy engines out of background warm-up but warms ordinary chunks', async () => {
   const worker = bootServiceWorker({ previousShell: true })
-  await expect(worker.install()).resolves.toHaveLength(1)
+  await worker.install()
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
 
   expect(worker.fetched).toContain('/assets/notes-4.js')
   expect(worker.fetched).toContain('/assets/excalidraw-6.js')
   expect(worker.fetched).toContain('/inkstone-markdown-demo.svg')
   expect(worker.fetched).not.toContain('/assets/pele-5.js')
   expect(worker.fetched.filter((path) => path.startsWith('/vendor/excalidraw/'))).toEqual([])
+  expect(worker.fetched.filter((path) => path.startsWith('/vendor/pdfjs/'))).toEqual([])
+  expect(worker.fetched.filter((path) => path.startsWith('/vendor/tesseract/'))).toEqual([])
 
   expect((await worker.shellCache()).size).toBe(12)
   const warmed = [...(await worker.assetCache()).keys()]
@@ -316,9 +326,36 @@ it('keeps the drawing engine out of the background download but warms ordinary c
   expect(await manifestPath(worker)).toHaveLength(1)
 })
 
-it('keeps the project container out of the background download but caches it on first use', async () => {
+it('installs only the shell without warming optional files, even when older caches exist', async () => {
   const worker = bootServiceWorker({ previousShell: true })
   await expect(worker.install()).resolves.toHaveLength(1)
+
+  expect(worker.fetched).not.toContain('/assets/notes-4.js')
+  expect(worker.fetched).not.toContain('/assets/excalidraw-6.js')
+  expect(worker.fetched).not.toContain('/inkstone-markdown-demo.svg')
+  expect((await worker.assetCache()).size).toBe(0)
+  expect((await worker.shellCache()).has(ORIGIN + '/index.html')).toBe(true)
+
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
+  expect(worker.fetched).toContain('/assets/notes-4.js')
+  expect((await worker.assetCache()).has(ORIGIN + '/assets/notes-4.js')).toBe(true)
+})
+
+it('caches a PDF font map on first online use instead of during warm-up', async () => {
+  const map = '/vendor/pdfjs/cmaps/78-H.bcmap'
+  const worker = bootServiceWorker({ previousShell: true })
+  await worker.install()
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
+  expect((await worker.assetCache()).has(ORIGIN + map)).toBe(false)
+
+  await expect(worker.requestPath(map)).resolves.toBeInstanceOf(FakeResponse)
+  expect((await worker.assetCache()).has(ORIGIN + map)).toBe(true)
+})
+
+it('keeps the project container out of the background download but caches it on first use', async () => {
+  const worker = bootServiceWorker({ previousShell: true })
+  await worker.install()
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
   const chunk = '/assets/ProjectApp-9.js'
   expect(worker.fetched).not.toContain(chunk)
   expect((await worker.assetCache()).has(ORIGIN + chunk)).toBe(false)
@@ -338,9 +375,10 @@ it('caches a dropped drawing engine file on first use instead of at install', as
   expect((await worker.assetCache()).has(ORIGIN + engine)).toBe(true)
 })
 
-it('finishes the download around a failed file and never rejects the install', async () => {
+it('finishes background warm-up around a failed file and never rejects it', async () => {
   const worker = bootServiceWorker({ previousShell: true, failing: ['/assets/excalidraw-6.js'] })
   await expect(worker.install()).resolves.toHaveLength(1)
+  await expect(worker.message({ type: 'WARM_OFFLINE_CACHE' })).resolves.toHaveLength(1)
 
   const entries = await worker.assetCache()
   expect(entries.has(ORIGIN + '/assets/excalidraw-6.js')).toBe(false)
@@ -353,6 +391,7 @@ it('finishes the download around a failed file and never rejects the install', a
 it('retries only the missing files on the next pass without rejecting', async () => {
   const worker = bootServiceWorker({ previousShell: true, failing: ['/assets/notes-4.js'] })
   await expect(worker.install()).resolves.toHaveLength(1)
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
   expect(worker.statuses.at(-1)?.status).toBe('error')
 
   const before = worker.fetched.length
@@ -507,6 +546,7 @@ it('rejects the install when a shell chunk comes back as the app document', asyn
 it('counts a background chunk served as the document as a failure and retries it clean', async () => {
   const worker = bootServiceWorker({ previousShell: true, documents: ['/assets/notes-4.js'] })
   await expect(worker.install()).resolves.toHaveLength(1)
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
   const entries = await worker.assetCache()
   expect(entries.has(ORIGIN + '/assets/notes-4.js')).toBe(false)
   expect(worker.statuses.at(-1)?.status).toBe('error')
@@ -554,6 +594,7 @@ it('passes a non-2xx asset answer through without writing it to the cache', asyn
 it('serves a cached content-hashed chunk without asking the network', async () => {
   const worker = bootServiceWorker({ previousShell: true })
   await worker.install()
+  await worker.message({ type: 'WARM_OFFLINE_CACHE' })
   const chunk = '/assets/notes-4.js'
   expect((await worker.assetCache()).has(ORIGIN + chunk)).toBe(true)
   const before = worker.fetched.length
@@ -588,6 +629,46 @@ it('rejects the install when a shell chunk answers 404', async () => {
   const worker = bootServiceWorker({ missing: ['/assets/app.js'] })
   await expect(worker.install()).rejects.toThrow(/Failed to cache \/assets\/app\.js/)
   expect((await worker.shellCache()).has(ORIGIN + '/assets/app.js')).toBe(false)
+})
+
+it('rolls back only what the failed install wrote and keeps earlier caches', async () => {
+  const worker = bootServiceWorker({ previousShell: true, missing: ['/assets/app.js'] })
+  await expect(worker.install()).rejects.toThrow(/Failed to cache/)
+
+  expect((await worker.shellCache()).size).toBe(0)
+  expect(await worker.cacheKeys()).toContain('inkstone-shell-previous')
+})
+
+it('bounds a hung core download by timeout and finishes installing', async () => {
+  const worker = bootServiceWorker({ hanging: ['/boot.js'] })
+  vi.useFakeTimers()
+  try {
+    const install = worker.install()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await expect(install).resolves.toHaveLength(1)
+    expect((await worker.shellCache()).has(ORIGIN + '/index.html')).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('cleans old shell caches on activation without deleting the email cache', async () => {
+  const path = '/api/email/accounts/a1/emails?folder=inbox'
+  const worker = bootServiceWorker({
+    previousShell: true,
+    responses: {
+      [ORIGIN + path]: new FakeResponse(JSON.stringify({ emails: [] }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    },
+  })
+  await worker.requestPath(path)
+  expect((await worker.emailCache()).size).toBe(1)
+
+  await worker.activate()
+
+  expect(await worker.cacheKeys()).not.toContain('inkstone-shell-previous')
+  expect((await worker.emailCache()).size).toBe(1)
 })
 
 it('rebuilds a followed redirect on a navigation so the browser accepts it', async () => {

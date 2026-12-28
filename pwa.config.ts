@@ -267,7 +267,7 @@ function isCoreLazyChunk(chunk: BuildChunk): boolean {
  * used to carry silently fell out of the exclusion.
  */
 function onDemandSource(extraNames: readonly string[]): string {
-  const fixed = ['pele', 'diagram', 'auto-', 'mind-elixir', 'vendor/excalidraw', '/rss/', '/memos/', 'MemosApp', 'EmailApp', 'CalendarApp', 'ApiTesterApp', 'NavApp', 'nav-store', 'ClouddriveApp', 'WebsshApp', 'ProjectApp', 'script.worker', 'quickjs-eval']
+  const fixed = ['pele', 'diagram', 'auto-', 'mind-elixir', 'vendor/excalidraw', '/vendor/pdfjs/', '/vendor/tesseract/', '/rss/', '/memos/', 'MemosApp', 'EmailApp', 'CalendarApp', 'ApiTesterApp', 'NavApp', 'nav-store', 'ClouddriveApp', 'WebsshApp', 'ProjectApp', 'script.worker', 'quickjs-eval']
   const escaped = extraNames.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   return [...fixed, ...escaped].join('|')
 }
@@ -292,6 +292,7 @@ function serviceWorkerSource(buildId: string, coreUrls: string[], allUrls: strin
 	// the chunks this deployment actually has; a short timer used to swap in yesterday's shell, whose
 	// chunks are gone, on every slow load.
 	const NAVIGATION_NETWORK_TIMEOUT_MS = 10000
+	const CACHE_FETCH_TIMEOUT_MS = 10000
 	const NETWORK_ONLY_EXACT_PATHS = ['/authorize', '/mcp']
 	const NETWORK_ONLY_PATH_PREFIXES = ['/api/', '/authorize/', '/mcp/', '/oauth/', '/.well-known/']
 	// One tag for every Inkstone push, which is what keeps five schedules from leaving five notices in the
@@ -310,17 +311,10 @@ function serviceWorkerSource(buildId: string, coreUrls: string[], allUrls: strin
 	let warmPromise = null
 
 self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    const previousShells = (await caches.keys()).filter((key) =>
-      key.startsWith('inkstone-') && key !== SHELL_CACHE && key !== ASSET_CACHE && key !== EMAIL_CACHE)
-    // The shell is the whole promise of the offline mode: without these files the cached page is an
-    // empty document. It is cached before anything else, and a file the build does not actually have
-    // rejects the install, which is what makes the installed state the page's own listener waits for
-    // mean "this build opens offline". A connection the edge dropped is not that: see
-    // cacheCoreResources, where the difference decides whether this worker ever activates.
-    await cacheCoreResources()
-    if (previousShells.length) await warmOfflineCache()
-  })())
+  // Install only prepares the shell that boots this build offline. Full warm-up runs after activation
+  // on an idle message instead: hundreds of serial downloads inside install outlive the event's
+  // lifetime budget, and a worker discarded mid-install never reaches installed.
+  event.waitUntil(cacheCoreResources())
 })
 
 self.addEventListener('message', (event) => {
@@ -356,7 +350,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys()
     await Promise.all(keys
-      .filter((key) => key.startsWith('inkstone-') && key !== SHELL_CACHE && key !== ASSET_CACHE)
+      .filter((key) => key.startsWith('inkstone-') && key !== SHELL_CACHE && key !== ASSET_CACHE && key !== EMAIL_CACHE)
       .map((key) => caches.delete(key)))
     await self.clients.claim()
   })())
@@ -592,30 +586,42 @@ self.addEventListener('fetch', (event) => {
 async function cacheCoreResources() {
   const shell = await caches.open(SHELL_CACHE)
   const dropped = []
+  const added = []
+  let failure = null
   await forEachConcurrent(CORE_URLS, 4, async (url) => {
-    if (await shell.match(url)) return
-    let response = null
-    if (isImmutableAsset(url)) response = await caches.match(url, { ignoreSearch: true })
-    // Reuse reaches across every cache, and install runs before activate deletes the previous build's —
-    // so a document someone left under this file's name would be copied forward into the new shell and
-    // survive the deploy that was supposed to clear it. Checked exactly like a fresh fetch.
-    if (response && isDocumentFallback(url, response)) response = null
-    if (!response) {
-      try {
-        response = await fetchRequired(url)
-      } catch (error) {
-        // Two failures that only look alike. A file the edge answers with the app document is a file this
-        // build does not have, and the previous worker is the safe thing to keep, so that one still
-        // rejects the install. A dropped connection says nothing about the build — the warm-up below
-        // already skips and retries those — and rejecting for it leaves the client pinned to the previous
-        // worker forever, whose cached boot.js is the start-up guard a deploy exists to replace.
-        if (error && error.refused) throw error
-        dropped.push(url)
-        return
+    try {
+      if (await shell.match(url)) return
+      let response = null
+      if (isImmutableAsset(url)) response = await caches.match(url, { ignoreSearch: true })
+      // Reuse reaches across every cache, and install runs before activate deletes the previous build's —
+      // so a document someone left under this file's name would be copied forward into the new shell and
+      // survive the deploy that was supposed to clear it. Checked exactly like a fresh fetch.
+      if (response && isDocumentFallback(url, response)) response = null
+      if (!response) {
+        try {
+          response = await fetchRequired(url)
+        } catch (error) {
+          // A 404 or an HTML answer means the build is missing at this edge and rejects the install.
+          // A dropped or timed-out connection is retried by the background warm-up instead of pinning
+          // the client to the previous worker forever.
+          if (error && error.refused) throw error
+          dropped.push(url)
+          return
+        }
       }
+      await shell.put(url, response.clone())
+      added.push(url)
+    } catch (error) {
+      // Settle the remaining concurrent writers before cleaning up, so a late put cannot land after
+      // the rollback and leave a partial shell behind.
+      if (!failure) failure = error
     }
-    await shell.put(url, response.clone())
   })
+  if (failure) {
+    // Remove only what this pass wrote: a shared cache name may still hold entries written earlier.
+    await Promise.allSettled(added.map((url) => shell.delete(url)))
+    throw failure
+  }
   if (dropped.length) {
     console.warn('[inkstone] shell left incomplete, the warm-up retries it: ' + dropped.join(', '))
   }
@@ -653,8 +659,8 @@ async function runOfflineWarmup() {
   // A URL the edge drops is skipped instead of ending the run, because the whole
   // download shares one queue: one reset connection used to abort every file behind
   // it and leave an uncaught rejection in the console. The manifest stays unwritten
-  // while anything is missing, so the next pass — on 'online', on tab focus, on the
-  // next install — retries just those URLs.
+  // while anything is missing, so the next pass — on 'online', on tab focus, on a
+  // warm-up request — retries just those URLs.
   await forEachConcurrent(WARMUP_URLS, 1, async (url) => {
     try {
       if (isImmutableAsset(url) && await assets.match(url)) return
@@ -738,7 +744,14 @@ async function pruneAssetCache(cache) {
 }
 
 async function fetchRequired(url) {
-  const response = await fetch(url)
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), CACHE_FETCH_TIMEOUT_MS)
+  let response
+  try {
+    response = await fetch(url, { signal: controller.signal })
+  } finally {
+    clearTimeout(timeout)
+  }
   if (!response.ok) {
     const error = new Error('Failed to cache ' + url + ': HTTP ' + response.status)
     // A core file this build names answering 404 means the edge is serving a different build than the

@@ -85,6 +85,7 @@ function stubServiceWorker(registration: FakeRegistration, controller: FakeWorke
     value: {
       controller,
       register,
+      getRegistrations: vi.fn(async () => [registration]),
       ready: Promise.resolve(registration),
       addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events),
@@ -130,6 +131,7 @@ function announceFailedBuild(registration: FakeRegistration): FakeWorker {
   registration.installing = worker
   registration.dispatchEvent(new Event('updatefound'))
   worker.moveTo('redundant')
+  if (registration.installing === worker) registration.installing = null
   return worker
 }
 
@@ -336,13 +338,46 @@ describe('the update entry', () => {
 })
 
 describe('the jammed update channel', () => {
-  it('names the build that was thrown away before it installed', async () => {
+  it('retries once after a discarded install and only then raises the card', async () => {
     const { registration } = await startControlledWorker()
 
     announceFailedBuild(registration)
+    expect(registration.update).toHaveBeenCalledTimes(1)
+    expect(usePwa.getState().updateStuck).toBe(false)
 
+    announceFailedBuild(registration)
     expect(usePwa.getState().updateStuck).toBe(true)
     expect(usePwa.getState().updateAvailable).toBe(false)
+  })
+
+  it('watches a worker that was already installing when the page registered', async () => {
+    vi.stubEnv('PROD', true)
+    const preexisting = new FakeWorker('installing')
+    const registration = new FakeRegistration(new FakeWorker(), null, preexisting)
+    const stub = stubServiceWorker(registration, registration.active)
+    const pwa = await import('./pwa')
+    pwa.initializePwa()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    preexisting.moveTo('redundant')
+    if (registration.installing === preexisting) registration.installing = null
+    announceFailedBuild(registration)
+
+    expect(usePwa.getState().updateStuck).toBe(true)
+    expect(stub.register).toHaveBeenCalled()
+  })
+
+  it('does not blame a discarded worker when a newer install has already replaced it', async () => {
+    const { registration } = await startControlledWorker()
+    const worker = new FakeWorker('installing')
+    registration.installing = worker
+    registration.dispatchEvent(new Event('updatefound'))
+
+    registration.installing = new FakeWorker('installing')
+    worker.moveTo('redundant')
+
+    expect(usePwa.getState().updateStuck).toBe(false)
+    expect(registration.update).not.toHaveBeenCalled()
   })
 
   it('says nothing on a first visit, where there is no older build to be stuck on', async () => {
@@ -352,14 +387,18 @@ describe('the jammed update channel', () => {
     const pwa = await import('./pwa')
     pwa.initializePwa()
     await vi.waitFor(() => expect(stub.register).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
+    announceFailedBuild(registration)
     announceFailedBuild(registration)
 
     expect(usePwa.getState().updateStuck).toBe(false)
+    expect(registration.update).not.toHaveBeenCalled()
   })
 
-  it('goes quiet as soon as a build does finish installing', async () => {
+  it('goes quiet as soon as a build does finish installing, and resets the retry count', async () => {
     const { registration } = await startControlledWorker()
+    announceFailedBuild(registration)
     announceFailedBuild(registration)
     expect(usePwa.getState().updateStuck).toBe(true)
 
@@ -367,30 +406,74 @@ describe('the jammed update channel', () => {
 
     expect(usePwa.getState().updateAvailable).toBe(true)
     expect(usePwa.getState().updateStuck).toBe(false)
+
+    announceFailedBuild(registration)
+    expect(usePwa.getState().updateStuck).toBe(false)
   })
 
-  it('clears the worker and this app’s caches, then reloads', async () => {
+  it('saves notes first, then clears build caches while preserving the email cache', async () => {
     const deleted: string[] = []
+    const flush = vi.fn(async () => undefined)
+    vi.doMock('./notes', () => ({ useNotes: { getState: () => ({ flush }) } }))
     vi.stubGlobal('caches', {
-      keys: async () => ['inkstone-shell-abc', 'inkstone-assets-abc', 'someone-elses-cache'],
+      keys: async () => [
+        'inkstone-shell-abc', 'inkstone-assets-abc', 'inkstone-email-private', 'someone-elses-cache',
+      ],
       delete: async (key: string) => { deleted.push(key); return true },
     })
     const { registration, reload } = await startControlledWorker()
     announceFailedBuild(registration)
+    announceFailedBuild(registration)
+
+    await usePwa.getState().clearStuckUpdate()
+
+    expect(flush).toHaveBeenCalledWith({ immediate: true })
+    expect(registration.unregister).toHaveBeenCalled()
+    expect(deleted).toEqual(['inkstone-shell-abc', 'inkstone-assets-abc'])
+    expect(reload, 'the card promised a reload; the page never moved').toHaveBeenCalled()
+    expect(usePwa.getState().clearingUpdate).toBe(false)
+  })
+
+  it('keeps the page and its workers when unsaved notes fail to flush', async () => {
+    const flush = vi.fn(async () => { throw new Error('outbox full') })
+    vi.doMock('./notes', () => ({ useNotes: { getState: () => ({ flush }) } }))
+    const deleteCache = vi.fn(async () => true)
+    vi.stubGlobal('caches', { keys: async () => ['inkstone-shell-abc'], delete: deleteCache })
+    const { registration, reload } = await startControlledWorker()
+    announceFailedBuild(registration)
+    announceFailedBuild(registration)
+
+    await usePwa.getState().clearStuckUpdate()
+
+    expect(registration.unregister).not.toHaveBeenCalled()
+    expect(deleteCache).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
+    expect(usePwa.getState().updateStuck).toBe(true)
+    expect(usePwa.getState().clearingUpdate).toBe(false)
+    expect(useUi.getState().toasts.at(-1)?.tone).toBe('danger')
+  })
+
+  it('unregisters every registration under the origin when resetting', async () => {
+    vi.doMock('./notes', () => ({ useNotes: { getState: () => ({ flush: async () => undefined }) } }))
+    vi.stubGlobal('caches', { keys: async () => [], delete: async () => true })
+    const { registration, reload } = await startControlledWorker()
+    const otherUnregister = vi.fn(async () => true)
+    ;(navigator.serviceWorker.getRegistrations as unknown as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce([registration, { unregister: otherUnregister }])
 
     await usePwa.getState().clearStuckUpdate()
 
     expect(registration.unregister).toHaveBeenCalled()
-    expect(deleted).toEqual(['inkstone-shell-abc', 'inkstone-assets-abc'])
-    expect(reload, 'the card promised a reload; the page never moved').toHaveBeenCalled()
+    expect(otherUnregister).toHaveBeenCalled()
+    expect(reload).toHaveBeenCalled()
   })
 
   it('still reloads when the browser will not hand the caches over', async () => {
+    vi.doMock('./notes', () => ({ useNotes: { getState: () => ({ flush: async () => undefined }) } }))
     vi.stubGlobal('caches', {
       keys: async () => { throw new TypeError('cache storage denied') },
     })
     const { registration, reload } = await startControlledWorker()
-    announceFailedBuild(registration)
 
     await usePwa.getState().clearStuckUpdate()
 
