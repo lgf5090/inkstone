@@ -646,6 +646,9 @@ export const ZH_CN_MUSIC = {
   'music.settings.storage_offline.description': '清除本机缓存的所有离线音频，不影响云端音乐库。',
   'music.settings.storage_offline.cleared': '已清除 {count} 首离线音频。',
   'music.settings.storage_offline.failed': '离线缓存清除失败。',
+  'music.settings.storage_blocklist.title': '屏蔽列表',
+  'music.settings.storage_blocklist.description': '清除本机屏蔽的单曲与歌手，自动播放将重新包含这些内容。',
+  'music.settings.storage_blocklist.cleared': '已清空本机屏蔽列表。',
 
 
   'music.quality.standard': '标准',

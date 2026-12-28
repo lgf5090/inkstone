@@ -646,6 +646,9 @@ export const EN_US_MUSIC = {
   'music.settings.storage_offline.description': 'Clear every offline audio file cached on this device. The cloud library is not affected.',
   'music.settings.storage_offline.cleared': 'Cleared {count} offline tracks.',
   'music.settings.storage_offline.failed': 'Could not clear the offline cache.',
+  'music.settings.storage_blocklist.title': 'Blocklist',
+  'music.settings.storage_blocklist.description': 'Clear blocked tracks and artists on this device so automatic playback includes them again.',
+  'music.settings.storage_blocklist.cleared': 'Cleared the blocklist on this device.',
 
 
   'music.quality.standard': 'Standard',

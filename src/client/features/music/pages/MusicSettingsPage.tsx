@@ -30,6 +30,7 @@ import { useMusicQuery } from '../query'
 import { musicApi } from '../api'
 import { clearAllLyricOffsets } from '../components/LyricPanel'
 import { clearAllOfflineTracks } from '../offline/store'
+import { clearBlocklist } from '../blocklist'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
   { value: 'standard', key: 'music.quality.standard' },
@@ -531,6 +532,18 @@ export function MusicSettingsPage(): ReactElement {
               void clearAllOfflineTracks()
                 .then((removed) => setStorageMessage(t('music.settings.storage_offline.cleared', { count: removed })))
                 .catch(() => setStorageMessage(t('music.settings.storage_offline.failed')))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        <SettingRow title={t('music.settings.storage_blocklist.title')} description={t('music.settings.storage_blocklist.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              clearBlocklist()
+              setStorageMessage(t('music.settings.storage_blocklist.cleared'))
             }}
           >
             {t('music.settings.storage_clear')}
