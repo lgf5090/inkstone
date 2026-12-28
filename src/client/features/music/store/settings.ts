@@ -81,6 +81,8 @@ export interface MusicLocalPreferences {
   hotComments: boolean
   normalize: boolean
   preferredLyricsPane: 'lyrics' | 'stage'
+  /** Preferred audio output device id; empty means the browser default. */
+  audioOutputId: string
 }
 
 export function defaultLocalPreferences(): MusicLocalPreferences {
@@ -99,6 +101,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     hotComments: false,
     normalize: false,
     preferredLyricsPane: 'lyrics',
+    audioOutputId: '',
   }
 }
 
@@ -197,6 +200,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
     hotComments: booleanOr(value.hotComments, defaults.hotComments),
     normalize: booleanOr(value.normalize, defaults.normalize),
     preferredLyricsPane: value.preferredLyricsPane === 'stage' ? 'stage' : 'lyrics',
+    audioOutputId: typeof value.audioOutputId === 'string' ? value.audioOutputId : '',
   }
 }
 
