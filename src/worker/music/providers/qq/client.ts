@@ -6,8 +6,8 @@
  */
 import { providerJson, providerText } from '../http'
 import { artistNames, partialMeta, searchResult, sourceTrack, unsupportedProvider } from '../adapter'
-import type { MusicProvider, MusicStreamSource } from '../types'
-import type { MusicSearchResult, MusicSearchSuggestion } from '../../../../shared/music/api'
+import type { MusicPageQuery, MusicProvider, MusicStreamSource } from '../types'
+import type { MusicPlaylistDetail, MusicSearchResult, MusicSearchSuggestion, MusicToplistSummary } from '../../../../shared/music/api'
 import { decodeQrcContent } from '../../../../shared/music/lyric-decode'
 import { sanitizeMusicProviderMeta } from '../../../../shared/music/provider-meta'
 import type { MusicTrack } from '../../../../shared/music/model'
@@ -154,6 +154,78 @@ async function qqLyrics(providerId: string, headers: Record<string, string> = QQ
   }
 }
 
+interface QqTopListItem {
+  id?: number | string
+  topTitle?: string
+  picUrl?: string
+  listenCount?: number
+  songList?: Array<unknown>
+}
+
+async function qqToplists(headers: Record<string, string>): Promise<MusicToplistSummary[]> {
+  const url = 'https://c.y.qq.com/v8/fcg-bin/fcg_myqq_toplist.fcg?g_tk=5381&uin=0&format=json&inCharset=utf-8&outCharset=utf-8&notice=0&platform=h5&needNewCode=1'
+  const body = await providerJson<{ data?: { topList?: QqTopListItem[] } }>(url, { headers })
+  return (body.data?.topList ?? []).flatMap((item) => {
+    const id = String(item.id ?? '').trim()
+    if (!id) return []
+    return [{
+      id,
+      name: item.topTitle?.trim() || id,
+      coverUrl: item.picUrl || '',
+      description: '',
+      trackCount: Array.isArray(item.songList) ? item.songList.length : 0,
+    }]
+  })
+}
+
+function mapToplistSong(entry: Record<string, unknown>): QqSong {
+  const data = (entry.data && typeof entry.data === 'object' ? entry.data : entry) as Record<string, unknown>
+  const singers = Array.isArray(data.singer)
+    ? data.singer.map((s) => (s as { name?: string })?.name || '').filter(Boolean).join('/')
+    : ''
+  const albumObj = (data.album && typeof data.album === 'object' ? data.album : {}) as { name?: string; mid?: string }
+  return {
+    songmid: String(data.songmid ?? data.mid ?? ''),
+    songname: String(data.songname ?? ''),
+    singername: singers || (typeof data.singername === 'string' ? data.singername : ''),
+    albumname: String(data.albumname ?? albumObj.name ?? ''),
+    albummid: String(data.albummid ?? albumObj.mid ?? ''),
+    interval: Number(data.interval ?? 0),
+    media_mid: String(data.strMediaMid ?? data.media_mid ?? ''),
+  }
+}
+
+async function qqToplist(providerId: string, page: MusicPageQuery, headers: Record<string, string>): Promise<MusicPlaylistDetail> {
+  const offset = Math.max(0, Math.trunc(page.offset))
+  const limit = Math.min(100, Math.max(1, Math.trunc(page.limit)))
+  const url = `https://c.y.qq.com/v8/fcg-bin/fcg_v8_toplist_opt.fcg?page=detail&topid=${encodeURIComponent(providerId)}&offset=${offset}&limit=${limit}&format=json&g_tk=5381&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0&uin=0`
+  const body = await providerJson<{
+    topinfo?: { ListName?: string; MacListPicUrl?: string; ListCount?: number }
+    songlist?: Array<Record<string, unknown>>
+    total?: number
+  }>(url, { headers })
+  const rawList = body.songlist ?? []
+  const tracks = rawList.flatMap((entry) => {
+    const track = normalizeQqSong(mapToplistSong(entry))
+    return track ? [track] : []
+  })
+  const total = Number(body.total ?? body.topinfo?.ListCount ?? 0) || (offset + rawList.length < limit ? offset + rawList.length : 0) || tracks.length
+  return {
+    playlist: {
+      id: providerId,
+      provider: 'qq',
+      providerId,
+      name: body.topinfo?.ListName || `QQ Toplist ${providerId}`,
+      description: '',
+      coverUrl: body.topinfo?.MacListPicUrl || tracks[0]?.coverUrl || '',
+      trackCount: total || offset + tracks.length,
+    },
+    tracks,
+    total: total || offset + tracks.length,
+    hasMore: total > 0 ? offset + rawList.length < total : rawList.length >= limit,
+  }
+}
+
 export function createQqProvider(cookie?: string | null): MusicProvider {
   const headers = cookie ? { ...QQ_HEADERS, Cookie: cookie } : QQ_HEADERS
   const uinMatch = cookie?.match(/(?:^|;\s*)uin=([^;]+)/)
@@ -184,6 +256,8 @@ export function createQqProvider(cookie?: string | null): MusicProvider {
       }
     },
     lyrics: async (providerId) => await qqLyrics(providerId, headers),
+    toplists: async () => await qqToplists(headers),
+    toplist: async (providerId, page) => await qqToplist(providerId, page, headers),
     stream: async (providerId, quality, meta) => await qqStream(providerId, quality, headers, meta),
     downloadUrl: async (providerId, quality, meta) => await qqStream(providerId, quality, headers, meta),
     songDetail: async (providerIds) => {

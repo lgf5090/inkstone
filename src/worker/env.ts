@@ -200,7 +200,7 @@ export interface Env {
   /**
    * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,
    * for deployments whose saved tracks or playlists name another public cover host. Optional;
-   * blank leaves only the built-in Netease image hosts.
+   * blank leaves only the built-in provider CDN image hosts.
    */
   MUSIC_COVER_HOSTS?: string
   /** Exact origin allowlist for self-hosted HTTP custom resolvers, e.g. http://192.168.1.10:8080. */

@@ -158,7 +158,7 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
     case 'artist':
       return <ArtistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'toplist':
-      return <ToplistPage key={page.id} id={page.id} />
+      return <ToplistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'mv':
     case 'mvDetail':
       return <MvPage page={page} />

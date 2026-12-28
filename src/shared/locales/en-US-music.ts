@@ -125,7 +125,6 @@ export const EN_US_MUSIC = {
   'music.cloud.empty': 'This folder has no music files',
   'music.cloud.truncated': 'This folder has more files than one page can show. Open a subfolder to see the rest.',
   'music.cloud.upload': 'Upload here',
-  'music.cloud.upload_done': 'Uploaded {name}',
   'music.cloud.upload_failed': 'The upload failed',
   'music.cloud.upload_duplicates': 'Ignored {count} duplicate files',
   'music.cloud.upload_panel_title': 'Cloud upload queue',
@@ -1459,4 +1458,5 @@ export const EN_US_MUSIC = {
   'music.upload.rescan_new': 'New files: {count}',
   'music.upload.rescan_modified': 'Modified files: {count}',
   'music.upload.rescan_unchanged': 'Unchanged files (skipped): {count}',
+  'music.toplist.source_label': 'Chart source',
 }

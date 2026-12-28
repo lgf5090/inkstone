@@ -122,14 +122,24 @@ export function AlbumsPage(): ReactElement {
 
 export function ToplistsPage(): ReactElement {
   const headingId = useId()
-  const query = useMusicQuery(() => musicApi.toplists(), [])
+  const [source, setSource] = useState<'netease' | 'qq'>('netease')
+  const query = useMusicQuery(() => musicApi.toplists(source === 'netease' ? undefined : source), [source])
   const items = query.data?.items ?? []
   return (
     <section aria-labelledby={headingId} className={PAGE_STACK}>
       <SectionHeader level={1} id={headingId} title={musicText('music.page.toplists')} description={musicText('music.browse.toplists_hint')} />
+      <MusicTabs
+        value={source}
+        items={[
+          { value: 'netease' as const, label: musicText('music.provider.netease') },
+          { value: 'qq' as const, label: musicText('music.provider.qq') },
+        ]}
+        label={musicText('music.toplist.source_label')}
+        onChange={setSource}
+      />
       {query.status === 'error' && !query.data ? <PageError error={query.error} onRetry={query.reload} /> : query.status === 'loading' && !query.data ? <CardGridSkeleton count={10} /> : items.length === 0 ? <Empty art="search" title={musicText('music.browse.empty')} /> : (
         <Grid>{items.map((item: MusicToplistSummary) => (
-          <MusicCard key={item.id} coverSrc={item.coverUrl || undefined} title={item.name} meta={item.description || musicText('music.common.track_count', { count: item.trackCount })} onOpen={() => navigateToAddress(musicPathFor({ kind: 'toplist', id: item.id }))} />
+          <MusicCard key={item.id} coverSrc={item.coverUrl || undefined} title={item.name} meta={item.description || musicText('music.common.track_count', { count: item.trackCount })} onOpen={() => navigateToAddress(musicPathFor({ kind: 'toplist', id: item.id, ...(source !== 'netease' ? { source } : {}) }))} />
         ))}</Grid>
       )}
     </section>

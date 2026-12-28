@@ -344,9 +344,10 @@ export const musicApi = {
       `/api/music/artists/${encodeURIComponent(id)}/events${query({ before: before ?? undefined, limit })}`,
     ),
 
-  toplists: () => request<{ items: MusicToplistSummary[] }>('/api/music/toplists'),
-  toplist: (id: string, page = 1, limit = 100) =>
-    request<MusicPlaylistDetail>(`/api/music/toplists/${encodeURIComponent(id)}${query({ page, limit })}`),
+  toplists: (source?: string) =>
+    request<{ items: MusicToplistSummary[] }>(`/api/music/toplists${source ? query({ source }) : ''}`),
+  toplist: (id: string, page = 1, limit = 100, source?: string) =>
+    request<MusicPlaylistDetail>(`/api/music/toplists/${encodeURIComponent(id)}${query({ page, limit, ...(source ? { source } : {}) })}`),
 
   mvs: (area = 'ALL', page = 1, limit = 30) =>
     request<MusicPage<MusicMvSummary>>(`/api/music/mvs${query({ area, page, limit })}`),

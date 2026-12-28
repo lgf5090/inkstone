@@ -31,13 +31,13 @@ export interface TrackMatchEvaluation {
 }
 
 const VERSION_TAGS: ReadonlyArray<{ tag: string; pattern: RegExp; harsh?: boolean }> = [
-  { tag: 'live', pattern: /\b(?:live|现场|演唱会|concert|unplugged|舞台)\b/i, harsh: true },
-  { tag: 'instrumental', pattern: /(?:伴奏|纯音乐|instrumental|karaoke|卡拉ok|off vocal|offvocal)/i, harsh: true },
-  { tag: 'cover', pattern: /(?:翻唱|cover|cover版)/i, harsh: true },
-  { tag: 'dj', pattern: /\bdj\b|DJ版|dj remix/i, harsh: true },
+  { tag: 'live', pattern: /\b(?:live|\u73b0\u573a|\u6f14\u5531\u4f1a|concert|unplugged|\u821e\u53f0)\b/i, harsh: true },
+  { tag: 'instrumental', pattern: /(?:\u4f34\u594f|\u7eaf\u97f3\u4e50|instrumental|karaoke|\u5361\u62c9ok|off vocal|offvocal)/i, harsh: true },
+  { tag: 'cover', pattern: /(?:\u7ffb\u5531|cover|cover\u7248)/i, harsh: true },
+  { tag: 'dj', pattern: /\bdj\b|DJ\u7248|dj remix/i, harsh: true },
   { tag: 'remix', pattern: /\b(?:remix|edit|rework|bootleg|mashup)\b/i },
-  { tag: 'speed', pattern: /(?:加速|慢速|0\.8x|1\.2x|sped up|slowed|nightcore)/i },
-  { tag: 'acoustic', pattern: /(?:acoustic|不插电|清唱|demo|试听)/i },
+  { tag: 'speed', pattern: /(?:\u52a0\u901f|\u6162\u901f|0\.8x|1\.2x|sped up|slowed|nightcore)/i },
+  { tag: 'acoustic', pattern: /(?:acoustic|\u4e0d\u63d2\u7535|\u6e05\u5531|demo|\u8bd5\u542c)/i },
 ]
 
 function normalizeText(value: string): string {
@@ -45,7 +45,7 @@ function normalizeText(value: string): string {
     .replace(/\u3000/g, ' ')
     .replace(/[\uff01-\uff5e]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
     .toLowerCase()
-    .replace(/[《》「」『』“”"'']/g, '')
+    .replace(/[\u300a\u300b\u300c\u300d\u300e\u300f“”"'']/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -62,7 +62,7 @@ function parseTitle(value: string): { base: string; tags: Set<string> } {
   }
   // Strip bracketed version annotations so (Live) and (Studio) compare on the base title, while
   // keeping non-version bracket labels that are part of the name.
-  const base = normalized.replace(/[（(\[【]([^）)\]】]*)[）)\]】]/g, (whole, inner: string) => {
+  const base = normalized.replace(/[\uff08(\[\u3010]([^\uff09)\]\u3011]*)[\uff09)\]\u3011]/g, (whole, inner: string) => {
     return VERSION_TAGS.some((entry) => entry.pattern.test(inner)) ? ' ' : whole
   })
   return { base: stripPunctuation(base), tags }

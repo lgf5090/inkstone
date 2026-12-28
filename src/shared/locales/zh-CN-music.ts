@@ -125,7 +125,6 @@ export const ZH_CN_MUSIC = {
   'music.cloud.empty': '这个文件夹还没有音乐文件',
   'music.cloud.truncated': '这个文件夹的文件超过一页能显示的数量，请打开子文件夹查看其余内容。',
   'music.cloud.upload': '上传到当前目录',
-  'music.cloud.upload_done': '已上传 {name}',
   'music.cloud.upload_failed': '上传失败',
   'music.cloud.upload_duplicates': '已忽略 {count} 个重复文件',
   'music.cloud.upload_panel_title': '云端上传队列',
@@ -1459,4 +1458,5 @@ export const ZH_CN_MUSIC = {
   'music.upload.rescan_new': '新增文件：{count}',
   'music.upload.rescan_modified': '已修改文件：{count}',
   'music.upload.rescan_unchanged': '未变化文件（跳过）：{count}',
+  'music.toplist.source_label': '榜单来源',
 }

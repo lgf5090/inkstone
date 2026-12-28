@@ -71,6 +71,7 @@ export function unsupportedProvider(id: MusicProviderId, methods: Partial<MusicP
   const target = { id, ...methods } as MusicProvider
   return new Proxy(target, {
     get(object, property, receiver) {
+      if (property === "then" || property === "catch" || property === "finally") return undefined
       if (Reflect.has(object, property)) return Reflect.get(object, property, receiver)
       if (property === 'currentCookie') return () => ''
       if (property === 'accountStatus') return async () => ({ account: null })

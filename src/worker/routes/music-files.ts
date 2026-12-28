@@ -234,6 +234,27 @@ musicFileRoutes.get('/provider-cover', async (c) => {
   return proxiedProviderCoverResponse(url, c.req.raw, c.env.MUSIC_COVER_HOSTS)
 })
 
+musicFileRoutes.get('/mount-cover', async (c) => {
+  const mountId = c.req.query('mountId') ?? ''
+  const coverId = c.req.query('coverId') ?? ''
+  if (!mountId || mountId.length > 64 || !coverId || coverId.length > 256) {
+    throw ApiError.badRequest('A valid mount and cover id are required')
+  }
+  providerCoverBudget(c.get('userId'))
+  let provider
+  try {
+    provider = await musicProviderFor(c.env, c.get('userId'), { source: 'subsonic', mountId })
+  } catch (error) {
+    // Hide mount existence across users as 404 rather than surfacing internal provider codes.
+    if (error instanceof Error && 'status' in error && ((error as { status: unknown }).status === 404 || (error as { status: unknown }).status === 409)) {
+      throw ApiError.notFound('The Subsonic mount does not exist or is not active')
+    }
+    throw error
+  }
+  if (!provider.fetchCoverArt) throw ApiError.notFound('This mount cannot serve covers')
+  return await provider.fetchCoverArt(coverId)
+})
+
 musicFileRoutes.get('/cover/:trackId', async (c) => {
   const track = await ownedTrack(c, 'trackId')
 
@@ -246,6 +267,7 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
     )
     if (stored) return stored
   }
+  if (track.coverUrl.startsWith('/api/music/media/mount-cover')) return c.redirect(track.coverUrl, 302)
   if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw, c.env.MUSIC_COVER_HOSTS)
   if (track.coverKey) requireMusicStorage(c.env)
   throw ApiError.notFound('This track has no cover')

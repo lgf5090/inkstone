@@ -515,8 +515,8 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const id = boundedId(c.req.param('id'), 'toplist')
     return guarded(c, async (provider) => {
       const page = pageOf(c)
-      // A toplist is a Netease playlist; the detail endpoint is the same call.
-      return c.json(await provider.playlist(id, page))
+      // Providers with standalone chart ids (e.g. QQ) use toplist(); others share playlist().
+      return c.json(await (provider.toplist ? provider.toplist(id, page) : provider.playlist(id, page)))
     })
   })
 

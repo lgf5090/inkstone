@@ -8,6 +8,8 @@ import { initI18n } from '../src/client/lib/i18n'
 import { installTestGlobals, renderElement, type RenderedElement } from '../src/client/lib/test-render'
 import { musicApi } from '../src/client/features/music/api'
 import { AlistPanel } from '../src/client/features/music/components/AlistPanel'
+import { CloudUploadPanel } from '../src/client/features/music/components/CloudUploadPanel'
+import { useMusicCloudUploads } from '../src/client/features/music/store/cloud-uploads'
 import { MusicSidebar } from '../src/client/features/music/components/MusicSidebar'
 import { PlaylistMenu, type PlaylistMenuTriggerProps } from '../src/client/features/music/components/PlaylistMenu'
 import { ConfirmHost } from '../src/client/components/overlay'
@@ -156,6 +158,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  useMusicCloudUploads.setState({ tasks: [], paused: false })
   rendered?.unmount()
   rendered = null
   document.body.innerHTML = ''
@@ -163,14 +166,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function confirmPreflightAndFlush(): void {
+  const label = musicText('music.cloud.preflight_confirm', { count: 1 })
+  const btn = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+    .find((button) => button.textContent?.trim() === label || button.textContent?.trim().startsWith(label.split(' (')[0]!))
+  if (!btn) throw new Error('Preflight confirm button not found in DOM: ' + document.body.textContent?.slice(-400))
+  act(() => btn.click())
+}
+
 describe('cloud file rows and uploads', () => {
-  it('renders a media filename as text and cancels a WebDAV task when the folder changes', async () => {
-    let resolveUpload!: (value: { path: string; size: number }) => void
+  it('renders a media filename as text, survives folder change and cancels only on explicit action', async () => {
+    const signals: AbortSignal[] = []
     const upload = vi.spyOn(musicApi, 'driveWebdavUpload')
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveUpload = resolve }))
-      .mockResolvedValue({ path: '/Folder/song.mp3', size: 1_000 })
+      .mockImplementationOnce((_dir, _file, options) => {
+        const signal = options?.signal
+        if (signal) signals.push(signal)
+        return new Promise((resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+        })
+      })
+      .mockImplementation((_dir, _file, options) => {
+        if (options?.signal) signals.push(options.signal)
+        return new Promise(() => undefined)
+      })
     window.history.replaceState(null, '', '/music/cloud?source=webdav')
-    rendered = renderElement(createElement(CloudDrivePage))
+    rendered = renderElement(createElement(Fragment, null, createElement(CloudDrivePage), createElement(CloudUploadPanel)))
     await flush()
 
     const mediaName = [...rendered.container.querySelectorAll<HTMLElement>('span')]
@@ -178,64 +198,70 @@ describe('cloud file rows and uploads', () => {
     expect(mediaName?.closest('button')).toBeNull()
     const input = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!
     chooseFiles(input, [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })])
-    expect(rendered.container.textContent).toContain('WebDAV · /')
-    expect(upload).toHaveBeenCalledWith('', expect.any(File))
+    await flush()
+    confirmPreflightAndFlush()
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledWith('', expect.any(File), expect.objectContaining({ signal: expect.any(Object) })))
 
     act(() => buttonByText(rendered!.container, 'Folder')!.click())
-    expect(rendered.container.textContent).not.toContain('WebDAV · /')
-    await act(async () => {
-      resolveUpload({ path: '/song.mp3', size: 1_000 })
-      await Promise.resolve()
-    })
-    expect(useUi.getState().toasts.some((toast) => toast.title === musicText('music.cloud.upload_done', { name: 'song.mp3' }))).toBe(false)
+    // Browsing another folder never aborts an in-flight task (ENG-08)
+    expect(useMusicCloudUploads.getState().tasks).toHaveLength(1)
+    expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('uploading')
+    expect(signals[0]?.aborted).toBe(false)
 
-    chooseFiles(input, [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })])
-    expect(rendered.container.textContent).toContain('WebDAV · /Folder')
-    act(() => buttonByText(rendered!.container, musicText('music.upload.cancel'))!.click())
-    expect(rendered.container.textContent).not.toContain('WebDAV · /Folder')
-    await flush()
+    const firstTaskName = useMusicCloudUploads.getState().tasks[0]!.name
+    const cancelLabel = musicText('music.cloud.upload_panel_cancel_item', { name: firstTaskName })
+    const cancelButton = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.getAttribute('aria-label') === cancelLabel)!
+    act(() => cancelButton.click())
+    await vi.waitFor(() => expect(signals[0]?.aborted).toBe(true))
+    await vi.waitFor(() => expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('cancelled'))
   })
 
-  it('aborts an initialized R2 upload and logs remote cleanup failure', async () => {
+  it('aborts an initialized R2 upload and cleans up remote multipart parts when cancelled', async () => {
     let resolveInit!: (value: { uploadId: string; partSize: number; uploadedParts: number[] }) => void
-    vi.spyOn(musicApi, 'initUpload').mockImplementation(() => new Promise((resolve) => { resolveInit = resolve }))
-    const abort = vi.spyOn(musicApi, 'abortUpload').mockRejectedValue(new Error('cleanup refused'))
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const initSpy = vi.spyOn(musicApi, 'initUpload').mockImplementation(() => new Promise((resolve) => { resolveInit = resolve }))
+    const abort = vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ aborted: true } as never)
     window.history.replaceState(null, '', '/music/cloud?source=r2')
-    rendered = renderElement(createElement(CloudDrivePage))
+    rendered = renderElement(createElement(Fragment, null, createElement(CloudDrivePage), createElement(CloudUploadPanel)))
     await flush()
 
     const input = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!
     chooseFiles(input, [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })])
     await flush()
-    act(() => buttonByText(rendered!.container, musicText('music.upload.cancel'))!.click())
+    confirmPreflightAndFlush()
+    await vi.waitFor(() => expect(initSpy).toHaveBeenCalled())
+    const cancelLabel = musicText('music.cloud.upload_panel_cancel_item', { name: 'song.mp3' })
+    const cancelButton = [...document.body.querySelectorAll<HTMLButtonElement>('button')]
+      .find((button) => button.getAttribute('aria-label') === cancelLabel)!
+    act(() => cancelButton.click())
     await act(async () => {
       resolveInit({ uploadId: 'upload-1', partSize: 1_000, uploadedParts: [] })
       await Promise.resolve()
       await Promise.resolve()
     })
 
-    expect(abort).toHaveBeenCalledWith('upload-1')
-    expect(warning).toHaveBeenCalledWith(
-      expect.stringContaining('[inkstone] [music/pages/cloud-drive-transfers] Cloud-drive upload cleanup failed:'),
-    )
-    expect(String(warning.mock.calls[0][0])).toContain('"uploadId":"upload-1"')
-    expect(String(warning.mock.calls[0][0])).toContain('Error: cleanup refused')
+    await vi.waitFor(() => expect(abort).toHaveBeenCalledWith('upload-1'))
+    await vi.waitFor(() => expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('cancelled'))
   })
 
-  it('cancels Alist uploads on folder/mount changes and keeps media names non-interactive', async () => {
+  it('keeps Alist uploads alive across folder/mount changes and keeps media names non-interactive', async () => {
+    const signals: AbortSignal[] = []
     let resolveRoot!: (value: { path: string; size: number }) => void
-    let resolveFolder!: (value: { path: string; size: number }) => void
     const upload = vi.spyOn(musicApi, 'alistUpload')
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveRoot = resolve }))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFolder = resolve }))
-      .mockResolvedValue({ path: '/Folder/song.mp3', size: 1_000 })
-    rendered = renderElement(createElement(AlistPanel, {
+      .mockImplementationOnce((_mount, _dir, _file, options) => {
+        if (options?.signal) signals.push(options.signal)
+        return new Promise((resolve) => { resolveRoot = resolve })
+      })
+      .mockImplementation((_mount, _dir, _file, options) => {
+        if (options?.signal) signals.push(options.signal)
+        return new Promise(() => undefined)
+      })
+    rendered = renderElement(createElement(Fragment, null, createElement(AlistPanel, {
       mounts: [mount('mount-1', 'Mount one'), mount('mount-2', 'Mount two')],
       tracks: [],
       onChanged: vi.fn(),
       onMovedTrack: vi.fn(),
-    }))
+    }), createElement(CloudUploadPanel)))
     await flush()
 
     const mediaName = [...rendered.container.querySelectorAll<HTMLElement>('span')]
@@ -243,29 +269,23 @@ describe('cloud file rows and uploads', () => {
     expect(mediaName?.closest('button')).toBeNull()
     const input = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!
     chooseFiles(input, [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })])
-    expect(rendered.container.textContent).toContain('Mount one · /')
-    expect(upload).toHaveBeenCalledWith('mount-1', '', expect.any(File))
+    await flush()
+    confirmPreflightAndFlush()
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledWith('mount-1', '', expect.any(File), expect.objectContaining({ signal: expect.any(Object) })))
 
     act(() => buttonByText(rendered!.container, 'Folder')!.click())
-    expect(rendered.container.textContent).not.toContain('Mount one · /')
-    await act(async () => {
-      resolveRoot({ path: '/song.mp3', size: 1_000 })
-      await Promise.resolve()
-    })
-
-    chooseFiles(input, [new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })])
-    expect(rendered.container.textContent).toContain('Mount one · /Folder')
     const select = rendered.container.querySelector('select') as HTMLSelectElement
     act(() => {
       select.value = 'mount-2'
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(rendered.container.textContent).not.toContain('Mount one · /Folder')
+    expect(signals[0]?.aborted).toBe(false)
+    expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('uploading')
     await act(async () => {
-      resolveFolder({ path: '/Folder/song.mp3', size: 1_000 })
+      resolveRoot({ path: '/song.mp3', size: 1_000 })
       await Promise.resolve()
     })
-    expect(useUi.getState().toasts.some((toast) => toast.title === musicText('music.cloud.upload_done', { name: 'song.mp3' }))).toBe(false)
+    await vi.waitFor(() => expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('done'))
   })
 
   it('clears the Alist token when the mount dialog closes', async () => {

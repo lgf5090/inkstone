@@ -4,7 +4,7 @@
  * Credentials stay inside the Worker: only a salted MD5 token is placed on upstream query strings,
  * and private/loopback mount hosts are rejected before any request is made.
  */
-import { providerJson } from '../http'
+import { providerFetch, providerJson, readBoundedBytes } from '../http'
 import { partialMeta, searchResult, sourceTrack, unsupportedProvider } from '../adapter'
 import type { MusicProvider, MusicStreamSource } from '../types'
 import { MusicProviderError } from '../types'
@@ -71,8 +71,9 @@ function itemIdOf(config: SubsonicConfig, providerId: string): string {
 
 function normalizeSong(config: SubsonicConfig, song: SubsonicSong): MusicTrack | null {
   if (!song.id) return null
+  // Route through the same-origin proxy so Subsonic u/t/s credentials never reach browser URLs or logs.
   const cover = song.coverArt
-    ? `${config.baseUrl.replace(/\/+$/, '')}${config.rootPath === '/' ? '' : `/${config.rootPath.replace(/^\/+|\/+$/g, '')}`}/rest/getCoverArt?id=${encodeURIComponent(song.coverArt)}&size=300`
+    ? `/api/music/media/mount-cover?mountId=${encodeURIComponent(config.mountId)}&coverId=${encodeURIComponent(song.coverArt)}`
     : ''
   return sourceTrack('subsonic', {
     providerId: `${config.mountId}:${song.id}`,
@@ -158,6 +159,15 @@ async function subsonicLyrics(config: SubsonicConfig, providerId: string) {
 
 export function createSubsonicProvider(config: SubsonicConfig): MusicProvider {
   return unsupportedProvider('subsonic', {
+    fetchCoverArt: async (coverId: string) => {
+      const url = endpoint(config, 'getCoverArt', { id: coverId, size: '300' })
+      const upstream = await providerFetch(url, { timeoutMs: 15_000 })
+      if (!upstream.ok) throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover request failed')
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg'
+      if (!contentType.startsWith('image/')) throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover returned non-image content')
+      const bytes = await readBoundedBytes(upstream, 8 * 1024 * 1024)
+      return new Response(bytes, { status: 200, headers: { 'Content-Type': contentType, 'Cache-Control': 'private, max-age=3600' } })
+    },
     search: async (query) => {
       if (query.type !== 'song') return searchResult(query.type)
       return await subsonicSearch(config, query.keywords, query.limit, query.offset)

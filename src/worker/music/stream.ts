@@ -57,6 +57,7 @@ const MUSIC_CDN_SUFFIXES = [
   'music.163.com',
   'qqmusic.qq.com',
   'qq.com',
+  'gtimg.cn',
   'kugou.com',
   'kugou.net',
   'kuwo.cn',

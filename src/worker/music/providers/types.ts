@@ -230,6 +230,10 @@ export interface MusicProvider {
   artistEvents(providerId: string, before: number | null, limit: number): Promise<MusicArtistEventPage>
   artistsTop(page: MusicPageQuery): Promise<MusicPage<MusicArtistSummary>>
   toplists(): Promise<MusicToplistSummary[]>
+  /** Dedicated chart detail when a provider's charts are not regular playlists (e.g. QQ toplists). */
+  toplist?(providerId: string, page: MusicPageQuery): Promise<MusicPlaylistDetail>
+  /** Server-side authenticated cover fetch (e.g. Subsonic mounts keep u/t/s out of browser URLs). */
+  fetchCoverArt?(coverId: string): Promise<Response>
 
   mvList(query: MusicMvQuery): Promise<MusicPage<MusicMvSummary>>
   mvDetail(providerId: string): Promise<MusicMvDetail>
