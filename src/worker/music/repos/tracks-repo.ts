@@ -150,7 +150,7 @@ export async function getPlaybackTrack(store: MusicStore, id: string, accountUse
               WHERE user_id = ?3 AND track_key = t.provider || ':' || t.provider_id) AS override_source
        FROM music_track t
       WHERE t.user_id = ?1
-        AND (t.id = ?2 OR t.provider_id = ?2)
+        AND (t.id = ?2 OR t.provider_id = ?2 OR (t.provider || ':' || t.provider_id) = ?2)
         AND t.deleted_at IS NULL
       ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
       LIMIT 1`,
@@ -176,7 +176,7 @@ export async function findTrack(store: MusicStore, provider: MusicProviderId, pr
 export async function findTrackByProviderId(store: MusicStore, providerId: string): Promise<MusicTrack | null> {
   const row = await store.db.prepare(
     `SELECT ${TRACK_COLUMNS} FROM music_track
-      WHERE user_id = ?1 AND provider_id = ?2 AND deleted_at IS NULL
+      WHERE user_id = ?1 AND (provider_id = ?2 OR (provider || ':' || provider_id) = ?2) AND deleted_at IS NULL
       ORDER BY created_at DESC LIMIT 1`,
   ).bind(store.userId, providerId).first<TrackRow>()
   return row ? toTrack(row) : null

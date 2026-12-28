@@ -115,7 +115,7 @@ function readPath(value: unknown, path: string): unknown {
 }
 
 function sourceUrlOf(payload: unknown, path: string, allowedInsecureOrigin?: string): string {
-  const value = readPath(payload, path || 'data.url')
+  const value = readPath(payload, path)
   if (typeof value !== 'string' || !value.trim()) {
     throw new MusicProviderError(502, 'source_unavailable', 'The custom resolver returned no audio address')
   }

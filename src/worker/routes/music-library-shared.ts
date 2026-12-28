@@ -126,6 +126,7 @@ export function trackInputOf(value: unknown): MusicTrackInput {
     : integer(sizeRaw, 0, Number.MAX_SAFE_INTEGER, 0, 'Size')
 
   return {
+    ...(typeof raw.id === 'string' && raw.id === raw.provider + ':' + providerId ? { id: raw.id } : {}),
     provider: raw.provider,
     providerId,
     kind,

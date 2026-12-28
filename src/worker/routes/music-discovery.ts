@@ -151,8 +151,13 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const url = new URL(c.req.url)
-    const account = await new MusicStore(c.env.DB, c.get('userId')).getAccount('netease')
-    const session = account ? `${account.accountId}:${account.status}:${account.updatedAt}` : 'anonymous'
+    const store = new MusicStore(c.env.DB, c.get('userId'))
+    const accounts = await Promise.all((['netease', 'qq', 'kugou', 'bilibili'] as const).map((provider) => store.getAccount(provider)))
+    const session = accounts
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .map((item) => [item.provider, item.accountId, item.status, item.updatedAt].join(':'))
+      .sort()
+      .join('|') || 'anonymous'
     const key = new Request(
       `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(session)}${url.pathname}${url.search}`,
     )
