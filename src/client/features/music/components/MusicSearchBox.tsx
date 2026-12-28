@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
-import { Search, X } from 'lucide-react'
+import { Mic, Search, X } from 'lucide-react'
 import type { MusicSearchSuggestion, MusicSuggestionKind } from '@shared/music/api'
 import { IconButton } from '../../../components/primitives'
 import { Input } from '../../../components/form'
@@ -7,6 +7,31 @@ import { isImeComposing } from '../../../lib/ime'
 import { musicApi } from '../api'
 import { useMusicUi } from '../store/ui'
 import { musicText } from './labels'
+
+/** Minimal surface of the Web Speech API used for one-shot dictation. */
+interface SpeechResultEvent {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>
+}
+interface SpeechRecognizer {
+  lang: string
+  interimResults: boolean
+  maxAlternatives: number
+  onresult: ((event: SpeechResultEvent) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  abort: () => void
+}
+type SpeechRecognizerConstructor = new () => SpeechRecognizer
+
+function speechRecognizerConstructor(): SpeechRecognizerConstructor | null {
+  if (typeof window === 'undefined') return null
+  const candidate = window as unknown as {
+    SpeechRecognition?: SpeechRecognizerConstructor
+    webkitSpeechRecognition?: SpeechRecognizerConstructor
+  }
+  return candidate.SpeechRecognition ?? candidate.webkitSpeechRecognition ?? null
+}
 
 /** A suggestion row is either a typed entity or a term saved on this device. */
 type Candidate = MusicSearchSuggestion | string
@@ -46,6 +71,9 @@ export function MusicSearchBox({
   const [suggestions, setSuggestions] = useState<MusicSearchSuggestion[]>([])
   const [loading, setLoading] = useState(false)
   const [active, setActive] = useState(-1)
+  const [listening, setListening] = useState(false)
+  const recognizerRef = useRef<SpeechRecognizer | null>(null)
+  const voiceSupported = speechRecognizerConstructor() !== null
   const history = useMusicUi((state) => state.searchHistory)
   const term = value.trim()
   const items: Candidate[] = term ? suggestions : history
@@ -86,7 +114,42 @@ export function MusicSearchBox({
 
   useEffect(() => () => {
     if (blurTimer.current !== null) window.clearTimeout(blurTimer.current)
+    recognizerRef.current?.abort()
   }, [])
+
+  const startVoice = (): void => {
+    if (listening) {
+      recognizerRef.current?.abort()
+      recognizerRef.current = null
+      setListening(false)
+      return
+    }
+    const Recognizer = speechRecognizerConstructor()
+    if (!Recognizer) return
+    try {
+      const recognizer = new Recognizer()
+      recognizer.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'zh-CN'
+      recognizer.interimResults = false
+      recognizer.maxAlternatives = 1
+      recognizer.onresult = (event) => {
+        const transcript = event.results[0]?.[0]?.transcript?.trim() ?? ''
+        if (transcript) {
+          onChange(transcript)
+          onCommit(transcript)
+        }
+      }
+      recognizer.onerror = () => setListening(false)
+      recognizer.onend = () => {
+        recognizerRef.current = null
+        setListening(false)
+      }
+      recognizerRef.current = recognizer
+      setListening(true)
+      recognizer.start()
+    } catch {
+      setListening(false)
+    }
+  }
 
   const closeLater = (): void => {
     if (blurTimer.current !== null) window.clearTimeout(blurTimer.current)
@@ -146,20 +209,34 @@ export function MusicSearchBox({
         type="search"
         value={value}
         leading={<Search size={14} aria-hidden="true" />}
-        trailing={value ? (
-          <IconButton
-            label={musicText('music.search.clear')}
-            size="sm"
-            onClick={() => {
-              onChange('')
-              setSuggestions([])
-              setActive(-1)
-              setOpen(true)
-              inputRef.current?.focus()
-            }}
-          >
-            <X size={14} />
-          </IconButton>
+        trailing={(voiceSupported || value) ? (
+          <span className="flex items-center">
+            {voiceSupported && (
+              <IconButton
+                label={musicText(listening ? 'music.search.voice_stop' : 'music.search.voice')}
+                size="sm"
+                aria-pressed={listening}
+                onClick={startVoice}
+              >
+                <Mic size={14} aria-hidden="true" />
+              </IconButton>
+            )}
+            {value && (
+              <IconButton
+                label={musicText('music.search.clear')}
+                size="sm"
+                onClick={() => {
+                  onChange('')
+                  setSuggestions([])
+                  setActive(-1)
+                  setOpen(true)
+                  inputRef.current?.focus()
+                }}
+              >
+                <X size={14} />
+              </IconButton>
+            )}
+          </span>
         ) : undefined}
         placeholder={musicText('music.search.placeholder')}
         aria-label={musicText('music.search.placeholder')}

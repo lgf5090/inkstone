@@ -1011,6 +1011,8 @@ export const ZH_CN_MUSIC = {
   'music.podcast.watch_failed': '播客更新设置保存失败',
 
   'music.search.clear': '清除搜索',
+  'music.search.voice': '语音搜索',
+  'music.search.voice_stop': '停止语音搜索',
   'music.search.suggest.loading': '正在联想…',
   'music.search.suggest.title': '搜索建议',
   'music.search.empty.description': '查找歌曲、专辑、歌手、歌单、MV 和播客。',

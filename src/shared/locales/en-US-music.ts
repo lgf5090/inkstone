@@ -1011,6 +1011,8 @@ export const EN_US_MUSIC = {
   'music.podcast.watch_failed': 'The podcast update setting could not be saved',
 
   'music.search.clear': 'Clear search',
+  'music.search.voice': 'Voice search',
+  'music.search.voice_stop': 'Stop voice search',
   'music.search.suggest.loading': 'Suggesting…',
   'music.search.suggest.title': 'Search suggestions',
   'music.search.empty.description': 'Find songs, albums, artists, playlists, videos and podcasts.',
