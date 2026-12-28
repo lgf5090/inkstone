@@ -69,6 +69,9 @@ export {
   selectCurrentTrack,
 } from '../player/runtime'
 
+/** Cancels the previous track's HEAD probe so rapid skipping cannot pile up upstream requests. */
+let activeStreamProbe: AbortController | null = null
+
 const { persistPlayer, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
 
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
@@ -210,10 +213,20 @@ let queueContinuationBusy = false
     let preview = false
     let graphAllowed = true
     if (!offline && track.provider === 'netease' && !track.r2Key) {
+      activeStreamProbe?.abort()
+      const controller = new AbortController()
+      activeStreamProbe = controller
+      const timeout = AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS)
+      const signal = typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([controller.signal, timeout])
+        : controller.signal
+      const timer = typeof AbortSignal.any === 'function'
+        ? null
+        : window.setTimeout(() => controller.abort(), STREAM_PROBE_TIMEOUT_MS)
       try {
         const response = await musicApi.mediaProbe(sourceUrl, {
           method: 'HEAD',
-          signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
+          signal,
         })
         await response.body?.cancel().catch((error: unknown) => {
           logger.warn('music/store/player', '[inkstone] Music stream probe body could not be cancelled:', error)
@@ -224,8 +237,12 @@ let queueContinuationBusy = false
         peak = Number(response.headers.get('x-music-peak') ?? 0)
         preview = response.headers.get('x-music-free-trial') === '1'
       } catch (error) {
+        if (controller.signal.aborted && requestGeneration !== generation) return null
         if (graphWanted) graphAllowed = false
         logger.warn('music/store/player', '[inkstone] Music preview probe failed:', error)
+      } finally {
+        if (timer !== null) window.clearTimeout(timer)
+        if (activeStreamProbe === controller) activeStreamProbe = null
       }
     }
     if (requestGeneration !== generation) return null

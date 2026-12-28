@@ -1212,6 +1212,7 @@ export const ZH_CN_MUSIC = {
   'music.upload.drop': '拖放音频文件到这里',
   'music.upload.duplicate': '已有同名同大小的文件。',
   'music.upload.duplicate_skip': '该文件已在队列中',
+  'music.upload.format_corrected': '扩展名为 .{declared}，实际为 {detected}，将按 {detected} 上传',
   'music.upload.edit_title': '编辑歌曲信息',
   'music.upload.empty': '队列是空的',
   'music.upload.empty_file': '「{name}」是空文件',

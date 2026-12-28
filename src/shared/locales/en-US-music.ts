@@ -1212,6 +1212,7 @@ export const EN_US_MUSIC = {
   'music.upload.drop': 'Drop audio files here',
   'music.upload.duplicate': 'A file with the same name and size is already uploaded.',
   'music.upload.duplicate_skip': 'That file is already in the queue',
+  'music.upload.format_corrected': 'Extension is .{declared} but the file is {detected}; it will upload as {detected}',
   'music.upload.edit_title': 'Edit track info',
   'music.upload.empty': 'The queue is empty',
   'music.upload.empty_file': '{name} is empty',

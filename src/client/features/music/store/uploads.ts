@@ -225,8 +225,17 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
+        const nextFormat = (['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'mp4'] as const)
+          .find((format) => format === parsed.data.format) ?? entry.format
+        const formatNote = parsed.data.formatMismatch
+          ? musicText('music.upload.format_corrected', {
+              declared: parsed.data.formatMismatch.declared.toUpperCase(),
+              detected: parsed.data.formatMismatch.detected.toUpperCase(),
+            })
+          : null
         get().patchItem(entry.id, {
           status: 'ready',
+          format: nextFormat,
           title: parsed.data.title,
           artists: parsed.data.artists,
           album: parsed.data.album,
@@ -234,7 +243,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           bitrate: parsed.data.bitrate,
           cover: cover.blob,
           lyrics: parsed.data.lyrics,
-          note: cover.note,
+          note: cover.note ?? formatNote,
         })
       } catch (error) {
         get().patchItem(entry.id, {
