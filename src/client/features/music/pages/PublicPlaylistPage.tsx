@@ -32,6 +32,7 @@ function publicErrorKind(error: unknown): PublicErrorKind {
 
 export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
   const generation = useRef(0)
 
   const load = (): void => {
@@ -57,12 +58,17 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
     return () => { generation.current += 1 }
   }, [slug])
 
+  const coverUrl = state.status === 'ready' ? state.data.playlist.coverUrl : ''
+
   useEffect(() => {
-    if (state.status === 'ready') document.title = `${state.data.playlist.name} · ${musicText('music.public.eyebrow')}`
+    if (state.status !== 'ready') return
+    const previousTitle = document.title
+    document.title = `${state.data.playlist.name} · ${musicText('music.public.eyebrow')}`
+    return () => { document.title = previousTitle }
   }, [state])
 
   return (
-    <main className="min-h-full bg-[var(--bg-base)] px-4 py-8 md:px-8 md:py-12">
+    <main className="h-[var(--app-viewport-height,100dvh)] overflow-y-auto overscroll-contain bg-[var(--bg-base)] px-4 py-8 md:px-8 md:py-12">
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
         <header className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 text-[length:var(--text-13)] font-semibold text-[var(--text-primary)]">
@@ -91,12 +97,22 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
               {state.kind === 'notFound' && musicText('music.public.not_found')}
               {state.kind === 'rateLimited' && musicText('api.error.too_many_attempts')}
               {state.kind === 'server' && musicText('api.error.storage_unavailable')}
-              {state.kind === 'other' && state.error}
+              {state.kind === 'other' && musicText('music.playlist.load_failed')}
             </h1>
-            <p className="max-w-[420px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
-              {state.kind === 'notFound' && musicText('music.public.not_found_hint')}
-              {state.kind !== 'notFound' && state.error}
-            </p>
+            {state.kind === 'notFound' ? (
+              <p className="max-w-[420px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
+                {musicText('music.public.not_found_hint')}
+              </p>
+            ) : (
+              <details className="w-full max-w-[420px] text-left text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                <summary className="cursor-pointer text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+                  {musicText('music.public.error_details')}
+                </summary>
+                <p className="mt-2 break-all rounded-[var(--r-sm)] bg-[var(--bg-inset)] px-3 py-2">
+                  {state.error}
+                </p>
+              </details>
+            )}
             <Button variant="secondary" onClick={load}>{musicText('common.retry')}</Button>
           </section>
         )}
@@ -104,13 +120,13 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
         {state.status === 'ready' && (
           <>
             <section className="flex flex-col gap-4 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-5)] sm:flex-row sm:items-end">
-              <span className="flex size-[132px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-sunken)]">
-                {state.data.playlist.coverUrl
+              <span className="flex size-[132px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
+                {coverUrl && failedCoverUrl !== coverUrl
                   ? <img
-                    src={/^https?:\/\//i.test(state.data.playlist.coverUrl)
-                      ? musicApi.providerCoverUrl(state.data.playlist.coverUrl)
-                      : state.data.playlist.coverUrl}
+                    src={coverUrl}
                     alt=""
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedCoverUrl(coverUrl)}
                     className="size-full object-cover"
                   />
                   : <ListMusic size={30} className="text-[var(--text-quaternary)]" aria-hidden="true" />}

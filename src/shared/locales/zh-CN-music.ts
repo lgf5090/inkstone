@@ -1606,4 +1606,5 @@ export const ZH_CN_MUSIC = {
   'music.settings.account.unbind_partial': '已解绑 {ok} 个平台，{failed} 个失败：{names}',
   'music.settings.account.unbind_failed': '解绑失败（{failed} 个）：{names}。请检查网络后重试。',
   'music.settings.account.retry_failed_unbind': '重试失败平台',
+  'music.public.error_details': '错误详情',
 }

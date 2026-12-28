@@ -315,7 +315,7 @@ describe('public playlist failures and proxied artwork', () => {
     expect(rendered.container.textContent).not.toContain(musicText('music.public.not_found'))
   })
 
-  it('proxies a remote public playlist cover', async () => {
+  it('loads a public playlist remote cover directly without an authenticated proxy', async () => {
     const payload: MusicPublicPlaylistPayload = {
       playlist: {
         name: 'Shared playlist', description: '', coverUrl: 'https://provider.example/cover.jpg',
@@ -327,7 +327,9 @@ describe('public playlist failures and proxied artwork', () => {
     vi.spyOn(musicApi, 'publicPlaylist').mockResolvedValue(payload)
     rendered = renderElement(createElement(PublicPlaylistPage, { slug: 'shared' }))
     await flush()
-    expect(rendered.container.querySelector('img')?.getAttribute('src')).toContain('/api/music/media/provider-cover')
+    const cover = rendered.container.querySelector('img')
+    expect(cover?.getAttribute('src')).toBe('https://provider.example/cover.jpg')
+    expect(cover?.getAttribute('referrerpolicy')).toBe('no-referrer')
   })
 
   it('proxies a remote user avatar', async () => {

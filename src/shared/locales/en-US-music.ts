@@ -1606,4 +1606,5 @@ export const EN_US_MUSIC = {
   'music.settings.account.unbind_partial': 'Unbound {ok} platform(s); {failed} failed: {names}',
   'music.settings.account.unbind_failed': 'Failed to unbind {failed} platform(s): {names}. Check your connection and retry.',
   'music.settings.account.retry_failed_unbind': 'Retry failed platforms',
+  'music.public.error_details': 'Error details',
 }
