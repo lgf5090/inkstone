@@ -575,7 +575,8 @@ describe('local lyric matching', () => {
     const requests: URL[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input))
-      requests.push(url)
+      // Multi-source lyric candidate matching probes Kuwo/Migu concurrently and tolerates their failures via Promise.allSettled.
+      if (url.origin === 'https://music.example') requests.push(url)
       if (url.pathname === '/api/cloudsearch') {
         return Response.json({ code: 200, result: { songs, songCount: songs.length } })
       }
