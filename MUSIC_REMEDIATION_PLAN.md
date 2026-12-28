@@ -51,7 +51,7 @@
 | P0-01 | [ ] | 新建持久歌词表 `music_track_lyric`（无 TTL、`embedded_backup_json`、`locked`、`revision`、`source`），迁移存量 `manual/embedded`，上传/WebDAV 写持久层，读取优先持久层，DELETE 恢复内嵌底稿 | 待填 |
 | P0-02 | [x] | 引擎新增不被 `setVolume` 取消的 `fadeOutAndPause`，睡眠定时结束后真正 `audio.pause()` 再恢复内部音量 | tests/music-audit-sleep-pause.test.ts |
 | P0-03 | [x] | 公开分享页固定视口内部滚动容器；顺手修封面 fallback/referrer、卸载恢复 title、错误文案不重复 | tests/music-audit-public-playlist-page.test.tsx; tests/music-remediation.test.tsx |
-| P0-04 | [ ] | 跨源回退限在线源且禁本地 `upload/webdav/alist/download` 自动替换槽位；不重置 `consecutiveFailures`；整链预算与 preview 排除、时长差校验 | 待填 |
+| P0-04 | [x] | 跨源回退限在线源且禁本地 `upload/webdav/alist/download` 自动替换槽位；不重置 `consecutiveFailures`；整链预算与 preview 排除、时长差校验 | tests/music-audit-cross-source-fallback.test.ts |
 
 ### P1（44 项）
 

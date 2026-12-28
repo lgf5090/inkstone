@@ -1618,4 +1618,6 @@ export const ZH_CN_MUSIC = {
   'music.playlist.share_rotate': '重新生成链接',
   'music.playlist.share_rotate_title': '重新生成分享链接？',
   'music.playlist.share_rotate_hint': '旧链接会立即失效，持有旧链接的人将无法再打开。',
+  'music.player.fallback_source_badge': '替代源',
+  'music.player.restore_original_track': '切回原曲',
 }

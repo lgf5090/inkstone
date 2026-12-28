@@ -53,6 +53,7 @@ import {
 
 import { resolvePlaybackSource, runStreamProbe } from '../player/source-resolve'
 import { createFailureHandler } from '../player/failure-handler'
+import { replaceTrackAt, stripFallbackFromQueue } from '../player/cross-source-fallback'
 
 export * from '../player/types'
 
@@ -62,13 +63,17 @@ export {
   selectCurrentTrack,
 } from '../player/runtime'
 
-const { persistPlayer, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
+const { persistPlayer: persistPlayerSnapshot, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
 
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   /** Increments whenever the track the element should hold changes; stale loads compare against it. */
   let generation = 0
 let queueContinuationBusy = false
   let refreshedStreamTrackId: string | null = null
+  const fallbackOriginals = new Map<string, MusicTrack>()
+  const persistPlayer = (queue: MusicQueue, positionMs: number): void => {
+    persistPlayerSnapshot(stripFallbackFromQueue(queue, fallbackOriginals), positionMs)
+  }
   const listen = createListenTracker({
     state: () => ({
       queue: get().queue,
@@ -106,6 +111,7 @@ let queueContinuationBusy = false
       scrobble.finish(false)
       finishListen(false)
     },
+    fallbackOriginals,
     getGeneration: () => generation,
   })
 
@@ -323,7 +329,8 @@ let queueContinuationBusy = false
     try {
       await musicAudioEngine.play({ ...resolved.request, startAtMs })
       if (request !== generation) return false
-      set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
+      // Only manual intent resets consecutiveFailures; an auto fallback or playCurrent must not zero it.
+      set({ status: 'playing', error: null, errorDetail: null })
       listen.startTrack(track, startAtMs ?? get().positionMs)
       scrobble.begin(track)
       syncMediaSession(get())
@@ -350,6 +357,7 @@ let queueContinuationBusy = false
     refreshedStreamTrackId = null
     set({
       queue: step.queue,
+      fallbackOriginal: null,
       status: 'loading',
       positionMs: 0,
       durationMs: 0,
@@ -403,6 +411,7 @@ let queueContinuationBusy = false
     consecutiveFailures: 0,
     awaitingGesture: false,
     preview: false,
+    fallbackOriginal: null,
     streamQuality: '',
     streamGain: 0,
     streamPeak: 0,
@@ -424,6 +433,7 @@ let queueContinuationBusy = false
       })
       const track = currentTrack(queue)
       generation++
+      handleFailure.resetBudget()
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
@@ -431,6 +441,7 @@ let queueContinuationBusy = false
       refreshedStreamTrackId = null
       set({
         queue,
+        fallbackOriginal: null,
         status: track ? (options.autoplay ? 'loading' : 'paused') : 'idle',
         positionMs: 0,
         durationMs: track?.durationMs ?? 0,
@@ -485,12 +496,14 @@ let queueContinuationBusy = false
         queue = createQueue({ tracks: [track], mode: state.queue.mode, trackId: track.id })
       }
       generation++
+      handleFailure.resetBudget()
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
       if (!autoplay || musicAudioEngine.remotePlaybackActive()) musicAudioEngine.stop(false, autoplay)
       set({
         queue,
+        fallbackOriginal: null,
         status: autoplay ? 'loading' : 'paused',
         positionMs: startAtMs ?? 0,
         durationMs: track.durationMs,
@@ -540,7 +553,10 @@ let queueContinuationBusy = false
     async next(reason = 'user') {
       const state = get()
       if (state.queue.tracks.length === 0) return false
-      if (reason === 'user') set({ consecutiveFailures: 0 })
+      if (reason === 'user') {
+        handleFailure.resetBudget()
+        set({ consecutiveFailures: 0 })
+      }
       const queueReason: QueueReason = reason === 'ended' ? 'auto' : reason
       const step = nextInQueue(state.queue, queueReason)
       if (step.at === 'end') {
@@ -594,6 +610,7 @@ let queueContinuationBusy = false
         get().seek(0)
         return true
       }
+      handleFailure.resetBudget()
       set({ consecutiveFailures: 0 })
       return applyStep(previousInQueue(state.queue), true)
     },
@@ -611,6 +628,7 @@ let queueContinuationBusy = false
         persistPlayer(get().queue, get().positionMs)
         return true
       }
+      handleFailure.resetBudget()
       set({ consecutiveFailures: 0, error: null, errorDetail: null })
       // A restored queue is paused with its position saved but no element source yet; pressing play
       // has to start where the reader left off, not at zero.
@@ -627,6 +645,35 @@ let queueContinuationBusy = false
       set({ status: 'paused', awaitingGesture: false })
       syncMediaSession(get())
       persistPlayer(get().queue, get().positionMs)
+    },
+
+    clearFallbackOverride() {
+      const state = get()
+      const current = currentTrack(state.queue)
+      const original = current?.fallbackOfId ? fallbackOriginals.get(current.fallbackOfId) : undefined
+      if (!current || !original || current.id === original.id) return
+      const queue = replaceTrackAt(state.queue, original)
+      set({ queue, fallbackOriginal: null })
+      persistPlayer(queue, state.positionMs)
+    },
+
+    async restoreOriginalTrack() {
+      const state = get()
+      const current = currentTrack(state.queue)
+      const original = current?.fallbackOfId
+        ? fallbackOriginals.get(current.fallbackOfId) ?? state.fallbackOriginal
+        : state.fallbackOriginal
+      if (!current || !original) return false
+      generation++
+      scrobble.finish(false)
+      finishListen(false)
+      cancelTransition()
+      const queue = replaceTrackAt(state.queue, original)
+      set({ queue, fallbackOriginal: null, consecutiveFailures: 0 })
+      handleFailure.resetBudget()
+      persistPlayer(queue, 0)
+      syncMediaSession(get())
+      return playCurrent(0)
     },
 
     seek(positionMs) {

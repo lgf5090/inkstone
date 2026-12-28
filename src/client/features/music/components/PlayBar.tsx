@@ -70,6 +70,8 @@ export function PlayBar(): ReactElement {
   const mode = useMusicPlayer((state) => state.queue.mode)
   const awaitingGesture = useMusicPlayer((state) => state.awaitingGesture)
   const preview = useMusicPlayer((state) => state.preview)
+  const fallbackOriginal = useMusicPlayer((state) => state.fallbackOriginal)
+  const restoreOriginalTrack = useMusicPlayer((state) => state.restoreOriginalTrack)
   const streamQuality = useMusicPlayer((state) => state.streamQuality)
   const error = useMusicPlayer((state) => state.error)
   const toggle = useMusicPlayer((state) => state.toggle)
@@ -191,6 +193,14 @@ export function PlayBar(): ReactElement {
           <span className="music-playbar__title">
             {current.title}
             {preview && <Badge tone="warning">{musicText('music.playbar.preview')}</Badge>}
+            {fallbackOriginal && (
+              <>
+                <Badge tone="warning">{musicText('music.player.fallback_source_badge')}</Badge>
+                <Button size="sm" variant="ghost" onClick={() => { void restoreOriginalTrack() }}>
+                  {musicText('music.player.restore_original_track')}
+                </Button>
+              </>
+            )}
             <button
               type="button"
               className="ms-1 inline-flex items-center rounded-[var(--r-xs)] bg-[var(--bg-hover)] px-1.5 py-0.5 text-[length:var(--text-10)] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"

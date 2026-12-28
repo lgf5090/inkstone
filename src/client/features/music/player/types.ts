@@ -69,6 +69,8 @@ export interface MusicPlayerState {
   awaitingGesture: boolean
   /** The provider only offered a trial clip for the current track. */
   preview: boolean
+  /** Session-only original track when the current queue slot plays a cross-source fallback. */
+  fallbackOriginal: MusicTrack | null
   /** The level the stream actually served, for the quality badge. */
   streamQuality: string
   /** ReplayGain in dB and the track's peak; 0 when the provider did not measure them. */
@@ -96,6 +98,8 @@ export interface MusicPlayerState {
   prev: () => Promise<boolean>
   toggle: () => Promise<boolean>
   pause: (options?: { immediate?: boolean; skipFade?: boolean }) => void
+  restoreOriginalTrack: () => Promise<boolean>
+  clearFallbackOverride: () => void
   seek: (positionMs: number) => void
   seekBy: (deltaMs: number) => void
   setMode: (mode: MusicPlayMode) => void

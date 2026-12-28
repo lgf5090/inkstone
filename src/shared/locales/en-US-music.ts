@@ -1618,4 +1618,6 @@ export const EN_US_MUSIC = {
   'music.playlist.share_rotate': 'Regenerate link',
   'music.playlist.share_rotate_title': 'Regenerate share link?',
   'music.playlist.share_rotate_hint': 'The old link stops working immediately for everyone who has it.',
+  'music.player.fallback_source_badge': 'Alt source',
+  'music.player.restore_original_track': 'Play original',
 }

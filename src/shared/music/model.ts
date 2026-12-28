@@ -141,6 +141,8 @@ export interface MusicTrack {
   programId?: string
   /** The provider's description of a podcast episode; absent for every other kind. */
   description?: string
+  /** Session-only cross-source marker: id of the original queue track this snapshot substitutes for. */
+  fallbackOfId?: string
   createdAt: number
   updatedAt: number
 }
