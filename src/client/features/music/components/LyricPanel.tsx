@@ -51,6 +51,8 @@ import { musicText } from './labels'
 
 export const MUSIC_LYRIC_OFFSET_LIMIT_MS = 10_000
 export const MUSIC_LYRIC_OFFSET_STEP_MS = 1_000
+/** Fine adjustment offered alongside the one-second buttons. */
+export const MUSIC_LYRIC_OFFSET_FINE_MS = 100
 
 const OFFSET_STORAGE_PREFIX = IS_DEMO_MODE
   ? 'inkstone.demo.music.lyricOffset.'
@@ -390,9 +392,29 @@ export function LyricOffsetControls({
       >
         <Minus size={13} />
       </IconButton>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-1.5 tabular-nums"
+        aria-label={musicText('music.lyrics.offset_decrease_fine')}
+        disabled={offset <= -MUSIC_LYRIC_OFFSET_LIMIT_MS}
+        onClick={() => onChange(offset - MUSIC_LYRIC_OFFSET_FINE_MS)}
+      >
+        -0.1s
+      </Button>
       <span aria-live="polite" className="min-w-[44px] text-center text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)]">
         {formatLyricOffset(offset)}
       </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 px-1.5 tabular-nums"
+        aria-label={musicText('music.lyrics.offset_increase_fine')}
+        disabled={offset >= MUSIC_LYRIC_OFFSET_LIMIT_MS}
+        onClick={() => onChange(offset + MUSIC_LYRIC_OFFSET_FINE_MS)}
+      >
+        +0.1s
+      </Button>
       <IconButton
         size="xs"
         label={musicText('music.lyrics.offset_increase')}
