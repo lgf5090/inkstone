@@ -40,7 +40,7 @@ export function sourceTrack(
   }
 }
 
-export function searchResult(type: MusicSearchType, tracks: MusicTrack[] = [], total = tracks.length): MusicSearchResult {
+export function searchResult(type: MusicSearchType, tracks: MusicTrack[] = [], total = tracks.length, hasMore = false): MusicSearchResult {
   return {
     type,
     tracks,
@@ -51,7 +51,7 @@ export function searchResult(type: MusicSearchType, tracks: MusicTrack[] = [], t
     mvs: [],
     radios: [],
     total,
-    hasMore: false,
+    hasMore,
   }
 }
 
@@ -60,7 +60,7 @@ export function artistNames(value: string): MusicArtist[] {
     .split(/[\u3001,/&]/)
     .map((name) => name.trim())
     .filter(Boolean)
-    .map((name, index) => ({ id: `${name}-${index}`, name }))
+    .map((name) => ({ id: '', name }))
 }
 
 export function partialMeta(meta: MusicProviderMeta): MusicProviderMeta | undefined {

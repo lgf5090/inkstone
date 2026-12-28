@@ -12,6 +12,8 @@ import { MusicStore } from '../store'
 import { createNeteaseProvider } from './netease/client'
 import { createQqProvider } from './qq/client'
 import { createKugouProvider } from './kugou/client'
+import { createKuwoProvider } from './kuwo/client'
+import { createMiguProvider } from './migu/client'
 import { createBilibiliProvider } from './bilibili/client'
 import { createSubsonicProvider } from './subsonic/client'
 import { musicSourceEnabled, type MusicSourceId } from './capabilities'
@@ -47,7 +49,8 @@ export async function musicProviderFor(
   }
   if (source === 'subsonic') return await subsonicProviderFor(env, userId, options.mountId)
 
-  const stored = options.anonymous
+  const supportsCookie = source === 'netease' || source === 'qq' || source === 'kugou' || source === 'bilibili'
+  const stored = options.anonymous || !supportsCookie
     ? null
     : options.cookieCiphertext !== undefined
       ? options.cookieCiphertext
@@ -62,6 +65,8 @@ export async function musicProviderFor(
   }
   if (source === 'qq') return createQqProvider(cookie)
   if (source === 'kugou') return createKugouProvider(cookie)
+  if (source === 'kuwo') return createKuwoProvider()
+  if (source === 'migu') return createMiguProvider()
   if (source === 'bilibili') return createBilibiliProvider(cookie)
   return createNeteaseProvider({
     ...(cookie ? { cookie } : {}),

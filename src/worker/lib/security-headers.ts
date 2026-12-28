@@ -46,7 +46,7 @@ const MEMO_MAP_GEOCODE_SOURCE = new URL(NOMINATIM_REVERSE_ENDPOINT).origin
 const NETEASE_MEDIA_SOURCES = [
   'https://*.music.126.net https://*.music.127.net https://*.music.163.com',
   'https://*.qqmusic.qq.com https://*.kugou.com https://*.kugou.net',
-  'https://*.kuwo.cn https://*.bilivideo.com https://*.bilivideo.cn https://*.hdslb.com',
+  'https://*.kuwo.cn https://*.migu.cn https://*.bilivideo.com https://*.bilivideo.cn https://*.hdslb.com',
 ].join(' ')
 
 export interface SecurityHeaderOptions {

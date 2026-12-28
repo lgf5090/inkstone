@@ -1053,6 +1053,8 @@ export const EN_US_MUSIC = {
   'music.provider.netease': 'NetEase Cloud Music',
   'music.provider.qq': 'QQ Music',
   'music.provider.kugou': 'Kugou Music',
+  'music.provider.kuwo': 'Kuwo Music',
+  'music.provider.migu': 'Migu Music',
   'music.provider.bilibili': 'Bilibili',
   'music.provider.subsonic': 'Subsonic',
   'music.provider.custom': 'Custom source',

@@ -60,6 +60,7 @@ const MUSIC_CDN_SUFFIXES = [
   'kugou.com',
   'kugou.net',
   'kuwo.cn',
+  'migu.cn',
   'bilivideo.com',
   'bilivideo.cn',
   'hdslb.com',

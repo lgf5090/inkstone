@@ -11,6 +11,7 @@ import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { relocateCloudTrack } from '../music/cloud-relocation'
 import { MusicStore } from '../music/store'
 import { musicProviderFor } from '../music/providers/account'
+import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver, resolveMusicSource } from '../music/providers/source'
 import { MusicProviderError, type MusicStreamSource } from '../music/providers/types'
 import { fetchAllowedMusicUrl, fetchRelayableMusicSource } from '../music/stream'
@@ -79,14 +80,14 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
   const store = new MusicStore(c.env.DB, userId)
   const track = await store.getTrack(trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
-  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
+  if (!isMusicSourceId(track.provider)) {
     throw new ApiError(409, 'music_source_unavailable', 'Only online tracks can be transferred to a cloud folder')
   }
 
   const settings = await store.getSettings()
   const quality = settings?.downloadQualityBySource[track.provider] ?? settings?.downloadQuality ?? 'exhigh'
   const provider = await musicProviderFor(c.env, userId, {
-    source: track.provider as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
+    source: track.provider,
   })
   const resolver = createMusicSourceResolver(track, settings)
   const officialSource = async (): Promise<MusicStreamSource> => {

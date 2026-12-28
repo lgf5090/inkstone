@@ -13,6 +13,7 @@ import { evaluateInternalGuard } from '../lib/internal-auth'
 import { MusicDownloadStore } from './download-store'
 import { MusicStore } from './store'
 import { musicProviderFor } from './providers/account'
+import { isMusicSourceId } from './providers/capabilities'
 import { requireMusicBucket } from './storage'
 import { logger } from '../lib/logger'
 
@@ -139,10 +140,10 @@ export class MusicQueue implements DurableObject {
       }
       const resolveProvider = async (track: { provider: string }): Promise<Awaited<ReturnType<typeof musicProviderFor>>> => {
         const source = track.provider
-        if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(source)) {
+        if (!isMusicSourceId(source)) {
           throw new Error('This track has no downloadable source')
         }
-        return await musicProviderFor(this.env, userId, { source: source as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic' })
+        return await musicProviderFor(this.env, userId, { source })
       }
       const jobs = runnableCursorIds.map((id) => runMusicDownloadSlice({
         env: this.env,

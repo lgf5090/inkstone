@@ -1053,6 +1053,8 @@ export const ZH_CN_MUSIC = {
   'music.provider.netease': '网易云音乐',
   'music.provider.qq': 'QQ 音乐',
   'music.provider.kugou': '酷狗音乐',
+  'music.provider.kuwo': '酷我音乐',
+  'music.provider.migu': '咪咕音乐',
   'music.provider.bilibili': '哔哩哔哩',
   'music.provider.subsonic': 'Subsonic',
   'music.provider.custom': '自定义源',

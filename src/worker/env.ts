@@ -188,9 +188,14 @@ export interface Env {
   /** Opt-in switches for unofficial content sources; unset keeps them disabled. */
   MUSIC_ENABLE_QQ?: string
   MUSIC_ENABLE_KUGOU?: string
+  /** Official public sources Kuwo and Migu; default enabled, set to '0' to disable. */
+  MUSIC_ENABLE_KUWO?: string
+  MUSIC_ENABLE_MIGU?: string
   MUSIC_ENABLE_BILIBILI?: string
   MUSIC_ENABLE_SUBSONIC?: string
   MUSIC_ENABLE_RECOGNITION?: string
+  /** Extra comma-separated bare CDN suffixes trusted by the stream/cover proxy. */
+  MUSIC_CDN_SUFFIXES?: string
 
   /**
    * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,

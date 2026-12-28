@@ -53,7 +53,7 @@ export interface MusicPage<T> {
 
 export interface MusicPlaylistSummary {
   id: string
-  provider: 'local' | 'netease'
+  provider: 'local' | MusicProviderId
   providerId: string
   name: string
   description: string

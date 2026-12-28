@@ -81,7 +81,7 @@ export function buildExportFilename(template: string, track: ExportFilenameTrack
 export function previewExportFilename(template: string, extension = 'mp3'): string {
   return buildExportFilename(template, {
     title: 'Sunny Day',
-    artists: [{ name: 'Jay Chou' }],
+    artists: [{ id: '', name: 'Jay Chou' }],
     album: 'Ye Hui Mei',
     sourceQuality: 'exhigh',
   }, extension)

@@ -203,7 +203,7 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   if (!track) throw ApiError.notFound('That track does not exist')
   const cached = await store.getLyric(musicTrackKey(track.provider, track.providerId))
   if (cached) return c.json(cached)
-  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
+  if (!isMusicSourceId(track.provider)) {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
   }
 
@@ -278,7 +278,7 @@ musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
 musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { store, track } = await resolveLyricTrack(c, trackId)
-  if (track.kind !== 'song' || ['netease', 'qq', 'kugou', 'bilibili'].includes(track.provider)) {
+  if (track.kind !== 'song' || ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili'].includes(track.provider)) {
     throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
   }
   const title = normalizeLyricMatchText(track.title)
@@ -410,7 +410,8 @@ musicRoutes.get('/providers', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const mounts = (await store.listMounts()).filter((mount) => mount.kind === 'subsonic' && mount.status === 'active')
   const items = await Promise.all(MUSIC_SOURCE_IDS.map(async (id) => {
-    const account = id === 'subsonic' ? null : await store.getAccount(id)
+    const supportsCookie = id === 'netease' || id === 'qq' || id === 'kugou' || id === 'bilibili'
+    const account = supportsCookie ? await store.getAccount(id) : null
     return {
       id,
       enabled: musicSourceEnabled(c.env, id),

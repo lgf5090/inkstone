@@ -107,24 +107,63 @@ function timeoutSignal(options: ProviderFetchOptions): { signal: AbortSignal; cl
   }
 }
 
+function withBodyCleanup(response: Response, cleanup: () => void): Response {
+  if (!response.body) {
+    cleanup()
+    return response
+  }
+  const reader = response.body.getReader()
+  let finished = false
+  const finish = (): void => {
+    if (finished) return
+    finished = true
+    cleanup()
+  }
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) {
+          finish()
+          controller.close()
+          return
+        }
+        if (value) controller.enqueue(value)
+      } catch (error) {
+        finish()
+        controller.error(error)
+      }
+    },
+    async cancel(reason) {
+      finish()
+      await reader.cancel(reason).catch(() => undefined)
+    },
+  })
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  })
+}
+
 export async function providerFetch(url: string, options: ProviderFetchOptions = {}): Promise<Response> {
   const { signal, cleanup } = timeoutSignal(options)
   try {
-    return await fetchWithRedirects(url, options, signal)
+    const response = await fetchWithRedirects(url, options, signal)
+    return withBodyCleanup(response, cleanup)
   } catch (error) {
+    cleanup()
     if (error instanceof MusicProviderError) throw error
     throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
-  } finally {
-    cleanup()
   }
 }
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+export async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     throw new MusicProviderError(502, 'upstream_error', `Provider answered ${response.status}`)
   }
-  if (!response.body) return ''
+  if (!response.body) return new Uint8Array()
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
@@ -150,7 +189,11 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
     merged.set(chunk, offset)
     offset += chunk.byteLength
   }
-  return new TextDecoder().decode(merged)
+  return merged
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  return new TextDecoder().decode(await readBoundedBytes(response, maxBytes))
 }
 
 async function providerRead(url: string, options: ProviderFetchOptions): Promise<string> {

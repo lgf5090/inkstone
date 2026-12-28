@@ -39,6 +39,8 @@ const PROVIDER_LABEL_KEYS: Record<string, string> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
   kugou: 'music.provider.kugou',
+  kuwo: 'music.provider.kuwo',
+  migu: 'music.provider.migu',
   bilibili: 'music.provider.bilibili',
   subsonic: 'music.provider.subsonic',
   custom: 'music.provider.custom',

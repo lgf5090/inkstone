@@ -59,7 +59,7 @@ import { logger } from '../logger'
 export type SongRowVariant = 'list' | 'compact' | 'card'
 
 /** Online sources the transfer route accepts as the origin of a cloud copy. */
-const ONLINE_TRANSFER_PROVIDERS: readonly string[] = ['netease', 'qq', 'kugou', 'bilibili', 'subsonic']
+const ONLINE_TRANSFER_PROVIDERS: readonly string[] = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili', 'subsonic']
 
 export interface SongRowProps {
   track: MusicTrack
