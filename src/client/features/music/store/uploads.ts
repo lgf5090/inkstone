@@ -73,10 +73,23 @@ export function acceptableUploadCover(blob: Blob | null): { blob: Blob | null; n
   return { blob, note: null }
 }
 
+const UPLOAD_ERROR_KEYS: Record<string, string> = {
+  music_quota_exceeded: 'music.upload.error.quota',
+  music_upload_mime_mismatch: 'music.upload.error.bad_format',
+  music_upload_invalid_size: 'music.upload.error.invalid_size',
+  source_disabled: 'music.upload.error.source_disabled',
+}
+
 function describeUploadError(error: unknown): string {
-  if (error instanceof ApiError && error.serverMessage && error.serverMessage !== error.message) {
-    return `${error.message} (${error.serverMessage})`
+  if (error instanceof ApiError) {
+    const key = UPLOAD_ERROR_KEYS[error.code]
+    if (key) return musicText(key)
+    if (error.serverMessage && error.serverMessage !== error.message) {
+      return `${error.message} (${error.serverMessage})`
+    }
+    return error.message
   }
+  if (error instanceof TypeError) return musicText('music.upload.error.network')
   return error instanceof Error ? error.message : String(error)
 }
 
