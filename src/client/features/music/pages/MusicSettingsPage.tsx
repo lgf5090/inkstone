@@ -28,6 +28,8 @@ import {
 import { useMusicUi } from '../store/ui'
 import { useMusicQuery } from '../query'
 import { musicApi } from '../api'
+import { clearAllLyricOffsets } from '../components/LyricPanel'
+import { clearAllOfflineTracks } from '../offline/store'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
   { value: 'standard', key: 'music.quality.standard' },
@@ -100,6 +102,7 @@ export function MusicSettingsPage(): ReactElement {
   const setLocal = useMusicSettings((state) => state.setLocal)
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
+  const [storageMessage, setStorageMessage] = useState('')
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
@@ -484,6 +487,36 @@ export function MusicSettingsPage(): ReactElement {
             {t('music.settings.storage_clear')}
           </Button>
         </SettingRow>
+        <SettingRow title={t('music.settings.storage_lyrics.title')} description={t('music.settings.storage_lyrics.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const removed = clearAllLyricOffsets()
+              setStorageMessage(t('music.settings.storage_lyrics.cleared', { count: removed }))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        <SettingRow title={t('music.settings.storage_offline.title')} description={t('music.settings.storage_offline.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              void clearAllOfflineTracks()
+                .then((removed) => setStorageMessage(t('music.settings.storage_offline.cleared', { count: removed })))
+                .catch(() => setStorageMessage(t('music.settings.storage_offline.failed')))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        {storageMessage && (
+          <p role="status" className="py-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {storageMessage}
+          </p>
+        )}
       </Section>
 
     </div>

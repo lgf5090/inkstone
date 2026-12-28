@@ -632,6 +632,13 @@ export const ZH_CN_MUSIC = {
   'music.settings.storage_quota.description': '音频保存在部署的 R2 桶中，配额由服务端执行。',
   'music.settings.storage_search.title': '本机搜索历史',
   'music.settings.storage_clear': '清除',
+  'music.settings.storage_lyrics.title': '歌词偏移缓存',
+  'music.settings.storage_lyrics.description': '清除本机为各曲目保存的歌词时间偏移。',
+  'music.settings.storage_lyrics.cleared': '已清除 {count} 条歌词偏移。',
+  'music.settings.storage_offline.title': '离线音频缓存',
+  'music.settings.storage_offline.description': '清除本机缓存的所有离线音频，不影响云端音乐库。',
+  'music.settings.storage_offline.cleared': '已清除 {count} 首离线音频。',
+  'music.settings.storage_offline.failed': '离线缓存清除失败。',
 
 
   'music.quality.standard': '标准',

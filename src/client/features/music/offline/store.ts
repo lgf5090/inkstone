@@ -153,6 +153,22 @@ export async function listOfflineTracks(userId: string): Promise<OfflineTrackMet
   return items.sort((left, right) => right.savedAt - left.savedAt)
 }
 
+/** Wipes every cached offline audio and metadata record for all users on this device. */
+export async function clearAllOfflineTracks(): Promise<number> {
+  const items = await readAll<OfflineTrackMeta>(META_STORE)
+  const database = await openDatabase()
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction([META_STORE, AUDIO_STORE], 'readwrite')
+    transaction.objectStore(META_STORE).clear()
+    transaction.objectStore(AUDIO_STORE).clear()
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error ?? new Error('Offline music cache could not be cleared'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('Offline music cache clear was aborted'))
+  })
+  revokeOfflineUrls()
+  return items.length
+}
+
 export async function saveOfflineTrack(
   userId: string,
   track: MusicTrack,

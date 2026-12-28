@@ -632,6 +632,13 @@ export const EN_US_MUSIC = {
   'music.settings.storage_quota.description': 'Audio kept in the deployment R2 bucket. The quota is enforced by the server.',
   'music.settings.storage_search.title': 'Search history on this device',
   'music.settings.storage_clear': 'Clear',
+  'music.settings.storage_lyrics.title': 'Lyric offset cache',
+  'music.settings.storage_lyrics.description': 'Clear per-track lyric timing offsets saved on this device.',
+  'music.settings.storage_lyrics.cleared': 'Cleared {count} lyric offsets.',
+  'music.settings.storage_offline.title': 'Offline audio cache',
+  'music.settings.storage_offline.description': 'Clear every offline audio file cached on this device. The cloud library is not affected.',
+  'music.settings.storage_offline.cleared': 'Cleared {count} offline tracks.',
+  'music.settings.storage_offline.failed': 'Could not clear the offline cache.',
 
 
   'music.quality.standard': 'Standard',

@@ -98,6 +98,24 @@ export function lyricOffsetStorageKey(trackKey: string): string {
   return `${OFFSET_STORAGE_PREFIX}${trackKey}`
 }
 
+/** Removes every saved per-track offset and reports how many entries were deleted. */
+export function clearAllLyricOffsets(): number {
+  if (typeof localStorage === 'undefined') return 0
+  let removed = 0
+  try {
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+      const key = localStorage.key(index)
+      if (key?.startsWith(OFFSET_STORAGE_PREFIX)) {
+        localStorage.removeItem(key)
+        removed += 1
+      }
+    }
+  } catch {
+    // Storage can be denied; there is nothing to clear in that case.
+  }
+  return removed
+}
+
 export function readLyricOffset(trackKey: string): number {
   if (!trackKey || typeof localStorage === 'undefined') return 0
   try {
