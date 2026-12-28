@@ -209,8 +209,13 @@ export class MusicStore implements MusicStoreContract {
   }
 
   /** Set or clear the public slug. The caller generates it; this row is the only copy. */
-    async setPlaylistShare(id: string, slug: string | null): Promise<MusicPlaylist | null> {
-    return playlistsRepo.setPlaylistShare(this, id, slug)
+    async setPlaylistShare(id: string, slug: string | null, expiresAt?: number | null): Promise<MusicPlaylist | null> {
+    return playlistsRepo.setPlaylistShare(this, id, slug, expiresAt)
+  }
+
+  /** Replace the public slug and bump share_version in one UPDATE; old links stop answering immediately. */
+    async rotatePlaylistShare(id: string, slug: string, expiresAt?: number | null): Promise<MusicPlaylist | null> {
+    return playlistsRepo.rotatePlaylistShare(this, id, slug, expiresAt)
   }
 
   /** Resolve a public address to its owner and playlist. No session is involved. */
@@ -603,7 +608,7 @@ export class MusicStore implements MusicStoreContract {
   async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count

@@ -316,6 +316,8 @@ export interface PlaylistRow {
   sort_order: number
   pinned_at: number | null
   share_slug: string | null
+  share_expires_at?: number | null
+  share_version?: number
   created_at: number
   updated_at: number
   track_count?: number
@@ -508,6 +510,8 @@ export function toPlaylist(row: PlaylistRow): MusicPlaylist {
     sortOrder: row.sort_order,
     pinnedAt: row.pinned_at,
     shareSlug: row.share_slug,
+    shareExpiresAt: row.share_expires_at ?? null,
+    shareVersion: row.share_version ?? 1,
     trackCount: row.track_count ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

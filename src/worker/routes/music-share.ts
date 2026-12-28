@@ -34,11 +34,13 @@ const PUBLIC_SHARE_IP_LIMIT = 300
 const PUBLIC_SHARE_WINDOW_MS = 60_000
 const PUBLIC_SHARE_MESSAGE = 'Too many requests for this shared playlist. Try again in a minute.'
 const publicShareBudget = createMinuteBudget(PUBLIC_SHARE_LIMIT, PUBLIC_SHARE_MESSAGE)
+let warnedShareMemoryFallback = false
 
 async function meterPublicShare(
   c: Context<AppBindings>,
   next: () => Promise<void>,
 ): Promise<void> {
+  c.header('Cache-Control', 'no-store')
   const ip = requestClientIp(c)
   const slug = /\/playlists\/([^/]+)/.exec(c.req.path)?.[1]
     ?? c.req.path.split('/').filter(Boolean).at(-1)
@@ -53,6 +55,12 @@ async function meterPublicShare(
         })
       }
       return
+    }
+    if (!warnedShareMemoryFallback) {
+      warnedShareMemoryFallback = true
+      // Isolate-local metering is a best-effort fallback when the shared DO is unbound or unreachable:
+      // log once without link keys or request URLs so operators notice weaker cross-isolate protection.
+      console.warn('[inkstone] Music share limiter unavailable; using the in-memory sliding budget')
     }
     publicShareBudget(key)
   }
@@ -122,6 +130,10 @@ async function sharedPlaylist(c: Context<AppBindings>) {
   if (!isValidSlug(slug)) throw ApiError.notFound('That shared playlist does not exist')
   const found = await new MusicStore(c.env.DB, '').findPlaylistByShareSlug(slug)
   if (!found) throw ApiError.notFound('That shared playlist does not exist')
+  const expiresAt = found.playlist.shareExpiresAt ?? null
+  if (expiresAt !== null && Date.now() >= expiresAt) {
+    throw ApiError.notFound('That shared playlist does not exist')
+  }
   return found
 }
 

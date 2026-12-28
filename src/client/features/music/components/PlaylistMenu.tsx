@@ -21,6 +21,7 @@ import { useMusicPlayer } from '../store/player'
 import { buildM3U } from '../m3u'
 import { M3UActions } from './M3UActions'
 import { PlaylistCollaboratorsDialog } from './PlaylistCollaboratorsDialog'
+import { PlaylistShareControls } from './PlaylistShareControls'
 import { musicText } from './labels'
 import { toastFailure } from '../pages/parts/P2QueryState'
 
@@ -466,21 +467,22 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
   playlist: MusicPlaylist
   open: boolean
   onClose: () => void
-  sharePlaylist: (id: string, shared: boolean) => Promise<string | null>
+  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean }) => Promise<string | null>
 }): ReactElement {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const toast = useUi((state) => state.toast)
+  const livePlaylist = useMusicLibrary((state) => state.playlists.find((entry) => entry.id === playlist.id)) ?? playlist
 
   useEffect(() => {
     if (!open) return
-    setUrl(playlist.shareSlug ? `${window.location.origin}/m/${playlist.shareSlug}` : '')
-  }, [open, playlist.shareSlug])
+    setUrl(livePlaylist.shareSlug ? `${window.location.origin}/m/${livePlaylist.shareSlug}` : '')
+  }, [open, livePlaylist.shareSlug])
 
-  const create = async (): Promise<void> => {
+  const applyShare = async (options: { expiresInDays?: number | null; rotate?: boolean }): Promise<void> => {
     setBusy(true)
     try {
-      const next = await sharePlaylist(playlist.id, true)
+      const next = await sharePlaylist(playlist.id, true, options)
       setUrl(next ?? '')
     } catch (error) {
       toastFailure(musicText('music.playlist.share_create_failed'), error)
@@ -502,6 +504,16 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
     }
   }
 
+  const rotate = async (): Promise<void> => {
+    const approved = await confirm({
+      title: musicText('music.playlist.share_rotate_title'),
+      description: musicText('music.playlist.share_rotate_hint'),
+      confirmLabel: musicText('music.playlist.share_rotate'),
+      tone: 'danger',
+    })
+    if (approved) await applyShare({ rotate: true })
+  }
+
   const copy = async (): Promise<void> => {
     const copied = await copyText(url)
     toast({
@@ -520,25 +532,16 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
       dismissible={!busy}
     >
       <div className="flex flex-col gap-3">
-        {url ? (
-          <>
-            <Input value={url} readOnly aria-label={musicText('music.playlist.share')} onFocus={(event) => event.target.select()} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void stop() }}>
-                {musicText('music.playlist.share_stop')}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => { void copy() }}>
-                {musicText('music.playlist.share_copy')}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <div className="flex justify-end">
-            <Button size="sm" variant="primary" loading={busy} onClick={() => { void create() }}>
-              {musicText('music.playlist.share_create')}
-            </Button>
-          </div>
-        )}
+        <PlaylistShareControls
+          playlist={livePlaylist}
+          url={url}
+          busy={busy}
+          onCreate={(expiresInDays) => { void applyShare({ expiresInDays }) }}
+          onUpdateExpiry={(expiresInDays) => { void applyShare({ expiresInDays }) }}
+          onRotate={() => { void rotate() }}
+          onStop={() => { void stop() }}
+          onCopy={() => { void copy() }}
+        />
       </div>
     </Modal>
   )

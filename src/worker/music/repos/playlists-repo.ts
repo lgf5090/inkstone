@@ -71,6 +71,8 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
             p.sort_order,
             CASE WHEN p.user_id = ?1 THEN p.pinned_at ELSE NULL END AS pinned_at,
             CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
+            CASE WHEN p.user_id = ?1 THEN p.share_expires_at ELSE NULL END AS share_expires_at,
+            CASE WHEN p.user_id = ?1 THEN p.share_version ELSE NULL END AS share_version,
             p.created_at,
             p.updated_at,
             CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
@@ -210,11 +212,34 @@ export async function setPlaylistPinned(store: MusicStore, id: string, pinned: b
   return store.getPlaylist(id)
 }
 
-export async function setPlaylistShare(store: MusicStore, id: string, slug: string | null): Promise<MusicPlaylist | null> {
+export async function setPlaylistShare(
+  store: MusicStore,
+  id: string,
+  slug: string | null,
+  expiresAt: number | null = null,
+): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
-    `UPDATE music_playlist SET share_slug = ?3, updated_at = ?4
+    `UPDATE music_playlist SET share_slug = ?3, share_expires_at = ?4, updated_at = ?5
       WHERE user_id = ?1 AND id = ?2`,
-  ).bind(store.userId, id, slug, Date.now()).run()
+  ).bind(store.userId, id, slug, slug === null ? null : expiresAt, Date.now()).run()
+  if (!(result.meta.changes ?? 0)) return null
+  return store.getPlaylist(id)
+}
+
+export async function rotatePlaylistShare(
+  store: MusicStore,
+  id: string,
+  slug: string,
+  expiresAt?: number | null,
+): Promise<MusicPlaylist | null> {
+  const result = await store.db.prepare(
+    `UPDATE music_playlist SET
+       share_slug = ?3,
+       share_version = COALESCE(share_version, 1) + 1,
+       share_expires_at = CASE WHEN ?4 THEN ?5 ELSE share_expires_at END,
+       updated_at = ?6
+     WHERE user_id = ?1 AND id = ?2`,
+  ).bind(store.userId, id, slug, expiresAt !== undefined ? 1 : 0, expiresAt ?? null, Date.now()).run()
   if (!(result.meta.changes ?? 0)) return null
   return store.getPlaylist(id)
 }
@@ -223,7 +248,7 @@ export async function findPlaylistByShareSlug(store: MusicStore, slug: string): 
   const row = await store.db.prepare(
     `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
-            p.updated_at,
+            p.share_expires_at, p.share_version, p.updated_at,
             (SELECT COUNT(*) FROM music_playlist_item i
               WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
        FROM music_playlist p WHERE p.share_slug = ?1`,
@@ -239,8 +264,9 @@ export async function getSharedPlaylistMeta(store: MusicStore, slug: string): Pr
   coverKey: string
 } | null> {
   const row = await store.db.prepare(
-    `SELECT name, description, cover_url, cover_key FROM music_playlist WHERE share_slug = ?1`,
-  ).bind(slug).first<{ name: string; description: string; cover_url: string; cover_key: string }>()
+    `SELECT name, description, cover_url, cover_key FROM music_playlist
+      WHERE share_slug = ?1 AND (share_expires_at IS NULL OR share_expires_at > ?2)`,
+  ).bind(slug, Date.now()).first<{ name: string; description: string; cover_url: string; cover_key: string }>()
   return row
     ? { name: row.name, description: row.description, coverUrl: row.cover_url, coverKey: row.cover_key }
     : null

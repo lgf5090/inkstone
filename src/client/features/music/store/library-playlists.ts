@@ -149,12 +149,15 @@ export function createMusicPlaylistActions(
     }
   },
 
-  async sharePlaylist(id, shared) {
+  async sharePlaylist(id, shared, options) {
     try {
       if (shared) {
+        const body: Record<string, unknown> = {}
+        if (options?.expiresInDays !== undefined) body.expiresInDays = options.expiresInDays
+        if (options?.rotate) body.rotate = true
         const answer = await musicRequest<{ playlist: MusicPlaylist; url: string }>(
           `${ENDPOINTS.playlists}/${encodeURIComponent(id)}/share`,
-          { method: 'POST' },
+          Object.keys(body).length > 0 ? requestBody(body) : { method: 'POST' },
         )
         set({
           playlists: get().playlists.map((entry) => (entry.id === id ? answer.playlist : entry)),

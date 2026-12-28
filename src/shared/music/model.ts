@@ -190,6 +190,10 @@ export interface MusicPlaylist {
   pinnedAt: number | null
   /** The public address segment while the playlist is shared, or null. */
   shareSlug: string | null
+  /** Optional UTC ms expiry of the public link; null or omitted means it never expires. */
+  shareExpiresAt?: number | null
+  /** Incremented on slug rotation and revocation; omitted rows predate share versioning. */
+  shareVersion?: number
   trackCount: number
   createdAt: number
   updatedAt: number

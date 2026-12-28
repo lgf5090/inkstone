@@ -131,16 +131,38 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
   return c.json(playlist)
 })
 
+const SHARE_EXPIRY_DAY_OPTIONS = new Set([7, 30])
+const DAY_MS = 86_400_000
+
+function shareExpiryTimestamp(value: unknown, now: number): number | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  if (typeof value !== 'number' || !SHARE_EXPIRY_DAY_OPTIONS.has(value)) {
+    throw ApiError.badRequest('expiresInDays must be null, 7 or 30')
+  }
+  return now + value * DAY_MS
+}
+
 musicLibraryRoutes.post('/playlists/:id/share', async (c) => {
   const id = c.req.param('id')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  let playlist = await store.getPlaylist(id)
-  if (!playlist) throw ApiError.notFound('That playlist does not exist')
-  if (!playlist.shareSlug) {
-    const updated = await store.setPlaylistShare(id, newSlug())
-    if (!updated) throw ApiError.notFound('That playlist does not exist')
-    playlist = updated
+  const current = await store.getPlaylist(id)
+  if (!current) throw ApiError.notFound('That playlist does not exist')
+  const body = (c.req.header('content-type') ?? '').includes('application/json')
+    ? await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
+    : {}
+  if (body.rotate !== undefined && typeof body.rotate !== 'boolean') {
+    throw ApiError.badRequest('rotate must be a boolean')
   }
+  const requestedExpiry = shareExpiryTimestamp(body.expiresInDays, Date.now())
+  const playlist = body.rotate === true
+    ? await store.rotatePlaylistShare(id, newSlug(), requestedExpiry)
+    : await store.setPlaylistShare(
+        id,
+        current.shareSlug ?? newSlug(),
+        requestedExpiry === undefined ? current.shareExpiresAt ?? null : requestedExpiry,
+      )
+  if (!playlist || !playlist.shareSlug) throw ApiError.notFound('That playlist does not exist')
   return c.json({
     playlist,
     url: `${new URL(c.req.url).origin}/m/${playlist.shareSlug}`,
