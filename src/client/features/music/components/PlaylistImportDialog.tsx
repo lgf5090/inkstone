@@ -22,6 +22,7 @@ import {
   type PlaylistMatchItem,
   type PlaylistTextOrder,
 } from '../playlist-import'
+import { isImeComposing } from '../../../lib/ime'
 import { musicText } from './labels'
 
 function ManualSearch({ onPick, disabled }: { onPick: (tracks: import('@shared/music/model').MusicTrack[]) => void; disabled?: boolean }): ReactElement {
@@ -47,7 +48,7 @@ function ManualSearch({ onPick, disabled }: { onPick: (tracks: import('@shared/m
         placeholder={musicText('music.import.manual_search_placeholder')}
         aria-label={musicText('music.import.manual_search_placeholder')}
         onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void run() } }}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); void run() } }}
       />
       <Button type="button" size="sm" variant="ghost" loading={busy} disabled={disabled || !query.trim()} onClick={() => void run()}>
         {musicText('music.import.manual_search_action')}

@@ -24,21 +24,27 @@ export function R2TextDialog({
   confirmLabel: string
   allowEmpty?: boolean
   onClose: () => void
-  onSubmit: (value: string) => void
+  onSubmit: (value: string) => void | boolean | Promise<void | boolean>
 }): ReactElement {
   const prefix = useId()
   const [value, setValue] = useState(initialValue)
+  const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     if (open) setValue(initialValue)
   }, [open, initialValue])
 
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     const trimmed = value.trim()
-    if (!allowEmpty && !trimmed) return
-    onSubmit(trimmed)
-    onClose()
+    if ((!allowEmpty && !trimmed) || submitting) return
+    setSubmitting(true)
+    try {
+      const answer = await onSubmit(trimmed)
+      if (answer !== false) onClose()
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -59,7 +65,7 @@ export function R2TextDialog({
           <Button variant="ghost" size="sm" type="button" onClick={onClose}>
             {musicText('common.cancel')}
           </Button>
-          <Button variant="primary" size="sm" type="submit" disabled={!allowEmpty && !value.trim()}>
+          <Button variant="primary" size="sm" type="submit" disabled={submitting || (!allowEmpty && !value.trim())}>
             {confirmLabel}
           </Button>
         </div>

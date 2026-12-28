@@ -121,7 +121,8 @@ export function LocalMusicPage(): ReactElement {
     if (keyword) {
       list = list.filter((track) => {
         const haystack = `${track.title} ${track.artists.map((artist) => artist.name).join(' ')} ${track.album}`
-        if (haystack.toLowerCase().includes(keyword)) return true
+        const foldedHaystack = haystack.toLowerCase()
+        if (foldedHaystack.includes(keyword)) return true
         const keys = pinyinKeysOf(haystack)
         if (!keys) return false
         return keys.initials.includes(compactKeyword)
