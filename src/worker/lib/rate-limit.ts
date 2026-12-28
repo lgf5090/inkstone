@@ -50,34 +50,48 @@ export async function consumeD1MinuteBudget(
   }
 }
 
+export interface MinuteBudgetOptions {
+  now?: () => number
+  windowMs?: number
+}
+
 /**
- * Builds a per-caller, per-minute budget held in the isolate's memory.
+ * Builds a per-caller sliding-window budget held in the isolate's memory.
  *
  * This is a brake on a runaway client, not a quota: it lives and dies with the isolate and every
- * deployment sees its own. Each caller gets `limit` spends per wall-clock minute; the next spend over
- * the limit answers `429` with `message`.
+ * deployment sees its own. A caller gets `limit` accepted spends in any trailing `windowMs` (default
+ * one minute), so requests never double their burst at a wall-clock minute boundary. Pass `now` to
+ * drive the budget from a deterministic clock in tests.
  */
-export function createMinuteBudget(limit: number, message: string): (userId: string) => void {
-  const buckets = new Map<string, { window: number; used: number }>()
+export function createMinuteBudget(
+  limit: number,
+  message: string,
+  options: MinuteBudgetOptions = {},
+): (userId: string) => void {
+  const clock = options.now ?? (() => Date.now())
+  const windowMs = options.windowMs ?? WINDOW_MS
+  const buckets = new Map<string, number[]>()
   return (userId: string): void => {
-    const windowStart = Math.floor(Date.now() / WINDOW_MS)
-    const current = buckets.get(userId)
-    if (!current || current.window !== windowStart) {
-      if (buckets.size >= BUCKET_CAP) {
-        for (const [key, bucket] of buckets) {
-          if (bucket.window !== windowStart) buckets.delete(key)
-        }
-        if (buckets.size >= BUCKET_CAP) {
-          const oldest = buckets.keys().next().value
-          if (oldest !== undefined) buckets.delete(oldest)
-        }
-      }
-      buckets.set(userId, { window: windowStart, used: 1 })
-      return
+    const now = clock()
+    const cutoff = now - windowMs
+    const recent = (buckets.get(userId) ?? []).filter((at) => at > cutoff)
+    if (recent.length >= limit) {
+      const oldest = recent[0] ?? now
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
+      buckets.set(userId, recent)
+      throw new ApiError(429, 'too_many_attempts', message, { retryAfterSec })
     }
-    current.used += 1
-    if (current.used > limit) {
-      throw new ApiError(429, 'too_many_attempts', message)
+    recent.push(now)
+    buckets.set(userId, recent)
+    if (buckets.size >= BUCKET_CAP) {
+      for (const [key, timestamps] of buckets) {
+        const newest = timestamps[timestamps.length - 1]
+        if (newest === undefined || newest <= cutoff) buckets.delete(key)
+      }
+      if (buckets.size >= BUCKET_CAP) {
+        const oldestKey = buckets.keys().next().value
+        if (oldestKey !== undefined) buckets.delete(oldestKey)
+      }
     }
   }
 }
