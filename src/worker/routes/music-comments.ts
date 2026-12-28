@@ -53,7 +53,7 @@ export function createMusicCommentsRoutes(deps: MusicRouteDeps): Hono<AppBinding
   async function trackFor(c: Context<AppBindings>) {
     const id = trackIdOf(c)
     const store = new MusicStore(c.env.DB, c.get('userId'))
-    const track = await store.getTrack(id) ?? await store.findTrack('netease', id)
+    const track = await store.getTrack(id) ?? await store.findTrackByProviderId(id)
     if (!track) throw ApiError.notFound('That track does not exist')
     return track
   }

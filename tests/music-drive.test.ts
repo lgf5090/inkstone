@@ -462,6 +462,209 @@ describe('R2 trash', () => {
     expect(await json<{ removed: string[]; skipped: unknown[] }>(response)).toEqual({ removed: [], skipped: [{ key, reason: 'missing' }] })
     expect(bucket.objects.has(key)).toBe(true)
   })
+
+  it('purging a trashed cover releases only the cover and leaves the track playable', async () => {
+    const audioKey = `music/mp3/${OWNER}/cover-owner.mp3`
+    const coverKey = `music/covers/${OWNER}/cover-owner.jpg`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'cover-owner', kind: 'song', title: 'Cover owner',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: audioKey, coverKey,
+    })
+    await bucket.put(audioKey, new Uint8Array([1, 2, 3]))
+    await bucket.put(coverKey, new Uint8Array([9, 9]))
+    await store.registerObject({ r2Key: audioKey, trackId: track.id, format: 'mp3', quality: 'original', size: 3 })
+    await store.registerObject({ r2Key: coverKey, trackId: track.id, format: 'cover', quality: 'original', size: 2 })
+    const playlist = await store.createPlaylist({ name: 'Keep' })
+    await store.addPlaylistItem(playlist.id, track.id)
+    await store.addFavorite(track.id)
+
+    const trashed = await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [coverKey] }),
+    })
+    expect(trashed.status).toBe(200)
+    const purged = await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [coverKey] }),
+    })
+    expect(purged.status).toBe(200)
+    expect(await json<{ removed: string[]; skipped: unknown[] }>(purged)).toEqual({ removed: [coverKey], skipped: [] })
+    expect(await store.getTrack(track.id)).toMatchObject({ id: track.id, r2Key: audioKey })
+    expect(await store.getTrack(track.id, true)).not.toBeNull()
+    expect(await store.getObject(audioKey)).not.toBeNull()
+    expect(await store.getObject(coverKey, true)).toBeNull()
+    expect(bucket.objects.has(audioKey)).toBe(true)
+    expect(bucket.objects.has(coverKey)).toBe(false)
+    expect((await store.listPlaylistItems(playlist.id))?.items).toHaveLength(1)
+    expect((await store.listFavorites()).items.map((entry) => entry.id)).toContain(track.id)
+  })
+
+  it('refuses to purge a trashed cover that another track still names', async () => {
+    const coverKey = `music/covers/${OWNER}/shared.jpg`
+    const first = await store.upsertTrack({
+      provider: 'upload', providerId: 'shared-a', kind: 'song', title: 'First',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', coverKey,
+    })
+    await store.upsertTrack({
+      provider: 'upload', providerId: 'shared-b', kind: 'song', title: 'Second',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', coverKey,
+    })
+    await bucket.put(coverKey, new Uint8Array([7, 7]))
+    await store.registerObject({ r2Key: coverKey, trackId: first.id, format: 'cover', quality: 'original', size: 2 })
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [coverKey] }),
+    })
+    const purged = await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [coverKey] }),
+    })
+    expect(purged.status).toBe(200)
+    expect(await json<{ removed: string[]; skipped: unknown[] }>(purged)).toEqual({
+      removed: [],
+      skipped: [{ key: coverKey, reason: 'referenced' }],
+    })
+    expect(bucket.objects.has(coverKey)).toBe(true)
+    expect(await store.getObject(coverKey, true)).toMatchObject({ title: 'First' })
+  })
+
+  it('purges a trashed audio and its cover in one batch without duplicate or contradictory results', async () => {
+    const audioKey = `music/mp3/${OWNER}/bundle.mp3`
+    const coverKey = `music/covers/${OWNER}/bundle.jpg`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'bundle', kind: 'song', title: 'Bundle',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: audioKey, coverKey,
+    })
+    await bucket.put(audioKey, new Uint8Array([1, 2, 3]))
+    await bucket.put(coverKey, new Uint8Array([4, 4]))
+    await store.registerObject({ r2Key: audioKey, trackId: track.id, format: 'mp3', quality: 'original', size: 3 })
+    await store.registerObject({ r2Key: coverKey, trackId: track.id, format: 'cover', quality: 'original', size: 2 })
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey, coverKey, audioKey] }),
+    })
+    const purged = await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [coverKey, audioKey, coverKey] }),
+    })
+    expect(purged.status).toBe(200)
+    const body = await json<{ removed: string[]; skipped: Array<{ key: string }> }>(purged)
+    expect(new Set(body.removed)).toEqual(new Set([audioKey, coverKey]))
+    expect(body.removed).toHaveLength(2)
+    expect(body.skipped).toEqual([])
+    expect(await store.getTrack(track.id, true)).toBeNull()
+    expect(bucket.objects.has(audioKey)).toBe(false)
+    expect(bucket.objects.has(coverKey)).toBe(false)
+  })
+
+  it('restoring a cover does not make a trashed track playable before its audio returns', async () => {
+    const audioKey = `music/mp3/${OWNER}/restore-order.mp3`
+    const coverKey = `music/covers/${OWNER}/restore-order.jpg`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'restore-order', kind: 'song', title: 'Restore order',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: audioKey, coverKey,
+    })
+    await bucket.put(audioKey, new Uint8Array([1]))
+    await bucket.put(coverKey, new Uint8Array([2]))
+    await store.registerObject({ r2Key: audioKey, trackId: track.id, format: 'mp3', quality: 'original', size: 1 })
+    await store.registerObject({ r2Key: coverKey, trackId: track.id, format: 'cover', quality: 'original', size: 1 })
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey, coverKey] }),
+    })
+    expect(await store.getTrack(track.id)).toBeNull()
+
+    const restoreCover = await send('/api/music/drive/r2/restore', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [coverKey] }),
+    })
+    expect(restoreCover.status).toBe(200)
+    expect(await store.getTrack(track.id)).toBeNull()
+    expect(await store.getObject(coverKey)).not.toBeNull()
+    expect(await store.getObject(audioKey)).toBeNull()
+
+    const restoreAudio = await send('/api/music/drive/r2/restore', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [audioKey] }),
+    })
+    expect(restoreAudio.status).toBe(200)
+    expect(await store.getTrack(track.id)).toMatchObject({ id: track.id })
+    expect(await store.getObject(audioKey)).not.toBeNull()
+  })
+
+  it('reports R2 usage split into audio, cover and trash buckets', async () => {
+    const audioKey = `music/mp3/${OWNER}/breakdown.mp3`
+    const coverKey = `music/covers/${OWNER}/breakdown.jpg`
+    const trashKey = `music/mp3/${OWNER}/breakdown-trash.mp3`
+    await bucket.put(trashKey, new Uint8Array([1, 2, 3]))
+    await store.registerObject({ r2Key: audioKey, format: 'mp3', quality: 'original', size: 100 })
+    await store.registerObject({ r2Key: coverKey, format: 'cover', quality: 'original', size: 30 })
+    await store.registerObject({ r2Key: trashKey, format: 'mp3', quality: 'original', size: 40 })
+
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [trashKey] }),
+    })
+    const response = await send('/api/music/drive')
+    expect(response.status).toBe(200)
+    const summary = await json<{
+      r2: { bytes: number; objects: number; breakdown: Record<string, number> }
+    }>(response)
+    expect(summary.r2).toMatchObject({ bytes: 170, objects: 3 })
+    expect(summary.r2.breakdown).toMatchObject({
+      activeAudioBytes: 100,
+      coverBytes: 30,
+      trashBytes: 40,
+      objectCount: 2,
+      trashObjectCount: 1,
+    })
+    expect(summary.r2.breakdown.quotaBytes).toBeGreaterThan(170)
+
+    await send('/api/music/drive/r2/purge', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [trashKey] }),
+    })
+    const after = await send('/api/music/drive')
+    const next = await json<{ r2: { bytes: number; breakdown: Record<string, number> } }>(after)
+    expect(next.r2.bytes).toBe(130)
+    expect(next.r2.breakdown).toMatchObject({ trashBytes: 0, trashObjectCount: 0, activeAudioBytes: 100, coverBytes: 30 })
+  })
+
+  it('previews tracks, playlists, favourites and shared objects before deleting', async () => {
+    const audioKey = `music/mp3/${OWNER}/impact.mp3`
+    const coverKey = `music/covers/${OWNER}/impact.jpg`
+    const track = await store.upsertTrack({
+      provider: 'upload', providerId: 'impact', kind: 'song', title: 'Impact',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', r2Key: audioKey, coverKey,
+    })
+    await store.upsertTrack({
+      provider: 'upload', providerId: 'impact-shared', kind: 'song', title: 'Shared',
+      artists: [], album: '', albumId: '', format: 'mp3', source: 'upload', coverKey,
+    })
+    await bucket.put(audioKey, new Uint8Array([1]))
+    await bucket.put(coverKey, new Uint8Array([2]))
+    await store.registerObject({ r2Key: audioKey, trackId: track.id, format: 'mp3', quality: 'original', size: 1 })
+    await store.registerObject({ r2Key: coverKey, trackId: track.id, format: 'cover', quality: 'original', size: 1 })
+    const playlist = await store.createPlaylist({ name: 'Impact list' })
+    await store.addPlaylistItem(playlist.id, track.id)
+    await store.addFavorite(track.id)
+    await send('/api/music/drive/r2/trash', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: [audioKey, coverKey] }),
+    })
+
+    const trashPreview = await send('/api/music/drive/r2/impact', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey], action: 'trash' }),
+    })
+    expect(trashPreview.status).toBe(200)
+    expect(await json(trashPreview)).toEqual({
+      tracksAffected: 1, playlistsAffected: 1, favoritesAffected: 1, sharedObjectsSkipped: 0,
+    })
+
+    const purgePreview = await send('/api/music/drive/r2/impact', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keys: [audioKey, coverKey], action: 'purge' }),
+    })
+    expect(purgePreview.status).toBe(200)
+    expect(await json(purgePreview)).toEqual({
+      tracksAffected: 1, playlistsAffected: 1, favoritesAffected: 1, sharedObjectsSkipped: 1,
+    })
+  })
 })
 
 describe('library track removal', () => {
@@ -1354,5 +1557,76 @@ describe('r2 drive', () => {
     const body = await json<{ uploadId: string; partSize: number }>(response)
     expect(body.uploadId).toBeTruthy()
     expect(body.partSize).toBeGreaterThan(0)
+  })
+})
+
+describe('R2 logical folders and rename', () => {
+  it('renames, moves and lists objects through logical folders without changing keys', async () => {
+    const key = `music/mp3/${OWNER}/logical-song.mp3`
+    await bucket.put(key, new Uint8Array([1, 2, 3]))
+    await store.registerObject({ r2Key: key, trackId: null, format: 'mp3', quality: 'original', size: 3 })
+    const headers = { 'content-type': 'application/json' }
+
+    const renamed = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key, displayName: '我的歌.mp3' }),
+    })
+    expect(renamed.status).toBe(200)
+    expect(await json<{ ok: boolean; displayName: string }>(renamed)).toEqual({ ok: true, displayName: '我的歌.mp3' })
+
+    const created = await send('/api/music/drive/r2/folders', {
+      method: 'POST', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(created.status).toBe(200)
+
+    const moved = await send('/api/music/drive/r2/move', {
+      method: 'POST', headers, body: JSON.stringify({ keys: [key, 'missing-key'], targetDir: '华语/2026' }),
+    })
+    const movedBody = await moved.clone().text()
+    expect(moved.status, movedBody).toBe(200)
+    expect(await json<{ moved: string[]; skipped: string[] }>(moved)).toEqual({ moved: [key], skipped: ['missing-key'] })
+
+    const root = await json<{ entries: Array<{ key: string }>; folders: string[] }>(
+      await send('/api/music/drive/r2?dir='),
+    )
+    expect(root.entries).toEqual([])
+    expect(root.folders).toContain('华语/2026')
+
+    const dirListing = await json<{ entries: Array<{ key: string; displayName: string; folderPath: string }> }>(
+      await send(`/api/music/drive/r2?dir=${encodeURIComponent('华语/2026')}`),
+    )
+    expect(dirListing.entries).toHaveLength(1)
+    expect(dirListing.entries[0]).toMatchObject({ key, displayName: '我的歌.mp3', folderPath: '华语/2026' })
+
+    const occupiedDelete = await send('/api/music/drive/r2/folders', {
+      method: 'DELETE', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(occupiedDelete.status).toBe(409)
+
+    await send('/api/music/drive/r2/move', {
+      method: 'POST', headers, body: JSON.stringify({ keys: [key], targetDir: '' }),
+    })
+    const emptyDelete = await send('/api/music/drive/r2/folders', {
+      method: 'DELETE', headers, body: JSON.stringify({ path: '华语/2026' }),
+    })
+    expect(emptyDelete.status).toBe(200)
+    expect(await store.listFolders()).toEqual([])
+  })
+
+  it('rejects unsafe folder paths and display names', async () => {
+    const headers = { 'content-type': 'application/json' }
+    for (const path of ['../escape', 'a//b', 'a/../b', 'bad\\path']) {
+      const response = await send('/api/music/drive/r2/folders', {
+        method: 'POST', headers, body: JSON.stringify({ path }),
+      })
+      expect(response.status).toBe(400)
+    }
+    const badName = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key: 'any', displayName: 'bad/name' }),
+    })
+    expect(badName.status).toBe(400)
+    const missing = await send('/api/music/drive/r2/objects', {
+      method: 'PATCH', headers, body: JSON.stringify({ key: 'missing-key', displayName: 'ok.mp3' }),
+    })
+    expect(missing.status).toBe(404)
   })
 })

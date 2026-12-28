@@ -18,7 +18,7 @@ import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
-import { musicProviderFor } from '../music/providers/account'
+import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
 import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
@@ -74,7 +74,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const userId = c.get('userId')
   const caller = new MusicStore(c.env.DB, userId)
-  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
   const access = localTrack ? { ownerId: userId } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const playbackUserId = access.ownerId
@@ -89,6 +89,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
       spendBudget: false,
       ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
       ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
+      ...(track.provider === 'subsonic' ? { mountId: mountIdOfTrack(track.providerId, track.providerMeta) } : {}),
     })
     const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
       ? {
@@ -96,7 +97,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
           sourcePriority: [sourceOverride, ...settings.sourcePriority.filter((entry) => entry !== sourceOverride)] as Array<'official' | 'custom'>,
         }
       : settings
-    const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
+    const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings, { allowedInsecureOrigin: c.env.MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN }) : undefined
     const quality = settings ? settings.sourceQuality[track.provider] ?? settings.quality : undefined
     const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${quality ?? ''}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
     response = await serveMusicStream(c.env, track, c.req.raw, provider, quality, resolver, cacheKey)
@@ -233,6 +234,27 @@ musicFileRoutes.get('/provider-cover', async (c) => {
   return proxiedProviderCoverResponse(url, c.req.raw, c.env.MUSIC_COVER_HOSTS)
 })
 
+musicFileRoutes.get('/mount-cover', async (c) => {
+  const mountId = c.req.query('mountId') ?? ''
+  const coverId = c.req.query('coverId') ?? ''
+  if (!mountId || mountId.length > 64 || !coverId || coverId.length > 256) {
+    throw ApiError.badRequest('A valid mount and cover id are required')
+  }
+  providerCoverBudget(c.get('userId'))
+  let provider
+  try {
+    provider = await musicProviderFor(c.env, c.get('userId'), { source: 'subsonic', mountId })
+  } catch (error) {
+    // Hide mount existence across users as 404 rather than surfacing internal provider codes.
+    if (error instanceof Error && 'status' in error && ((error as { status: unknown }).status === 404 || (error as { status: unknown }).status === 409)) {
+      throw ApiError.notFound('The Subsonic mount does not exist or is not active')
+    }
+    throw error
+  }
+  if (!provider.fetchCoverArt) throw ApiError.notFound('This mount cannot serve covers')
+  return await provider.fetchCoverArt(coverId)
+})
+
 musicFileRoutes.get('/cover/:trackId', async (c) => {
   const track = await ownedTrack(c, 'trackId')
 
@@ -245,6 +267,7 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
     )
     if (stored) return stored
   }
+  if (track.coverUrl.startsWith('/api/music/media/mount-cover')) return c.redirect(track.coverUrl, 302)
   if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw, c.env.MUSIC_COVER_HOSTS)
   if (track.coverKey) requireMusicStorage(c.env)
   throw ApiError.notFound('This track has no cover')
@@ -302,11 +325,11 @@ async function ownedTrack(
   // stream before the reader has saved it to the library.
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const caller = new MusicStore(c.env.DB, c.get('userId'))
-  const localTrack = await caller.getTrack(id) ?? await caller.findTrack('netease', id)
+  const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
   const access = localTrack ? { ownerId: c.get('userId') } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
-  const track = await store.getTrack(id) ?? await store.findTrack('netease', id)
+  const track = await store.getTrack(id) ?? await store.findTrackByProviderId(id)
   if (!track) throw ApiError.notFound('Track not found')
   return track
 }

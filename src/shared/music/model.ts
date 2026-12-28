@@ -6,11 +6,18 @@
  */
 
 /**
- * `webdav` is a reference row rather than an upload: the audio stays on the reader's WebDAV server
- * and `r2Key` is null, so it costs no R2 quota. Alist and external links are not modelled yet.
+ * `webdav`, `alist` and `subsonic` are reference rows rather than uploads: the audio stays on the
+ * reader's server and `r2Key` is null, so they cost no R2 quota. Online sources keep a provider id.
  */
-export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist', 'qq', 'kugou', 'bilibili', 'subsonic'] as const
+export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili', 'subsonic'] as const
 export type MusicProviderId = (typeof MUSIC_PROVIDERS)[number]
+
+export const MUSIC_ONLINE_SOURCE_IDS = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili', 'subsonic'] as const
+export type OnlineMusicProviderId = (typeof MUSIC_ONLINE_SOURCE_IDS)[number]
+
+export function isOnlineMusicProvider(value: string): value is OnlineMusicProviderId {
+  return (MUSIC_ONLINE_SOURCE_IDS as readonly string[]).includes(value)
+}
 
 export const MUSIC_ACCOUNT_PROVIDERS = ['netease', 'qq', 'kugou', 'bilibili'] as const
 export type MusicAccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
@@ -276,6 +283,8 @@ export interface MusicLyric {
   source: string
   lrc: string
   tlyric: string
+  /** Romanization (romaji or pinyin) lines when the provider supplies them. */
+  roma?: string
   yrc: string
   fetchedAt: number
 }
@@ -351,6 +360,23 @@ export interface MusicPodcastWatch {
   lastError: string
 }
 
+export interface CustomResolverProfile {
+  id: string
+  name: string
+  enabled: boolean
+  /** Music source ids this profile applies to; 'all' matches every provider. */
+  platforms: string[]
+  urlTemplate: string
+  method: 'GET' | 'POST'
+  paramsTemplate?: string
+  urlPath: string
+  formatPath?: string
+  bitratePath?: string
+  sizePath?: string
+  qualityMap?: Record<string, string>
+  timeoutMs?: number
+}
+
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
   downloadQuality: Exclude<MusicQuality, 'original'>
@@ -372,6 +398,12 @@ export interface MusicSettings {
   customResolverParams: Record<string, string>
   customResolverResponsePath: string
   customResolverQualityMap: Record<string, string>
+  customResolverProfiles?: CustomResolverProfile[]
+  /** Per-track lyric offset in milliseconds, synced through user settings. */
+  lyricOffsets?: Record<string, number>
+  downloadIncludeLyrics?: boolean
+  downloadIncludeCover?: boolean
+  downloadZipBundle?: boolean
   /** A backup WebDAV target this account lets the music cloud browse; empty means not configured. */
   cloudWebdavTargetId: string
   /** The folder inside that target; relative to its root and never empty in the UI. */
@@ -398,6 +430,11 @@ export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   customResolverParams: {},
   customResolverResponsePath: '',
   customResolverQualityMap: {},
+  customResolverProfiles: [],
+  lyricOffsets: {},
+  downloadIncludeLyrics: false,
+  downloadIncludeCover: false,
+  downloadZipBundle: false,
   cloudWebdavTargetId: '',
   cloudWebdavDir: 'music',
   storageQuotaBytes: 0,

@@ -149,6 +149,7 @@ export interface MusicLyricInput {
   lrc?: string
   tlyric?: string
   yrc?: string
+  roma?: string
   fetchedAt?: number
 }
 
@@ -228,6 +229,8 @@ export interface MusicObjectSummary {
   title: string | null
   artists: MusicArtist[]
   durationMs: number | null
+  displayName: string | null
+  folderPath: string
 }
 
 export interface MusicTrackDeleteResult {
@@ -284,6 +287,8 @@ export interface ObjectRow {
   title: string | null
   artists: string | null
   duration_ms: number | null
+  display_name: string | null
+  folder_path: string
 }
 
 export interface PlaylistFolderRow {
@@ -368,6 +373,7 @@ export interface LyricRow {
   lrc: string
   tlyric: string
   yrc: string
+  roma?: string | null
   fetched_at: number
 }
 
@@ -528,6 +534,8 @@ export function toObjectSummary(row: ObjectRow): MusicObjectSummary {
     title: row.title,
     artists: row.artists ? parseArtists(row.artists) : [],
     durationMs: row.duration_ms,
+    displayName: row.display_name ?? null,
+    folderPath: row.folder_path ?? '',
   }
 }
 
@@ -592,6 +600,7 @@ export function toLyric(row: LyricRow): MusicLyric {
     lrc: row.lrc,
     tlyric: row.tlyric,
     yrc: row.yrc,
+    ...(row.roma ? { roma: row.roma } : {}),
     fetchedAt: row.fetched_at,
   }
 }

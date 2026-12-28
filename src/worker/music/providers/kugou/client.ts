@@ -58,8 +58,26 @@ export async function fetchKugouSearch(keywords: string, limit: number, offset: 
   return searchResult('song', tracks, Number(body.data?.total ?? tracks.length))
 }
 
-async function kugouStream(providerId: string): Promise<MusicStreamSource> {
-  const url = `https://wwwapi.kugou.com/yy/index.php?r=play/getdata&hash=${encodeURIComponent(providerId)}&dfid=-&mid=10000000000000000000000000000000&platid=4`
+interface KugouStreamMeta {
+  hqHash?: string
+  sqHash?: string
+  albumAudioId?: string
+}
+
+function kugouHashFor(providerId: string, quality: string, meta?: MusicTrack['providerMeta']): { hash: string; tier: 'lossless' | 'exhigh' | 'standard' } {
+  const value = (meta ?? {}) as KugouStreamMeta
+  if ((quality === 'lossless' || quality === 'hires' || quality === 'jymaster') && value.sqHash) {
+    return { hash: value.sqHash, tier: 'lossless' }
+  }
+  if ((quality === 'exhigh' || quality === 'higher' || quality === 'lossless' || quality === 'hires') && value.hqHash) {
+    return { hash: value.hqHash, tier: 'exhigh' }
+  }
+  return { hash: providerId, tier: 'standard' }
+}
+
+async function kugouStream(providerId: string, quality = 'standard', meta?: MusicTrack['providerMeta']): Promise<MusicStreamSource> {
+  const chosen = kugouHashFor(providerId, quality, meta)
+  const url = `https://wwwapi.kugou.com/yy/index.php?r=play/getdata&hash=${encodeURIComponent(chosen.hash)}&dfid=-&mid=10000000000000000000000000000000&platid=4`
   const body = await providerJson<{ data?: { play_url?: string; play_backup_url?: string; img?: string; bitrate?: number; file_size?: number } }>(url, {
     referer: 'https://www.kugou.com/',
   })
@@ -68,19 +86,42 @@ async function kugouStream(providerId: string): Promise<MusicStreamSource> {
     throw new MusicProviderError(502, 'source_unavailable', 'KuGou returned no playable URL for this track')
   }
   const bitrate = Number(body.data?.bitrate ?? 0) || null
+  const format = playUrl.toLowerCase().includes('.flac') ? 'flac' : 'mp3'
+  const actual = chosen.tier === 'standard' && (quality === 'lossless' || quality === 'hires')
+    ? 'exhigh'
+    : chosen.tier
+  const fellBack = (quality === 'lossless' || quality === 'hires') && actual !== 'lossless'
   return {
     url: playUrl,
     expiresAt: Date.now() + 10 * 60_000,
-    format: playUrl.toLowerCase().includes('.flac') ? 'flac' : 'mp3',
+    format,
     bitrate,
     size: Number(body.data?.file_size ?? 0) || null,
-    quality: 'standard',
-    level: 'standard',
+    quality: actual,
+    level: actual,
+    ...(fellBack ? { actualQuality: actual, fallbackFrom: quality } : {}),
     gain: 0,
     peak: 0,
     freeTrial: false,
     headers: { Referer: 'https://www.kugou.com/' },
   }
+}
+
+function yrcToLrc(yrc: string): string {
+  return yrc
+    .split(/\r?\n/)
+    .map((raw) => {
+      const match = /^\[(\d+),(\d+)\](.*)$/.exec(raw.trim())
+      if (!match) return ''
+      const ms = Number(match[1])
+      const text = match[3].replace(/\(\d+,\d+,-?\d+\)/g, '').trim()
+      const minutes = String(Math.floor(ms / 60_000)).padStart(2, '0')
+      const seconds = String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')
+      const hundredths = String(Math.floor((ms % 1000) / 10)).padStart(2, '0')
+      return `[${minutes}:${seconds}.${hundredths}]${text}`
+    })
+    .filter(Boolean)
+    .join('\n')
 }
 
 async function kugouLyrics(providerId: string) {
@@ -93,14 +134,14 @@ async function kugouLyrics(providerId: string) {
     `https://krcs.kugou.com/download?ver=1&client=mobi&id=${encodeURIComponent(candidate.id)}&accesskey=${encodeURIComponent(candidate.accesskey)}&fmt=krc&charset=utf8`,
   )
   const decoded = download.content ? decodeKrcBase64(download.content) : null
-  const lrc = decoded?.yrc ? '' : (download.decodeContent ?? '')
   const yrc = decoded?.yrc ?? ''
+  const lrc = (download.decodeContent ?? '').trim() || yrcToLrc(yrc)
   if (!lrc && !yrc) return { lyric: null, hasTranslation: false, hasWordByWord: false }
   return {
     lyric: {
       trackKey: `kugou:${providerId}`,
       source: 'kugou',
-      lrc: lrc || decoded?.tlyric || '',
+      lrc,
       tlyric: decoded?.tlyric ?? '',
       yrc,
       fetchedAt: Date.now(),
@@ -110,8 +151,22 @@ async function kugouLyrics(providerId: string) {
   }
 }
 
-export function createKugouProvider(_cookie?: string | null): MusicProvider {
+export function createKugouProvider(cookie?: string | null): MusicProvider {
+  const uidMatch = cookie?.match(/(?:^|;\s*)(?:userid|uid)=([^;]+)/)
   return unsupportedProvider('kugou', {
+    accountStatus: async () => ({
+      account: cookie
+        ? {
+            provider: 'kugou',
+            accountId: uidMatch?.[1]?.trim() || 'kugou',
+            nickname: 'KuGou Music',
+            avatarUrl: '',
+            status: 'connected',
+            updatedAt: Date.now(),
+          }
+        : null,
+    }),
+    currentCookie: () => cookie ?? '',
     search: async (query) => {
       if (query.type !== 'song') return searchResult(query.type)
       return await fetchKugouSearch(query.keywords, query.limit, query.offset)
@@ -128,8 +183,8 @@ export function createKugouProvider(_cookie?: string | null): MusicProvider {
       }
     },
     lyrics: async (providerId) => await kugouLyrics(providerId),
-    stream: async (providerId) => await kugouStream(providerId),
-    downloadUrl: async (providerId) => await kugouStream(providerId),
+    stream: async (providerId, quality, meta) => await kugouStream(providerId, quality, meta),
+    downloadUrl: async (providerId, quality, meta) => await kugouStream(providerId, quality, meta),
     songDetail: async (providerIds) => {
       const tracks: MusicTrack[] = []
       for (const id of providerIds) {

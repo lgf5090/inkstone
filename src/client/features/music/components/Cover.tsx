@@ -48,10 +48,16 @@ export function Cover({
       ? `${musicApi.coverUrl(trackId)}${version === undefined ? '' : `?v=${encodeURIComponent(String(version))}`}`
       : '')
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     setFailed(false)
+    setAttempt(0)
   }, [resolved])
+
+  const srcWithAttempt = attempt > 0
+    ? `${resolved}${resolved.includes('?') ? '&' : '?'}_retry=${attempt}`
+    : resolved
 
   return (
     <span
@@ -59,12 +65,16 @@ export function Cover({
     >
       {resolved && !failed ? (
         <img
-          src={resolved}
+          src={srcWithAttempt}
           alt={alt}
           loading="lazy"
           decoding="async"
           draggable={false}
-          onError={() => setFailed(true)}
+          onError={() => {
+            // One silent retry absorbs a transient proxy or CDN failure before falling back to the glyph.
+            if (attempt < 1) setAttempt(attempt + 1)
+            else setFailed(true)
+          }}
           className="music-cover__img"
         />
       ) : (

@@ -13,6 +13,7 @@ import {
   currentTrack,
   emptyQueue,
   removeTrackFromQueue,
+  removeTracksFromQueue,
 } from './queue'
 import { sanitizeRadio } from '../radio/radio-feed'
 import { clamp, streamUrlFor, syncMediaSession } from './runtime'
@@ -39,7 +40,7 @@ export interface QueueActionsDeps {
 
 export type QueueActions = Pick<
   MusicPlayerState,
-  'removeFromQueue' | 'updateTrackSnapshot' | 'appendToQueue' | 'addNext' | 'restore'
+  'removeFromQueue' | 'removeTracksByIds' | 'updateTrackSnapshot' | 'appendToQueue' | 'addNext' | 'restore'
 >
 
 export function createQueueActions(deps: QueueActionsDeps): QueueActions {
@@ -96,6 +97,61 @@ export function createQueueActions(deps: QueueActionsDeps): QueueActions {
       syncMediaSession(get())
       if (wasActive) deps.prepareTransition()
       return true
+    },
+
+    async removeTracksByIds(trackIds, options = {}) {
+      const state = get()
+      const current = currentTrack(state.queue)
+      const wasActive = state.status === 'playing' || state.status === 'loading'
+      const keepTrackId = options.keepCurrentIfPlaying && wasActive && current ? current.id : null
+      const removal = removeTracksFromQueue(state.queue, trackIds, { keepTrackId })
+      if (removal.removedIds.length === 0) return 0
+      deps.cancelTransition()
+      if (!removal.queue.tracks.length) {
+        deps.bumpGeneration()
+        deps.scrobbleFinish(false)
+        deps.finishListen(false)
+        musicAudioEngine.stop()
+        set({
+          queue: removal.queue,
+          status: 'idle',
+          positionMs: 0,
+          durationMs: 0,
+          sourceUrl: '',
+          error: null,
+          errorDetail: null,
+          awaitingGesture: false,
+        })
+        deps.persistPlayer(removal.queue, 0)
+        syncMediaSession(get())
+        return removal.removedIds.length
+      }
+      const removedCurrent = Boolean(current && removal.removedIds.includes(current.id))
+      const track = currentTrack(removal.queue)
+      if (removedCurrent) {
+        deps.bumpGeneration()
+        deps.scrobbleFinish(false)
+        deps.finishListen(false)
+        musicAudioEngine.stop(false, wasActive)
+        set({
+          queue: removal.queue,
+          status: wasActive ? 'loading' : 'paused',
+          positionMs: 0,
+          durationMs: track?.durationMs ?? 0,
+          sourceUrl: track ? streamUrlFor(track) : '',
+          error: null,
+          errorDetail: null,
+        })
+        deps.persistPlayer(removal.queue, 0)
+        syncMediaSession(get())
+        if (wasActive) await deps.playCurrent()
+        return removal.removedIds.length
+      }
+      set({ queue: removal.queue })
+      deps.persistPlayer(removal.queue, state.positionMs)
+      syncMediaSession(get())
+      if (wasActive) deps.prepareTransition()
+      return removal.removedIds.length
     },
 
     updateTrackSnapshot(track) {

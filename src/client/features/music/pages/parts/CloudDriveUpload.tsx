@@ -17,17 +17,26 @@ export function UploadButton({ uploading, onClick, children }: {
   )
 }
 
-export function UploadInput({ inputRef, onUpload }: {
+export function UploadInput({ inputRef, onUpload, directory = false, label }: {
   inputRef: RefObject<HTMLInputElement | null>
   onUpload: (files: readonly File[]) => void
+  directory?: boolean
+  label?: string
 }): ReactElement {
   return (
     <input
-      ref={inputRef}
+      ref={(node) => {
+        inputRef.current = node
+        if (node) {
+          if (directory) node.setAttribute('webkitdirectory', '')
+          else node.removeAttribute('webkitdirectory')
+        }
+      }}
       type="file"
       hidden
       multiple
-      accept={UPLOAD_ACCEPT}
+      accept={directory ? undefined : UPLOAD_ACCEPT}
+      aria-label={label}
       onChange={(event) => {
         const files = [...(event.target.files ?? [])]
         event.target.value = ''

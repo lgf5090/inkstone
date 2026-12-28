@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { CheckSquare, Upload } from 'lucide-react'
 import type { MusicTrack } from '@shared/music/model'
 import { Button } from '../../../../components/primitives'
@@ -71,7 +71,7 @@ export function CloudPane({
   )
 }
 
-export function SelectionBar({ count, importable, busy, onImport, onDelete, onClear, deleteLabel }: {
+export function SelectionBar({ count, importable, busy, onImport, onDelete, onClear, deleteLabel, extraActions }: {
   count: number
   importable: number
   busy: boolean
@@ -79,6 +79,7 @@ export function SelectionBar({ count, importable, busy, onImport, onDelete, onCl
   onDelete: () => void
   onClear: () => void
   deleteLabel?: string
+  extraActions?: ReactNode
 }): ReactElement {
   return (
     <div
@@ -96,6 +97,7 @@ export function SelectionBar({ count, importable, busy, onImport, onDelete, onCl
           {musicText('music.cloud.import_selected')}
         </Button>
       )}
+      {extraActions}
       <Button size="sm" variant="secondary" disabled={busy} onClick={onDelete}>
         {deleteLabel ?? musicText('music.cloud.delete_selected')}
       </Button>

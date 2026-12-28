@@ -14,6 +14,7 @@
 import { create } from 'zustand'
 import {
   DEFAULT_MUSIC_SETTINGS,
+  type CustomResolverProfile,
   MUSIC_PLAY_MODES,
   MUSIC_PROVIDERS,
   MUSIC_STAGE_STYLES,
@@ -52,6 +53,8 @@ export interface MusicLyricPreferences {
   fontSize: number
   lineHeight: number
   showTranslation: boolean
+  showRomanization?: boolean
+  scriptVariant?: 'original' | 'simplified' | 'traditional'
   wordByWord: boolean
   align: 'left' | 'center'
   blurBackground: boolean
@@ -61,6 +64,8 @@ export const DEFAULT_LYRIC_PREFERENCES: MusicLyricPreferences = {
   fontSize: 20,
   lineHeight: 1.7,
   showTranslation: true,
+  showRomanization: false,
+  scriptVariant: 'original',
   wordByWord: true,
   align: 'center',
   blurBackground: true,
@@ -81,6 +86,8 @@ export interface MusicLocalPreferences {
   hotComments: boolean
   normalize: boolean
   preferredLyricsPane: 'lyrics' | 'stage'
+  /** Preferred audio output device id; empty means the browser default. */
+  audioOutputId: string
 }
 
 export function defaultLocalPreferences(): MusicLocalPreferences {
@@ -99,6 +106,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     hotComments: false,
     normalize: false,
     preferredLyricsPane: 'lyrics',
+    audioOutputId: '',
   }
 }
 
@@ -161,6 +169,10 @@ function readLyrics(value: unknown): MusicLyricPreferences {
       LYRIC_LINE_HEIGHT_RANGE.max,
     ),
     showTranslation: typeof value.showTranslation === 'boolean' ? value.showTranslation : DEFAULT_LYRIC_PREFERENCES.showTranslation,
+    showRomanization: typeof value.showRomanization === 'boolean' ? value.showRomanization : DEFAULT_LYRIC_PREFERENCES.showRomanization,
+    scriptVariant: value.scriptVariant === 'simplified' || value.scriptVariant === 'traditional' || value.scriptVariant === 'original'
+      ? value.scriptVariant
+      : DEFAULT_LYRIC_PREFERENCES.scriptVariant,
     wordByWord: typeof value.wordByWord === 'boolean' ? value.wordByWord : DEFAULT_LYRIC_PREFERENCES.wordByWord,
     align: value.align === 'left' ? 'left' : 'center',
     blurBackground: typeof value.blurBackground === 'boolean' ? value.blurBackground : DEFAULT_LYRIC_PREFERENCES.blurBackground,
@@ -197,6 +209,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
     hotComments: booleanOr(value.hotComments, defaults.hotComments),
     normalize: booleanOr(value.normalize, defaults.normalize),
     preferredLyricsPane: value.preferredLyricsPane === 'stage' ? 'stage' : 'lyrics',
+    audioOutputId: typeof value.audioOutputId === 'string' ? value.audioOutputId : '',
   }
 }
 
@@ -270,6 +283,50 @@ function stringMap(value: unknown, maxEntries: number): Record<string, string> {
  * The Worker is the only writer of this row, but a backup restored from another version can hold
  * settings this build does not know. Valid values survive; everything else falls back.
  */
+function lyricOffsetsOr(raw: unknown): Record<string, number> {
+  if (!isRecord(raw)) return {}
+  const out: Record<string, number> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (Object.keys(out).length >= 500) break
+    if (!key || key.length > 200 || typeof value !== 'number' || !Number.isFinite(value)) continue
+    out[key] = Math.min(10_000, Math.max(-10_000, Math.round(value)))
+  }
+  return out
+}
+
+function customProfilesOr(raw: unknown): CustomResolverProfile[] {
+  if (!Array.isArray(raw)) return []
+  const out: CustomResolverProfile[] = []
+  const seen = new Set<string>()
+  for (const entry of raw) {
+    if (out.length >= 20 || !isRecord(entry)) continue
+    if (typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(entry.id) || seen.has(entry.id)) continue
+    if (typeof entry.name !== 'string' || !entry.name.trim() || typeof entry.urlTemplate !== 'string' || !entry.urlTemplate.trim()) continue
+    seen.add(entry.id)
+    const platforms = Array.isArray(entry.platforms)
+      ? entry.platforms.filter((p): p is string => typeof p === 'string' && p.length > 0).slice(0, 20)
+      : []
+    out.push({
+      id: entry.id,
+      name: entry.name.trim().slice(0, 80),
+      enabled: booleanOr(entry.enabled, true),
+      platforms: platforms.length > 0 ? platforms : ['all'],
+      urlTemplate: entry.urlTemplate.trim().slice(0, 2000),
+      method: entry.method === 'POST' ? 'POST' : 'GET',
+      ...(typeof entry.paramsTemplate === 'string' ? { paramsTemplate: entry.paramsTemplate.slice(0, 4000) } : {}),
+      urlPath: typeof entry.urlPath === 'string' && entry.urlPath.trim() ? entry.urlPath.trim().slice(0, 120) : 'data.url',
+      ...(typeof entry.formatPath === 'string' && entry.formatPath ? { formatPath: entry.formatPath.slice(0, 120) } : {}),
+      ...(typeof entry.bitratePath === 'string' && entry.bitratePath ? { bitratePath: entry.bitratePath.slice(0, 120) } : {}),
+      ...(typeof entry.sizePath === 'string' && entry.sizePath ? { sizePath: entry.sizePath.slice(0, 120) } : {}),
+      ...(isRecord(entry.qualityMap) ? { qualityMap: stringMap(entry.qualityMap, 100) } : {}),
+      timeoutMs: Math.min(15_000, Math.max(3_000, Math.round(
+        typeof entry.timeoutMs === 'number' && Number.isFinite(entry.timeoutMs) ? entry.timeoutMs : 10_000,
+      ))),
+    })
+  }
+  return out
+}
+
 export function normalizeMusicSettings(value: unknown): MusicSettings {
   const input = isRecord(value) ? value : {}
   const defaults = DEFAULT_MUSIC_SETTINGS
@@ -314,6 +371,11 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
     customResolverQualityMap: stringMap(input.customResolverQualityMap, 100),
     cloudWebdavTargetId: textOr(input.cloudWebdavTargetId, defaults.cloudWebdavTargetId, 64),
     cloudWebdavDir: textOr(input.cloudWebdavDir, defaults.cloudWebdavDir, 512),
+    customResolverProfiles: customProfilesOr(input.customResolverProfiles ?? defaults.customResolverProfiles),
+    lyricOffsets: lyricOffsetsOr(input.lyricOffsets ?? defaults.lyricOffsets),
+    downloadIncludeLyrics: booleanOr(input.downloadIncludeLyrics, defaults.downloadIncludeLyrics ?? false),
+    downloadIncludeCover: booleanOr(input.downloadIncludeCover, defaults.downloadIncludeCover ?? false),
+    downloadZipBundle: booleanOr(input.downloadZipBundle, defaults.downloadZipBundle ?? false),
     storageQuotaBytes: Math.max(0, Math.trunc(
       typeof input.storageQuotaBytes === 'number' && Number.isFinite(input.storageQuotaBytes)
         ? input.storageQuotaBytes

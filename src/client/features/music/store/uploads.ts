@@ -14,10 +14,12 @@ import { ApiError } from '../../../lib/api'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
+import { planBatchUpload, suffixedUploadName, type UploadConflictStrategy, type UploadPreflightSkip } from '../upload-preflight'
+import { computeUploadEtaSeconds } from './cloud-uploads'
 import { useMusicLibrary } from './library'
 import { logger } from '../logger'
 
-export type QueueStatus = 'parsing' | 'ready' | 'uploading' | 'cover' | 'completing' | 'done' | 'failed' | 'aborted'
+export type QueueStatus = 'parsing' | 'ready' | 'uploading' | 'paused' | 'cover' | 'completing' | 'done' | 'failed' | 'aborted'
 
 export interface QueueItem {
   id: string
@@ -32,10 +34,15 @@ export interface QueueItem {
   lyrics: string
   status: QueueStatus
   progress: number
+  loadedBytes: number
+  speedBps: number
+  etaSeconds: number | null
   error: string | null
+  errorCode: string | null
   note: string | null
   duplicate: boolean
   uploadId: string | null
+  targetDir: string
   track: MusicTrack | null
   controller: AbortController | null
 }
@@ -45,12 +52,23 @@ export interface MusicUploadsState {
   bulkRunning: boolean
   /** Lets the mounted uploads page refresh its server-backed task list after a completion. */
   completedRevision: number
+  targetDir: string
+  conflictStrategy: UploadConflictStrategy
+  preflightSkipped: UploadPreflightSkip[]
   addFiles: (files: FileList | readonly File[], completedUploads?: readonly MusicUpload[]) => Promise<void>
   patchItem: (id: string, patch: Partial<QueueItem>) => void
   uploadItem: (id: string, resumeUploadId?: string) => Promise<void>
   uploadAll: () => Promise<void>
+  pause: (id: string) => void
+  resumePaused: (id: string) => void
   cancel: (id: string) => void
   retry: (id: string) => void
+  retryAllFailed: () => Promise<void>
+  clearFinished: () => void
+  clearPreflightSkipped: () => void
+  setTargetDir: (dir: string) => void
+  setConflictStrategy: (strategy: UploadConflictStrategy) => void
+  resumeServerUpload: (upload: MusicUpload, file: File) => Promise<boolean>
   remove: (id: string) => void
   reset: () => void
 }
@@ -73,11 +91,30 @@ export function acceptableUploadCover(blob: Blob | null): { blob: Blob | null; n
   return { blob, note: null }
 }
 
-function describeUploadError(error: unknown): string {
-  if (error instanceof ApiError && error.serverMessage && error.serverMessage !== error.message) {
-    return `${error.message} (${error.serverMessage})`
+const UPLOAD_ERROR_KEYS: Record<string, string> = {
+  music_quota_exceeded: 'music.upload.error.quota',
+  music_upload_mime_mismatch: 'music.upload.error.bad_format',
+  music_upload_invalid_size: 'music.upload.error.invalid_size',
+  source_disabled: 'music.upload.error.source_disabled',
+}
+
+export function describeUploadError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const key = UPLOAD_ERROR_KEYS[error.code]
+    if (key) return musicText(key)
+    // HTTP 413 (payload/quota too large) maps to the localized quota notice even without a music code.
+    if (error.status === 413) return musicText('music.upload.error.quota')
+    const detail = describeErrorCode(error)
+    return musicText('music.upload.error.generic') + (detail ? ' [' + detail + ']' : '')
   }
-  return error instanceof Error ? error.message : String(error)
+  if (error instanceof TypeError) return musicText('music.upload.error.network')
+  return error instanceof Error ? error.message : musicText('music.upload.error.generic')
+}
+
+function describeErrorCode(error: unknown): string | null {
+  if (error instanceof ApiError) return error.status > 0 ? `${error.code} (${error.status})` : error.code
+  if (error instanceof Error && error.name !== 'Error') return error.name
+  return null
 }
 
 function toastUploadFailure(title: string, error: unknown): void {
@@ -93,8 +130,10 @@ function titleFromFilename(filename: string): string {
   return base || filename
 }
 
-function fileKey(name: string, size: number): string {
-  return `${name.toLocaleLowerCase()}:${size}`
+/** Same name and size in different folders (or with a newer modification time) are different files. */
+function fileKey(file: File): string {
+  const path = file.webkitRelativePath || file.name
+  return `${path}\0${file.size}\0${file.lastModified}`
 }
 
 function localId(): string {
@@ -112,7 +151,40 @@ function isAbort(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'TransferAborted')
 }
 
-function parsingItem(id: string, file: File, format: MusicFormat, duplicate: boolean): QueueItem {
+const pausedIds = new Set<string>()
+const claimedIds = new Set<string>()
+
+async function readRemainingQuotaBytes(): Promise<number | null> {
+  try {
+    const drive = await musicApi.drive()
+    const breakdown = drive.r2.breakdown
+    if (!breakdown || breakdown.quotaBytes <= 0) return null
+    return Math.max(0, breakdown.quotaBytes - (breakdown.activeAudioBytes + breakdown.coverBytes + breakdown.trashBytes))
+  } catch (error) {
+    // Best-effort precheck: server still enforces R2 quota per multipart session.
+    logger.warn('music/store/uploads', 'Upload quota precheck failed; deferring to server quota enforcement.', error)
+    return null
+  }
+}
+
+async function moveToTargetDir(item: QueueItem, track: MusicTrack): Promise<string | null> {
+  const dir = item.targetDir.trim().replace(/^\/+|\/+$/g, '')
+  if (!dir || !track.r2Key) return null
+  try {
+    const result = await musicApi.driveR2Move([track.r2Key], dir)
+    if (result.skipped.length > 0) {
+      useUi.getState().toast({ title: musicText('music.upload.target_dir_skipped', { dir }), tone: 'warning' })
+      return musicText('music.upload.target_dir_skipped', { dir })
+    }
+    return musicText('music.upload.target_dir_moved', { dir })
+  } catch (error) {
+    logger.warn('music/store/uploads', 'Moving completed upload into target folder failed.', error)
+    toastUploadFailure(musicText('music.upload.target_dir_failed', { dir }), error)
+    return musicText('music.upload.target_dir_failed', { dir })
+  }
+}
+
+function parsingItem(id: string, file: File, format: MusicFormat, duplicate: boolean, targetDir: string): QueueItem {
   return {
     id,
     file,
@@ -126,25 +198,17 @@ function parsingItem(id: string, file: File, format: MusicFormat, duplicate: boo
     lyrics: '',
     status: 'parsing',
     progress: 0,
+    loadedBytes: 0,
+    speedBps: 0,
+    etaSeconds: null,
     error: null,
+    errorCode: null,
     note: null,
     duplicate,
     uploadId: null,
+    targetDir,
     track: null,
     controller: null,
-  }
-}
-
-function failedItem(
-  id: string,
-  file: File,
-  error: string,
-  format: MusicFormat = 'mp3',
-): QueueItem {
-  return {
-    ...parsingItem(id, file, format, false),
-    status: 'failed',
-    error,
   }
 }
 
@@ -152,36 +216,25 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
   items: [],
   bulkRunning: false,
   completedRevision: 0,
+  targetDir: '',
+  conflictStrategy: 'rename',
+  preflightSkipped: [],
 
   async addFiles(fileList, completedUploads = []) {
     const files = Array.from(fileList)
     if (files.length === 0) return
-    const seen = new Set(get().items.map((item) => fileKey(item.file.name, item.file.size)))
-    const parseQueue: Array<{ id: string; file: File }> = []
+    const plan = planBatchUpload({ files, maxFileBytes: MUSIC_LIMITS.uploadMaxBytes })
+    const skipped: UploadPreflightSkip[] = [...plan.skipped]
+    const seen = new Set(get().items.map((item) => fileKey(item.file)))
+    const parseQueue: Array<{ id: string; file: File; format: MusicFormat }> = []
 
-    for (const file of files) {
+    for (const file of plan.accepted) {
       const id = localId()
       const format = formatFromFilename(file.name)
-      if (!format) {
-        set((state) => ({ items: [...state.items, failedItem(id, file, musicText('music.upload.invalid_type', { name: file.name }))] }))
-        continue
-      }
-      if (file.size <= 0) {
-        set((state) => ({ items: [...state.items, failedItem(id, file, musicText('music.upload.empty_file', { name: file.name }), format)] }))
-        continue
-      }
-      if (file.size > MUSIC_LIMITS.uploadMaxBytes) {
-        set((state) => ({
-          items: [...state.items, failedItem(id, file, musicText('music.upload.too_large', {
-            name: file.name,
-            max: formatBytes(MUSIC_LIMITS.uploadMaxBytes),
-          }), format)],
-        }))
-        continue
-      }
-      const key = fileKey(file.name, file.size)
+      if (!format) continue
+      const key = fileKey(file)
       if (seen.has(key)) {
-        useUi.getState().toast({ title: musicText('music.upload.duplicate_skip'), tone: 'warning' })
+        skipped.push({ name: file.webkitRelativePath || file.name, reason: 'duplicate' })
         continue
       }
       seen.add(key)
@@ -190,11 +243,19 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           && entry.filename.toLocaleLowerCase() === file.name.toLocaleLowerCase()
           && entry.size === file.size,
       )
-      set((state) => ({ items: [...state.items, parsingItem(id, file, format, duplicate)] }))
-      parseQueue.push({ id, file })
+      set((state) => ({ items: [...state.items, parsingItem(id, file, format, duplicate, get().targetDir)] }))
+      parseQueue.push({ id, file, format })
     }
 
+    if (skipped.length > 0) {
+      set((state) => ({ preflightSkipped: [...state.preflightSkipped, ...skipped] }))
+      useUi.getState().toast({
+        title: musicText('music.upload.preflight_skipped_toast', { count: skipped.length }),
+        tone: 'warning',
+      })
+    }
     if (parseQueue.length === 0) return
+
     let parseUploadMetadata: typeof import('../upload-metadata').parseUploadMetadata
     try {
       ({ parseUploadMetadata } = await import('../upload-metadata'))
@@ -210,7 +271,8 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       return
     }
 
-    for (const entry of parseQueue) {
+    // Metadata parsing is bounded parallel; a single slow file must not hold up the rest of the batch.
+    const parseOne = async (entry: { id: string; file: File; format: MusicFormat }): Promise<void> => {
       try {
         const parsed = await parseUploadMetadata(entry.file)
         if (!parsed.ok) {
@@ -219,11 +281,20 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
             title: titleFromFilename(entry.file.name),
             note: musicText('music.upload.metadata_failed'),
           })
-          continue
+          return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
+        const nextFormat = (['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'mp4'] as const)
+          .find((format) => format === parsed.data.format) ?? entry.format
+        const formatNote = parsed.data.formatMismatch
+          ? musicText('music.upload.format_corrected', {
+              declared: parsed.data.formatMismatch.declared.toUpperCase(),
+              detected: parsed.data.formatMismatch.detected.toUpperCase(),
+            })
+          : null
         get().patchItem(entry.id, {
           status: 'ready',
+          format: nextFormat,
           title: parsed.data.title,
           artists: parsed.data.artists,
           album: parsed.data.album,
@@ -231,7 +302,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           bitrate: parsed.data.bitrate,
           cover: cover.blob,
           lyrics: parsed.data.lyrics,
-          note: cover.note,
+          note: cover.note ?? formatNote,
         })
       } catch (error) {
         get().patchItem(entry.id, {
@@ -241,6 +312,10 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         })
       }
     }
+    const workerCount = Math.min(3, parseQueue.length)
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      for (let next = parseQueue.shift(); next; next = parseQueue.shift()) await parseOne(next)
+    }))
   },
 
   patchItem(id, patch) {
@@ -250,19 +325,31 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
   },
 
   async uploadItem(id, resumeUploadId) {
-    const item = get().items.find((entry) => entry.id === id)
-    if (!item || isQueueItemBusy(item)) return
+    let item = get().items.find((entry) => entry.id === id)
+    if (!item) return
+    if (isQueueItemBusy(item)) {
+      if (claimedIds.has(id) && item.status === 'uploading') claimedIds.delete(id)
+      else return
+    }
+    pausedIds.delete(id)
+    const targetDir = item.targetDir || get().targetDir
     const controller = new AbortController()
     get().patchItem(id, {
       status: 'uploading',
       progress: 0,
+      loadedBytes: 0,
+      speedBps: 0,
+      etaSeconds: null,
       error: null,
-      uploadId: resumeUploadId ?? null,
+      errorCode: null,
+      targetDir,
+      uploadId: resumeUploadId ?? item.uploadId ?? null,
       track: null,
       controller,
     })
+    item = get().items.find((entry) => entry.id === id) ?? item
 
-    let uploadId: string | null = resumeUploadId ?? null
+    let uploadId: string | null = resumeUploadId ?? item.uploadId ?? null
     try {
       let partSize = item.file.size <= MUSIC_LIMITS.uploadSinglePartBytes
         ? item.file.size
@@ -271,9 +358,8 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       let completedServerSide = false
       let coverStored = false
 
-      if (resumeUploadId) {
-        const snapshot = await musicApi.uploadSnapshot(resumeUploadId, controller.signal)
-        uploadId = resumeUploadId
+      if (uploadId) {
+        const snapshot = await musicApi.uploadSnapshot(uploadId, controller.signal)
         coverStored = Boolean(snapshot.upload.coverKey)
         if (snapshot.upload.status === 'completed') {
           completedServerSide = true
@@ -287,24 +373,40 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       }
 
       if (!uploadId) {
-        const init = await musicApi.initUpload({
-          filename: item.file.name,
-          mime: MUSIC_MIME_BY_FORMAT[item.format],
-          size: item.file.size,
-          format: item.format,
-          metadata: {
-            title: item.title,
-            artists: item.artists,
-            album: item.album,
-            durationMs: item.durationMs,
-            bitrate: item.bitrate,
-            lyrics: item.lyrics,
-          },
-        }, controller.signal)
-        uploadId = init.uploadId
-        partSize = init.partSize > 0 ? init.partSize : partSize
-        uploadedParts = new Set(init.uploadedParts)
-        get().patchItem(id, { uploadId })
+        let filename = item.file.name
+        const conflictStrategy = get().conflictStrategy
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            const init = await musicApi.initUpload({
+              filename,
+              mime: MUSIC_MIME_BY_FORMAT[item.format],
+              size: item.file.size,
+              format: item.format,
+              metadata: {
+                title: item.title,
+                artists: item.artists,
+                album: item.album,
+                durationMs: item.durationMs,
+                bitrate: item.bitrate,
+                lyrics: item.lyrics,
+              },
+            }, controller.signal)
+            uploadId = init.uploadId
+            partSize = init.partSize > 0 ? init.partSize : partSize
+            uploadedParts = new Set(init.uploadedParts)
+            get().patchItem(id, { uploadId })
+            break
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 409 && attempt < 5) {
+              if (conflictStrategy === 'skip') {
+                throw new Error(musicText('music.upload.error.conflict_skip', { name: filename }))
+              }
+              filename = suffixedUploadName(filename, attempt + 1)
+              continue
+            }
+            throw error
+          }
+        }
         if (controller.signal.aborted) {
           await musicApi.abortUpload(uploadId).catch((error) => {
             logger.warn('music/store/uploads', '[inkstone] An upload canceled before its first part could not be aborted:', error)
@@ -319,43 +421,73 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           (partNumber) => Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= totalParts,
         ))
         let uploadedBytes = [...uploadedParts].reduce(
-          (sum, partNumber) => sum + Math.min(partSize, item.file.size - (partNumber - 1) * partSize),
+          (sum, partNumber) => sum + Math.min(partSize, item!.file.size - (partNumber - 1) * partSize),
           0,
         )
-        get().patchItem(id, { progress: Math.min(99, Math.round((uploadedBytes / item.file.size) * 100)) })
-        let lastProgress = Math.min(99, Math.round((uploadedBytes / item.file.size) * 100))
+        let speedBps = 0
+        let lastSampleTime = Date.now()
+        let lastSampleLoaded = uploadedBytes
+        const inFlight = new Map<number, number>()
+        get().patchItem(id, { loadedBytes: uploadedBytes, progress: Math.min(99, Math.round((uploadedBytes / item.file.size) * 100)) })
         for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
           if (controller.signal.aborted) throw abortError()
           if (uploadedParts.has(partNumber)) continue
           const start = (partNumber - 1) * partSize
           const chunk = item.file.slice(start, Math.min(start + partSize, item.file.size))
           await musicApi.uploadPart(uploadId, partNumber, chunk, (sent) => {
-            const loaded = uploadedBytes + Math.min(sent, chunk.size)
-            const percent = Math.min(99, Math.round((loaded / item.file.size) * 100))
-            if (percent <= lastProgress) return
-            lastProgress = percent
-            get().patchItem(id, { progress: percent })
+            inFlight.set(partNumber, Math.min(sent, chunk.size))
+            const current = get().items.find((entry) => entry.id === id)
+            if (!current) return
+            const now = Date.now()
+            const elapsed = now - lastSampleTime
+            const loaded = Math.min(item!.file.size, uploadedBytes + [...inFlight.values()].reduce((sum, value) => sum + value, 0))
+            if (elapsed >= 400 || loaded === item!.file.size) {
+              const instant = elapsed > 0 ? ((loaded - lastSampleLoaded) * 1000) / elapsed : 0
+              speedBps = speedBps > 0 ? speedBps * 0.6 + instant * 0.4 : instant
+              lastSampleTime = now
+              lastSampleLoaded = loaded
+            }
+            const percent = Math.min(99, Math.round((loaded / item!.file.size) * 100))
+            if (percent !== current.progress || elapsed >= 400) {
+              get().patchItem(id, {
+                progress: percent,
+                loadedBytes: loaded,
+                speedBps: Math.round(speedBps),
+                etaSeconds: computeUploadEtaSeconds(item!.file.size, loaded, speedBps),
+              })
+            }
           }, controller.signal)
           uploadedParts.add(partNumber)
           uploadedBytes += chunk.size
+          inFlight.delete(partNumber)
         }
 
-        if (item.cover && !coverStored) {
+        const fresh = get().items.find((entry) => entry.id === id)
+        if (fresh?.cover && !coverStored) {
           get().patchItem(id, { status: 'cover' })
-          await musicApi.uploadCover(uploadId, item.cover, undefined, controller.signal)
+          await musicApi.uploadCover(uploadId, fresh.cover, undefined, controller.signal)
         }
-        get().patchItem(id, { status: 'completing', progress: 100 })
+        get().patchItem(id, { status: 'completing', progress: 100, speedBps: 0, etaSeconds: null })
       }
 
       const completed = await musicApi.completeUpload(uploadId, controller.signal)
       useMusicLibrary.getState().upsertUpload(completed.upload)
+      const finalItem = get().items.find((entry) => entry.id === id) ?? item
+      const dirNote = await moveToTargetDir(finalItem, completed.track)
       get().patchItem(id, {
         status: 'done',
         progress: 100,
+        loadedBytes: item.file.size,
+        speedBps: 0,
+        etaSeconds: null,
         track: completed.track,
+        // Release in-memory cover Blob once persisted on the server.
+        cover: null,
         controller: null,
         error: null,
+        errorCode: null,
         uploadId,
+        note: dirNote ?? finalItem.note,
       })
       set((state) => ({ completedRevision: state.completedRevision + 1 }))
       useUi.getState().toast({
@@ -363,8 +495,14 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         tone: 'success',
       })
     } catch (error) {
+      if (pausedIds.has(id)) {
+        pausedIds.delete(id)
+        // Pause keeps the server-side multipart session open for later resume.
+        get().patchItem(id, { status: 'paused', controller: null, error: null, uploadId, speedBps: 0, etaSeconds: null })
+        return
+      }
       if (controller.signal.aborted || isAbort(error)) {
-        get().patchItem(id, { status: 'aborted', controller: null, error: null, uploadId })
+        get().patchItem(id, { status: 'aborted', controller: null, error: null, uploadId, speedBps: 0, etaSeconds: null })
         if (uploadId) {
           try {
             await musicApi.abortUpload(uploadId)
@@ -379,6 +517,9 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         status: 'failed',
         controller: null,
         error: describeUploadError(error),
+        errorCode: describeErrorCode(error),
+        speedBps: 0,
+        etaSeconds: null,
         uploadId,
       })
       toastUploadFailure(musicText('music.upload.failed_toast', { name: item.file.name }), error)
@@ -387,35 +528,166 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
 
   async uploadAll() {
     if (get().bulkRunning) return
-    const ids = get().items.filter((item) => item.status === 'ready').map((item) => item.id)
-    if (ids.length === 0) return
+    const hasWork = () => get().items.some((item) => item.status === 'ready' || item.status === 'parsing')
+    if (!hasWork()) return
     set({ bulkRunning: true })
     try {
-      for (const id of ids) {
-        const current = get().items.find((item) => item.id === id)
-        if (!current || current.status !== 'ready') continue
-        await get().uploadItem(id)
+      const budget: { remaining: number | null } = { remaining: await readRemainingQuotaBytes() }
+      const claimNext = (): string | null => {
+        for (const item of get().items) {
+          if (item.status !== 'ready' || isQueueItemBusy(item)) continue
+          const remaining = budget.remaining
+          if (remaining !== null) {
+            if (item.file.size > remaining) {
+              get().patchItem(item.id, {
+                status: 'failed',
+                error: musicText('music.upload.error.quota_precheck', {
+                  size: formatBytes(item.file.size),
+                  remaining: formatBytes(remaining),
+                }),
+                errorCode: 'music_quota_exceeded_precheck',
+              })
+              continue
+            }
+            budget.remaining = remaining - item.file.size
+          }
+          claimedIds.add(item.id)
+          get().patchItem(item.id, { status: 'uploading' })
+          return item.id
+        }
+        return null
+      }
+
+      const worker = async (): Promise<void> => {
+        let idleTicks = 0
+        for (;;) {
+          const claimed = claimNext()
+          if (claimed) {
+            idleTicks = 0
+            await get().uploadItem(claimed)
+            continue
+          }
+          if (get().items.some((item) => item.status === 'parsing')) {
+            await new Promise((resolve) => setTimeout(resolve, 60))
+            idleTicks += 1
+            if (idleTicks > 5000) break
+            continue
+          }
+          break
+        }
+      }
+
+      await Promise.all(Array.from({ length: 2 }, () => worker()))
+      const blocked = get().items.filter((entry) => entry.errorCode === 'music_quota_exceeded_precheck').length
+      if (blocked > 0) {
+        useUi.getState().toast({
+          title: musicText('music.upload.quota_precheck_blocked', { count: blocked }),
+          tone: 'warning',
+        })
       }
     } finally {
       set({ bulkRunning: false })
     }
   },
 
+  pause(id) {
+    const item = get().items.find((entry) => entry.id === id)
+    if (!item || !isQueueItemBusy(item)) return
+    pausedIds.add(id)
+    if (item.controller) item.controller.abort()
+    else get().patchItem(id, { status: 'paused', speedBps: 0, etaSeconds: null })
+  },
+
+  resumePaused(id) {
+    const item = get().items.find((entry) => entry.id === id)
+    if (!item || item.status !== 'paused') return
+    pausedIds.delete(id)
+    void get().uploadItem(id, item.uploadId ?? undefined)
+  },
+
   cancel(id) {
-    get().items.find((item) => item.id === id)?.controller?.abort()
+    const item = get().items.find((entry) => entry.id === id)
+    if (!item) return
+    pausedIds.delete(id)
+    item.controller?.abort()
+    if (item.status === 'paused') {
+      if (item.uploadId) {
+        void musicApi.abortUpload(item.uploadId).catch((error) => {
+          logger.warn('music/store/uploads', 'Aborting a paused upload failed.', error)
+        })
+      }
+      get().patchItem(id, { status: 'aborted', uploadId: item.uploadId })
+    }
   },
 
   retry(id) {
     const item = get().items.find((entry) => entry.id === id)
     if (!item || isQueueItemBusy(item)) return
+    pausedIds.delete(id)
     const previous = item.uploadId
-    get().patchItem(id, { status: 'ready', progress: 0, error: null })
+    get().patchItem(id, { status: 'ready', progress: 0, error: null, errorCode: null })
     void get().uploadItem(id, previous ?? undefined)
+  },
+
+  async retryAllFailed() {
+    if (get().bulkRunning) return
+    const ids = get().items
+      .filter((item) => item.status === 'failed' || item.status === 'aborted' || item.status === 'paused')
+      .map((item) => item.id)
+    set({ bulkRunning: true })
+    try {
+      for (const id of ids) {
+        const item = get().items.find((entry) => entry.id === id)
+        if (!item || isQueueItemBusy(item)) continue
+        const previous = item.uploadId
+        get().patchItem(id, { status: 'ready', progress: 0, error: null, errorCode: null })
+        await get().uploadItem(id, previous ?? undefined)
+      }
+    } finally {
+      set({ bulkRunning: false })
+    }
+  },
+
+  clearFinished() {
+    set((state) => ({
+      items: state.items.filter((item) => item.status !== 'done' && item.status !== 'failed' && item.status !== 'aborted'),
+    }))
+  },
+
+  clearPreflightSkipped: () => set({ preflightSkipped: [] }),
+  setTargetDir: (dir) => {
+    const cleaned = dir.trim().replace(/^\/+|\/+$/g, '')
+    set((state) => ({
+      targetDir: cleaned,
+      items: state.items.map((item) => (item.status === 'done' ? item : { ...item, targetDir: cleaned })),
+    }))
+  },
+  setConflictStrategy: (strategy) => set({ conflictStrategy: strategy }),
+
+  async resumeServerUpload(upload, file) {
+    if (file.size !== upload.size || file.name.toLocaleLowerCase() !== upload.filename.toLocaleLowerCase()) {
+      useUi.getState().toast({ title: musicText('music.upload.resume_mismatch'), tone: 'warning' })
+      return false
+    }
+    const format = formatFromFilename(file.name) ?? 'mp3'
+    let item = get().items.find(
+      (entry) => entry.file.size === file.size && entry.file.name.toLocaleLowerCase() === file.name.toLocaleLowerCase() && entry.status !== 'done',
+    )
+    if (item && isQueueItemBusy(item)) return false
+    if (!item) {
+      item = { ...parsingItem(localId(), file, format, false, get().targetDir), status: 'ready', uploadId: upload.id }
+      set((state) => ({ items: [...state.items, item!] }))
+    } else {
+      get().patchItem(item.id, { status: 'ready', error: null, errorCode: null, note: null })
+    }
+    await get().uploadItem(item.id, upload.id)
+    return true
   },
 
   remove(id) {
     const item = get().items.find((entry) => entry.id === id)
     if (!item || isQueueItemBusy(item)) return
+    pausedIds.delete(id)
     if (item.uploadId && item.status !== 'done') {
       void musicApi.abortUpload(item.uploadId).catch((error) => {
         logger.warn('music/store/uploads', '[inkstone] A removed music upload task could not be aborted:', error)
@@ -426,6 +698,8 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
 
   reset() {
     for (const item of get().items) item.controller?.abort()
-    set({ items: [], bulkRunning: false, completedRevision: 0 })
+    pausedIds.clear()
+    claimedIds.clear()
+    set({ items: [], bulkRunning: false, completedRevision: 0, preflightSkipped: [] })
   },
 }))

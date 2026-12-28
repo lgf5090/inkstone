@@ -12,7 +12,7 @@ import { MusicStore } from '../music/store'
 import { inspectMusicCover, sanitizeUploadMetadata } from '../music/metadata'
 import { MUSIC_COVER_CACHE_CONTROL, discardMusicObjects, hasMusicStorage, musicCoverKeyFor, putMusicObject as putR2Object } from '../music/storage'
 import { resolveMusicWebdav } from '../music/cloud/config'
-import { deleteMusicObject, joinCloudPath, listMusicDirectory, normalizeCloudPath, putMusicObject, statMusicObject } from '../music/cloud/webdav'
+import { deleteMusicObject, joinCloudPath, listMusicDirectory, moveMusicObject, normalizeCloudPath, putMusicObject, statMusicObject } from '../music/cloud/webdav'
 import { logger } from '../lib/logger'
 import { IMPORT_BODY_LIMIT, METADATA_FORM_LIMIT, boundedBody, importPaths, targetPlaylist, uploadFilename, trackTitle } from './music-drive-shared'
 
@@ -274,6 +274,44 @@ musicDriveWebdavRoutes.put('/webdav/upload', async (c) => {
     size: Number.isFinite(declared) && declared > 0 ? declared : bounded.bytes(),
   }
   return c.json(result, 201)
+})
+
+/** Move or rename one remote WebDAV file. Unimported files never enter this route's database. */
+musicDriveWebdavRoutes.post('/webdav/move', async (c) => {
+  const body = await readJson<{ from?: unknown; to?: unknown }>(c, IMPORT_BODY_LIMIT)
+  const from = normalizeCloudPath(typeof body.from === 'string' ? body.from : '', { allowEmpty: false })
+  const to = normalizeCloudPath(typeof body.to === 'string' ? body.to : '', { allowEmpty: false })
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const ctx = await resolveMusicWebdav(c.env, store, c.get('userId'))
+  const moved = await moveMusicObject(ctx, from, to)
+  if (!moved) throw ApiError.notFound('The remote file does not exist.')
+  return c.json({ ok: true, from, to })
+})
+
+/** Batch move into a target folder with per-file partial results. */
+musicDriveWebdavRoutes.post('/webdav/move-batch', async (c) => {
+  const body = await readJson<{ paths?: unknown; targetDir?: unknown }>(c, IMPORT_BODY_LIMIT)
+  const paths = importPaths(body.paths)
+  const targetDir = normalizeCloudPath(typeof body.targetDir === 'string' ? body.targetDir : '', { allowEmpty: true })
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const ctx = await resolveMusicWebdav(c.env, store, c.get('userId'))
+  const result: { moved: string[]; skipped: Array<{ path: string; reason: 'missing' | 'failed' | 'conflict' }> } = { moved: [], skipped: [] }
+  for (const from of paths) {
+    try {
+      const filename = uploadFilename(from.split('/').pop() ?? '')
+      const to = joinCloudPath(targetDir, filename)
+      if (from === to) {
+        result.skipped.push({ path: from, reason: 'conflict' })
+        continue
+      }
+      if (await moveMusicObject(ctx, from, to)) result.moved.push(from)
+      else result.skipped.push({ path: from, reason: 'missing' })
+    } catch (error) {
+      logger.warn('routes/music-drive', '[inkstone] WebDAV file could not be moved:', error)
+      result.skipped.push({ path: from, reason: error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed' })
+    }
+  }
+  return c.json(result)
 })
 
 /**

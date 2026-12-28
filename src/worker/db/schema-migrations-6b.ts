@@ -751,4 +751,37 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
         )`,
     ],
   },
+  {
+    // Logical folder and display name for cloud files; the physical R2 key stays unchanged so
+    // playback URLs never break after a rename or move.
+    version: 639,
+    skipIfColumnExists: { table: 'music_object', column: 'display_name' },
+    statements: [`ALTER TABLE music_object ADD COLUMN display_name TEXT`],
+  },
+  {
+    version: 640,
+    skipIfColumnExists: { table: 'music_object', column: 'folder_path' },
+    statements: [
+      `ALTER TABLE music_object ADD COLUMN folder_path TEXT NOT NULL DEFAULT ''`,
+      `CREATE INDEX IF NOT EXISTS idx_music_object_folder ON music_object(user_id, folder_path, created_at DESC)`,
+    ],
+  },
+  {
+    version: 641,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS music_r2_folder (
+        user_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, path)
+      )`,
+    ],
+  },
+  {
+    version: 642,
+    statements: [
+      'ALTER TABLE music_lyric ADD COLUMN roma TEXT NOT NULL DEFAULT \'\'',
+    ],
+    skipIfColumnExists: { table: 'music_lyric', column: 'roma' },
+  },
 ]

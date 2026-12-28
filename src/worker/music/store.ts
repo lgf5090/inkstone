@@ -12,7 +12,7 @@
  */
 import type { MusicAccount, MusicAiLyric, MusicAiLyricKind, MusicArtist, MusicFavorite, MusicFavoriteTrack, MusicHistoryEntry, MusicLyric, MusicMount, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistItem, MusicProviderId, MusicRecentEntry, MusicSettings, MusicSourceOverride, MusicSubscription, MusicTrack } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
-import type { MusicHistorySummary, MusicPage } from '@shared/music/api'
+import type { MusicDriveR2QuotaBreakdown, MusicHistorySummary, MusicPage } from '@shared/music/api'
 import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { newId } from '../lib/id'
 import { MUSIC_HISTORY_LIMIT, MUSIC_RECENT_LIMIT, TRACK_COLUMNS, parseStoredObject } from './store-shared'
@@ -96,6 +96,10 @@ export class MusicStore implements MusicStoreContract {
 
     async findTrack(provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
     return tracksRepo.findTrack(this, provider, providerId)
+  }
+
+  async findTrackByProviderId(providerId: string): Promise<MusicTrack | null> {
+    return tracksRepo.findTrackByProviderId(this, providerId)
   }
 
   /**
@@ -507,6 +511,11 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.quotaUsage(this)
   }
 
+  /** Usage split by active audio, active covers and trash, for the storage card breakdown. */
+  async quotaBreakdown(): Promise<MusicDriveR2QuotaBreakdown> {
+    return objectsRepo.quotaBreakdown(this)
+  }
+
     async objectReferenceCount(r2Key: string): Promise<number> {
     return objectsRepo.objectReferenceCount(this, r2Key)
   }
@@ -520,16 +529,36 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.findDownloadByObjectKey(this, r2Key)
   }
 
-    async listObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
-    return objectsRepo.listObjects(this, limit, offset)
+    async listObjects(limit = 100, offset = 0, dir = '', options: objectsRepo.MusicObjectQueryOptions = {}): Promise<MusicObjectSummary[]> {
+    return objectsRepo.listObjects(this, limit, offset, dir, options)
+  }
+
+  async renameObject(r2Key: string, displayName: string): Promise<boolean> {
+    return objectsRepo.renameObject(this, r2Key, displayName)
+  }
+
+  async moveObjects(keys: readonly string[], targetDir: string): Promise<{ moved: string[]; skipped: string[] }> {
+    return objectsRepo.moveObjects(this, keys, targetDir)
+  }
+
+  async createFolder(path: string): Promise<void> {
+    return objectsRepo.createFolder(this, path)
+  }
+
+  async listFolders(): Promise<string[]> {
+    return objectsRepo.listFolders(this)
+  }
+
+  async deleteFolder(path: string): Promise<boolean> {
+    return objectsRepo.deleteFolder(this, path)
   }
 
     async getObject(r2Key: string, includeDeleted = false): Promise<MusicObjectSummary | null> {
     return objectsRepo.getObject(this, r2Key, includeDeleted)
   }
 
-    async listTrashedObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
-    return objectsRepo.listTrashedObjects(this, limit, offset)
+    async listTrashedObjects(limit = 100, offset = 0, options: objectsRepo.MusicObjectQueryOptions = {}): Promise<MusicObjectSummary[]> {
+    return objectsRepo.listTrashedObjects(this, limit, offset, options)
   }
 
   /** Put object keys on the retry queue. Duplicate keys keep their original timestamp. */

@@ -150,7 +150,7 @@ export async function getPlaybackTrack(store: MusicStore, id: string, accountUse
               WHERE user_id = ?3 AND track_key = t.provider || ':' || t.provider_id) AS override_source
        FROM music_track t
       WHERE t.user_id = ?1
-        AND (t.id = ?2 OR (t.provider = 'netease' AND t.provider_id = ?2))
+        AND (t.id = ?2 OR t.provider_id = ?2 OR (t.provider || ':' || t.provider_id) = ?2)
         AND t.deleted_at IS NULL
       ORDER BY CASE WHEN t.id = ?2 THEN 0 ELSE 1 END
       LIMIT 1`,
@@ -169,6 +169,16 @@ export async function getPlaybackTrack(store: MusicStore, id: string, accountUse
 
 export async function findTrack(store: MusicStore, provider: MusicProviderId, providerId: string): Promise<MusicTrack | null> {
   const row = await store.trackRowByProvider(provider, providerId)
+  return row ? toTrack(row) : null
+}
+
+/** Resolves a provider id without assuming a platform, so non-Netease tracks stay reachable. */
+export async function findTrackByProviderId(store: MusicStore, providerId: string): Promise<MusicTrack | null> {
+  const row = await store.db.prepare(
+    `SELECT ${TRACK_COLUMNS} FROM music_track
+      WHERE user_id = ?1 AND (provider_id = ?2 OR (provider || ':' || provider_id) = ?2) AND deleted_at IS NULL
+      ORDER BY created_at DESC LIMIT 1`,
+  ).bind(store.userId, providerId).first<TrackRow>()
   return row ? toTrack(row) : null
 }
 
@@ -422,46 +432,50 @@ export async function deleteTrack(store: MusicStore, id: string): Promise<MusicT
 
   const keys = new Set<string>()
   if (row.r2_key) keys.add(row.r2_key)
+  if (row.cover_key) keys.add(row.cover_key)
   const ledger = await store.db.prepare(
     `SELECT r2_key FROM music_object WHERE user_id = ?1 AND track_id = ?2`,
   ).bind(store.userId, id).all<{ r2_key: string }>()
   for (const entry of ledger.results) keys.add(entry.r2_key)
 
+  const keyList = [...keys].filter((key) => key.length > 0)
   const now = Date.now()
   const queued: string[] = []
   const statements: D1PreparedStatement[] = []
 
-  for (const key of keys) {
-    if (!key) continue
-    const refs = await store.db.prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND r2_key = ?2 AND id <> ?3) AS track_refs,
+  if (keyList.length > 0) {
+    // Shared objects (content-addressed covers in particular) stay while any track, playlist cover or
+    // download still names them; the ledger row is only dropped once the last reference is gone.
+    const keysJson = JSON.stringify(keyList)
+    const { results: refs } = await store.db.prepare(
+      `SELECT j.value AS key,
+         (SELECT COUNT(*) FROM music_track
+           WHERE user_id = ?1 AND r2_key = j.value AND id <> ?3) AS audio_refs,
+         (SELECT COUNT(*) FROM music_track
+           WHERE user_id = ?1 AND cover_key = j.value AND id <> ?3) AS cover_refs,
+         (SELECT COUNT(*) FROM music_playlist
+           WHERE user_id = ?1 AND cover_key = j.value) AS playlist_cover_refs,
          (SELECT COUNT(*) FROM music_download
-           WHERE user_id = ?1 AND r2_key = ?2
-             AND status NOT IN ('queued', 'running', 'paused')) AS download_refs`,
-    ).bind(store.userId, key, id).first<{ track_refs: number; download_refs: number }>()
-    if ((refs?.track_refs ?? 0) > 0 || (refs?.download_refs ?? 0) > 0) continue
-    queued.push(key)
-    statements.push(
-      store.db.prepare(
-        `INSERT OR IGNORE INTO music_cleanup (object_key, user_id, created_at) VALUES (?1, ?2, ?3)`,
-      ).bind(key, store.userId, now),
-      store.db.prepare(`DELETE FROM music_object WHERE user_id = ?1 AND r2_key = ?2`).bind(store.userId, key),
-    )
-  }
-
-  if (row.cover_key) {
-    const coverRefs = await store.db.prepare(
-      `SELECT COUNT(*) AS count FROM music_track WHERE user_id = ?1 AND cover_key = ?2 AND id <> ?3`,
-    ).bind(store.userId, row.cover_key, id).first<{ count: number }>()
-    if ((coverRefs?.count ?? 0) === 0) {
-      queued.push(row.cover_key)
+           WHERE user_id = ?1 AND r2_key = j.value
+             AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
+       FROM json_each(?2) AS j`,
+    ).bind(store.userId, keysJson, id).all<{
+      key: string
+      audio_refs: number
+      cover_refs: number
+      playlist_cover_refs: number
+      download_refs: number
+    }>()
+    for (const ref of refs) {
+      const total = (ref.audio_refs ?? 0) + (ref.cover_refs ?? 0)
+        + (ref.playlist_cover_refs ?? 0) + (ref.download_refs ?? 0)
+      if (total > 0) continue
+      queued.push(ref.key)
       statements.push(
         store.db.prepare(
           `INSERT OR IGNORE INTO music_cleanup (object_key, user_id, created_at) VALUES (?1, ?2, ?3)`,
-        ).bind(row.cover_key, store.userId, now),
-        store.db.prepare(`DELETE FROM music_object WHERE user_id = ?1 AND r2_key = ?2`)
-          .bind(store.userId, row.cover_key),
+        ).bind(ref.key, store.userId, now),
+        store.db.prepare(`DELETE FROM music_object WHERE user_id = ?1 AND r2_key = ?2`).bind(store.userId, ref.key),
       )
     }
   }
@@ -537,6 +551,8 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
          (SELECT COUNT(*) FROM music_track
            WHERE user_id = ?1 AND cover_key = j.value
              AND id NOT IN (SELECT value FROM json_each(?3))) AS cover_refs,
+         (SELECT COUNT(*) FROM music_playlist
+           WHERE user_id = ?1 AND cover_key = j.value) AS playlist_cover_refs,
          (SELECT COUNT(*) FROM music_download
            WHERE user_id = ?1 AND r2_key = j.value
              AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
@@ -545,12 +561,13 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
       key: string
       r2_refs: number
       cover_refs: number
+      playlist_cover_refs: number
       download_refs: number
     }>()
     for (const row of refs) {
-      if ((row.r2_refs ?? 0) === 0 && (row.cover_refs ?? 0) === 0 && (row.download_refs ?? 0) === 0) {
-        queued.push(row.key)
-      }
+      const total = (row.r2_refs ?? 0) + (row.cover_refs ?? 0)
+        + (row.playlist_cover_refs ?? 0) + (row.download_refs ?? 0)
+      if (total === 0) queued.push(row.key)
     }
   }
 

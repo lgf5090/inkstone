@@ -15,13 +15,13 @@ export interface MusicTrackSort {
   direction: 'asc' | 'desc'
 }
 
-export type MusicTrackSource = 'upload' | 'webdav' | 'alist'
+export type MusicTrackSource = 'upload' | 'webdav' | 'alist' | 'online'
 
 /** A downloaded online track is an R2 file even though its snapshot keeps the provider identity. */
 export function trackSource(track: MusicTrack): MusicTrackSource {
   if (track.r2Key) return 'upload'
   if (track.provider === 'webdav' || track.provider === 'alist') return track.provider
-  return 'upload'
+  return 'online'
 }
 
 export function compareTracks(

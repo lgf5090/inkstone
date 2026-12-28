@@ -27,15 +27,16 @@ const PAGE_SIZE = 100
 
 export interface ToplistPageProps {
   id: string
+  source?: string
 }
 
-export function ToplistPage({ id }: ToplistPageProps): ReactElement {
+export function ToplistPage({ id, source }: ToplistPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const moreId = useId()
-  const listsQuery = useMusicQuery(() => musicApi.toplists(), [])
+  const listsQuery = useMusicQuery(() => musicApi.toplists(source), [source])
   const detailQuery = useMusicQuery(
-    () => musicApi.toplist(id, page, PAGE_SIZE),
-    [id, page],
+    () => musicApi.toplist(id, page, PAGE_SIZE, source),
+    [id, page, source],
   )
 
   useEffect(() => {
@@ -69,7 +70,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
           initialPage: page,
           initialHasMore: page < pageCount,
           fetchPage: async (nextPage) => {
-            const next = await musicApi.toplist(id, nextPage, PAGE_SIZE)
+            const next = await musicApi.toplist(id, nextPage, PAGE_SIZE, source)
             return {
               tracks: next.tracks,
               hasMore: nextPage < Math.max(1, Math.ceil(next.total / PAGE_SIZE)),
@@ -87,7 +88,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
       )}
 
       <DetailHero
-        key={id}
+        key={`${source ?? ''}:${id}`}
         coverSrc={detail.playlist.coverUrl}
         eyebrow={musicText('music.toplist.eyebrow')}
         title={detail.playlist.name}
@@ -145,7 +146,7 @@ export function ToplistPage({ id }: ToplistPageProps): ReactElement {
                   coverSrc={item.coverUrl}
                   title={item.name}
                   meta={musicText('music.common.track_count', { count: item.trackCount })}
-                  onOpen={() => navigateToAddress(musicPathFor({ kind: 'toplist', id: item.id }))}
+                  onOpen={() => navigateToAddress(musicPathFor({ kind: 'toplist', id: item.id, ...(source ? { source } : {}) }))}
                 />
               ))}
             </div>

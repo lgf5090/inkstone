@@ -8,6 +8,7 @@ import { Button, IconButton } from '../../../../components/primitives'
 import { Checkbox } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
 import { useUi } from '../../../../store/ui'
+import { musicApi } from '../../api'
 import { CloudTrackMoveDialog } from '../../components/CloudTrackMoveDialog'
 import { moveCloudTrack } from '../../cloud-drive-moves'
 import { musicText } from '../../components/labels'
@@ -29,7 +30,9 @@ export function WebdavDrivePane({
   dragging,
   dropProps,
   inputRef,
+  folderInputRef,
   onUpload,
+  onUploadFolder,
   onNavigate,
   onToggle,
   onSelectAll,
@@ -41,6 +44,8 @@ export function WebdavDrivePane({
   onEditTrack,
   onRemoveTrack,
   onMovedTrack,
+  onBatchMove,
+  onRemoteChanged,
 }: {
   listing: MusicWebdavListing
   path: string
@@ -56,7 +61,9 @@ export function WebdavDrivePane({
   dragging: boolean
   dropProps: HTMLAttributes<HTMLElement>
   inputRef: RefObject<HTMLInputElement | null>
+  folderInputRef: RefObject<HTMLInputElement | null>
   onUpload: (files: readonly File[]) => void
+  onUploadFolder: (files: readonly File[]) => void
   onNavigate: (path: string) => void
   onToggle: (path: string) => void
   onSelectAll: () => void
@@ -68,18 +75,28 @@ export function WebdavDrivePane({
   onEditTrack: (track: MusicTrack) => void
   onRemoveTrack: () => void
   onMovedTrack: (track: MusicTrack) => void
+  onBatchMove: (entries: readonly MusicCloudEntry[]) => void
+  onRemoteChanged: () => void
 }): ReactElement {
   const uploading = uploadTask !== null
+  const [importedOpen, setImportedOpen] = useState(false)
   const [movingEntry, setMovingEntry] = useState<MusicCloudEntry | null>(null)
   const movingTrack = movingEntry
     ? tracks.find((track) => track.provider === 'webdav' && parseMusicWebdavProviderId(track.providerId)?.path === movingEntry.path) ?? null
     : null
-  const moveTrack = async (toPath: string): Promise<void> => {
-    if (!movingEntry || !movingTrack) return
-    const { track } = await moveCloudTrack({ trackId: movingTrack.id, fromPath: movingEntry.path, toPath })
-    onMovedTrack(track)
-    useUi.getState().toast({ title: musicText('music.cloud.moved'), tone: 'success' })
+
+  const moveEntry = async (toPath: string): Promise<void> => {
+    if (!movingEntry) return
+    if (movingTrack) {
+      const { track } = await moveCloudTrack({ trackId: movingTrack.id, fromPath: movingEntry.path, toPath })
+      onMovedTrack(track)
+    } else {
+      await musicApi.driveWebdavMove(movingEntry.path, toPath)
+      onRemoteChanged()
+    }
+    useUi.getState().toast({ title: musicText('music.cloud.move_batch_done', { count: 1 }), tone: 'success' })
   }
+
   const filteredOut = filtered && listing.entries.length > 0
   return (
     <section {...dropProps} className="relative flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.source.webdav')}>
@@ -90,25 +107,31 @@ export function WebdavDrivePane({
           path={path}
           uploading={uploading}
           inputRef={inputRef}
+          folderInputRef={folderInputRef}
           onUpload={onUpload}
+          onUploadFolder={onUploadFolder}
           onNavigate={onNavigate}
+          onToggleImported={() => setImportedOpen((open) => !open)}
+          importedOpen={importedOpen}
         />
       )}
-      <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 lg:grid-cols-2 lg:grid-rows-1">
-        <CloudPane title={musicText('music.cloud.imported_tracks')} count={tracks.length}>
-          <ImportedTracks
-            heading={false}
-            tracks={tracks}
-            emptyTitle={filtered
-              ? musicText('music.cloud.no_match')
-              : musicText('music.cloud.no_imported', { source: musicText('music.cloud.source.webdav') })}
-            emptyHint={filtered
-              ? musicText('music.cloud.no_match_hint')
-              : musicText('music.cloud.no_imported_hint', { source: musicText('music.cloud.source.webdav') })}
-            onEditTrack={onEditTrack}
-            onRemoveTrack={onRemoveTrack}
-          />
-        </CloudPane>
+      <div className={importedOpen ? 'grid min-h-0 flex-1 grid-rows-1 gap-3 lg:grid-cols-[minmax(0,1.8fr)_minmax(260px,1fr)]' : 'grid min-h-0 flex-1 grid-rows-1 gap-3'}>
+        {importedOpen && (
+          <CloudPane title={musicText('music.cloud.imported_tracks')} count={tracks.length}>
+            <ImportedTracks
+              heading={false}
+              tracks={tracks}
+              emptyTitle={filtered
+                ? musicText('music.cloud.no_match')
+                : musicText('music.cloud.no_imported', { source: musicText('music.cloud.source.webdav') })}
+              emptyHint={filtered
+                ? musicText('music.cloud.no_match_hint')
+                : musicText('music.cloud.no_imported_hint', { source: musicText('music.cloud.source.webdav') })}
+              onEditTrack={onEditTrack}
+              onRemoveTrack={onRemoveTrack}
+            />
+          </CloudPane>
+        )}
         <CloudPane
           title={musicText('music.cloud.all_files')}
           count={listing.configured ? entries.length : undefined}
@@ -132,6 +155,11 @@ export function WebdavDrivePane({
                   onImport={onImport}
                   onDelete={onDelete}
                   onClear={onClear}
+                  extraActions={(
+                    <Button size="sm" variant="secondary" disabled={pendingPath !== null} onClick={() => onBatchMove(selectedEntries)}>
+                      {musicText('music.cloud.move_to_folder')}
+                    </Button>
+                  )}
                 />
               )}
             </div>
@@ -166,7 +194,6 @@ export function WebdavDrivePane({
                         onNavigate={() => onNavigate(entry.path)}
                         onImport={() => onImportEntry(entry)}
                         onMove={() => setMovingEntry(entry)}
-                        movable={tracks.some((track) => track.provider === 'webdav' && parseMusicWebdavProviderId(track.providerId)?.path === entry.path)}
                         onRemove={() => onRemoveEntry(entry)}
                       />
                     ))}
@@ -179,23 +206,26 @@ export function WebdavDrivePane({
         </CloudPane>
       </div>
       <CloudTrackMoveDialog
-        track={movingTrack}
         open={movingEntry !== null}
         currentPath={movingEntry?.path ?? ''}
         onClose={() => setMovingEntry(null)}
-        onMove={moveTrack}
+        onMove={moveEntry}
       />
     </section>
   )
 }
 
-function WebdavToolbar({ listing, path, uploading, inputRef, onUpload, onNavigate }: {
+function WebdavToolbar({ listing, path, uploading, inputRef, folderInputRef, onUpload, onUploadFolder, onNavigate, onToggleImported, importedOpen }: {
   listing: MusicWebdavListing
   path: string
   uploading: boolean
   inputRef: RefObject<HTMLInputElement | null>
+  folderInputRef: RefObject<HTMLInputElement | null>
   onUpload: (files: readonly File[]) => void
+  onUploadFolder: (files: readonly File[]) => void
   onNavigate: (path: string) => void
+  onToggleImported: () => void
+  importedOpen: boolean
 }): ReactElement {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
@@ -227,19 +257,25 @@ function WebdavToolbar({ listing, path, uploading, inputRef, onUpload, onNavigat
         </Button>
       )}
       <span className="flex-1" />
+      <Button size="sm" variant="ghost" aria-expanded={importedOpen} onClick={onToggleImported}>
+        {musicText(importedOpen ? 'music.cloud.hide_imported' : 'music.cloud.show_imported')}
+      </Button>
       <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
         {musicText('music.cloud.upload')}
       </UploadButton>
+      <Button size="sm" variant="secondary" disabled={uploading} icon={<Folder size={13} />} onClick={() => folderInputRef.current?.click()}>
+        {musicText('music.cloud.upload_folder')}
+      </Button>
       <UploadInput inputRef={inputRef} onUpload={onUpload} />
+      <UploadInput inputRef={folderInputRef} onUpload={onUploadFolder} directory label={musicText('music.cloud.upload_folder')} />
     </div>
   )
 }
 
-function WebdavFileRow({ entry, selected, busy, movable, onToggle, onNavigate, onImport, onMove, onRemove }: {
+function WebdavFileRow({ entry, selected, busy, onToggle, onNavigate, onImport, onMove, onRemove }: {
   entry: MusicCloudEntry
   selected: boolean
   busy: boolean
-  movable: boolean
   onToggle: () => void
   onNavigate: () => void
   onImport: () => void
@@ -277,8 +313,8 @@ function WebdavFileRow({ entry, selected, busy, movable, onToggle, onNavigate, o
           {musicText('music.cloud.import')}
         </Button>
       )}
-      {!entry.isDirectory && movable && (
-        <IconButton label={musicText('music.cloud.move_submit')} size="sm" disabled={busy} onClick={onMove}>
+      {!entry.isDirectory && (
+        <IconButton label={musicText('music.cloud.move_title')} size="sm" disabled={busy} onClick={onMove}>
           <FolderInput size={14} />
         </IconButton>
       )}

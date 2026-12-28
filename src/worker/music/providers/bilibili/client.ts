@@ -16,6 +16,7 @@ const BILI_HEADERS = { Referer: 'https://www.bilibili.com/', Origin: 'https://ww
 interface BiliSearchItem {
   bvid?: string
   aid?: number
+  mid?: number | string
   title?: string
   author?: string
   pic?: string
@@ -38,7 +39,7 @@ function normalizeBili(item: BiliSearchItem): MusicTrack | null {
   return sourceTrack('bilibili', {
     providerId: bvid,
     title: (item.title ?? bvid).replace(/<[^>]+>/g, '').replaceAll('&amp;', '&').trim(),
-    artists: item.author ? [{ id: item.author, name: item.author }] : [],
+    artists: item.author ? [{ id: item.mid !== undefined && item.mid !== null ? String(item.mid) : '', name: item.author }] : [],
     album: 'Bilibili',
     coverUrl: pic,
     durationMs: parseDuration(item.duration),
@@ -47,10 +48,14 @@ function normalizeBili(item: BiliSearchItem): MusicTrack | null {
   })
 }
 
-export async function fetchBilibiliSearch(keywords: string, limit: number, offset: number): Promise<MusicSearchResult> {
+export interface BilibiliFetchOptions {
+  headers: Record<string, string>
+}
+
+export async function fetchBilibiliSearch(keywords: string, limit: number, offset: number, options: BilibiliFetchOptions = { headers: BILI_HEADERS }): Promise<MusicSearchResult> {
   const page = Math.floor(offset / Math.max(1, limit)) + 1
   const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keywords)}&page=${page}&page_size=${Math.min(limit, 50)}`
-  const body = await providerJson<{ data?: { result?: BiliSearchItem[]; numResults?: number } }>(url, { headers: BILI_HEADERS })
+  const body = await providerJson<{ data?: { result?: BiliSearchItem[]; numResults?: number } }>(url, { headers: options.headers })
   const tracks = (body.data?.result ?? []).flatMap((item) => {
     const track = normalizeBili(item)
     return track ? [track] : []
@@ -71,24 +76,24 @@ function parseBilibiliId(providerId: string): { bvid: string; cid: string } {
   return { bvid: providerId, cid: '' }
 }
 
-async function bilibiliCid(bvid: string, cid: string): Promise<string> {
+async function bilibiliCid(bvid: string, cid: string, headers: Record<string, string>): Promise<string> {
   if (cid) return cid
   const view = await providerJson<{ data?: { cid?: number; pages?: Array<{ cid?: number }> } }>(
     `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-    { headers: BILI_HEADERS },
+    { headers },
   )
   const resolved = view.data?.pages?.[0]?.cid ?? view.data?.cid
   if (!resolved) throw new MusicProviderError(404, 'not_found', 'The Bilibili video has no playable page')
   return String(resolved)
 }
 
-async function bilibiliStream(providerId: string): Promise<MusicStreamSource> {
+async function bilibiliStream(providerId: string, headers: Record<string, string> = BILI_HEADERS): Promise<MusicStreamSource> {
   const { bvid, cid } = parseBilibiliId(providerId)
-  const realCid = await bilibiliCid(bvid, cid)
+  const realCid = await bilibiliCid(bvid, cid, headers)
   const url = `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${realCid}&fnval=16&fourk=1&qn=64`
   const body = await providerJson<{
     data?: { dash?: { audio?: Array<{ baseUrl?: string; base_url?: string; bandwidth?: number; codecs?: string }> } }
-  }>(url, { headers: BILI_HEADERS })
+  }>(url, { headers })
   const audio = (body.data?.dash?.audio ?? []).filter((entry) => entry.baseUrl || entry.base_url)
   audio.sort((left, right) => Number(right.bandwidth ?? 0) - Number(left.bandwidth ?? 0))
   const chosen = audio[0]
@@ -105,18 +110,36 @@ async function bilibiliStream(providerId: string): Promise<MusicStreamSource> {
     gain: 0,
     peak: 0,
     freeTrial: false,
-    headers: BILI_HEADERS,
+    headers: headers,
   }
 }
 
-export function createBilibiliProvider(_cookie?: string | null): MusicProvider {
+export function createBilibiliProvider(cookie?: string | null): MusicProvider {
+  const headers = cookie ? { ...BILI_HEADERS, Cookie: cookie } : BILI_HEADERS
   return unsupportedProvider('bilibili', {
     search: async (query) => {
       if (query.type !== 'song') return searchResult(query.type)
-      return await fetchBilibiliSearch(query.keywords, query.limit, query.offset)
+      return await fetchBilibiliSearch(query.keywords, query.limit, query.offset, { headers })
     },
-    stream: async (providerId) => await bilibiliStream(providerId),
-    downloadUrl: async (providerId) => await bilibiliStream(providerId),
+    stream: async (providerId) => await bilibiliStream(providerId, headers),
+    downloadUrl: async (providerId) => await bilibiliStream(providerId, headers),
+    accountStatus: async () => {
+      const match = cookie?.match(/(?:^|;\s*)DedeUserID=([^;]+)/)
+      const nickname = match?.[1] ? `UID ${match[1]}` : 'Bilibili'
+      return {
+        account: cookie
+          ? {
+              provider: 'bilibili',
+              accountId: match?.[1] ?? 'bilibili',
+              nickname,
+              avatarUrl: '',
+              status: 'connected',
+              updatedAt: Date.now(),
+            }
+          : null,
+      }
+    },
+    currentCookie: () => cookie ?? '',
     lyrics: async () => ({ lyric: null, hasTranslation: false, hasWordByWord: false }),
     songDetail: async (providerIds) => providerIds.map((id) => sourceTrack('bilibili', { providerId: id, title: id })),
   })

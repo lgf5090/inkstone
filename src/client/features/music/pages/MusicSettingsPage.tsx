@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
-import { formatBytes } from '@shared/music/format'
+import { formatBytes, previewExportFilename } from '@shared/music/format'
 import { MUSIC_ACCOUNT_PROVIDERS, MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { Input, Segmented, SettingRow, Slider, Switch } from '../../../components/form'
@@ -28,6 +28,13 @@ import {
 import { useMusicUi } from '../store/ui'
 import { useMusicQuery } from '../query'
 import { musicApi } from '../api'
+import { clearAllLyricOffsets } from '../components/LyricPanel'
+import { clearAllOfflineTracks } from '../offline/store'
+import { clearBlocklist } from '../blocklist'
+import { BlocklistPanel } from '../components/BlocklistPanel'
+import { CustomResolverPanel } from '../components/CustomResolverPanel'
+import { PrivacyPanel } from '../components/PrivacyPanel'
+import { musicText } from '../components/labels'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
   { value: 'standard', key: 'music.quality.standard' },
@@ -63,11 +70,6 @@ const TRANSITION_MODES: ReadonlyArray<{ value: 'gapless' | 'crossfade' | 'off'; 
   { value: 'off', key: 'music.settings.transition_off' },
 ]
 
-const METHOD_MODES = [
-  { value: 'GET', label: 'GET' },
-  { value: 'POST', label: 'POST' },
-] as const
-
 type AccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
 
 function Section({
@@ -100,11 +102,11 @@ export function MusicSettingsPage(): ReactElement {
   const setLocal = useMusicSettings((state) => state.setLocal)
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
+  const [storageMessage, setStorageMessage] = useState('')
+  const [unbinding, setUnbinding] = useState(false)
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
-  const [resolverUrl, setResolverUrl] = useState(server.customResolverUrl)
-  const [resolverPath, setResolverPath] = useState(server.customResolverResponsePath)
   const account = useMusicQuery(() => musicApi.account(), [])
 
   useEffect(() => {
@@ -113,9 +115,7 @@ export function MusicSettingsPage(): ReactElement {
 
   useEffect(() => {
     setNameFormat(server.downloadNameFormat)
-    setResolverUrl(server.customResolverUrl)
-    setResolverPath(server.customResolverResponsePath)
-  }, [server.downloadNameFormat, server.customResolverUrl, server.customResolverResponsePath])
+  }, [server.downloadNameFormat])
 
   const save = (patch: Partial<MusicSettings>): void => {
     if (serverLoaded) saveServer(patch)
@@ -134,6 +134,20 @@ export function MusicSettingsPage(): ReactElement {
   }
   const qualityOptions = QUALITY_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
   const sourceQualityOptions = [{ value: '', label: t('music.settings.source_quality.default') }, ...qualityOptions]
+  const providerQualityOptions = (provider: AccountProvider) => {
+    const supported: Record<string, readonly MusicQuality[] | null> = {
+      netease: null,
+      qq: ['standard', 'higher', 'exhigh', 'lossless'],
+      kugou: ['standard', 'higher', 'exhigh', 'lossless'],
+      bilibili: ['standard'],
+    }
+    const allowed = supported[provider]
+    if (!allowed) return sourceQualityOptions
+    return [
+      { value: '', label: t('music.settings.source_quality.default') },
+      ...qualityOptions.filter((option) => allowed.includes(option.value as MusicQuality)),
+    ]
+  }
   const providerLabel = (provider: AccountProvider): string =>
     t('music.settings.source_quality.provider_label', { provider: t(`music.settings.provider.${provider}` as MessageKey) })
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
@@ -192,8 +206,31 @@ export function MusicSettingsPage(): ReactElement {
             <Button size="sm" variant="secondary" onClick={() => navigateToPath('/music/login')}>
               {t(account.data?.account ? 'music.settings.account.manage' : 'music.settings.account.connect')}
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={unbinding}
+              onClick={() => {
+                setUnbinding(true)
+                void Promise.all(
+                  MUSIC_ACCOUNT_PROVIDERS.map((provider) =>
+                    musicApi.logoutProvider(provider).catch(() => ({ ok: true as const }))),
+                ).finally(() => {
+                  setUnbinding(false)
+                  setStorageMessage(t('music.settings.account.unbound_all'))
+                  account.reload()
+                })
+              }}
+            >
+              {t('music.settings.account.unbind_all')}
+            </Button>
           </div>
         </SettingRow>
+        {storageMessage && (
+          <p role="status" className="pb-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {storageMessage}
+          </p>
+        )}
       </Section>
 
       <ScrobbleSettings />
@@ -215,7 +252,7 @@ export function MusicSettingsPage(): ReactElement {
             <SelectMenu
               label={providerLabel(provider)}
               value={server.sourceQuality[provider] ?? ''}
-              options={sourceQualityOptions}
+              options={providerQualityOptions(provider)}
               disabled={!serverLoaded}
               onChange={(value) => saveSourceQuality(provider, value)}
             />
@@ -355,11 +392,37 @@ export function MusicSettingsPage(): ReactElement {
           />
         </SettingRow>
         <SettingRow title={t('music.settings.download_name.title')} description={t('music.settings.download_name.description')}>
-          <Input
-            value={nameFormat}
-            aria-label={t('music.settings.download_name.title')}
-            onChange={(event) => setNameFormat(event.target.value)}
-            onBlur={() => save({ downloadNameFormat: nameFormat })}
+          <div className="flex flex-col items-end gap-1">
+            <Input
+              value={nameFormat}
+              aria-label={t('music.settings.download_name.title')}
+              onChange={(event) => setNameFormat(event.target.value)}
+              onBlur={() => save({ downloadNameFormat: nameFormat })}
+            />
+            <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+              {t('music.settings.download_name.preview', { name: previewExportFilename(nameFormat) })}
+            </span>
+          </div>
+        </SettingRow>
+        <SettingRow title={musicText('music.settings.download_include_lyrics')}>
+          <Switch
+            checked={server.downloadIncludeLyrics ?? false}
+            label={musicText('music.settings.download_include_lyrics')}
+            onChange={(downloadIncludeLyrics) => save({ downloadIncludeLyrics })}
+          />
+        </SettingRow>
+        <SettingRow title={musicText('music.settings.download_include_cover')}>
+          <Switch
+            checked={server.downloadIncludeCover ?? false}
+            label={musicText('music.settings.download_include_cover')}
+            onChange={(downloadIncludeCover) => save({ downloadIncludeCover })}
+          />
+        </SettingRow>
+        <SettingRow title={musicText('music.settings.download_zip_bundle')} description={musicText('music.settings.download_zip_bundle_desc')}>
+          <Switch
+            checked={server.downloadZipBundle ?? false}
+            label={musicText('music.settings.download_zip_bundle')}
+            onChange={(downloadZipBundle) => save({ downloadZipBundle })}
           />
         </SettingRow>
       </Section>
@@ -426,32 +489,15 @@ export function MusicSettingsPage(): ReactElement {
             label={t('music.settings.sources_enabled.title')}
           />
         </SettingRow>
-        <SettingRow title={t('music.settings.sources_url.title')} description={t('music.settings.sources_url.description')}>
-          <Input
-            value={resolverUrl}
-            aria-label={t('music.settings.sources_url.title')}
-            onChange={(event) => setResolverUrl(event.target.value)}
-            onBlur={() => save({ customResolverUrl: resolverUrl })}
-            placeholder="https://resolver.example.test/audio"
-          />
-        </SettingRow>
-        <SettingRow title={t('music.settings.sources_method.title')}>
-          <Segmented
-            value={server.customResolverMethod}
-            options={[...METHOD_MODES]}
-            onChange={(customResolverMethod) => save({ customResolverMethod })}
-            label={t('music.settings.sources_method.title')}
-          />
-        </SettingRow>
-        <SettingRow title={t('music.settings.sources_path.title')} description={t('music.settings.sources_path.description')}>
-          <Input
-            value={resolverPath}
-            aria-label={t('music.settings.sources_path.title')}
-            onChange={(event) => setResolverPath(event.target.value)}
-            onBlur={() => save({ customResolverResponsePath: resolverPath })}
-            placeholder="data.url"
-          />
-        </SettingRow>
+        <CustomResolverPanel />
+      </Section>
+
+      <Section title={musicText('music.settings.blocklist.title')}>
+        <BlocklistPanel />
+      </Section>
+
+      <Section title={musicText('music.privacy.title')}>
+        <PrivacyPanel />
       </Section>
 
       <Section title={t('music.settings.storage.title')}>
@@ -465,6 +511,48 @@ export function MusicSettingsPage(): ReactElement {
             {t('music.settings.storage_clear')}
           </Button>
         </SettingRow>
+        <SettingRow title={t('music.settings.storage_lyrics.title')} description={t('music.settings.storage_lyrics.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const removed = clearAllLyricOffsets()
+              setStorageMessage(t('music.settings.storage_lyrics.cleared', { count: removed }))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        <SettingRow title={t('music.settings.storage_offline.title')} description={t('music.settings.storage_offline.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              void clearAllOfflineTracks()
+                .then((removed) => setStorageMessage(t('music.settings.storage_offline.cleared', { count: removed })))
+                .catch(() => setStorageMessage(t('music.settings.storage_offline.failed')))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        <SettingRow title={t('music.settings.storage_blocklist.title')} description={t('music.settings.storage_blocklist.description')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              clearBlocklist()
+              setStorageMessage(t('music.settings.storage_blocklist.cleared'))
+            }}
+          >
+            {t('music.settings.storage_clear')}
+          </Button>
+        </SettingRow>
+        {storageMessage && (
+          <p role="status" className="py-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+            {storageMessage}
+          </p>
+        )}
       </Section>
 
     </div>

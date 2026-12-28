@@ -15,6 +15,7 @@ import {
   isMusicFormat,
 } from '@shared/music/constants'
 import { MUSIC_QUALITIES, type MusicQuality, type MusicTrack } from '@shared/music/model'
+import { looksLikeTrialPreview } from '@shared/music/preview'
 import { musicTrackAccess } from '@shared/music/format'
 import { assertRelayableEndpoint, isBlockedTarget } from '@shared/ai-proxy-guard'
 import type { Env } from '../env'
@@ -23,7 +24,7 @@ import { ApiError } from '../lib/errors'
 import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
 import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
-import { followMusicRedirects } from './redirects'
+import { followMusicRedirects, withoutCredentialHeaders } from './redirects'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -51,11 +52,26 @@ const ONLINE_STREAM_NO_STORE = 'private, no-store'
  * refused before any fetch: a provider payload must not be able to turn the worker into an open
  * proxy for an arbitrary host.
  */
+const MUSIC_CDN_SUFFIXES = [
+  'music.126.net',
+  'music.127.net',
+  'music.163.com',
+  'qqmusic.qq.com',
+  'qq.com',
+  'gtimg.cn',
+  'kugou.com',
+  'kugou.net',
+  'kuwo.cn',
+  'migu.cn',
+  'bilivideo.com',
+  'bilivideo.cn',
+  'hdslb.com',
+]
+
+/** Provider CDN hosts the stream proxy may fetch; anything else stays blocked to avoid an open proxy. */
 export function isAllowedMusicSourceHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '')
-  return host === 'music.126.net' || host.endsWith('.music.126.net') ||
-    host === 'music.127.net' || host.endsWith('.music.127.net') ||
-    host === 'music.163.com' || host.endsWith('.music.163.com')
+  return MUSIC_CDN_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
 }
 
 /**
@@ -81,9 +97,13 @@ async function fetchWithPolicy(rawUrl: string, init: RequestInit, policy: UrlPol
   // A caller that needs a body deadline passes its own signal, and it stays connected for the body.
   const signal = init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal
   try {
-    return await followMusicRedirects(rawUrl, policy, async (url) => {
+    return await followMusicRedirects(rawUrl, policy, async (url, crossOrigin) => {
       try {
-        return await fetch(url, { ...init, redirect: 'manual', signal })
+        const headers = crossOrigin ? withoutCredentialHeaders(init.headers) : init.headers
+        const requestInit: RequestInit = { ...init, redirect: 'manual', signal }
+        if (headers) requestInit.headers = headers
+        else delete requestInit.headers
+        return await fetch(url, requestInit)
       } catch (error) {
         controller.abort()
         throw sourceUnavailable('The music source could not be reached', error)
@@ -202,7 +222,15 @@ async function serveOnlineTrack(
   // 304 without fetching the media again. Custom resolver URLs and free-trial previews stay
   // uncached: a resolver URL may carry its own credentials, a preview must not outlive the
   // account's entitlement, and a download always answers no-store so the saved file is fresh.
-  const cacheable = !custom && !source.freeTrial && new URL(request.url).searchParams.get('download') !== '1'
+  const isTrialStream = source.freeTrial || looksLikeTrialPreview({
+    durationMs: track.durationMs,
+    size: source.size,
+    bitrate: source.bitrate,
+    quality: source.quality,
+    level: source.level,
+    format: source.format,
+  })
+  const cacheable = !custom && !isTrialStream && new URL(request.url).searchParams.get('download') !== '1'
   const entityTag = cacheable
     ? `"${(await sha256Hex([
         track.id,
@@ -223,7 +251,7 @@ async function serveOnlineTrack(
         'Accept-Ranges': 'bytes',
         'X-Content-Type-Options': 'nosniff',
       })
-      applyStreamSourceHeaders(headers, source)
+      applyStreamSourceHeaders(headers, source, track)
       return new Response(null, { status: 304, headers })
     }
   }
@@ -290,7 +318,7 @@ async function serveOnlineTrack(
   const contentType = upstreamMediaType(upstream, track)
   const headers = baseStreamHeaders(contentType, track)
   headers.set('Cache-Control', cacheable ? ONLINE_STREAM_CACHE_CONTROL : ONLINE_STREAM_NO_STORE)
-  applyStreamSourceHeaders(headers, source)
+  applyStreamSourceHeaders(headers, source, track)
   copyHeader(upstream, headers, 'content-length')
   copyHeader(upstream, headers, 'content-range')
   copyHeader(upstream, headers, 'last-modified')
@@ -305,8 +333,16 @@ async function serveOnlineTrack(
 }
 
 /** The source metadata every online answer carries, body or 304 alike. */
-function applyStreamSourceHeaders(headers: Headers, source: MusicStreamSource): void {
-  headers.set('X-Music-Free-Trial', source.freeTrial ? '1' : '0')
+function applyStreamSourceHeaders(headers: Headers, source: MusicStreamSource, track?: { durationMs?: number }): void {
+  const trial = source.freeTrial || Boolean(track && looksLikeTrialPreview({
+    durationMs: track.durationMs,
+    size: source.size,
+    bitrate: source.bitrate,
+    quality: source.quality,
+    level: source.level,
+    format: source.format,
+  }))
+  headers.set('X-Music-Free-Trial', trial ? '1' : '0')
   headers.set('X-Music-Quality', source.level || source.quality)
   headers.set('X-Music-Gain', String(source.gain))
   headers.set('X-Music-Peak', String(source.peak))
@@ -345,7 +381,7 @@ async function resolveStreamSource(
         freeTrial: false,
       }
     }
-    return await provider.stream(track.providerId, quality)
+    return await provider.stream(track.providerId, quality, track.providerMeta)
   } catch (error) {
     if (!(error instanceof MusicProviderError)) throw error
     logger.warn('music/stream', '[inkstone] Music provider could not resolve a stream:', error.code, error.status)

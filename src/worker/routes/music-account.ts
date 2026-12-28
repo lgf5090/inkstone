@@ -32,6 +32,52 @@ const qrStartBudget = createMinuteBudget(QR_START_LIMIT, QR_START_MESSAGE)
 const qrPollBudget = createMinuteBudget(QR_POLL_LIMIT, QR_POLL_MESSAGE)
 const cookieBudget = createMinuteBudget(COOKIE_LIMIT, COOKIE_MESSAGE)
 
+export type MusicCookieProvider = 'netease' | 'qq' | 'kugou' | 'bilibili'
+export const MUSIC_COOKIE_PROVIDERS: readonly MusicCookieProvider[] = ['netease', 'qq', 'kugou', 'bilibili']
+
+export function parseCookieProvider(raw: string | undefined): MusicCookieProvider {
+  if (!raw || !(MUSIC_COOKIE_PROVIDERS as readonly string[]).includes(raw)) {
+    throw ApiError.badRequest('The music account provider is not supported')
+  }
+  return raw as MusicCookieProvider
+}
+
+/** Validates a pasted provider cookie and rejects malformed or platform-mismatched values. */
+export function providerCookieOf(provider: MusicCookieProvider, body: Record<string, unknown>): string {
+  const cookie = cookieOf(body)
+  // Every cookie is forwarded verbatim as a request header, so it must look like a cookie header.
+  if (!/(?:^|;\s*)[^=;\s]+=[^;]*/.test(cookie)) throw ApiError.badRequest('The cookie is not a valid Cookie header')
+  if (provider === 'bilibili' && !/(?:^|;\s*)SESSDATA=/.test(cookie)) {
+    throw ApiError.badRequest('A Bilibili cookie must include SESSDATA')
+  }
+  return cookie
+}
+
+export function accountIdentityOf(provider: MusicCookieProvider, cookie: string): { accountId: string; nickname: string; avatarUrl: string } {
+  const pick = (name: string): string => {
+    const match = cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
+    return match?.[1]?.trim() ?? ''
+  }
+  if (provider === 'qq') {
+    const uin = pick('uin') || pick('p_uin').replace(/^o/, '')
+    return { accountId: uin || 'qq', nickname: uin ? `QQ ${uin}` : 'QQ Music', avatarUrl: '' }
+  }
+  if (provider === 'kugou') {
+    const uid = pick('userid') || pick('uid')
+    return { accountId: uid || 'kugou', nickname: uid ? `KuGou ${uid}` : 'KuGou', avatarUrl: '' }
+  }
+  if (provider === 'bilibili') {
+    const uid = pick('DedeUserID')
+    return { accountId: uid || 'bilibili', nickname: uid ? `UID ${uid}` : 'Bilibili', avatarUrl: '' }
+  }
+  return { accountId: 'netease', nickname: 'NetEase Cloud Music', avatarUrl: '' }
+}
+
+export async function chargeAccountCookieBudget(env: AppBindings['Bindings'], userId: string): Promise<void> {
+  cookieBudget(userId)
+  await spendCrossIsolateBudget(env, `music:account-cookie:${userId}`, COOKIE_LIMIT, COOKIE_MESSAGE)
+}
+
 function cookieOf(body: Record<string, unknown>): string {
   const value = body.cookie
   if (typeof value !== 'string') throw ApiError.badRequest('A cookie is required')

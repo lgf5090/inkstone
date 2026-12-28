@@ -640,6 +640,40 @@ describe('deleting a track', () => {
     expect(sqlite.prepare(`SELECT COUNT(*) AS count FROM music_download WHERE id = 'd1'`).get()).toEqual({ count: 0 })
     expect(await store.removeObject(key)).toBe(true)
   })
+
+  it('keeps a content-addressed cover while another track or a playlist still names it', async () => {
+    const coverKey = 'music/covers/u1/shared-cover.jpg'
+    const first = await createTrack({ providerId: 'cover-a', coverKey })
+    const second = await createTrack({ providerId: 'cover-b', coverKey })
+    await store.registerObject({ r2Key: coverKey, trackId: first.id, format: 'cover', quality: 'original', size: 50 })
+    const playlist = await store.createPlaylist({ name: 'Covered' })
+    await store.updatePlaylist(playlist.id, { coverKey })
+
+    const firstDelete = await store.deleteTrack(first.id)
+    expect(firstDelete.queuedObjects).not.toContain(coverKey)
+    expect(await store.getObject(coverKey)).not.toBeNull()
+    expect(await store.listCleanup()).toEqual([])
+
+    const secondDelete = await store.deleteTrack(second.id)
+    expect(secondDelete.queuedObjects).not.toContain(coverKey)
+    expect(await store.getObject(coverKey)).not.toBeNull()
+
+    sqlite.prepare(`UPDATE music_playlist SET cover_key = '' WHERE id = ?`).run(playlist.id)
+    const third = await createTrack({ providerId: 'cover-c', coverKey })
+    const thirdDelete = await store.deleteTrack(third.id)
+    expect(thirdDelete.queuedObjects).toEqual([coverKey])
+    expect(await store.getObject(coverKey)).toBeNull()
+    expect(await store.listCleanup()).toMatchObject([{ objectKey: coverKey }])
+  })
+
+  it('labels a cover ledger row from the track that still names it when track_id is stale', async () => {
+    const coverKey = 'music/covers/u1/hash.png'
+    await createTrack({ providerId: 'cover-owner', title: 'Covered Song', coverKey })
+    await store.registerObject({ r2Key: coverKey, trackId: 'missing-track-id', format: 'cover', quality: 'original', size: 10 })
+
+    expect((await store.getObject(coverKey))?.title).toBe('Covered Song')
+    expect((await store.listObjects())[0]?.title).toBe('Covered Song')
+  })
 })
 
 describe('music pins', () => {

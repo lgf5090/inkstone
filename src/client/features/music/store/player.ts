@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import type { MusicTrack } from '@shared/music/model'
 import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
-import { getOfflinePlaybackUrl, OfflineStorageError, revokeOfflineUrls } from '../offline/store'
+import { revokeOfflineUrls } from '../offline/store'
 import { musicText } from '../components/labels'
 import { clearQueueContinuation, queueContinuationFor } from '../player/queue-continuation'
 import { useUi } from '../../../store/ui'
@@ -24,25 +24,18 @@ import {
   createQueue,
   currentTrack,
   emptyQueue,
-  failureLimitReached,
   nextInQueue,
   previousInQueue,
   setQueueMode,
   type MusicQueue,
   type QueueReason,
 } from '../player/queue'
-import {
-  MusicPlaybackError,
-  isAudioUnavailableError,
-  isAutoplayBlockedError,
-  musicAudioEngine,
-} from '../player/engine'
-import { streamStaysSameOrigin } from '../player/eq'
+import { musicAudioEngine } from '../player/engine'
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
 import { notifyMusicPlayer as notify } from '../player/notices'
 import { logger } from '../logger'
-import { MUSIC_PLAYER_ERROR_KEYS, MUSIC_RADIO_ERROR_KEYS, type MusicPlayerState } from '../player/types'
+import { MUSIC_RADIO_ERROR_KEYS, type MusicPlayerState } from '../player/types'
 import { createPlayerPersistence } from '../player/persistence'
 import { createListenTracker } from '../player/listen-tracker'
 import { createRadioFeed } from '../player/radio-feed'
@@ -50,16 +43,16 @@ import { bindPlayerEngine } from '../player/engine-bindings'
 import { createQueueActions } from '../player/queue-actions'
 import {
   NORMALIZATION_PREAMP_DB,
-  STREAM_PROBE_TIMEOUT_MS,
   clamp,
-  describe,
   normalizationGainFrom,
-  playbackErrorKey,
   streamUrlFor,
   syncMediaSession,
   type ResolvedTrackLoad,
   type TransitionCandidate,
 } from '../player/runtime'
+
+import { resolvePlaybackSource, runStreamProbe } from '../player/source-resolve'
+import { createFailureHandler } from '../player/failure-handler'
 
 export * from '../player/types'
 
@@ -100,91 +93,25 @@ let queueContinuationBusy = false
     applyStep: (step, resetFailures) => applyStep(step, resetFailures),
   })
 
-  const handleFailure = async (error: unknown): Promise<boolean> => {
-    cancelTransition()
-    const state = get()
-    const detail = describe(error)
-    if (isAutoplayBlockedError(error)) {
-      set({ status: 'paused', awaitingGesture: true, error: MUSIC_PLAYER_ERROR_KEYS.autoplay, errorDetail: detail })
-      syncMediaSession(get())
-      return false
-    }
-    if (isAudioUnavailableError(error)) {
-      set({ status: 'error', error: MUSIC_PLAYER_ERROR_KEYS.unsupported, errorDetail: detail })
-      syncMediaSession(get())
-      return false
-    }
-    if (error instanceof OfflineStorageError) {
-      set({ status: 'error', error: MUSIC_PLAYER_ERROR_KEYS.playback, errorDetail: detail })
-      syncMediaSession(get())
-      return false
-    }
-    const current = currentTrack(state.queue)
-    const code = error instanceof MusicPlaybackError ? error.code : null
-    if (current && refreshedStreamTrackId !== current.id && (code === null || code === 2 || code === 4)) {
-      refreshedStreamTrackId = current.id
-      musicAudioEngine.stop(true, true)
-      const source = await resolvePlaybackSource(current)
-      set({
-        status: 'loading',
-        sourceUrl: source.offline ? source.url : `${source.url}?retry=${Date.now()}`,
-        error: null,
-        errorDetail: null,
-      })
-      return playCurrent(state.positionMs)
-    }
-    const failures = state.consecutiveFailures + 1
-    set({
-      status: 'error',
-      error: playbackErrorKey(error),
-      errorDetail: detail,
-      consecutiveFailures: failures,
-    })
-    if (failureLimitReached(failures)) {
-      syncMediaSession(get())
-      return false
-    }
-    const step = nextInQueue(state.queue, 'failure')
-    if (step.at === 'end') {
-      syncMediaSession(get())
-      return false
-    }
-    const nextTrack = currentTrack(step.queue)
-    scrobble.finish(false)
-    finishListen(false)
-    set({
-      queue: step.queue,
-      status: 'loading',
-      positionMs: 0,
-      durationMs: 0,
-      sourceUrl: nextTrack ? streamUrlFor(nextTrack) : '',
-      error: null,
-      errorDetail: null,
-    })
-    persistPlayer(step.queue, 0)
-    syncMediaSession(get())
-    return playCurrent()
-  }
+  const handleFailure = createFailureHandler({
+    get,
+    set,
+    cancelTransition: () => cancelTransition(),
+    resolvePlaybackSource,
+    playCurrent: (positionMs) => playCurrent(positionMs),
+    persistPlayer,
+    getRefreshedStreamTrackId: () => refreshedStreamTrackId,
+    setRefreshedStreamTrackId: (id) => { refreshedStreamTrackId = id },
+    onBeforeSkip: () => {
+      scrobble.finish(false)
+      finishListen(false)
+    },
+    getGeneration: () => generation,
+  })
 
   const cancelTransition = (): void => {
     transitionCandidate = null
     musicAudioEngine.clearPreload()
-  }
-
-  const resolvePlaybackSource = async (track: MusicTrack): Promise<{ url: string; offline: boolean }> => {
-    const userId = useSession.getState().user?.id
-    const online = typeof navigator === 'undefined' || navigator.onLine
-    if (userId) {
-      try {
-        const url = await getOfflinePlaybackUrl(userId, track.id)
-        if (url) return { url, offline: true }
-      } catch (error) {
-        if (!online) throw error
-        logger.warn('music/store/player', '[inkstone] Offline music lookup failed; using the network stream:', error)
-      }
-    }
-    if (!online) throw new OfflineStorageError('offline', 'This track is not saved for offline playback')
-    return { url: streamUrlFor(track), offline: false }
   }
 
   const resolveTrackLoad = async (
@@ -209,24 +136,19 @@ let queueContinuationBusy = false
     let peak = track.peak ?? 0
     let preview = false
     let graphAllowed = true
-    if (!offline && track.provider === 'netease' && !track.r2Key) {
-      try {
-        const response = await musicApi.mediaProbe(sourceUrl, {
-          method: 'HEAD',
-          signal: AbortSignal.timeout(STREAM_PROBE_TIMEOUT_MS),
-        })
-        await response.body?.cancel().catch((error: unknown) => {
-          logger.warn('music/store/player', '[inkstone] Music stream probe body could not be cancelled:', error)
-        })
-        if (graphWanted) graphAllowed = response.ok && streamStaysSameOrigin(response.url, window.location.origin)
-        quality = response.headers.get('x-music-quality') || quality
-        gainDb = Number(response.headers.get('x-music-gain') ?? 0)
-        peak = Number(response.headers.get('x-music-peak') ?? 0)
-        preview = response.headers.get('x-music-free-trial') === '1'
-      } catch (error) {
-        if (graphWanted) graphAllowed = false
-        logger.warn('music/store/player', '[inkstone] Music preview probe failed:', error)
-      }
+    if (!offline) {
+      const probed = await runStreamProbe({
+        track,
+        sourceUrl,
+        graphWanted,
+        isStale: () => requestGeneration !== generation,
+      })
+      if (!probed || requestGeneration !== generation) return null
+      quality = probed.quality
+      gainDb = probed.gainDb
+      peak = probed.peak
+      preview = probed.preview
+      graphAllowed = probed.graphAllowed
     }
     if (requestGeneration !== generation) return null
     return {

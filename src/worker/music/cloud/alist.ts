@@ -513,15 +513,31 @@ export async function moveAlistFile(ctx: AlistContext, rawFrom: string, rawTo: s
   }
   const source = split(from)
   const destination = split(to)
+  const moveToDir = async (targetDir: string): Promise<void> => {
+    try {
+      await alistRequest(ctx, '/api/fs/move', {
+        src_dir: joinAlistPath(ctx.root, source.dir),
+        dst_dir: joinAlistPath(ctx.root, targetDir),
+        names: [source.name],
+      })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) throw new Error('missing')
+      throw error
+    }
+  }
   try {
-    await alistRequest(ctx, '/api/fs/move', {
-      src_dir: joinAlistPath(ctx.root, source.dir),
-      dst_dir: joinAlistPath(ctx.root, destination.dir),
-      names: [source.name],
-    })
+    if (source.dir !== destination.dir) await moveToDir(destination.dir)
+    if (source.name !== destination.name) {
+      await alistRequest(ctx, '/api/fs/rename', {
+        dir: joinAlistPath(ctx.root, destination.dir),
+        name: source.name,
+        newname: destination.name,
+      })
+    }
     return true
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return false
+    if (error instanceof Error && error.message === 'missing') return false
     throw error
   }
 }

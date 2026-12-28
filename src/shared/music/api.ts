@@ -5,6 +5,7 @@ import type {
   MusicHistoryEntry,
   MusicLyric,
   MusicPlaylist,
+  MusicProviderId,
   MusicRecentEntry,
   MusicSearchType,
   MusicSettings,
@@ -52,7 +53,7 @@ export interface MusicPage<T> {
 
 export interface MusicPlaylistSummary {
   id: string
-  provider: 'local' | 'netease'
+  provider: 'local' | MusicProviderId
   providerId: string
   name: string
   description: string
@@ -68,6 +69,8 @@ export interface MusicAlbumSummary {
   artists: string[]
   publishTime: number
   trackCount: number
+  /** Content source that answered the search; absent on single-source catalogue reads. */
+  provider?: MusicProviderId
 }
 
 export interface MusicArtistSummary {
@@ -76,6 +79,8 @@ export interface MusicArtistSummary {
   coverUrl: string
   albumCount: number
   followCount: number
+  /** Content source that answered the search; absent on single-source catalogue reads. */
+  provider?: MusicProviderId
 }
 
 /** A listener the search can open as a profile. */
@@ -145,6 +150,16 @@ export interface MusicSearchResult {
   radios: MusicRadioSummary[]
   total: number
   hasMore: boolean
+  /** Per-source failure codes when an aggregate search partially succeeds. */
+  sourceErrors?: Record<string, string>
+}
+
+/** Provider capability row returned by the source management endpoint. */
+export interface MusicProviderInfo {
+  id: string
+  enabled: boolean
+  connected: boolean
+  capabilities: Record<string, unknown>
 }
 
 export type MusicSuggestionKind = 'song' | 'artist' | 'album' | 'playlist'
@@ -321,6 +336,7 @@ export interface MusicDownloadListPayload {
 export interface MusicLyricResponse {
   lrc: string
   tlyric: string
+  roma?: string
   yrc: string
   source: string
   fetchedAt: number
@@ -377,16 +393,52 @@ export interface MusicDriveR2Entry {
   key: string
   trackId: string | null
   title: string
+  /** User assigned display name; empty when the row falls back to the track title or file name. */
+  displayName: string
+  /** Logical directory path inside the cloud drive; empty for the root directory. */
+  folderPath: string
   artists: string[]
   format: string
   size: number
   createdAt: number
 }
 
+/** Where the R2 bytes sit: active audio, covers and trashed objects together add up to the total. */
+export interface MusicDriveR2QuotaBreakdown {
+  activeAudioBytes: number
+  coverBytes: number
+  trashBytes: number
+  objectCount: number
+  trashObjectCount: number
+  quotaBytes: number
+}
+
+/** Read-only summary shown in delete confirmation dialogs before trashing or purging R2 keys. */
+export interface MusicDriveR2Impact {
+  tracksAffected: number
+  playlistsAffected: number
+  favoritesAffected: number
+  sharedObjectsSkipped: number
+}
+
 export interface MusicDriveR2Listing {
   entries: MusicDriveR2Entry[]
+  /** Logical directory currently listed. */
+  dir?: string
+  /** Every logical folder path owned by the account, including empty folders. */
+  folders?: string[]
   truncated: boolean
   page: number
+}
+
+export interface MusicDriveR2MoveResult {
+  moved: string[]
+  skipped: string[]
+}
+
+export interface MusicDriveMoveBatchResult {
+  moved: string[]
+  skipped: Array<{ path: string; reason: 'missing' | 'failed' | 'conflict' }>
 }
 
 export interface MusicDriveBatchResult {

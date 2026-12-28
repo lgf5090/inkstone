@@ -141,6 +141,10 @@ export interface MusicStreamSource {
   quality: string
   /** The level the provider actually served, which may be below the one asked for. */
   level: string
+  /** The quality the provider actually served, set when it differs from the requested quality. */
+  actualQuality?: string
+  /** The quality the caller asked for when the provider had to fall back. */
+  fallbackFrom?: string
   /** ReplayGain in dB; 0 when the provider did not measure it. */
   gain: number
   /** The loudest sample, 1 at full scale; 0 when unknown. */
@@ -226,6 +230,10 @@ export interface MusicProvider {
   artistEvents(providerId: string, before: number | null, limit: number): Promise<MusicArtistEventPage>
   artistsTop(page: MusicPageQuery): Promise<MusicPage<MusicArtistSummary>>
   toplists(): Promise<MusicToplistSummary[]>
+  /** Dedicated chart detail when a provider's charts are not regular playlists (e.g. QQ toplists). */
+  toplist?(providerId: string, page: MusicPageQuery): Promise<MusicPlaylistDetail>
+  /** Server-side authenticated cover fetch (e.g. Subsonic mounts keep u/t/s out of browser URLs). */
+  fetchCoverArt?(coverId: string): Promise<Response>
 
   mvList(query: MusicMvQuery): Promise<MusicPage<MusicMvSummary>>
   mvDetail(providerId: string): Promise<MusicMvDetail>
@@ -243,8 +251,8 @@ export interface MusicProvider {
   likedPlaylistId(): Promise<string>
 
   lyrics(providerId: string): Promise<MusicLyricPayload>
-  stream(providerId: string, quality: string): Promise<MusicStreamSource>
-  downloadUrl(providerId: string, quality: string): Promise<MusicStreamSource>
+  stream(providerId: string, quality: string, meta?: MusicTrack['providerMeta']): Promise<MusicStreamSource>
+  downloadUrl(providerId: string, quality: string, meta?: MusicTrack['providerMeta']): Promise<MusicStreamSource>
 
   accountStatus(): Promise<MusicAccountStatus>
   userProfile(uid: string): Promise<MusicUserProfile>

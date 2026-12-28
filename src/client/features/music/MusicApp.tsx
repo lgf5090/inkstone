@@ -6,7 +6,7 @@
  * their own loading, empty, error and ready answers.
  */
 import { lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactElement } from 'react'
-import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, UserRound, Video } from 'lucide-react'
+import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
 import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../lib/app-history'
@@ -38,6 +38,10 @@ const ToplistPage = lazy(() => import('./pages/ToplistPage').then((module) => ({
 const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({ default: module.UploadsPage })))
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
 import { AssistantDock } from '../chat/AssistantDock'
+import { CloudUploadPanel } from './components/CloudUploadPanel'
+import { SessionSyncBanner } from './components/SessionSyncBanner'
+import { MusicGlobalOverlays } from './components/MusicCommandPalette'
+import { startPlaybackSessionSync } from './player/session-sync'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
 import { FullLyrics } from './components/FullLyrics'
@@ -73,6 +77,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { path: '/music/favorites', labelKey: 'music.page.favorites', icon: Library },
   { path: '/music/cloud', labelKey: 'music.nav.drive', icon: Cloud },
   { path: '/music/local', labelKey: 'music.page.local', icon: HardDrive },
+  { path: '/music/uploads', labelKey: 'music.page.uploads', icon: Upload },
   { path: '/music/downloads', labelKey: 'music.page.downloads', icon: Download },
   { path: '/music/history', labelKey: 'music.page.history', icon: CalendarDays },
   { path: '/music/playlists', labelKey: 'music.page.playlists', icon: ListMusic },
@@ -148,15 +153,15 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
     case 'daily':
       return <DailyPage />
     case 'search':
-      return <SearchPage query={page.query} />
+      return <SearchPage query={page.query} type={page.type} page={page.page} sources={page.sources} />
     case 'playlist':
       return <PlaylistPage key={page.id} id={page.id} />
     case 'album':
-      return <AlbumPage key={page.id} id={page.id} />
+      return <AlbumPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'artist':
-      return <ArtistPage key={page.id} id={page.id} />
+      return <ArtistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'toplist':
-      return <ToplistPage key={page.id} id={page.id} />
+      return <ToplistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'mv':
     case 'mvDetail':
       return <MvPage page={page} />
@@ -213,6 +218,8 @@ export function MusicApp(): ReactElement {
       void useMusicSettings.getState().loadServer()
     }
   }, [])
+
+  useEffect(() => startPlaybackSessionSync(), [])
 
   // Playback and radio failures belong to the store's control flow, but their copy and toast belong
   // to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.
@@ -312,7 +319,10 @@ export function MusicApp(): ReactElement {
         {assistantDockOpen && <AssistantDock surface="music" music={musicContext} />}
       </div>
 
+      <SessionSyncBanner />
+      <MusicGlobalOverlays />
       <PlayBar />
+      <CloudUploadPanel />
       <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
       <QueueDrawer />
       <NowPlaying />

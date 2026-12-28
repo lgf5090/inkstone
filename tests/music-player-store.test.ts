@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicTrack } from '../src/shared/music/model'
+import { clearStreamProbeCache } from '../src/client/features/music/player/source-resolve'
 
 const engineMock = vi.hoisted(() => {
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
@@ -166,6 +167,7 @@ function failed(status: number, text: string): Response {
 
 beforeEach(() => {
   localStorage.clear()
+  clearStreamProbeCache()
   vi.unstubAllGlobals()
   engineMock.play.mockReset()
   engineMock.play.mockResolvedValue(undefined)
@@ -486,6 +488,33 @@ describe('music player store', () => {
 
     expect(await useMusicPlayer.getState().removeFromQueue('c')).toBe(true)
     expect(await useMusicPlayer.getState().removeFromQueue('a')).toBe(false)
+    expect(useMusicPlayer.getState().queue.tracks).toEqual([])
+    expect(useMusicPlayer.getState().status).toBe('idle')
+    expect(engineMock.stop).toHaveBeenCalled()
+  })
+
+  it('removes several queued tracks at once and keeps the rest playing', async () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => track(id))
+    useMusicPlayer.getState().setQueue(many)
+    await useMusicPlayer.getState().playTrack(many[2]!)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['b', 'c', 'e'])).toBe(3)
+    expect(useMusicPlayer.getState().queue.tracks.map((entry) => entry.id)).toEqual(['a', 'd', 'f'])
+    expect(useMusicPlayer.getState().queue.index).toBe(1)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+    expect(engineMock.play.mock.calls.at(-1)?.[0]).toMatchObject({ url: '/api/music/media/stream/d' })
+
+    const calls = engineMock.play.mock.calls.length
+    expect(await useMusicPlayer.getState().removeTracksByIds(['f'])).toBe(1)
+    expect(useMusicPlayer.getState().queue.index).toBe(1)
+    expect(useMusicPlayer.getState().status).toBe('playing')
+    expect(engineMock.play).toHaveBeenCalledTimes(calls)
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['a', 'd'], { keepCurrentIfPlaying: true })).toBe(1)
+    expect(useMusicPlayer.getState().queue.tracks.map((entry) => entry.id)).toEqual(['d'])
+
+    expect(await useMusicPlayer.getState().removeTracksByIds(['d'])).toBe(1)
     expect(useMusicPlayer.getState().queue.tracks).toEqual([])
     expect(useMusicPlayer.getState().status).toBe('idle')
     expect(engineMock.stop).toHaveBeenCalled()

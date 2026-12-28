@@ -18,6 +18,12 @@ export interface UploadMetadata {
   loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics as LRC/text, already bounded; an empty string means none. */
   lyrics: string
+  /** Album-level artist tag, kept separate from per-track artists. */
+  albumArtist?: string
+  /** Format detected from magic bytes rather than the file extension. */
+  detectedFormat?: string
+  /** Set when the extension names a different container than the bytes do. */
+  formatMismatch?: { declared: string; detected: string }
 }
 
 /** A remote file is read in growing heads: tags live at the start, artwork may push the boundary. */
@@ -141,21 +147,58 @@ function tagsTruncated(bytes: Uint8Array): boolean {
   return id3TagsTruncated(bytes) || flacTagsTruncated(bytes) || mp4TagsTruncated(bytes)
 }
 
+/** Detects the container from its first bytes so previews match what the server will store. */
+export function sniffAudioFormat(bytes: Uint8Array): string | null {
+  if (bytes.length >= 4 && asciiAt(bytes, 0, 'fLaC')) return 'flac'
+  if (bytes.length >= 4 && asciiAt(bytes, 0, 'OggS')) {
+    return bytes.length >= 36 && asciiAt(bytes, 28, 'OpusHead') ? 'opus' : 'ogg'
+  }
+  if (bytes.length >= 12 && asciiAt(bytes, 0, 'RIFF') && asciiAt(bytes, 8, 'WAVE')) return 'wav'
+  if (bytes.length >= 3 && asciiAt(bytes, 0, 'ID3')) return 'mp3'
+  if (bytes.length >= 2 && bytes[0] === 0xff && ((bytes[1]! & 0xe0) === 0xe0)) return 'mp3'
+  if (bytes.length >= 12 && asciiAt(bytes, 4, 'ftyp')) {
+    const brand = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!)
+    return brand.startsWith('qt') ? 'mp4' : 'm4a'
+  }
+  return null
+}
+
+const ARTIST_SEPARATORS = /\s*(?:;|\uFF1B|\/|\u3001|\bfeat\.?\s|\bft\.?\s)\s*/iu
+
+/** Splits a single artist tag while trimming and de-duplicating without splitting plain band names. */
+export function normalizeUploadArtists(metadata: Awaited<ReturnType<typeof parseBlob>>): string[] {
+  const listed = (metadata.common.artists ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean)
+  if (listed.length > 1) return [...new Set(listed)]
+  const single = listed[0] ?? metadata.common.artist?.trim() ?? ''
+  if (!single) return []
+  const parts = single.split(ARTIST_SEPARATORS).map((value) => value.trim()).filter(Boolean)
+  return [...new Set(parts.length > 0 ? parts : [single])]
+}
+
 function metadataOf(
   metadata: Awaited<ReturnType<typeof parseBlob>>,
   fallbackTitle: string,
   durationMs: number,
   extensionFormat: string,
+  detectedFormat?: string | null,
 ): UploadMetadata {
   const picture = metadata.common.picture?.[0]
   const pictureBytes = picture ? new Uint8Array(picture.data) : null
   const loudness = readMusicLoudnessTags(metadata)
+  const audioFormat = detectedFormat || extensionFormat || metadata.format.container?.toLowerCase() || ''
+  const albumArtist = metadata.common.albumartist?.trim() || ''
   return {
     title: metadata.common.title?.trim() || fallbackTitle,
-    artists: metadata.common.artists?.filter(Boolean) ?? [],
+    artists: normalizeUploadArtists(metadata),
     album: metadata.common.album?.trim() ?? '',
     durationMs,
-    format: extensionFormat || metadata.format.container?.toLowerCase() || '',
+    format: audioFormat,
+    ...(detectedFormat ? { detectedFormat } : {}),
+    ...(detectedFormat && extensionFormat && detectedFormat !== extensionFormat
+      ? { formatMismatch: { declared: extensionFormat, detected: detectedFormat } }
+      : {}),
     bitrate: metadata.format.bitrate ? Math.round(metadata.format.bitrate) : null,
     cover: picture && pictureBytes
       ? new Blob([pictureBytes], { type: sniffImageMime(pictureBytes, picture.format || 'image/jpeg') })
@@ -164,12 +207,15 @@ function metadataOf(
     peak: loudness?.peak ?? 0,
     loudnessSource: loudness?.loudnessSource ?? null,
     lyrics: embeddedLyrics(metadata),
+    ...(albumArtist ? { albumArtist } : {}),
   }
 }
 
 export async function parseUploadMetadata(file: File): Promise<UploadMetadataResult> {
   const extensionFormat = formatFromFilename(file.name) ?? ''
   try {
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+    const detectedFormat = sniffAudioFormat(head)
     const metadata = await parseBlob(file, { duration: true, skipCovers: false })
     return {
       ok: true,
@@ -178,6 +224,7 @@ export async function parseUploadMetadata(file: File): Promise<UploadMetadataRes
         titleFromFilename(file.name),
         Math.max(0, Math.round((metadata.format.duration ?? 0) * 1000)),
         extensionFormat,
+        detectedFormat,
       ),
     }
   } catch (error) {
@@ -307,7 +354,7 @@ export async function parseRemoteTrackMetadata(track: {
           lastError = new Error('The embedded cover is incomplete')
           continue
         }
-        const data = metadataOf(metadata, track.title, durationMs, track.format)
+        const data = metadataOf(metadata, track.title, durationMs, track.format, sniffAudioFormat(exact))
         if (coverIncomplete) data.cover = null
         return { ok: true, data }
       } catch (error) {

@@ -13,7 +13,7 @@ import { readJson } from '../lib/request'
 import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { markMusicRouteDeprecated } from '../music/deprecation'
 import { MusicStore } from '../music/store'
-import { alistMountBaseUrl, alistMountName, alistMountRoot, alistMountToken, listAlistDirectory, normalizeAlistPath, putAlistFile, removeAlistFile, resolveAlistMount, statAlistFile, searchAlist, testAlistMount } from '../music/cloud/alist'
+import { alistMountBaseUrl, alistMountName, alistMountRoot, alistMountToken, listAlistDirectory, moveAlistFile, normalizeAlistPath, putAlistFile, removeAlistFile, resolveAlistMount, statAlistFile, searchAlist, testAlistMount } from '../music/cloud/alist'
 import { logger } from '../lib/logger'
 import { IMPORT_BODY_LIMIT, ALIST_UPLOAD_LIMIT, ALIST_UPLOAD_MESSAGE, alistUploadBudget, boundedBody, importPaths, uploadFilename, trackTitle, MOUNT_BODY_LIMIT, mountNotFound, loadMount } from './music-drive-shared'
 
@@ -203,6 +203,18 @@ musicDriveAlistRoutes.post('/alist/:id/delete', async (c) => {
     }
   }
   return c.json(result)
+})
+
+musicDriveAlistRoutes.post('/alist/:id/move', async (c) => {
+  const body = await readJson<{ from?: unknown; to?: unknown }>(c, IMPORT_BODY_LIMIT)
+  const from = normalizeAlistPath(typeof body.from === 'string' ? body.from : '')
+  const to = normalizeAlistPath(typeof body.to === 'string' ? body.to : '')
+  if (!from || !to) throw ApiError.badRequest('Name source and destination files inside the mount.')
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const ctx = await resolveAlistMount(c.env, store, c.req.param('id'))
+  const moved = await moveAlistFile(ctx, from, to)
+  if (!moved) throw ApiError.notFound('The remote file does not exist.')
+  return c.json({ ok: true, from, to })
 })
 
 musicDriveAlistRoutes.get('/alist/:id/search', async (c) => {

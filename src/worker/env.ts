@@ -188,16 +188,23 @@ export interface Env {
   /** Opt-in switches for unofficial content sources; unset keeps them disabled. */
   MUSIC_ENABLE_QQ?: string
   MUSIC_ENABLE_KUGOU?: string
+  /** Official public sources Kuwo and Migu; default enabled, set to '0' to disable. */
+  MUSIC_ENABLE_KUWO?: string
+  MUSIC_ENABLE_MIGU?: string
   MUSIC_ENABLE_BILIBILI?: string
   MUSIC_ENABLE_SUBSONIC?: string
   MUSIC_ENABLE_RECOGNITION?: string
+  /** Extra comma-separated bare CDN suffixes trusted by the stream/cover proxy. */
+  MUSIC_CDN_SUFFIXES?: string
 
   /**
    * Comma-separated bare image hosts the cover proxy may relay in addition to the Netease CDN,
    * for deployments whose saved tracks or playlists name another public cover host. Optional;
-   * blank leaves only the built-in Netease image hosts.
+   * blank leaves only the built-in provider CDN image hosts.
    */
   MUSIC_COVER_HOSTS?: string
+  /** Exact origin allowlist for self-hosted HTTP custom resolvers, e.g. http://192.168.1.10:8080. */
+  MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN?: string
 
   /**
    * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or

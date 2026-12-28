@@ -475,7 +475,7 @@ export async function downloadSource(
 ): Promise<MusicStreamSource> {
   let source: MusicStreamSource
   try {
-    source = await provider.downloadUrl(track.providerId, quality)
+    source = await provider.downloadUrl(track.providerId, quality, track.providerMeta)
   } catch (error) {
     if (!(error instanceof MusicProviderError)) throw error
     if (error.code === 'auth_required' || error.status === 401) {
@@ -489,7 +489,7 @@ export async function downloadSource(
       // same provider for a player URL before telling the reader the track is unavailable; a preview
       // is refused below so a 45-second clip can never be stored as the whole song.
       try {
-        source = await provider.stream(track.providerId, quality)
+        source = await provider.stream(track.providerId, quality, track.providerMeta)
       } catch (fallback) {
         if (fallback instanceof MusicProviderError && fallback.code === 'auth_required') {
           throw new DownloadFailure('The connected music account needs to sign in again', false)

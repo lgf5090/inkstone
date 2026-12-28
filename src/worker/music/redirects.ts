@@ -6,16 +6,24 @@ export function isMusicRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
 }
 
+export function withoutCredentialHeaders(headers?: HeadersInit): Headers {
+  const next = new Headers(headers)
+  next.delete('cookie')
+  next.delete('authorization')
+  return next
+}
+
 export async function followMusicRedirects(
   rawUrl: string,
   policy: MusicUrlPolicy,
-  send: (url: string) => Promise<Response>,
+  send: (url: string, crossOrigin: boolean) => Promise<Response>,
   fail: (reason: MusicRedirectFailure) => never,
 ): Promise<Response> {
   let url = policy(rawUrl)
   if (!url) fail('blocked')
+  const origin = url.origin
   for (let redirects = 0; ; redirects += 1) {
-    const response = await send(url.toString())
+    const response = await send(url.toString(), url.origin !== origin)
     if (!isMusicRedirect(response.status)) return response
     const location = response.headers.get('location')
     await response.body?.cancel().catch(() => undefined)

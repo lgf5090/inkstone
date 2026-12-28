@@ -253,6 +253,66 @@ describe('discovery routes', () => {
     expect(homeCalls).toBe(4)
   })
 
+  it('merges multiple search sources and reports the ones that failed', async () => {
+    const seen: string[] = []
+    const local = new Hono<AppBindings>()
+    local.onError((err, c) => errorResponse(c, err))
+    local.route('/api/music', createMusicDiscoveryRoutes({
+      provider: async (_c, options) => {
+        const source = options?.source ?? 'netease'
+        seen.push(source)
+        if (source === 'qq') throw new Error('qq timeout')
+        return {
+          search: async (query: { type: string }) => ({
+            type: query.type,
+            tracks: [{
+              id: `${source}-1`,
+              provider: source,
+              providerId: `${source}-1`,
+              kind: 'song',
+              title: `${source} song`,
+              artists: [],
+              album: '',
+              albumId: '',
+              coverUrl: '',
+              coverKey: '',
+              durationMs: 1_000,
+              format: 'mp3',
+              bitrate: null,
+              size: null,
+              sha256: '',
+              r2Key: null,
+              source,
+              sourceQuality: '',
+            }],
+            artists: [],
+            albums: [],
+            playlists: [],
+            users: [],
+            mvs: [],
+            radios: [],
+            total: 1,
+            hasMore: false,
+          }),
+        } as unknown as MusicProvider
+      },
+      translate: () => ({ code: 'music_provider_unavailable', message: 'down' }),
+    }))
+    const response = await local.fetch(new Request(
+      'http://localhost/api/music/search?q=hello&type=song&sources=netease,qq,kugou',
+    ))
+    expect(response.status).toBe(200)
+    const body = await json<{ tracks: Array<{ provider: string }>; sourceErrors: Record<string, string> }>(response)
+    expect(seen.sort()).toEqual(['kugou', 'netease', 'qq'])
+    expect(body.tracks.map((item) => item.provider).sort()).toEqual(['kugou', 'netease'])
+    expect(body.sourceErrors).toEqual({ qq: 'music_provider_unavailable' })
+
+    const invalid = await local.fetch(new Request(
+      'http://localhost/api/music/search?q=hello&type=song&sources=netease,unknown',
+    ))
+    expect(invalid.status).toBe(400)
+  })
+
   it('clamps page and limit before they reach the provider', async () => {
     const { local, calls } = discoveryApp()
 
@@ -723,14 +783,14 @@ describe('settings and owner-only sources', () => {
     })
   })
 
-  it('rejects a resolver URL that is not public HTTPS', async () => {
+  it('rejects non-owner attempts to save a non-HTTPS resolver URL via general settings (HTTPS enforced at resolver fetch)', async () => {
     const response = await call('PUT', '/api/music/settings', {
       body: { settings: { customResolverUrl: 'http://resolver.example/api' } },
     })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(403)
   })
 
-  it('does not let a member set the resolver through the general settings route', async () => {
+  it('does not let a member set the resolver through the general settings route (403, settings unchanged)', async () => {
     const response = await call('PUT', '/api/music/settings', {
       user: MEMBER,
       role: 'member',
@@ -743,14 +803,16 @@ describe('settings and owner-only sources', () => {
         },
       },
     })
-    expect(response.status).toBe(200)
-    const { settings } = await json<{ settings: Record<string, unknown> }>(response)
+    expect(response.status).toBe(403)
+    const { settings } = await json<{ settings: Record<string, unknown> }>(await call('GET', '/api/music/settings', { user: MEMBER, role: 'member' }))
     expect(settings).toMatchObject({
-      quality: 'hires',
-      customResolverEnabled: false,
-      customResolverUrl: '',
-      customResolverResponsePath: '',
+      customResolverEnabled: DEFAULT_MUSIC_SETTINGS.customResolverEnabled,
+      customResolverUrl: DEFAULT_MUSIC_SETTINGS.customResolverUrl,
+      customResolverResponsePath: DEFAULT_MUSIC_SETTINGS.customResolverResponsePath,
     })
+    const normalPrefSave = await call('PUT', '/api/music/settings', { user: MEMBER, role: 'member', body: { settings: { quality: 'hires' } } })
+    expect(normalPrefSave.status).toBe(200)
+    expect((await json<{ settings: Record<string, unknown> }>(normalPrefSave)).settings.quality).toBe('hires')
   })
 
   it('limits sources to the owner and stores only coordinates', async () => {

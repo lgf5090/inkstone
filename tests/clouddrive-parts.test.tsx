@@ -7,10 +7,10 @@ import { installTestGlobals, renderElement, type RenderedElement } from '../src/
 import { musicText } from '../src/client/features/music/components/labels'
 import { R2DrivePane } from '../src/client/features/music/pages/parts/CloudDriveR2Pane'
 import { WebdavDrivePane } from '../src/client/features/music/pages/parts/CloudDriveWebdavPane'
-import { CloudDriveSearch, UploadProgress } from '../src/client/features/music/pages/parts/CloudDriveToolbar'
+import { CloudDriveSearch } from '../src/client/features/music/pages/parts/CloudDriveToolbar'
 
 const r2Entry: MusicDriveR2Entry = {
-  key: 'uploads/song.mp3', trackId: 'track-1', title: 'R2 song', artists: ['Artist'], format: 'mp3', size: 1_000, createdAt: 0,
+  key: 'uploads/song.mp3', trackId: 'track-1', title: 'R2 song', displayName: 'R2 song', folderPath: '', artists: ['Artist'], format: 'mp3', size: 1_000, createdAt: 0,
 }
 const mediaEntry = {
   name: 'song.mp3', path: '/song.mp3', isDirectory: false, sizeBytes: 1_000,
@@ -34,6 +34,11 @@ function r2Props(): ComponentProps<typeof R2DrivePane> {
     onUpload: vi.fn(), onSelectAll: vi.fn(), onToggle: vi.fn(), onEdit: vi.fn(),
     onDelete: vi.fn(), onClear: vi.fn(), onEditTrack: vi.fn(), onRemoveTrack: vi.fn(), onPage: vi.fn(), loading: false,
     trashOpen: false, trashEntries: [], trashLoading: false, onOpenTrash: vi.fn(), onCloseTrash: vi.fn(), onRestore: vi.fn(), onPurge: vi.fn(),
+    folderInputRef: createRef<HTMLInputElement>(), onUploadFolder: vi.fn(), sort: 'created', sortOrder: 'desc', onSortChange: vi.fn(),
+    onTrashEntry: vi.fn(), onPlayEntry: vi.fn(), onDownloadEntry: vi.fn(), onPlaySelected: vi.fn(), onDownloadSelected: vi.fn(),
+    onAddToPlaylist: vi.fn(), dir: '', folders: [], onNavigate: vi.fn(), onCreateFolder: vi.fn(), onDeleteFolder: vi.fn(),
+    onRename: vi.fn(), onMoveSelected: vi.fn(), trashPage: 1, trashTruncated: false, trashSelected: new Set(),
+    onTrashPage: vi.fn(), onToggleTrash: vi.fn(), onToggleAllTrash: vi.fn(), onBatchRestore: vi.fn(), onBatchPurge: vi.fn(),
   }
 }
 
@@ -44,6 +49,7 @@ function webdavProps(): ComponentProps<typeof WebdavDrivePane> {
     dropProps: {}, inputRef: createRef<HTMLInputElement>(), onUpload: vi.fn(), onNavigate: vi.fn(), onToggle: vi.fn(),
     onSelectAll: vi.fn(), onImport: vi.fn(), onDelete: vi.fn(), onClear: vi.fn(), onImportEntry: vi.fn(),
     onRemoveEntry: vi.fn(), onEditTrack: vi.fn(), onRemoveTrack: vi.fn(), onMovedTrack: vi.fn(),
+    folderInputRef: createRef<HTMLInputElement>(), onUploadFolder: vi.fn(), onBatchMove: vi.fn(), onRemoteChanged: vi.fn(),
   }
 }
 
@@ -104,17 +110,12 @@ describe('cloud drive presentation boundaries', () => {
     expect(props.onToggle).toHaveBeenCalledWith('/song.mp3')
   })
 
-  it('clears search and cancels upload progress through callbacks', () => {
+  it('clears the search field through the clear button', () => {
     const onChange = vi.fn()
-    const onCancel = vi.fn()
     rendered = renderElement(createElement('div', null,
       createElement(CloudDriveSearch, { filter: 'song', searchCount: 2, onChange }),
-      createElement(UploadProgress, { label: 'Uploading', target: 'R2', onCancel }),
     ))
     rendered.container.querySelector<HTMLButtonElement>('button[aria-label="' + musicText('music.cloud.clear_search') + '"]')!.click()
-    buttonByText(rendered.container, musicText('music.upload.cancel'))!.click()
     expect(onChange).toHaveBeenCalledWith('')
-    expect(onCancel).toHaveBeenCalledOnce()
-    expect(rendered.container.textContent).toContain('Uploading · R2')
   })
 })

@@ -15,6 +15,8 @@ import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
 import { MUSIC_SEARCH_TYPES, type MusicSearchType, type MusicTrack } from '@shared/music/model'
 import { Badge, Button, IconButton } from '../../../components/primitives'
+import { Switch } from '../../../components/form'
+import { isTrackLikelyPreview } from '@shared/music/preview'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { confirm } from '../../../components/overlay'
 import { navigateToAddress, replaceAddress } from '../../../lib/app-history'
@@ -35,6 +37,21 @@ import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
+const PROVIDER_LABEL_KEYS: Record<string, string> = {
+  netease: 'music.provider.netease',
+  qq: 'music.provider.qq',
+  kugou: 'music.provider.kugou',
+  kuwo: 'music.provider.kuwo',
+  migu: 'music.provider.migu',
+  bilibili: 'music.provider.bilibili',
+  subsonic: 'music.provider.subsonic',
+  custom: 'music.provider.custom',
+}
+
+function providerLabel(id: string): string {
+  const key = PROVIDER_LABEL_KEYS[id]
+  return key ? musicText(key) : id.toUpperCase()
+}
 
 const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
   song: 'music.search.type.song',
@@ -64,13 +81,36 @@ function HotSearchesSkeleton(): ReactElement {
 
 export interface SearchPageProps {
   query: string
+  type?: string
+  page?: number
+  sources?: string
 }
 
-export function SearchPage({ query }: SearchPageProps): ReactElement {
+function searchAddressOf(term: string, type: MusicSearchType, page: number, sources: string[]): string {
+  const params = new URLSearchParams()
+  if (term) params.set('q', term)
+  if (type !== 'song') params.set('type', type)
+  if (page > 1) params.set('page', String(page))
+  if (sources.length > 0) params.set('sources', sources.join(','))
+  const text = params.toString()
+  return text ? `/music/search?${text}` : '/music/search'
+}
+
+export function SearchPage({ query, type: initialType, page: initialPage, sources: initialSources }: SearchPageProps): ReactElement {
   const [text, setText] = useState(query)
   const [term, setTerm] = useState(query.trim())
-  const [type, setType] = useState<MusicSearchType>('song')
-  const [page, setPage] = useState(1)
+  const [type, setType] = useState<MusicSearchType>(() => (
+    initialType && (MUSIC_SEARCH_TYPES as readonly string[]).includes(initialType)
+      ? initialType as MusicSearchType
+      : 'song'
+  ))
+  const [page, setPage] = useState(initialPage && initialPage >= 1 ? initialPage : 1)
+  const [sources, setSources] = useState<string[]>(() => {
+    const raw = initialSources || (typeof window === 'undefined'
+      ? ''
+      : new URLSearchParams(window.location.search).get('sources') || '')
+    return raw ? raw.split(',').map((value) => value.trim()).filter(Boolean) : []
+  })
   /** The trimmed term whose address this box wrote last, so its own address echo cannot reset typing. */
   const addressed = useRef(query.trim())
   const hotId = useId()
@@ -80,10 +120,42 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const removeSearchHistory = useMusicUi((state) => state.removeSearchHistory)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const searching = term.length > 0
+  const providersQuery = useMusicQuery(() => musicApi.providers(), [])
+  const providerOptions = (providersQuery.data?.items ?? []).filter(
+    (item) => item.enabled && item.capabilities.search !== false,
+  )
+  const activeSources = sources.length > 0 ? sources : ['netease']
+  const [onlyPlayable, setOnlyPlayable] = useState(false)
+  const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
+    const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
+    const info = providersQuery.data?.items.find((entry) => entry.id === provider)
+    const supported = info ? info.capabilities[kind === 'album' ? 'albums' : 'artists'] !== false : provider === 'netease'
+    if (!supported) {
+      navigateToAddress(`/music/search?q=${encodeURIComponent(item.name)}&sources=${encodeURIComponent(provider)}`)
+      return
+    }
+    navigateToAddress(musicPathFor({ kind, id: item.id, ...(provider !== 'netease' ? { source: provider } : {}) }))
+  }
+  const toggleSource = (id: string): void => {
+    const next = (() => {
+      const base = sources.length > 0 ? sources : ['netease']
+      if (base.includes(id)) {
+        if (base.length <= 1) return base
+        return base.filter((value) => value !== id)
+      }
+      return [...base, id]
+    })()
+    setPage(1)
+    setSources(next)
+    replaceAddress(searchAddressOf(term, type, 1, next))
+  }
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
+  const selectedSources = sources.length > 0 ? sources : undefined
   const resultQuery = useMusicQuery(
-    (signal) => musicApi.search(type, term, page, PAGE_SIZE, signal),
-    [term, type, page],
+    (signal) => (selectedSources
+      ? musicApi.search(type, term, page, PAGE_SIZE, signal, selectedSources)
+      : musicApi.search(type, term, page, PAGE_SIZE, signal)),
+    [term, type, page, selectedSources?.join(',') ?? ''],
     { enabled: searching, keepPreviousData: false },
   )
 
@@ -100,16 +172,21 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   }, [query])
 
   useEffect(() => {
+    if (!addressed.current) return
+    replaceAddress(searchAddressOf(addressed.current, type, page, sources))
+  }, [type, page, sources.join(',')])
+
+  useEffect(() => {
     const next = text.trim()
     if (next === term) return
     const timer = window.setTimeout(() => {
       addressed.current = next
       setTerm(next)
       setPage(1)
-      replaceAddress('/music/search', next ? `q=${encodeURIComponent(next)}` : '')
+      replaceAddress(searchAddressOf(next, type, 1, sources))
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [text, term])
+  }, [text, term, type, sources])
 
   const applyTerm = useCallback((value: string, remember: boolean): void => {
     const next = value.trim()
@@ -117,9 +194,9 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     setText(next)
     setTerm(next)
     setPage(1)
-    replaceAddress('/music/search', next ? `q=${encodeURIComponent(next)}` : '')
+    replaceAddress(searchAddressOf(next, type, 1, sources))
     if (remember && next) pushSearchHistory(next)
-  }, [pushSearchHistory])
+  }, [pushSearchHistory, type, sources])
 
   const pickSuggestion = useCallback((suggestion: MusicSearchSuggestion): void => {
     if (suggestion.kind === 'song') {
@@ -153,6 +230,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   const result = resultQuery.data
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
+  const failedSources = Object.keys(result?.sourceErrors ?? {})
 
   const playSearchResult = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     const continuation = result?.hasMore && queue[0]
@@ -160,7 +238,9 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
           firstTrackId: queue[0].id,
           initialPage: page,
           initialHasMore: result.hasMore,
-          fetchPage: (nextPage) => musicApi.search(type, term, nextPage, PAGE_SIZE),
+          fetchPage: (nextPage) => (selectedSources
+            ? musicApi.search(type, term, nextPage, PAGE_SIZE, undefined, selectedSources)
+            : musicApi.search(type, term, nextPage, PAGE_SIZE)),
         })
       : undefined
     playTracks(queue, track, continuation)
@@ -188,13 +268,29 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
 
     if (type === 'song' || type === 'lyric') {
       if (result.tracks.length === 0) return noResults
+      const visibleTracks = type === 'song' && onlyPlayable
+        ? result.tracks.filter((track) => !isTrackLikelyPreview(track))
+        : result.tracks
+      const hiddenCount = result.tracks.length - visibleTracks.length
       return (
         <>
           {errorBar}
-          <SongList
-            tracks={result.tracks}
-            onPlay={(track, queue) => playSearchResult(track, queue)}
-          />
+          {type === 'song' && (
+            <div className="mb-[var(--sp-2)] flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              <Switch checked={onlyPlayable} onChange={setOnlyPlayable} label={musicText('music.search.only_playable')} />
+              <span>{musicText('music.search.only_playable')}</span>
+              {onlyPlayable && hiddenCount > 0 && (
+                <span className="text-[var(--text-tertiary)]">{musicText('music.search.playable_hidden_count', { count: hiddenCount })}</span>
+              )}
+            </div>
+          )}
+          {visibleTracks.length === 0 ? noResults : (
+            <SongList
+              tracks={visibleTracks}
+              columns={type === 'song' ? { source: true, size: true, format: true } : undefined}
+              onPlay={(track, queue) => playSearchResult(track, queue)}
+            />
+          )}
         </>
       )
     }
@@ -211,7 +307,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
                 coverSrc={item.coverUrl}
                 title={item.name}
                 meta={item.artists.join(' / ') || musicText('music.common.track_count', { count: item.trackCount })}
-                onOpen={() => navigateToAddress(musicPathFor({ kind: 'album', id: item.id }))}
+                onOpen={() => openEntity('album', item)}
               />
             ))}
           </div>
@@ -252,7 +348,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
                 coverSrc={item.coverUrl}
                 title={item.name}
                 meta={musicText('music.common.albums', { count: item.albumCount })}
-                onOpen={() => navigateToAddress(musicPathFor({ kind: 'artist', id: item.id }))}
+                onOpen={() => openEntity('artist', item)}
               />
             ))}
           </div>
@@ -334,7 +430,10 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     return (
       <>
         {renderCards()}
-        <Pager page={page} pageCount={totalPages} onChange={setPage} />
+        <Pager page={page} pageCount={totalPages} onChange={(next) => {
+          setPage(next)
+          replaceAddress(searchAddressOf(term, type, next, sources))
+        }} />
       </>
     )
   }
@@ -364,6 +463,28 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
         </Button>
       </form>
 
+      {providerOptions.length > 1 && (
+        <div role="group" aria-label={musicText('music.search.sources.label')} className="flex flex-wrap items-center gap-2">
+          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+            {musicText('music.search.sources.label')}
+          </span>
+          {providerOptions.map((item) => {
+            const active = activeSources.includes(item.id)
+            return (
+              <Button
+                key={item.id}
+                size="sm"
+                variant={active ? 'primary' : 'secondary'}
+                aria-pressed={active}
+                onClick={() => toggleSource(item.id)}
+              >
+                {providerLabel(item.id)}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+
       {searching ? (
         <>
           <MusicTabs
@@ -375,9 +496,23 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
             onChange={(next) => {
               setType(next)
               setPage(1)
+              replaceAddress(searchAddressOf(term, next, 1, sources))
             }}
             label={musicText('music.search.tabs.label')}
           />
+          {failedSources.length > 0 && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2"
+            >
+              <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {failedSources.map((id) => musicText('music.search.source_failed', { source: providerLabel(id) })).join(', ')}
+              </span>
+              <Button size="sm" variant="ghost" onClick={resultQuery.reload}>
+                {musicText('music.search.source_retry')}
+              </Button>
+            </div>
+          )}
           <section aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
             {renderResults()}
           </section>

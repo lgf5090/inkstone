@@ -64,7 +64,9 @@ export function sanitizeMusicFilename(value: string, max = 180): string {
   return (cleaned || 'untitled').slice(0, max)
 }
 
-export function buildExportFilename(template: string, track: MusicTrack, extension: string): string {
+type ExportFilenameTrack = Pick<MusicTrack, 'title' | 'artists' | 'album' | 'sourceQuality'>
+
+export function buildExportFilename(template: string, track: ExportFilenameTrack, extension: string): string {
   const artist = track.artists.map((entry) => entry.name).join(', ')
   const replaced = (template || '{title} - {artist}')
     .replaceAll('{title}', track.title)
@@ -73,6 +75,16 @@ export function buildExportFilename(template: string, track: MusicTrack, extensi
     .replaceAll('{quality}', track.sourceQuality)
     .replaceAll('{ext}', extension)
   return `${sanitizeMusicFilename(replaced)}.${extension}`
+}
+
+/** A deterministic filename for the settings preview so tokens can be checked before downloading. */
+export function previewExportFilename(template: string, extension = 'mp3'): string {
+  return buildExportFilename(template, {
+    title: 'Sunny Day',
+    artists: [{ id: '', name: 'Jay Chou' }],
+    album: 'Ye Hui Mei',
+    sourceQuality: 'exhigh',
+  }, extension)
 }
 
 export function musicArtistNames(track: Pick<MusicTrack, 'artists'>): string {

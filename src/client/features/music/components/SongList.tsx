@@ -41,7 +41,7 @@ export interface SongListProps {
   onEditTrack?: (track: MusicTrack) => void
   onRemoveTrack?: (track: MusicTrack) => void
   /** The merged library table adds source and size cells. */
-  columns?: { source?: boolean; size?: boolean }
+  columns?: { source?: boolean; size?: boolean; format?: boolean }
   sort?: MusicTrackSort | null
   onSort?: (key: MusicTrackSortKey) => void
   selectionMode?: boolean
@@ -141,7 +141,7 @@ export function SongList({
   const idPrefix = useId()
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
-  const library = Boolean(columns?.source || columns?.size)
+  const library = Boolean(columns?.source || columns?.size || columns?.format)
 
   if (loading) return <SongListSkeleton />
 
@@ -267,6 +267,10 @@ export function SongList({
                   extraMenuItems={extraMenuItemsFor?.(track)}
                   offline={offlineIds?.has(track.id)}
                   onPlay={(next) => onPlay(next, bucket.tracks)}
+                  onPlayFromHere={(next) => {
+                    const start = bucket.tracks.findIndex((entry) => entry.id === next.id)
+                    onPlay(next, start > 0 ? bucket.tracks.slice(start) : bucket.tracks)
+                  }}
                   onEditTrack={onEditTrack}
                   onRemoveTrack={onRemoveTrack}
                   columns={columns}

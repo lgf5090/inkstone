@@ -17,13 +17,17 @@ describe('music source capabilities', () => {
     expect(musicSourceEnabled(env, 'kugou')).toBe(false)
     expect(musicSourceEnabled(env, 'bilibili')).toBe(false)
     expect(musicSourceEnabled(env, 'subsonic')).toBe(true)
+    expect(musicSourceEnabled(env, 'kuwo')).toBe(true)
+    expect(musicSourceEnabled(env, 'migu')).toBe(true)
+    expect(musicSourceEnabled({ MUSIC_ENABLE_KUWO: '0' } as Env, 'kuwo')).toBe(false)
+    expect(musicSourceEnabled({ MUSIC_ENABLE_MIGU: '0' } as Env, 'migu')).toBe(false)
     expect(musicSourceEnabled({ MUSIC_ENABLE_QQ: '1' } as Env, 'qq')).toBe(true)
   })
 
   it('only advertises capabilities a source implements', () => {
     expect(isMusicSourceId('qq')).toBe(true)
     expect(isMusicSourceId('unknown')).toBe(false)
-    expect(MUSIC_SOURCE_IDS).toEqual(['netease', 'qq', 'kugou', 'bilibili', 'subsonic'])
+    expect(MUSIC_SOURCE_IDS).toEqual(['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili', 'subsonic'])
     expect(musicSourceCapabilities('qq').search).toBe(true)
     expect(musicSourceCapabilities('bilibili').comments).toBe(false)
   })

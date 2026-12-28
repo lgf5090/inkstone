@@ -23,6 +23,7 @@ import {
   type MusicDownloadTransition,
 } from '../music/download-store'
 import { kickMusicQueue, requireMusicQueue } from '../music/queue'
+import { isMusicSourceId } from '../music/providers/capabilities'
 import { logger } from '../lib/logger'
 
 const DOWNLOAD_ACTIONS = ['pause', 'resume', 'retry', 'cancel'] as const
@@ -64,7 +65,7 @@ musicDownloadRoutes.post('/', async (c) => {
   const musicStore = new MusicStore(c.env.DB, userId)
   const track = await musicStore.getTrack(trackId)
   if (!track) throw ApiError.notFound('Track not found')
-  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
+  if (!isMusicSourceId(track.provider)) {
     throw new ApiError(409, 'conflict', 'This track has no downloadable source')
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  commitFolderScanFiles,
   loadFolderScanIndex,
   sanitizeFolderScanIndex,
   saveFolderScanIndex,
@@ -45,5 +46,23 @@ describe('folder scan index', () => {
     expect(loadFolderScanIndex(store)).toEqual({ 'a.mp3': { size: 1, lastModified: 2 } })
     store.setItem('inkstone.music.folder-scan.v1', '{bad')
     expect(loadFolderScanIndex(store)).toEqual({})
+  })
+
+  it('commits fingerprints only for files that finished uploading', () => {
+    const map = new Map<string, string>()
+    const store = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value) },
+    }
+    const uploaded = makeFile('Album/01.mp3', 10, 100)
+    const failed = makeFile('Album/02.mp3', 20, 200)
+    scanFolderFiles([uploaded, failed], {})
+    // Scanning alone writes nothing, so failed or cancelled files are still candidates next time.
+    expect(loadFolderScanIndex(store)).toEqual({})
+    expect(commitFolderScanFiles([uploaded], store)).toBe(true)
+    expect(loadFolderScanIndex(store)).toEqual({ 'Album/01.mp3': { size: 10, lastModified: 100 } })
+    const rescan = scanFolderFiles([uploaded, failed], loadFolderScanIndex(store))
+    expect(rescan.changed.map((file) => file.name)).toEqual(['02.mp3'])
+    expect(rescan.skipped).toBe(1)
   })
 })

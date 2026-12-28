@@ -4,9 +4,9 @@
  * UI and routes read this table instead of assuming every source supports Netease's full surface.
  */
 import type { Env } from '../../env'
-import type { MusicProviderId } from '../../../shared/music/model'
+import { MUSIC_ONLINE_SOURCE_IDS, type OnlineMusicProviderId } from '../../../shared/music/model'
 
-export type MusicSourceId = Extract<MusicProviderId, 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic'>
+export type MusicSourceId = OnlineMusicProviderId
 
 export interface MusicProviderCapabilities {
   search: boolean
@@ -19,9 +19,10 @@ export interface MusicProviderCapabilities {
   mv: boolean
   radio: boolean
   login: boolean
+  /** The source accepts a pasted account cookie stored encrypted per user. */
+  cookieAuth: boolean
   lyrics: boolean
   stream: boolean
-  proxyStream: boolean
   sourceQuality: boolean
 }
 
@@ -36,9 +37,9 @@ const FULL_CAPS: MusicProviderCapabilities = {
   mv: true,
   radio: true,
   login: true,
+  cookieAuth: true,
   lyrics: true,
   stream: true,
-  proxyStream: false,
   sourceQuality: true,
 }
 
@@ -55,9 +56,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: true,
     lyrics: true,
     stream: true,
-    proxyStream: true,
     sourceQuality: true,
   },
   kugou: {
@@ -71,9 +72,41 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: true,
     lyrics: true,
     stream: true,
-    proxyStream: false,
+    sourceQuality: true,
+  },
+  kuwo: {
+    search: true,
+    suggest: true,
+    home: false,
+    playlists: false,
+    albums: false,
+    artists: false,
+    comments: false,
+    mv: false,
+    radio: false,
+    login: false,
+    cookieAuth: false,
+    lyrics: true,
+    stream: true,
+    sourceQuality: true,
+  },
+  migu: {
+    search: true,
+    suggest: true,
+    home: false,
+    playlists: false,
+    albums: false,
+    artists: false,
+    comments: false,
+    mv: false,
+    radio: false,
+    login: false,
+    cookieAuth: false,
+    lyrics: true,
+    stream: true,
     sourceQuality: true,
   },
   bilibili: {
@@ -87,9 +120,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
-    lyrics: true,
+    cookieAuth: true,
+    lyrics: false,
     stream: true,
-    proxyStream: true,
     sourceQuality: false,
   },
   subsonic: {
@@ -103,14 +136,14 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: false,
     lyrics: true,
     stream: true,
-    proxyStream: true,
     sourceQuality: false,
   },
 }
 
-export const MUSIC_SOURCE_IDS = Object.keys(SOURCE_CAPS) as MusicSourceId[]
+export const MUSIC_SOURCE_IDS: readonly MusicSourceId[] = MUSIC_ONLINE_SOURCE_IDS
 
 export function isMusicSourceId(value: string): value is MusicSourceId {
   return (MUSIC_SOURCE_IDS as readonly string[]).includes(value)
@@ -124,6 +157,8 @@ export function musicSourceEnabled(env: Env, source: MusicSourceId): boolean {
   if (source === 'netease') return true
   if (source === 'qq') return enabledFlag(env.MUSIC_ENABLE_QQ)
   if (source === 'kugou') return enabledFlag(env.MUSIC_ENABLE_KUGOU)
+  if (source === 'kuwo') return env.MUSIC_ENABLE_KUWO !== '0'
+  if (source === 'migu') return env.MUSIC_ENABLE_MIGU !== '0'
   if (source === 'bilibili') return enabledFlag(env.MUSIC_ENABLE_BILIBILI)
   return env.MUSIC_ENABLE_SUBSONIC !== '0'
 }

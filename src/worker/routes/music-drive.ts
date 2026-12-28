@@ -20,10 +20,14 @@ export const musicDriveRoutes = new Hono<AppBindings>()
 
 musicDriveRoutes.get('/', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const [quota, mounts] = await Promise.all([store.quotaUsage(), store.listMounts()])
+  const [quota, breakdown, mounts] = await Promise.all([
+    store.quotaUsage(),
+    store.quotaBreakdown(),
+    store.listMounts(),
+  ])
   const settings = await store.getSettings()
   return c.json({
-    r2: { bytes: quota.bytes, objects: quota.count },
+    r2: { bytes: quota.bytes, objects: quota.count, breakdown },
     webdav: { configured: Boolean(settings?.cloudWebdavTargetId) },
     mounts: mounts.length,
   })

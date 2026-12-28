@@ -10,7 +10,7 @@
  * must start playback even when a future variant is not a native button; the default action is
  * cancelled so the browser does not fire the click a second time.
  */
-import { useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
+import { memo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
 import {
   AudioLines,
   Check,
@@ -18,6 +18,7 @@ import {
   Copy,
   Disc3,
   Download,
+  EyeOff,
   FileDown,
   GripVertical,
   HardDriveDownload,
@@ -38,6 +39,7 @@ import {
 } from 'lucide-react'
 import { formatBytes, formatDuration, musicArtistNames, musicTrackAccess, buildExportFilename } from '@shared/music/format'
 import type { MusicTrack } from '@shared/music/model'
+import { isTrackLikelyPreview } from '@shared/music/preview'
 import { cn } from '../../../lib/cn'
 import { copyText } from '../../../lib/clipboard'
 import { navigateToAddress } from '../../../lib/app-history'
@@ -45,6 +47,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Menu, Modal, Tooltip, confirm, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { useMusicLibrary } from '../store/library'
 import { musicApi } from '../api'
+import { blockArtist, isTrackBlocked, toggleTrackBlocked } from '../blocklist'
 import { sniffCoverMime, writeMp3Tags } from '../player/mp3-tags'
 import { useMusicSettings } from '../store/settings'
 import { useUi } from '../../../store/ui'
@@ -53,8 +56,14 @@ import { Cover } from './Cover'
 import { musicText } from './labels'
 import { trackSource } from '../track-order'
 import { logger } from '../logger'
+import { findCrossSourceFallback } from '../player/cross-source-fallback'
+import { buildAudioSidecarZip } from '../download-bundle'
+import { LyricExportDialog } from './LyricExportDialog'
 
 export type SongRowVariant = 'list' | 'compact' | 'card'
+
+/** Online sources the transfer route accepts as the origin of a cloud copy. */
+const ONLINE_TRANSFER_PROVIDERS: readonly string[] = ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili', 'subsonic']
 
 export interface SongRowProps {
   track: MusicTrack
@@ -72,6 +81,8 @@ export interface SongRowProps {
   extraMenuItems?: MenuItem[]
   offline?: boolean
   onPlay: (track: MusicTrack) => void
+  /** Starts playback with the current list from this row onward; falls back to onPlay. */
+  onPlayFromHere?: (track: MusicTrack) => void
   /** A page that owns an edit dialog can add the metadata action to the default menu. */
   onEditTrack?: (track: MusicTrack) => void
   /** A page that can remove a library row adds the destructive action to the default menu. */
@@ -81,7 +92,7 @@ export interface SongRowProps {
   selected?: boolean
   onToggleSelect?: () => void
   /** Show the source and size cells used by the merged "all music" table. */
-  columns?: { source?: boolean; size?: boolean }
+  columns?: { source?: boolean; size?: boolean; format?: boolean }
   /** The library table's drag handle; keyboard users get the move actions in the menu. */
   reorderable?: boolean
   onDragStart?: (event: DragEvent<HTMLElement>) => void
@@ -94,7 +105,7 @@ export interface SongRowProps {
   className?: string
 }
 
-export function SongRow({
+function SongRowInner({
   track,
   index,
   variant = 'list',
@@ -105,6 +116,7 @@ export function SongRow({
   extraMenuItems,
   offline = false,
   onPlay,
+  onPlayFromHere,
   onEditTrack,
   onRemoveTrack,
   selectionMode = false,
@@ -132,9 +144,46 @@ export function SongRow({
   const context = useContextMenu()
   const [moreOpen, setMoreOpen] = useState(false)
   const [playlistOpen, setPlaylistOpen] = useState(false)
+  const [lyricOpen, setLyricOpen] = useState(false)
+  const [findingSource, setFindingSource] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const fail = (title: string, error: unknown): void => {
     useUi.getState().toast({ title, description: error instanceof Error ? error.message : String(error), tone: 'danger' })
+  }
+
+  const requestPlay = (action: () => void): void => {
+    if (!isTrackBlocked(track)) {
+      action()
+      return
+    }
+    void confirm({
+      title: musicText('music.song.blocked_play_title'),
+      description: musicText('music.song.blocked_play_desc', { title: track.title }),
+      confirmLabel: musicText('music.song.blocked_play_confirm'),
+      tone: 'default',
+    }).then((approved) => {
+      if (approved) action()
+    }).catch((error: unknown) => {
+      logger.warn('music/components/SongRow', '[inkstone] Blocked-track play confirmation failed:', error)
+    })
+  }
+
+  const findOtherSource = async (): Promise<void> => {
+    if (findingSource) return
+    setFindingSource(true)
+    try {
+      const found = await findCrossSourceFallback(track, new Set([track.id]))
+      if (!found) {
+        useUi.getState().toast({ title: musicText('music.song.no_other_source'), tone: 'warning' })
+        return
+      }
+      useUi.getState().toast({ title: musicText('music.song.cross_source_playing', { source: found.provider }), tone: 'success' })
+      await useMusicPlayer.getState().playTrack(found, { autoplay: true })
+    } catch (error) {
+      fail(musicText('music.song.action_failed'), error)
+    } finally {
+      setFindingSource(false)
+    }
   }
 
   const downloadToDevice = async (): Promise<void> => {
@@ -171,6 +220,47 @@ export function SongRow({
       anchor.download = filename
       anchor.rel = 'noopener'
       anchor.click()
+    }
+    if (settings.downloadZipBundle) {
+      try {
+        const response = await fetch(url)
+        if (!response.ok) throw new Error('Audio download failed with ' + response.status)
+        const raw = new Uint8Array(await response.arrayBuffer())
+        if (raw.byteLength > 200 * 1024 * 1024) throw new Error('Audio download exceeds size limit')
+        let lrc: string | undefined
+        if (settings.downloadIncludeLyrics) {
+          const lyric = await musicApi.lyrics(track.id)
+          const body = (lyric.lrc || lyric.yrc || '').trim()
+          if (body) lrc = body
+        }
+        let cover: { data: Uint8Array; mime: string } | undefined
+        if (settings.downloadIncludeCover) {
+          try {
+            const coverResponse = await fetch(musicApi.coverUrl(track.id))
+            if (coverResponse.ok) {
+              const bytes = new Uint8Array(await coverResponse.arrayBuffer())
+              if (bytes.byteLength > 0 && bytes.byteLength <= 2 * 1024 * 1024) cover = { data: bytes, mime: sniffCoverMime(bytes) }
+            }
+          } catch (error) {
+            logger.warn('music/components/SongRow', '[inkstone] Cover omitted from ZIP bundle:', error)
+          }
+        }
+        const baseName = filename.replace(/\.[^.]+$/, '')
+        const zipped = buildAudioSidecarZip({
+          baseName,
+          audio: raw,
+          ext: extension,
+          ...(lrc ? { lrc } : {}),
+          ...(cover ? { cover } : {}),
+        })
+        const zipBody = zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer
+        const zipUrl = URL.createObjectURL(new Blob([zipBody], { type: 'application/zip' }))
+        saveAnchor(zipUrl)
+        window.setTimeout(() => URL.revokeObjectURL(zipUrl), 10_000)
+        return
+      } catch (error) {
+        logger.warn('music/components/SongRow', '[inkstone] ZIP bundle failed; falling back to direct download:', error)
+      }
     }
     if (extension !== 'mp3') {
       saveAnchor(url)
@@ -288,7 +378,9 @@ export function SongRow({
     ? musicText('music.song.source_r2')
     : sourceKind === 'webdav'
       ? musicText('music.song.source_webdav')
-      : musicText('music.song.source_alist')
+      : sourceKind === 'alist'
+        ? musicText('music.song.source_alist')
+        : musicText('music.song.source_online')
   const access = musicTrackAccess(track.fee)
   const accessLabel = musicText(`music.songlist.access_${access}`)
 
@@ -298,22 +390,7 @@ export function SongRow({
       setPlaylistOpen(false)
     }).catch((error: unknown) => fail(musicText('music.song.action_failed'), error))
   }
-  const downloadLyrics = (): void => {
-    void musicApi.lyrics(track.id).then((lyric) => {
-      const primary = lyric.lrc.trim() || lyric.yrc.trim()
-      const text = [primary, lyric.tlyric.trim()].filter(Boolean).join('\n\n')
-      if (!text) {
-        useUi.getState().toast({ title: musicText('music.song.lyrics_unavailable'), tone: 'warning' })
-        return
-      }
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = buildExportFilename(settings.downloadNameFormat, track, lyric.lrc.trim() ? 'lrc' : 'yrc')
-      anchor.click()
-      URL.revokeObjectURL(url)
-    }).catch((error: unknown) => fail(musicText('music.song.download_lyrics_failed'), error))
-  }
+  const downloadLyrics = (): void => setLyricOpen(true)
   const copy = (text: string): void => {
     void copyText(text).then((copied) => {
       useUi.getState().toast({
@@ -328,12 +405,13 @@ export function SongRow({
       : `https://music.163.com/song?id=${encodeURIComponent(track.providerId)}`
     : ''
   const linkedArtists = track.artists.filter((artist) => artist.id)
+  const sourceQuery = track.provider && track.provider !== 'netease' ? `?source=${encodeURIComponent(track.provider)}` : ''
   const linkedViews = [
     ...linkedArtists.map((artist) => ({
       id: `artist-${artist.id}`,
       label: musicText('music.song.view_artist', { name: artist.name }),
       icon: <UserRound size={14} />,
-      onSelect: () => navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}`),
+      onSelect: () => navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}${sourceQuery}`),
     })),
     ...(track.kind === 'podcast' && track.albumId
       ? [{
@@ -347,7 +425,7 @@ export function SongRow({
             id: 'view-album',
             label: musicText('music.song.view_album', { name: track.album }),
             icon: <Disc3 size={14} />,
-            onSelect: () => navigateToAddress(`/music/album/${encodeURIComponent(track.albumId)}`),
+            onSelect: () => navigateToAddress(`/music/album/${encodeURIComponent(track.albumId)}${sourceQuery}`),
           }]
         : []),
   ]
@@ -357,7 +435,7 @@ export function SongRow({
       id: 'play',
       label: musicText('music.song.play'),
       icon: <Play size={14} />,
-      onSelect: () => onPlay(track),
+      onSelect: () => requestPlay(() => onPlay(track)),
     },
     {
       id: 'play-next',
@@ -380,8 +458,16 @@ export function SongRow({
       id: 'play-from-here',
       label: musicText('music.song.play_from_here'),
       icon: <Play size={14} />,
-      onSelect: () => onPlay(track),
+      onSelect: () => requestPlay(() => (onPlayFromHere ?? onPlay)(track)),
     },
+    ...(track.kind === 'song'
+      ? [{
+          id: 'find-other-source',
+          label: musicText('music.song.find_other_source'),
+          icon: <AudioLines size={14} />,
+          onSelect: () => { void findOtherSource() },
+        }]
+      : []),
     {
       id: 'copy-title',
       label: musicText('music.song.copy_title'),
@@ -404,7 +490,7 @@ export function SongRow({
         }]
       : []),
     ...linkedViews,
-    ...(track.provider === 'netease'
+    ...(ONLINE_TRANSFER_PROVIDERS.includes(track.provider)
       ? [
           ...(track.r2Key
             ? []
@@ -512,6 +598,33 @@ export function SongRow({
         void toggleFavorite(track)
       },
     },
+    {
+      id: 'block-track',
+      label: musicText('music.song.block_track'),
+      icon: <EyeOff size={14} />,
+      separatorBefore: true,
+      onSelect: () => {
+        const blocked = toggleTrackBlocked(track)
+        useUi.getState().toast({
+          title: musicText(blocked ? 'music.song.blocked' : 'music.song.unblocked'),
+          tone: 'success',
+        })
+      },
+    },
+    ...(track.artists[0]
+      ? [{
+          id: 'block-artist',
+          label: musicText('music.song.block_artist', { artist: track.artists[0].name }),
+          icon: <EyeOff size={14} />,
+          onSelect: () => {
+            blockArtist(track.artists[0]!.name)
+            useUi.getState().toast({
+              title: musicText('music.song.blocked_artist', { artist: track.artists[0]!.name }),
+              tone: 'success',
+            })
+          },
+        }]
+      : []),
     ...(extraMenuItems ?? []),
   ]
   const hasMenu = items.length > 0
@@ -527,7 +640,7 @@ export function SongRow({
       onToggleSelect?.()
       return
     }
-    if (!disabledReason) onPlay(track)
+    if (!disabledReason) requestPlay(() => onPlay(track))
   }
 
   const rowButton = (
@@ -541,7 +654,7 @@ export function SongRow({
           onToggleSelect?.()
           return
         }
-        if (!disabledReason) onPlay(track)
+        if (!disabledReason) requestPlay(() => onPlay(track))
       }}
       onKeyDown={onKeyDown}
     >
@@ -585,7 +698,7 @@ export function SongRow({
       </span>
       <span className="music-row__album" title={track.album}>{track.album}</span>
       {variant === 'list' && (
-        <span className="music-row__access" data-access={access}>{accessLabel}</span>
+        <span className="music-row__access" data-access={access}>{accessLabel}{columns?.format && isTrackLikelyPreview(track) ? ' \u00b7 ' + musicText("music.song.access_preview_estimate") : ""}</span>
       )}
       {columns?.source && (
         <span className="music-row__source" data-source={sourceKind}>
@@ -594,7 +707,7 @@ export function SongRow({
         </span>
       )}
       {columns?.size && (
-        <span className="music-row__size">{track.size === null ? '—' : formatBytes(track.size)}</span>
+        <span className="music-row__size">{columns?.format ? track.format.toUpperCase() + ' / ' : ''}{track.size === null ? '—' : formatBytes(track.size)}</span>
       )}
       <span className="music-row__duration">{formatDuration(track.durationMs)}</span>
     </button>
@@ -605,7 +718,7 @@ export function SongRow({
       className={cn(
         'music-row',
         `music-row--${variant}`,
-        (columns?.source || columns?.size) && 'music-row--library',
+        (columns?.source || columns?.size || columns?.format) && 'music-row--library',
         selected && 'music-row--selected',
         dragging && 'music-row--dragging',
         dropTarget && 'music-row--drop-target',
@@ -669,6 +782,7 @@ export function SongRow({
           label={musicText('music.song.menu')}
         />
       )}
+      <LyricExportDialog track={track} open={lyricOpen} onClose={() => setLyricOpen(false)} />
       <Modal
         open={playlistOpen}
         onClose={() => setPlaylistOpen(false)}
@@ -690,3 +804,5 @@ export function SongRow({
     </li>
   )
 }
+
+export const SongRow = memo(SongRowInner)

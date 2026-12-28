@@ -110,14 +110,14 @@ describe('AlbumPage pagination', () => {
     rendered = renderElement(createElement(AlbumPage, { id: 'album-1' }))
     await flush()
 
-    expect(album).toHaveBeenCalledWith('album-1', 1, 50, expect.any(AbortSignal))
+    expect(album).toHaveBeenCalledWith('album-1', 1, 50, expect.any(AbortSignal), undefined)
     expect(rendered.container.textContent).toContain('Track 1')
     expect(rendered.container.textContent).not.toContain('Track 3')
 
     act(() => buttonByText(rendered!.container, '2')!.click())
     await flush()
 
-    expect(album).toHaveBeenLastCalledWith('album-1', 2, 50, expect.any(AbortSignal))
+    expect(album).toHaveBeenLastCalledWith('album-1', 2, 50, expect.any(AbortSignal), undefined)
     expect(rendered.container.textContent).toContain('Track 3')
     expect(rendered.container.textContent).not.toContain('Track 1')
   })

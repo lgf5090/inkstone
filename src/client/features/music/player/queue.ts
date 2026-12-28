@@ -9,6 +9,7 @@
  * shuffled has no `original`, and every list is then the play order itself.
  */
 import { MUSIC_PLAY_MODES, type MusicPlayMode, type MusicTrack } from '@shared/music/model'
+import { isTrackBlocked } from '../blocklist'
 
 /** After this many failed loads in a row the player stops trying; otherwise a dead list loops forever. */
 export const MAX_CONSECUTIVE_FAILURES = 5
@@ -155,7 +156,15 @@ export function nextInQueue(queue: MusicQueue, reason: QueueReason): QueueStep {
   const wraps = queue.mode === 'repeat' || queue.mode === 'shuffle' || queue.mode === 'repeatOne'
   if (!wraps && index >= last) return { at: 'end', queue }
 
-  const next = wraps ? (index + 1) % length : index + 1
+  let next = wraps ? (index + 1) % length : index + 1
+  if (reason === 'auto') {
+    let checked = 0
+    while (next !== index && checked < length && isTrackBlocked(queue.tracks[next]!)) {
+      if (!wraps && next === last) return { at: 'end', queue }
+      next = (next + 1) % length
+      checked += 1
+    }
+  }
   const nextQueue = withIndex(queue, next)
   return next === index ? { at: 'restart', queue: nextQueue } : { at: 'track', queue: nextQueue }
 }
@@ -214,6 +223,45 @@ export function removeTrackFromQueue(queue: MusicQueue, trackId: string): QueueR
     queue: { tracks, index: clampIndex(index, tracks.length), mode: queue.mode, original },
     found: true,
     removedCurrent,
+  }
+}
+
+export interface QueueTracksRemoval {
+  queue: MusicQueue
+  removedIds: string[]
+}
+
+/**
+ * Take several tracks out at once. Surviving tracks keep their order; when the current track is
+ * removed the queue lands on the next survivor, or on the previous one when the tail was removed.
+ * `keepTrackId` protects an active current track from a batch that happens to include it.
+ */
+export function removeTracksFromQueue(
+  queue: MusicQueue,
+  trackIds: Iterable<string>,
+  options: { keepTrackId?: string | null } = {},
+): QueueTracksRemoval {
+  const ids = new Set(trackIds)
+  if (options.keepTrackId) ids.delete(options.keepTrackId)
+  if (ids.size === 0) return { queue, removedIds: [] }
+  const kept: MusicTrack[] = []
+  const removedIds: string[] = []
+  let removedBeforeCurrent = 0
+  for (let position = 0; position < queue.tracks.length; position++) {
+    const track = queue.tracks[position]!
+    if (!ids.has(track.id)) {
+      kept.push(track)
+      continue
+    }
+    removedIds.push(track.id)
+    if (position < queue.index) removedBeforeCurrent++
+  }
+  if (removedIds.length === 0) return { queue, removedIds: [] }
+  const index = clampIndex(queue.index - removedBeforeCurrent, kept.length)
+  const original = queue.original ? queue.original.filter((track) => !ids.has(track.id)) : null
+  return {
+    queue: { tracks: kept, index, mode: queue.mode, original },
+    removedIds,
   }
 }
 

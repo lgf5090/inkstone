@@ -13,6 +13,7 @@ import { useSession } from '../../../store/session'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
+import { pinyinKeysOf, usePinyinVersion } from '../../../lib/pinyin'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
@@ -55,6 +56,7 @@ export function LocalMusicPage(): ReactElement {
   const headingId = useId()
   const [editing, setEditing] = useState<MusicTrack | null>(null)
   const [filter, setFilter] = useState('')
+  const pinyinVersion = usePinyinVersion()
   const [source, setSource] = useState<SourceFilter>('all')
   const [offlineOnly, setOfflineOnly] = useState(false)
   const [offlineRevision, setOfflineRevision] = useState(0)
@@ -113,18 +115,23 @@ export function LocalMusicPage(): ReactElement {
 
   const visible = useMemo(() => {
     const keyword = filter.trim().toLowerCase()
+    const compactKeyword = keyword.replace(/\s+/g, '')
     let list = source === 'all' ? tracks : tracks.filter((track) => trackSource(track) === source)
     if (offlineOnly) list = list.filter((track) => offlineIds.has(track.id))
     if (keyword) {
       list = list.filter((track) => {
-        const haystack = `${track.title} ${track.artists.map((artist) => artist.name).join(' ')} ${track.album}`.toLowerCase()
-        return haystack.includes(keyword)
+        const haystack = `${track.title} ${track.artists.map((artist) => artist.name).join(' ')} ${track.album}`
+        if (haystack.toLowerCase().includes(keyword)) return true
+        const keys = pinyinKeysOf(haystack)
+        if (!keys) return false
+        return keys.initials.includes(compactKeyword)
+          || keys.full.replace(/\s+/g, '').includes(compactKeyword)
       })
     }
     if (sort) return sortTracks(list, sort)
     if (manualOrder.length > 0) return orderByManualIds(list, manualOrder)
     return list
-  }, [tracks, filter, source, offlineOnly, offlineIds, sort, manualOrder])
+  }, [tracks, filter, source, offlineOnly, offlineIds, sort, manualOrder, pinyinVersion])
 
   const shown = useMemo(() => visible.slice(0, renderLimit), [visible, renderLimit])
 
@@ -133,11 +140,27 @@ export function LocalMusicPage(): ReactElement {
     [shown, selectedIds],
   )
   const allVisibleSelected = shown.length > 0 && shown.every((track) => selectedIds.has(track.id))
+  const someVisibleSelected = shown.some((track) => selectedIds.has(track.id))
 
   useEffect(() => {
     setSelectedIds(new Set())
     setRenderLimit(200)
   }, [filter, source, offlineOnly, sort])
+
+  // Deleting, filtering or changing pages must not leave invisible ids in the selection count.
+  useEffect(() => {
+    setSelectedIds((current) => {
+      if (current.size === 0) return current
+      const visibleIds = new Set(visible.map((track) => track.id))
+      let changed = false
+      const next = new Set<string>()
+      for (const id of current) {
+        if (visibleIds.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : current
+    })
+  }, [visible])
 
   const play = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     void useMusicPlayer.getState().playTrack(track, { queue })
@@ -295,7 +318,7 @@ export function LocalMusicPage(): ReactElement {
         removed.push(...answer.removed)
         skipped.push(...answer.skipped)
       }
-      for (const id of removed) await useMusicPlayer.getState().removeFromQueue(id)
+      if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
       useMusicLibrary.getState().bumpTrackRevision()
       setSelectedIds(new Set())
       useUi.getState().toast({
@@ -306,7 +329,7 @@ export function LocalMusicPage(): ReactElement {
         tone: skipped.length > 0 ? 'warning' : 'success',
       })
     } catch (error) {
-      for (const id of removed) await useMusicPlayer.getState().removeFromQueue(id)
+      if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
       useMusicLibrary.getState().bumpTrackRevision()
       query.reload()
       useUi.getState().toast({
@@ -360,7 +383,7 @@ export function LocalMusicPage(): ReactElement {
             <button
               type="button"
               aria-label={musicText('music.local.clear_filter')}
-              className="grid h-5 w-5 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
               onClick={() => setFilter('')}
             >
               <X size={13} aria-hidden="true" />
@@ -398,7 +421,15 @@ export function LocalMusicPage(): ReactElement {
         <div className="ms-auto flex items-center gap-[var(--sp-1)]">
           {selectionMode ? (
             <>
-              <Button size="sm" variant="secondary" disabled={visible.length === 0} onClick={toggleSelectAll}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={visible.length === 0}
+                aria-pressed={allVisibleSelected}
+                aria-checked={someVisibleSelected && !allVisibleSelected ? 'mixed' : allVisibleSelected}
+                role="checkbox"
+                onClick={toggleSelectAll}
+              >
                 {musicText(allVisibleSelected ? 'music.local.clear_selection' : 'music.local.select_all')}
               </Button>
               <Button size="sm" variant="ghost" onClick={leaveSelection}>

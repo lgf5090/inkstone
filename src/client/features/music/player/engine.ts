@@ -119,6 +119,7 @@ export class MusicAudioEngine {
   private loadGeneration = 0
   private loading = false
   private pendingCancel: ((error: Error) => void) | null = null
+  private sinkId = ''
   private volume = 1
   private muted = false
   private rate = 1
@@ -402,6 +403,7 @@ export class MusicAudioEngine {
   }
 
   private bindAudio(audio: HTMLAudioElement): void {
+    this.applySinkId(audio)
     const active = (): boolean => this.audio === audio
     audio.addEventListener('play', () => {
       if (!active() || audio.paused) return
@@ -650,6 +652,34 @@ export class MusicAudioEngine {
     const cancel = this.pendingCancel
     this.pendingCancel = null
     cancel?.(error)
+  }
+
+  /** Routes playback to a chosen audio output device; returns false when this browser cannot. */
+  async setSinkId(deviceId: string): Promise<boolean> {
+    this.sinkId = deviceId
+    const elements = [this.audio, this.preloaded?.audio].filter((audio): audio is HTMLAudioElement => Boolean(audio))
+    if (elements.length === 0) return this.supportsSinkSelection()
+    let applied = false
+    for (const audio of elements) {
+      if (await this.applySinkId(audio)) applied = true
+    }
+    return applied
+  }
+
+  private supportsSinkSelection(): boolean {
+    const probe = typeof Audio === 'undefined' ? null : new Audio()
+    return Boolean(probe && typeof (probe as HTMLAudioElement & { setSinkId?: unknown }).setSinkId === 'function')
+  }
+
+  private async applySinkId(audio: HTMLAudioElement): Promise<boolean> {
+    const sinkable = audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+    if (typeof sinkable.setSinkId !== 'function') return false
+    try {
+      await sinkable.setSinkId(this.sinkId)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private replacedError(): MusicPlaybackError {

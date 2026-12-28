@@ -1,19 +1,18 @@
 import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react'
-import type { MusicTrack } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
+import type { MusicTrack } from '@shared/music/model'
 import { musicText } from './labels'
 
 export function CloudTrackMoveDialog({
-  track,
   open,
   currentPath,
   onClose,
   onMove,
 }: {
-  track: MusicTrack | null
   open: boolean
+  track?: MusicTrack
   currentPath: string
   onClose: () => void
   onMove: (toPath: string) => Promise<void>
@@ -27,7 +26,7 @@ export function CloudTrackMoveDialog({
     if (!open) return
     setDestination(currentPath)
     setError(null)
-  }, [open, currentPath, track?.id])
+  }, [open, currentPath])
 
   const close = (): void => {
     if (!busy) onClose()
@@ -35,7 +34,7 @@ export function CloudTrackMoveDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    if (!track || busy) return
+    if (busy) return
     const next = destination.trim()
     if (!next) {
       setError(musicText('music.cloud.move_required'))

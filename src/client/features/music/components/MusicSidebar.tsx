@@ -4,7 +4,7 @@
  * never repeats the title.
  */
 import { type ComponentType, type ReactElement } from 'react'
-import { Cloud, Compass, Download, HardDrive, History, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, UserRound, Video } from 'lucide-react'
+import { Cloud, Compass, Download, HardDrive, History, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
@@ -32,6 +32,7 @@ const SHELF: readonly NavItem[] = [
   { path: '/music/favorites', labelKey: 'music.page.favorites', icon: ListMusic },
   { path: '/music/history', labelKey: 'music.page.history', icon: History },
   { path: '/music/downloads', labelKey: 'music.page.downloads', icon: Download },
+  { path: '/music/uploads', labelKey: 'music.page.uploads', icon: Upload },
   { path: '/music/cloud', labelKey: 'music.nav.drive', icon: Cloud },
   { path: '/music/local', labelKey: 'music.page.local', icon: HardDrive },
 ]

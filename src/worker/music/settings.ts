@@ -4,7 +4,7 @@
  * A stored document can be older than the current shape or edited by hand; every field is rebuilt
  * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.
  */
-import { DEFAULT_MUSIC_SETTINGS, MUSIC_PROVIDERS, type MusicProviderId, type MusicQuality, type MusicSettings } from '@shared/music/model'
+import { DEFAULT_MUSIC_SETTINGS, MUSIC_PROVIDERS, type CustomResolverProfile, type MusicProviderId, type MusicQuality, type MusicSettings } from '@shared/music/model'
 import { ApiError } from '../lib/errors'
 
 const URL_MAX = 2_048
@@ -93,7 +93,7 @@ function resolverUrlOf(value: unknown): string {
   } catch {
     throw ApiError.badRequest('The resolver URL is not a valid address')
   }
-  if (url.protocol !== 'https:') throw ApiError.badRequest('The resolver URL must use HTTPS')
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw ApiError.badRequest('The resolver URL must use HTTP or HTTPS')
   if (url.username || url.password) throw ApiError.badRequest('The resolver URL may not carry credentials')
   return raw
 }
@@ -191,9 +191,65 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
       DEFAULT_MUSIC_SETTINGS.customResolverQualityMap,
       'Resolver quality map',
     ),
+    customResolverProfiles: customResolverProfilesOf(raw.customResolverProfiles),
+    lyricOffsets: lyricOffsetsOf(raw.lyricOffsets),
+    downloadIncludeLyrics: booleanOf(raw.downloadIncludeLyrics, DEFAULT_MUSIC_SETTINGS.downloadIncludeLyrics ?? false, 'Download include lyrics'),
+    downloadIncludeCover: booleanOf(raw.downloadIncludeCover, DEFAULT_MUSIC_SETTINGS.downloadIncludeCover ?? false, 'Download include cover'),
+    downloadZipBundle: booleanOf(raw.downloadZipBundle, DEFAULT_MUSIC_SETTINGS.downloadZipBundle ?? false, 'Download zip bundle'),
     cloudWebdavTargetId: cloudTargetOf(raw.cloudWebdavTargetId),
     cloudWebdavDir: cloudDirOf(raw.cloudWebdavDir),
     // Display-only; the settings route overwrites it with this deployment's constant.
     storageQuotaBytes: DEFAULT_MUSIC_SETTINGS.storageQuotaBytes,
   }
+}
+
+function lyricOffsetsOf(value: unknown): Record<string, number> {
+  const result: Record<string, number> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return result
+  for (const [key, rawValue] of Object.entries(value).slice(0, 500)) {
+    if (!key || key.length > 256 || typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue
+    result[key] = Math.min(10_000, Math.max(-10_000, Math.round(rawValue)))
+  }
+  return result
+}
+
+function customResolverProfilesOf(value: unknown): CustomResolverProfile[] {
+  if (!Array.isArray(value)) return []
+  const profiles: CustomResolverProfile[] = []
+  for (const item of value.slice(0, 20)) {
+    if (!item || typeof item !== 'object') continue
+    const record = item as Record<string, unknown>
+    const id = singleLineOf(record.id, '', 64, 'Resolver profile id')
+    const name = singleLineOf(record.name, '', 80, 'Resolver profile name')
+    const urlTemplate = singleLineOf(record.urlTemplate, '', 2048, 'Resolver profile URL template')
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !name || !/^(?:https?:\/\/)[^\s]{1,2030}$/i.test(urlTemplate)) continue
+    const platforms = Array.isArray(record.platforms)
+      ? [...new Set(record.platforms.filter((p): p is string => typeof p === 'string').map((p) => p.trim()).filter((p) => p === 'all' || /^[a-z0-9_-]{1,32}$/.test(p)))].slice(0, 16)
+      : []
+    const paramsTemplate = typeof record.paramsTemplate === 'string' && record.paramsTemplate.trim()
+      ? singleLineOf(record.paramsTemplate, '', 4096, 'Resolver profile params template')
+      : undefined
+    const formatPath = singleLineOf(record.formatPath, '', 200, 'Resolver format path') || undefined
+    const bitratePath = singleLineOf(record.bitratePath, '', 200, 'Resolver bitrate path') || undefined
+    const sizePath = singleLineOf(record.sizePath, '', 200, 'Resolver size path') || undefined
+    const qualityMap = stringMapOf(record.qualityMap, {}, 'Resolver quality map')
+    const timeoutRaw = typeof record.timeoutMs === 'number' ? record.timeoutMs : Number(record.timeoutMs)
+    const timeoutMs = Number.isFinite(timeoutRaw) ? Math.min(15_000, Math.max(3_000, Math.round(timeoutRaw))) : undefined
+    profiles.push({
+      id,
+      name,
+      enabled: booleanOf(record.enabled, true, 'Resolver profile enabled'),
+      platforms: platforms.length ? platforms : ['all'],
+      urlTemplate,
+      method: record.method === 'POST' ? 'POST' : 'GET',
+      ...(paramsTemplate ? { paramsTemplate } : {}),
+      urlPath: singleLineOf(record.urlPath, 'data.url', 500, 'Resolver url path') || 'data.url',
+      ...(formatPath ? { formatPath } : {}),
+      ...(bitratePath ? { bitratePath } : {}),
+      ...(sizePath ? { sizePath } : {}),
+      ...(Object.keys(qualityMap).length ? { qualityMap } : {}),
+      ...(timeoutMs ? { timeoutMs } : {}),
+    })
+  }
+  return profiles
 }

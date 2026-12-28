@@ -23,6 +23,7 @@ export type EqPresetName =
   | 'vocal'
   | 'dance'
   | 'acoustic'
+  | 'podcast'
   | 'custom'
 
 type NamedPreset = Exclude<EqPresetName, 'custom'>
@@ -38,6 +39,7 @@ export const EQ_PRESETS: Record<NamedPreset, readonly number[]> = {
   vocal: [-2, -1.5, 0.5, 2, 3.5, 3, 1.5, 0.5, 0],
   dance: [4, 3.5, 2.5, 1, 0, -0.5, 1.5, 2.5, 3, 2],
   acoustic: [2, 1.5, 1, 1.5, 2, 1.5, 2, 2.5, 2, 1.5],
+  podcast: [-4, -3, -1, 1, 3, 4, 3, 2, 0.5, -1],
 }
 
 export const DEFAULT_EQ_PRESET: NamedPreset = 'flat'
@@ -52,6 +54,7 @@ export const EQ_PRESET_NAMES: readonly EqPresetName[] = [
   'vocal',
   'dance',
   'acoustic',
+  'podcast',
   'custom',
 ]
 

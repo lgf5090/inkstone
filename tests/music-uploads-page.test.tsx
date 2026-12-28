@@ -96,13 +96,14 @@ async function waitFor(assertion: () => void): Promise<void> {
 }
 
 async function chooseFiles(rendered: RenderedElement, files: File[]): Promise<void> {
-  const input = rendered.container.querySelector<HTMLInputElement>('input[type="file"]')!
+  const inputs = [...rendered.container.querySelectorAll<HTMLInputElement>('input[type="file"]')]
+  const input = inputs.find((candidate) => !candidate.hasAttribute('webkitdirectory'))!
   Object.defineProperty(input, 'files', { configurable: true, value: files })
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await waitFor(() => {
-    expect(rendered.container.querySelectorAll('li')).toHaveLength(files.length)
+    expect(useMusicUploads.getState().items.length).toBe(files.length)
     expect(buttonByText(rendered.container, musicText('music.upload.upload'))).toBeTruthy()
   })
 }
@@ -126,6 +127,7 @@ beforeEach(async () => {
   vi.spyOn(musicApi, 'uploadPart').mockResolvedValue({ partNumber: 1, etag: 'etag-1' })
   vi.spyOn(musicApi, 'completeUpload').mockResolvedValue({ track: track(), upload: upload('completed') })
   vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ ok: true })
+  vi.spyOn(musicApi, 'drive').mockRejectedValue(new Error('offline'))
 })
 
 afterEach(() => {
@@ -185,42 +187,91 @@ describe('UploadsPage lifecycle', () => {
     expect(musicApi.completeUpload).toHaveBeenCalledWith('upload-1', expect.any(AbortSignal))
   })
 
-  it('keeps the bulk queue and its running guard across page remounts', async () => {
-    let resolvePart!: (result: MusicUploadPartResult) => void
-    vi.mocked(musicApi.uploadPart).mockImplementationOnce(() => new Promise((resolve) => {
-      resolvePart = resolve
+  it('runs a bounded concurrency-2 queue and keeps its running guard across page remounts', async () => {
+    const partResolvers: Array<(result: MusicUploadPartResult) => void> = []
+    vi.mocked(musicApi.uploadPart).mockImplementation(() => new Promise((resolve) => {
+      partResolvers.push(resolve)
     }))
     rendered = renderElement(createElement(UploadsPage))
     await flush()
     await chooseFiles(rendered, [
       new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'song.mp3', { type: 'audio/mpeg' }),
       new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'other.mp3', { type: 'audio/mpeg' }),
+      new File([new Uint8Array([0x49, 0x44, 0x33, 0x04])], 'third.mp3', { type: 'audio/mpeg' }),
     ])
 
     act(() => buttonByText(rendered!.container, musicText('music.upload.upload_all'))!.click())
-    await waitFor(() => expect(musicApi.uploadPart).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(musicApi.uploadPart).toHaveBeenCalledTimes(2))
     expect(useMusicUploads.getState().bulkRunning).toBe(true)
 
     rendered.unmount()
     rendered = renderElement(createElement(UploadsPage))
     await flush()
 
-    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['uploading', 'ready'])
+    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['uploading', 'uploading', 'ready'])
     expect(buttonByText(rendered.container, musicText('music.upload.upload_all'))?.disabled).toBe(true)
     act(() => {
       void useMusicUploads.getState().uploadAll()
     })
     await flush()
-    expect(musicApi.initUpload).toHaveBeenCalledTimes(1)
+    expect(musicApi.initUpload).toHaveBeenCalledTimes(2)
 
     await act(async () => {
-      resolvePart({ partNumber: 1, etag: 'etag-1' })
+      partResolvers[0]?.({ partNumber: 1, etag: 'etag-1' })
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(musicApi.uploadPart).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      for (const resolve of partResolvers.slice(1)) resolve({ partNumber: 1, etag: 'etag-1' })
       await Promise.resolve()
     })
     await waitFor(() => {
-      expect(musicApi.completeUpload).toHaveBeenCalledTimes(2)
+      expect(musicApi.completeUpload).toHaveBeenCalledTimes(3)
       expect(useMusicUploads.getState().bulkRunning).toBe(false)
     })
-    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['done', 'done'])
+    expect(useMusicUploads.getState().items.map((item) => item.status)).toEqual(['done', 'done', 'done'])
+  })
+
+  it('pauses locally without aborting the server session and resumes the same uploadId', async () => {
+    vi.mocked(musicApi.uploadPart)
+      .mockImplementationOnce((_id, _part, _chunk, _progress, signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        }, { once: true })
+      }))
+      .mockResolvedValueOnce({ partNumber: 1, etag: 'etag-resumed' })
+    vi.mocked(musicApi.uploadSnapshot).mockResolvedValue({ upload: upload(), uploadedParts: [] })
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+    await chooseFile(rendered)
+
+    act(() => buttonByText(rendered!.container, musicText('music.upload.upload'))!.click())
+    await waitFor(() => expect(musicApi.uploadPart).toHaveBeenCalledTimes(1))
+    const id = useMusicUploads.getState().items[0]!.id
+    act(() => useMusicUploads.getState().pause(id))
+    await waitFor(() => expect(useMusicUploads.getState().items[0]?.status).toBe('paused'))
+    expect(musicApi.abortUpload).not.toHaveBeenCalled()
+    expect(useMusicUploads.getState().items[0]?.uploadId).toBe('upload-1')
+
+    act(() => useMusicUploads.getState().resumePaused(id))
+    await waitFor(() => expect(useMusicUploads.getState().items[0]?.status).toBe('done'))
+    expect(musicApi.initUpload).toHaveBeenCalledTimes(1)
+    expect(musicApi.uploadPart).toHaveBeenCalledTimes(2)
+    expect(musicApi.completeUpload).toHaveBeenCalledWith('upload-1', expect.any(AbortSignal))
+  })
+
+  it('keeps non-audio files out of failed queue rows and records them in preflight summary', async () => {
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+    await act(async () => {
+      await useMusicUploads.getState().addFiles([
+        new File(['plain text'], 'notes.txt', { type: 'text/plain' }),
+      ])
+    })
+    expect(useMusicUploads.getState().items).toHaveLength(0)
+    expect(useMusicUploads.getState().preflightSkipped).toEqual([{ name: 'notes.txt', reason: 'unsupported' }])
   })
 })

@@ -78,6 +78,27 @@ export function LyricSettings({ className }: LyricSettingsProps): ReactElement {
         />
       </SettingRow>
 
+      <SettingRow title={musicText('music.lyrics.romanization')}>
+        <Switch
+          checked={preferences.showRomanization ?? false}
+          label={musicText('music.lyrics.romanization')}
+          onChange={(showRomanization) => setLyrics({ showRomanization })}
+        />
+      </SettingRow>
+
+      <SettingRow title={musicText('music.lyrics.script_variant')}>
+        <Segmented
+          value={preferences.scriptVariant ?? 'original'}
+          label={musicText('music.lyrics.script_variant')}
+          options={[
+            { value: 'original', label: musicText('music.lyrics.script_original') },
+            { value: 'simplified', label: musicText('music.lyrics.script_simplified') },
+            { value: 'traditional', label: musicText('music.lyrics.script_traditional') },
+          ]}
+          onChange={(scriptVariant) => setLyrics({ scriptVariant: scriptVariant as 'original' | 'simplified' | 'traditional' })}
+        />
+      </SettingRow>
+
       <SettingRow title={musicText('music.lyrics.word_by_word')}>
         <Switch
           checked={preferences.wordByWord}

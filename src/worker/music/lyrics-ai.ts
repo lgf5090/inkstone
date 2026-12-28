@@ -10,7 +10,7 @@
  * This is an explicit action from the reader, never a background step: the lyric text leaves the
  * worker for the reader's own model provider only when they ask for a translation.
  */
-import { musicTrackKey } from '@shared/music/model'
+import { isOnlineMusicProvider, musicTrackKey, type OnlineMusicProviderId } from '@shared/music/model'
 import type { MusicLyric } from '@shared/music/model'
 import { parseLyrics } from '@shared/music/lyrics'
 import {
@@ -48,7 +48,7 @@ async function lyricDocument(
   store: MusicStore,
   trackKey: string,
   providerId: string,
-  source: 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
+  source: OnlineMusicProviderId,
 ): Promise<MusicLyric> {
   const cached = await store.getLyric(trackKey)
   if (cached) return cached
@@ -134,13 +134,13 @@ function oneShotError(error: unknown): ApiError {
 
 export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Promise<MusicAiTranslateResponse> {
   const store = new MusicStore(input.env.DB, input.userId)
-  const localTrack = await store.getTrack(input.trackId) ?? await store.findTrack('netease', input.trackId)
+  const localTrack = await store.getTrack(input.trackId) ?? await store.findTrackByProviderId(input.trackId)
   const access = localTrack ? { ownerId: input.userId } : await store.resolveTrackAccess(input.trackId)
   if (!access) throw ApiError.notFound('That track does not exist')
   const trackStore = access.ownerId === input.userId ? store : new MusicStore(input.env.DB, access.ownerId)
-  const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrack('netease', input.trackId)
+  const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrackByProviderId(input.trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
-  if (!['netease', 'qq', 'kugou', 'bilibili', 'subsonic'].includes(track.provider)) {
+  if (!isOnlineMusicProvider(track.provider)) {
     throw ApiError.notFound('No lyrics are available for this track')
   }
   const trackKey = musicTrackKey(track.provider, track.providerId)
@@ -149,7 +149,7 @@ export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Pr
     store,
     trackKey,
     track.providerId,
-    track.provider as 'netease' | 'qq' | 'kugou' | 'bilibili' | 'subsonic',
+    track.provider,
   )
   const source = lyricSourceLines(lyric)
   if (!source.length) {

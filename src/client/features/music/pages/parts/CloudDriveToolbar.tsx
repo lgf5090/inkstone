@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
 import { Search, X } from 'lucide-react'
-import { Button } from '../../../../components/primitives'
 import { Input } from '../../../../components/form'
 import { navigateToAddress } from '../../../../lib/app-history'
 import { SectionHeader } from '../../components/SectionHeader'
@@ -55,7 +54,7 @@ export function CloudDriveSearch({ filter, searchCount, onChange }: {
           <button
             type="button"
             aria-label={musicText('music.cloud.clear_search')}
-            className="grid h-5 w-5 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
             onClick={() => onChange('')}
           >
             <X size={13} aria-hidden="true" />
@@ -71,23 +70,6 @@ export function CloudDriveSearch({ filter, searchCount, onChange }: {
           {musicText('music.cloud.search_matches', { count: searchCount })}
         </span>
       )}
-    </div>
-  )
-}
-
-export function UploadProgress({ label, target, onCancel }: {
-  label: string
-  target: string
-  onCancel: () => void
-}): ReactElement {
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2">
-      <p role="status" className="min-w-0 flex-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-        {label} · {target}
-      </p>
-      <Button size="sm" variant="ghost" onClick={onCancel}>
-        {musicText('music.upload.cancel')}
-      </Button>
     </div>
   )
 }

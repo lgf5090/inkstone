@@ -6,7 +6,7 @@
  * or a cross-origin stream keeps playing, and the panel says the curve is not being applied instead
  * of showing a switch that does nothing.
  */
-import { useId, type ReactElement } from 'react'
+import { useEffect, useId, useState, type ReactElement } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '../../../components/primitives'
 import { Select, SettingRow, Switch } from '../../../components/form'
@@ -22,6 +22,7 @@ import {
 } from '../player/eq'
 import { useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
+import { musicAudioEngine } from '../player/engine'
 import { musicText } from './labels'
 
 const UNAVAILABLE_KEYS: Record<EqUnavailableReason, string> = {
@@ -48,6 +49,36 @@ export function EqPanel({ className }: EqPanelProps): ReactElement {
   const status = useMusicPlayer((state) => state.status)
   const presetId = useId()
   const noteId = useId()
+  const outputId = useId()
+  const audioOutputId = useMusicSettings((state) => state.local.audioOutputId)
+  const setLocal = useMusicSettings((state) => state.setLocal)
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
+  const sinkSupported = typeof window !== 'undefined'
+    && typeof HTMLMediaElement !== 'undefined'
+    && 'setSinkId' in HTMLMediaElement.prototype
+
+  useEffect(() => {
+    if (!sinkSupported) return
+    void musicAudioEngine.setSinkId(audioOutputId)
+    const devices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
+    if (!devices?.enumerateDevices) return
+    let active = true
+    const load = (): void => {
+      void devices.enumerateDevices()
+        .then((list) => {
+          if (active) setOutputs(list.filter((device) => device.kind === 'audiooutput'))
+        })
+        .catch(() => {
+          if (active) setOutputs([])
+        })
+    }
+    load()
+    devices.addEventListener?.('devicechange', load)
+    return () => {
+      active = false
+      devices.removeEventListener?.('devicechange', load)
+    }
+  }, [sinkSupported, audioOutputId])
 
   // Reading the singleton during render is enough: every transport state change re-renders the
   // panel, and the graph is attached before the first `loading` state settles.
@@ -112,6 +143,27 @@ export function EqPanel({ className }: EqPanelProps): ReactElement {
           ))}
         </Select>
       </SettingRow>
+
+      {sinkSupported && (
+        <SettingRow title={musicText('music.eq.output_device')} description={musicText('music.eq.output_device_hint')} controlId={outputId}>
+          <Select
+            id={outputId}
+            value={audioOutputId}
+            onChange={(event) => {
+              const next = event.target.value
+              setLocal({ audioOutputId: next })
+              void musicAudioEngine.setSinkId(next)
+            }}
+          >
+            <option value="">{musicText('music.eq.output_device_default')}</option>
+            {outputs.map((device, index) => (
+              <option key={device.deviceId || `output-${index}`} value={device.deviceId}>
+                {device.label || musicText('music.eq.output_device_unknown', { index: index + 1 })}
+              </option>
+            ))}
+          </Select>
+        </SettingRow>
+      )}
 
       <div
         role="group"

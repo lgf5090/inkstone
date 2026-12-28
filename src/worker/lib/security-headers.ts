@@ -43,7 +43,11 @@ const MEMO_MAP_GEOCODE_SOURCE = new URL(NOMINATIM_REVERSE_ENDPOINT).origin
 // still accepts the broader suffixes when proxying, but the browser only ever loads these three.
 // Images are named as well because a cover proxy whose upstream fetch fails redirects the card to
 // the same CDN host instead of leaving a broken image behind.
-const NETEASE_MEDIA_SOURCES = 'https://*.music.126.net https://*.music.127.net https://*.music.163.com'
+const NETEASE_MEDIA_SOURCES = [
+  'https://*.music.126.net https://*.music.127.net https://*.music.163.com',
+  'https://*.qqmusic.qq.com https://*.kugou.com https://*.kugou.net',
+  'https://*.kuwo.cn https://*.migu.cn https://*.bilivideo.com https://*.bilivideo.cn https://*.hdslb.com',
+].join(' ')
 
 export interface SecurityHeaderOptions {
   // Vite's dev server injects the React Fast Refresh bootstrap as an inline script,
