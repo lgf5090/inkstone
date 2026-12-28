@@ -9,6 +9,7 @@
  * shuffled has no `original`, and every list is then the play order itself.
  */
 import { MUSIC_PLAY_MODES, type MusicPlayMode, type MusicTrack } from '@shared/music/model'
+import { isTrackBlocked } from '../blocklist'
 
 /** After this many failed loads in a row the player stops trying; otherwise a dead list loops forever. */
 export const MAX_CONSECUTIVE_FAILURES = 5
@@ -155,7 +156,15 @@ export function nextInQueue(queue: MusicQueue, reason: QueueReason): QueueStep {
   const wraps = queue.mode === 'repeat' || queue.mode === 'shuffle' || queue.mode === 'repeatOne'
   if (!wraps && index >= last) return { at: 'end', queue }
 
-  const next = wraps ? (index + 1) % length : index + 1
+  let next = wraps ? (index + 1) % length : index + 1
+  if (reason === 'auto') {
+    let checked = 0
+    while (next !== index && checked < length && isTrackBlocked(queue.tracks[next]!)) {
+      if (!wraps && next === last) return { at: 'end', queue }
+      next = (next + 1) % length
+      checked += 1
+    }
+  }
   const nextQueue = withIndex(queue, next)
   return next === index ? { at: 'restart', queue: nextQueue } : { at: 'track', queue: nextQueue }
 }

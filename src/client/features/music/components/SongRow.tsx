@@ -18,6 +18,7 @@ import {
   Copy,
   Disc3,
   Download,
+  EyeOff,
   FileDown,
   GripVertical,
   HardDriveDownload,
@@ -45,6 +46,7 @@ import { Button, IconButton } from '../../../components/primitives'
 import { Menu, Modal, Tooltip, confirm, useContextMenu, type MenuItem } from '../../../components/overlay'
 import { useMusicLibrary } from '../store/library'
 import { musicApi } from '../api'
+import { blockArtist, toggleTrackBlocked } from '../blocklist'
 import { sniffCoverMime, writeMp3Tags } from '../player/mp3-tags'
 import { useMusicSettings } from '../store/settings'
 import { useUi } from '../../../store/ui'
@@ -521,6 +523,33 @@ export function SongRow({
         void toggleFavorite(track)
       },
     },
+    {
+      id: 'block-track',
+      label: musicText('music.song.block_track'),
+      icon: <EyeOff size={14} />,
+      separatorBefore: true,
+      onSelect: () => {
+        const blocked = toggleTrackBlocked(track)
+        useUi.getState().toast({
+          title: musicText(blocked ? 'music.song.blocked' : 'music.song.unblocked'),
+          tone: 'success',
+        })
+      },
+    },
+    ...(track.artists[0]
+      ? [{
+          id: 'block-artist',
+          label: musicText('music.song.block_artist', { artist: track.artists[0].name }),
+          icon: <EyeOff size={14} />,
+          onSelect: () => {
+            blockArtist(track.artists[0]!.name)
+            useUi.getState().toast({
+              title: musicText('music.song.blocked_artist', { artist: track.artists[0]!.name }),
+              tone: 'success',
+            })
+          },
+        }]
+      : []),
     ...(extraMenuItems ?? []),
   ]
   const hasMenu = items.length > 0
