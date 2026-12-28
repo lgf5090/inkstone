@@ -1,0 +1,167 @@
+# Music 模块审查全量修复执行计划
+
+本文件是 `MUSIC_MODULE_AUDIT_REPORT.md`（工作副本位于本 worktree gitignored 的 `docs/music-module-audit-2026-12-29.md`）所有任务的唯一执行追踪表。每完成一个原子提交，同步把对应项改为 `[x]` 并填写验证方式与测试文件；计划更新随该任务的同一个原子提交入库，提交 body 末尾写 `Plan-Item: <编号>`，确保提交后 `HEAD` 上的计划文件就是最新进度，无需额外制造文档噪音提交。
+
+## 1. 分支、worktree 与已拍板决策
+
+- 基线 commit：`6f7b3910c0ac8f7f3fd7eb619ece26758a74e602`（`test` 分支）。
+- 执行分支：`fix/music-audit-remediation`（原子提交全部在此分支）。
+- 独立 worktree：`E:\projects\cloudflare\inkstone-music-audit`。
+- **严禁在 `e:\projects\cloudflare\inkstone`（`test` 工作区）直接编辑任何文件**。主目录根下未跟踪的 `MUSIC_MODULE_AUDIT_REPORT.md` 保持原样不动，本分支不跟踪同名文件以避免最后合并冲突。也不触碰旧 worktree `E:\projects\cloudflare\inkstone-music`（`fix/music`）。
+- 用户已明确拍板：
+  1. **P1-39 Subsonic**：选 B **完整实现闭环**（mount CRUD/测试路由与 UI、统一凭据加密格式、专用受控流代理、光栅封面校验、真实加密集成测试）。
+  2. **P1-33 原文件导出**：**仅曲目属主本人可导出原始 R2 文件**；协作者保留流播放与协作者权限，邀请 UI 写明权限边界；同时修复共享流 Cookie userId 解密上下文错配和未知角色兜底为 owner 的问题。
+  3. **最终合并与推送**：所有验证通过后，将 `fix/music-audit-remediation` 合并回 `test`（不在 `test` 上直接改代码），清理临时 worktree 和临时分支，并将 `test` 推送到远程（用户已明确授权 push）。若合并前 `test` 有新提交则先合入或 rebase 后重新验证。
+
+## 2. 工程与验证铁律（执行中不可放宽）
+
+1. **迁移双写与注册（已核实源码规则）**：
+   - 当前最大迁移版本为 **642**（`schema-migrations-6b.ts`）。新建 `src/worker/db/schema-migrations-7.ts` 导出 `SCHEMA_MIGRATIONS_7`，版本号从 **643** 起顺序递增；在 `src/worker/db/schema-statements.ts` 导入并展开到 `SCHEMA_MIGRATIONS`（同时在 `SCHEMA_MIGRATIONS` 引用的位置检查 `schema-migrations-7` 被包含）。
+   - 每个 `ALTER TABLE ... ADD COLUMN` **单独占一个版本号**并带自己的 `skipIfColumnExists: { table, column }`，因为 `applyMigrations` 在 guard 命中时会跳过该版本全部语句。
+   - 新表/新索引同时写入 `src/worker/music/schema.ts` 的 `MUSIC_SCHEMA_STATEMENTS`，并同步更新 `MUSIC_REQUIRED_TABLES`、`MUSIC_REQUIRED_INDEXES`、`MUSIC_REQUIRED_COLUMNS` 三个显式清单（被 `src/worker/db/schema-contracts.ts` 引用）。
+   - `music_upload.status` 无 CHECK 约束，加 `'completing'` 只需改 TS 常量/类型与 UI 状态映射。
+   - 已应用迁移 SQL 绝不修改；多列唯一索引对默认空串列建部分唯一索引 `WHERE client_token <> ''`，避免老行 `''` 冲突。
+2. **原子提交**：每个提交只做一件事，遵循 Conventional Commits；subject 中文祈使、≤25 字、无句号；正文至少逐文件列出 `- 路径: 做了什么` 到方法/组件级；文末 `Plan-Item: <编号>`。只用 `git add <明确文件路径>`，禁止 `git add -A`；禁止把大音频文件、dist、node_modules、tsbuildinfo、临时脚本加入提交。
+3. **测试先行与真实验证**：行为修复先写真实行为测试（不调源码字符串 `toContain`、不空 catch、不 mock 掉被测核心安全边界），确认能抓到旧缺陷（红灯）后实现修复并转绿。测试文件放 `tests/` 下按功能命名（`tests/music-audit-<domain>.test.ts(x)` 或独立具体功能名），业务行为通过函数调用/组件渲染/发请求断言。
+4. **每次提交前**：对改动文件运行 ESLint（TS/TSX）或 Stylelint（CSS）、运行相关 Vitest；每个 Wave 完成及合并前跑官方 8GB 类型检查 `npm run typecheck:force` 与 `npm run typecheck:tests:force`（**不要用裸 `npm run typecheck` 跑冷构建，默认 4GB 堆会 OOM**，本项目基线实测 4GB OOM、8GB 官方脚本通过）。
+5. **源码规范**：注释只写英文（用英文注释，中文只用 `\uXXXX` 字符串）；不新增 npm 依赖、不改 lockfile；禁原生 `window.alert/confirm/prompt`；禁 `innerHTML`/`div onClick`；复用 `Button/IconButton/Input/Checkbox/Select/Modal/confirm/Empty` 等共享原语；样式走设计令牌与 utility，无 `!important`；新增文案同步加 `zh-CN-music.ts` 与 `en-US-music.ts` 并跑 `npm run i18n:check`；手写非测试 TS/TSX 文件保持 ≤800 行（目标 ≤600），禁超 1200 行。
+6. **跨域级联 SQL**：新表/歌词等域的删除语句由各域语句工厂导出参数化 statement，进入同一 `db.batch`，不在 `tracks-repo` 内裸写其它领域表名。
+7. **浏览器验证**：代码完成后启动本地完整环境，用外部浏览器在报告第 8.5 节 7 档视口做真实操作、截图与几何/键盘/axe 检查，发现问题立即在原分支继续原子提交修复。浏览器工具验证不往项目新增 Playwright 依赖；HTTP E2E 扩展现有 `scripts/e2e.mjs` 或新增 Node fetch E2E 脚本（不破坏默认脚本既有检查）。
+8. **合并前最终门禁**：全量 `npm run gates`、`npm run typecheck:tests:force`、`npm run test:unit`（全量 Vitest，音乐全量必跑）、`npm run build` 全部真实通过；外部浏览器实测通过。任何未运行项不得声称通过。
+
+## 3. 进度总览
+
+- [x] W0 独立 worktree、分支 `fix/music-audit-remediation`、`npm ci` 独立依赖、基线 Vitest（26/26）与 `npm run typecheck:force` 通过、审查报告副本复制到 worktree gitignored `docs/`。
+- [ ] W1 数据模型迁移基础、P0 全量、安全/资产止损 P1 批次
+- [ ] W2 本地上传/云盘封面与歌词全链路修复批次（含 F-02）
+- [ ] W3 播放器、离线、播客、统计、快捷键可靠性批次
+- [ ] W4 后端 D1/缓存/并发一致性/查询性能/预算批次
+- [ ] W5 Subsonic 完整闭环（P1-39）与听歌识曲完整闭环（P1-40）
+- [ ] W6 两张截图布局重构与全局 UI/响应式/ARIA/键盘批次
+- [ ] W7 文件拆分、死代码/契约清理、性能按需加载与测试/门禁增强批次
+- [ ] W8 全部功能扩展 F-01～F-18 落地批次
+- [ ] W9 全量门禁/构建/全量测试、外部浏览器 7 视口实测、合并 test、清理 worktree、推送远程
+
+## 4. 缺陷逐项追踪表（74 项）
+
+### P0（4 项）
+
+| 编号 | 状态 | 任务要点 | 验收测试（随实现填文件名） |
+| --- | --- | --- | --- |
+| P0-01 | [ ] | 新建持久歌词表 `music_track_lyric`（无 TTL、`embedded_backup_json`、`locked`、`revision`、`source`），迁移存量 `manual/embedded`，上传/WebDAV 写持久层，读取优先持久层，DELETE 恢复内嵌底稿 | 待填 |
+| P0-02 | [ ] | 引擎新增不被 `setVolume` 取消的 `fadeOutAndPause`，睡眠定时结束后真正 `audio.pause()` 再恢复内部音量 | 待填 |
+| P0-03 | [ ] | 公开分享页固定视口内部滚动容器；顺手修封面 fallback/referrer、卸载恢复 title、错误文案不重复 | 待填 |
+| P0-04 | [ ] | 跨源回退限在线源且禁本地 `upload/webdav/alist/download` 自动替换槽位；不重置 `consecutiveFailures`；整链预算与 preview 排除、时长差校验 | 待填 |
+
+### P1（44 项）
+
+| 编号 | 状态 | 任务要点 | 验收测试 |
+| --- | --- | --- | --- |
+| P1-01 | [ ] | 三条上传入口伴生 `.lrc`/同干图/`cover.jpg` 收集配对（不进 unsupported）；新增 owner `PUT/DELETE /library/tracks/:trackId/cover` 与 `EditTrackDialog` 封面控件 | 待填 |
+| P1-02 | [ ] | `embeddedLyrics` 优先 native 原串/带时间戳 `syncText`；SYLT 聚合成行；多语言/翻译 `tlyric`；整行边界截断 | 待填 |
+| P1-03 | [ ] | `ServerUploadRow` 用 `upload.coverKey` 或 `trackId + version(updatedAt)`；队列 `item.track` 时改用 `Cover`；`Cover` 失败后版本变化/冷却可恢复 | 待填 |
+| P1-04 | [ ] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐 | 待填 |
+| P1-05 | [ ] | 上传分片流式计算 `sha256` 写入 `music_track.sha256`；续传校验内容指纹并补跑元数据解析（不覆盖已有资产） | 待填 |
+| P1-06 | [ ] | 上传状态区分 `audioCompleted` 与移目录附加动作；complete 结果未知先查服务端状态不误 abort/重传；init `clientToken` 幂等；409 区分文件名冲突与槽位忙不改名 | 待填 |
+| P1-07 | [ ] | 新增 `'completing'` 状态原子抢占，`addPart/abort/complete` 状态条件与 `changes` 检查；complete 写库单批原子；catch 不删已 completed 资产 | 待填 |
+| P1-08 | [ ] | 对象引用计数含 `music_upload.cover_key`；歌单封面删除走引用检查；cleanup sweep 删 R2 前条件复核引用并带 `user_id`，复用封面撤销待删标记 | 待填 |
+| P1-09 | [ ] | 统一歌词自动匹配到服务端 `/match`（多源+高置信分数/时长/艺人阈值，不盲取 `items[0]`）；`/apply` 保留 `roma`；非歌曲弹窗不发 409 候选请求 | 待填 |
+| P1-10 | [ ] | `music_track.metadata_scanned_at/scan_error` 持久扫描标记取代内存 Set；服务端只填空缺字段，不覆盖用户手改标题/手动歌词 | 待填 |
+| P1-11 | [ ] | AI 歌词翻译先读持久/已缓存歌词，本地上传与 WebDAV/Alist 曲目可翻译（无本地词时才报无词） | 待填 |
+| P1-12 | [ ] | 三条 init 共享 `buildUploadInitMetadata` 带 `gainDb/peak/loudnessSource` 与 `albumArtist`（补列落库）；normalize 开关与加载共用同一 preamp 纯函数 | 待填 |
+| P1-13 | [ ] | WebAudio 图跨源防护：在线源 HEAD 预检覆盖非网易源，运行时 `playing/currentSrc` 跨源检查并换未捕获 Audio 元素，避免 302 后静音 | 待填 |
+| P1-14 | [ ] | 歌词滚动用相对滚动容器 rect 计算；切歌恢复定位活动行；手动滚动暂停跟随+回当前行；引擎时钟允许 `>=0` | 待填 |
+| P1-15 | [ ] | `listen-tracker` 与 `scrobble` 按相邻时间差累计真实收听时长（忽略 seek 跳变）；播客不进音乐历史/scrobble | 待填 |
+| P1-16 | [ ] | 播客续播统一走 `playTrack`/`startAtMs` 首次出声前 seek；切歌前按 programId 保存最新进度不丢最后 tick | 待填 |
+| P1-17 | [ ] | 离线缓存同事务 LRU 淘汰且尊重 `pinned`；覆盖重存撤销旧 Blob URL；流式 `@noble/hashes` sha256 避免二次 arrayBuffer 与预留配额 | 待填 |
+| P1-18 | [ ] | 移除 `pagehide` 撤销全部离线 URL 破坏 BFCache（pageshow 校验恢复）；播放进度 5–10s 节流落盘并在 seeked 立即持久化 | 待填 |
+| P1-19 | [ ] | `BroadcastChannel`（退化 storage leader）同浏览器播放互斥；区分 `deviceId` 与每标签 `instanceId`，peer 查询排除同实例而非全浏览器 | 待填 |
+| P1-20 | [ ] | 快捷键禁止绑定 `escape/tab/enter/backspace/delete`；冲突检测纳入全局热键；默认后退前进不用 `alt+arrowleft`；dialog 内非豁免动作 `allowInOverlay=false` | 待填 |
+| P1-21 | [ ] | 单一导航配置源；移动端底部主 Tab 或横滑激活自动居中；`<main>` 去重复导航 aria-label | 待填 |
+| P1-22 | [ ] | 一级页面统一 `MusicPageBody` 宽度变体；卡片网格密度限制；Hero 封面与骨架共用 CSS 尺寸变量消除 CLS | 待填 |
+| P1-23 | [ ] | 合并 `MusicCard`/`MediaCard` 为 `<a href>` 导航（支持 Ctrl/中键），悬停播放按钮做兄弟节点不嵌套 | 待填 |
+| P1-24 | [ ] | 拆真 `MusicTabs`（id/aria-controls/tabpanel 关联、不拦截上下方向键）与筛选 chip 组，迁移各调用页面 | 待填 |
+| P1-25 | [ ] | `SongList` 去残缺 role=table 改语义列表（或完整 row/cell 统一网格）；删原生 button 手写 Enter/Space；删历史/用户页重复播放按钮 | 待填 |
+| P1-26 | [ ] | 补 `PUT /playlists/:id/items/order` 路由（权限+全排列/服务端插入合并防 position 碰撞）+ 歌单详情拖拽/键盘排序 UI；服务端歌单内搜索、相似推荐移底部、翻页滚顶 | 待填 |
+| P1-27 | [ ] | PlayBar 右列收敛高频控件+真实更多菜单；平板音量/静音可达；音量图标只切静音不弹窗；左列封面/歌名打开 NowPlaying、艺人链接、音质按钮热区 | 待填 |
+| P1-28 | [ ] | NowPlaying 跳艺人先 `onClose` 再带 `source` 导航；移动端歌词优先单层滚动+横屏媒体查询；歌词 roving tabindex 减少 Tab 停靠与对比度达标 | 待填 |
+| P1-29 | [ ] | `tokens.css` 新增低于 modal 的浮层令牌给上传面板；X 拆折叠与最小化（不清任务）；清除已完成独立按钮；手搓 32px 按钮换共享 `IconButton` | 待填 |
+| P1-30 | [ ] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | 待填 |
+| P1-31 | [ ] | 解绑全部用 overlay `confirm` 二次确认 + `allSettled` 如实报成功/失败平台与失败重试 | 待填 |
+| P1-32 | [ ] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | 待填 |
+| P1-33 | [ ] | 按决策 `/export/track/:id` 仅本人属主可导出（403/404）；流播放用调用者 ID 配调用者密文解密；`role` 白名单未知拒绝 | 待填 |
+| P1-34 | [ ] | 音乐出站统一接 `resolvePublicHost`+`isBlockedTarget`（自定义 resolver/relayable/Alist/providerFetch 每一跳）；默认强制 HTTPS（白名单 origin 除外） | 待填 |
+| P1-35 | [ ] | 上游预算移到公共 fetch/provider 层覆盖全部 source，接跨 isolate 限流（用户+provider 维度）与发现页 guarded 预算 | 待填 |
+| P1-36 | [ ] | 备份恢复核对 R2 `head` 清幽灵 `r2_key/cover_key`/账本（保留在线回退），配额合并实际存在字节，预检单歌单 5000 上限与可回滚/原子 staging | 待填 |
+| P1-37 | [ ] | `/r2/move` 限 keys 数量且 `moveObjects` 走 `idChunks/json_each`；批量删除/回收站集合化减少串行子请求；blocklist 先全量校验再单批写、去掉每次全表回读、区分 400 与存储 500、行数上限与限流 | 待填 |
+| P1-38 | [ ] | 服务端参数化智能歌单规则 schema 与 SQL 求值接口（字段/操作符白名单、limit、sort 含 random、覆盖在线已存曲目），替代客户端拉 1000 过滤 | 待填 |
+| P1-39 | [ ] | Subsonic 按决策 B 完整交付：独立凭据加密格式兼容 `{username,password}`（新加密函数，不破坏 Alist `{token}`）、CRUD/测试路由+UI、备份不泄 secret 恢复提示重输、专用受控流代理（按已验证 mount origin+DNS 每跳守卫，token 只在上游请求）、封面光栅 MIME+nosniff+跨 isolate 预算+错误 body cancel、不 mock 解密的端到端测试 | 待填 |
+| P1-40 | [ ] | 听歌识曲前端闭环：`api.recognizeAudio`、16kHz 重采样+`buildAfpFingerprint`（Worker 中计算）、麦克风/当前曲/文件片段三来源、结果多源候选播放收藏、权限释放与错误三态 | 待填 |
+| P1-41 | [ ] | 博客公开曲库所有 SQL 加 `deleted_at IS NULL`；HMAC token 绑定公开配置版本/范围哈希使移出歌单立即失效；补外部 `/_blog` 代理契约文档与可验证测试 | 待填 |
+| P1-42 | [ ] | 分享支持 `share_expires_at`、`share_version` 与一键轮换 slug（密码保护可选，首期过期+轮换+现有 share_slug 到期检查）；限流改滑动窗/令牌桶+注入时钟消除抖动，DO 预算生产检查 | 待填 |
+| P1-43 | [ ] | R2 对象查询去逐行相关子查询/维护 `sort_name`/游标分页；歌单列表预聚合 COUNT 去 JS seen；备份分片流式导出；共享歌单加曲目合并批量语句减少串行往返 | 待填 |
+| P1-44 | [ ] | 云盘 R2 `onKeyDown` 排除 button/a/menu 或仅 currentTarget 处理；容器可聚焦且 `aria-describedby` 关联键盘 hint；Checkbox 去 32px 压缩，WebDAV 面包屑用共享 Button 保证触控高度 | 待填 |
+
+### P2（26 项）
+
+| 编号 | 状态 | 任务要点 | 验收测试 |
+| --- | --- | --- | --- |
+| P2-01 | [ ] | `mergeLyricTranslation` 单调最近邻 ±500ms；YRC fallback token 用行起点时间与时长括号；未同步歌词 TXT/LRC 纯文本导出；导出可带 offset；`[offset:]` 作用于 words | 待填 |
+| P2-02 | [ ] | `.lrc` 解码支持 UTF-16LE/BE BOM、无 BOM NUL 分布识别与 U+FFFD 比例错误；客户端与服务端统一剔除 NUL/C0 控制字符 | 待填 |
+| P2-03 | [ ] | `isInstrumentalLyrics` 支持无时间戳纯文本「纯音乐」≤2 行识别，界面统一纯音乐态 | 待填 |
+| P2-04 | [ ] | 工具箱倍速改为 0.25–4 连续 Slider（步进 0.05）+ 常用档 + 重置 1× | 待填 |
+| P2-05 | [ ] | MediaSession artwork 统一同源封面/代理 URL；不硬写 512 sizes；position 微夹避免等于 duration；保存并调用 handler 解绑函数 | 待填 |
+| P2-06 | [ ] | `lyricOffsets` 改 LRU 保留最近使用项；满 500 项给明确管理/清理提示，不静默丢刚修改项 | 待填 |
+| P2-07 | [ ] | 随 P0-01 持久化分离删除无业务调用的 `pruneLyrics/clearLyrics` 门面死代码（或严格只清在线源白名单且接线使用，优先删除） | 待填 |
+| P2-08 | [ ] | 下载引擎 206 强制 `Content-Range` 起点精确匹配；整包回退改 body 空闲超时与跨 alarm 有界推进不 60s 从头死循环；R2 物理 key 加 `downloadId` 或任务键归一真实格式防并发写同 key | 待填 |
+| P2-09 | [ ] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | 待填 |
+| P2-10 | [ ] | 歌词 match/apply/manual 与 `/recognize` 改用 `readJson` 限长（流式上限），字节数按 UTF-8 计算 | 待填 |
+| P2-11 | [ ] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | 待填 |
+| P2-12 | [ ] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | 待填 |
+| P2-13 | [ ] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | 待填 |
+| P2-14 | [ ] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
+| P2-15 | [ ] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | 待填 |
+| P2-16 | [ ] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | 待填 |
+| P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
+| P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |
+| P2-19 | [ ] | 拆 `SongRow.tsx`（≤450 行，抽 Dialogs 与 actions hook）及 `CloudDrivePage`、`upload-store`、`download-engine`、`HistoryPage`、`AlistPanel` 等超预算职责；`file-size` 脚本打印超 800 清单；拆 `music-shell.css` 播放器样式 | 待填 |
+| P2-20 | [ ] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize | 待填 |
+| P2-21 | [ ] | 清理自指 successor 与第一方仍在调的假 Deprecation（Alist PATCH/test、source-overrides DELETE、health 别名）：私有 API 直接迁移并删旧路由，或给真实 successor | 待填 |
+| P2-22 | [ ] | `AssistantDock` 全局唯一挂载、音乐只通过 store action 带 surface/context 打开，删除 `../chat/*` 深路径；扩展 `check-feature-boundaries.mjs` 覆盖全部 features 跨目录深路径 | 待填 |
+| P2-23 | [ ] | 浮窗播放器按持久队列/播放意图按需挂载完整运行时（纯笔记用户不立即下载重链）；`music-metadata` 解析/封面规范化/哈希移入 Web Worker，限制 duration 扫描上限 | 待填 |
+| P2-24 | [ ] | 手搓按钮收敛共享原语；全选用共享 `Checkbox`；`LocalMusicPage` 用 `Input wrapperClassName` 修清除按钮漂移；海报 hex 抽公共常量、圆角令牌；去 `musicText` 多余 `as`、修 3 处虚假注释、去 `trackId!` | 待填 |
+| P2-25 | [ ] | 补真实组件行为测试（tab/tabpanel、list/table 结构、云盘嵌套按钮键盘冒泡、解绑失败、封面 415、31 天 TTL、睡眠假暂停、跨源回退）与从 UI 入口到路由的纵向集成测试；扩展 HTTP E2E 脚本覆盖 music 场景并配合外部浏览器验收；限流测试用注入时钟 | 待填 |
+| P2-26 | [ ] | 结构化白名单事件日志（不含 cookie/token query）统计上游成功率/跨源回退/清理队列；备份 dry-run 预检报告与恢复结果报告；分享封面 `referrerPolicy="no-referrer"` | 待填 |
+
+## 5. 功能扩展逐项追踪表（F-01 ～ F-18，全部执行）
+
+执行说明：F-02、F-04、F-05、F-06、F-07、F-13 的底层部分与前面的缺陷修复共享地基，标记依赖关系但不重复实现；每个 F 项必须有真实可用的用户入口、完整三态与行为测试，不允许只做后端接口或静态占位 UI。报告明确规定不做虚假宣称的边界继续有效（如哼唱识别需上游实测支持才标「支持哼唱」，语言筛选需真实标签才启用，商业专有全景声/DTS 名称不冒用，Document PiP 不谎称 OS 鼠标穿透）。
+
+| 编号 | 状态 | 目标与实现要点 | 优先级/依赖 | 验收测试 |
+| --- | --- | --- | --- | --- |
+| F-01 | [ ] | 本机磁盘直连曲库：`showDirectoryPicker` + IndexedDB 持久句柄与权限恢复、只读增量扫描、本地同干 `.lrc/.jpg` 即时解析、会话内 `local-device` 曲目与来源 Tab、Blob URL 播放与 revoke、不支持浏览器降级多文件会话播放；绝不删用户磁盘文件 | A 级 | 待填 |
+| F-02 | [ ] | 云盘上传即自动刮削：统一内嵌/伴生/目录封面兜底，WebDAV/Alist 用已列目录结果直接配对远端同干 `.lrc/.jpg` 下载解析，手动批量刮削按钮与进度 | A 级（W2 主体） | 待填 |
+| F-03 | [ ] | 悬浮歌词模式：扩展 `pip.ts` Document PiP 支持 `controls/lyrics` 模式、双行/单行/字号/透明度/锁定视图；歌词行复制单句与单句歌词海报（复用 `lyrics/poster.ts`）；不支持浏览器明确降级提示 | A 级 | 待填 |
+| F-04 | [ ] | 完整元数据模型：`music_track` 增 `album_artist/disc_no/track_no/genre/year/composer/rating`（若 P1-12 已建 album_artist 不重复迁移）与索引；解析/编辑/批量编辑落库；专辑按碟分组曲序、流派/年份/评分筛选排序 | A 级 | 待填 |
+| F-05 | [ ] | 可视化智能歌单规则构建器（基于 P1-38 服务端引擎）：条件组 all/any、10 条件内多字段操作符、排序含 random、limit 与快照另存普通歌单、分页队列续载播放 | A 级（依赖 P1-38） | 待填 |
+| F-06 | [ ] | 收藏与歌单多维分类：`music_playlist.tags` 迁移与标签编辑/筛选；收藏艺人/来源/格式/离线筛选与 F-04 流派/年份接入（语言仅在有真实标签时提供）；歌单多选批量移动/移除/入队与视图排序 | A 级（依赖 P1-26、F-04） | 待填 |
+| F-07 | [ ] | 听歌识曲体验完善：识别历史 IndexedDB 最近 50 条、搜索/工具箱入口打磨与候选播放；哼唱实测探测——上游不支持清唱时 UI 明确只标环境原声识曲并说明，不虚假标注 | A 级（依赖 P1-40） | 待填 |
+| F-08 | [ ] | 歌单截图 OCR 导入与统一导入流水线：复用已装 `tesseract.js`（先查 pdf-ocr 现有封装；中文 chi_sim 本地 WASM 动态模型加载策略与首次下载说明、不上传外部 OCR API），OCR y 坐标聚行清洗→可编辑预览勾选→并发受控匹配→按 100 批量入库→失败明细；与文本/链接导入共用预览组件 | A 级（依赖 P2-17） | 待填 |
+| F-09 | [ ] | 跨设备真正接管与简洁驾驶模式：`takeoverByInstanceId/takeoverAt` 会话接管租约，原设备收到接管先存精确进度再 pause 并提示；可选简洁驾驶模式大按钮高对比度界面；说明 Web 非原生 CarPlay 边界 | A 级（依赖 P1-19） | 待填 |
+| F-10 | [ ] | 场景声场与自定义音效库：新建 `player/effects.ts`（WebAudio Convolver 混响、低频增强+软削波防削波、人声增强、外放/耳机/蓝牙场景），仅接同源 `graphAllowed` 图；自定义预设保存/导入导出 JSON 校验与可用时 `setSinkId` 设备绑定；诚实命名不冒用杜比/DTS/蝰蛇商标 | B 级（依赖 P1-13） | 待填 |
+| F-11 | [ ] | 实验性节拍/能量智能过渡：Worker 中离线分析能量包络估 BPM/置信度与尾奏起点并缓存 IndexedDB，高置信节拍曲小节对齐 crossfade，古典/不稳曲目回退普通过渡；设置实验开关 | B 级 | 待填 |
+| F-12 | [ ] | 伴奏版本绑定切换与简易人声弱化：曲目关联伴奏版本并支持「原唱/伴奏」保持位置切换；同源图上可选实验性中置声道相减人声弱化（明确提示音质损失） | B 级可选 | 待填 |
+| F-13 | [ ] | 网络音质偏好 + 异步预转码变体管道：① Wi-Fi/移动网络音质偏好与省流提示；② `music_track_variant` 表与变体流路由（复用 R2 Range/配额/引用计数）；③ 可运行的外部转码执行器契约与工具脚本（`tools/music-transcoder/`，操作员环境 FFmpeg 运行，单次任务 token 拉流防 SSRF、防重放、回调魔数/大小校验）+ 管理配置（`MUSIC_TRANSCODE_WORKER_URL/SECRET` 入 `.env.example` 与环境校验文档），未配置外部服务时给出明确状态不假装已转码；支持显式触发生成省流版与手机变体播放 | 需基础设施评审，单独立项式原子提交组 | 待填 |
+| F-14 | [ ] | 分级分享：过期时间/访问口令（哈希+限流）/slug 轮换；显式 opt-in `share_mode='stream'`（默认仍 `'catalog'`，UI 版权提示与「仅限本人 R2 曲目」选项）；公开播放 HMAC token 绑定 slug+trackId+shareVersion 并每次实时校验归属/未软删/未过期（撤销立即失效）+ Range 流与并发限速；公开页最小播放器；复用 `uqr` 生成歌单分享海报 | A 级 | 待填 |
+| F-15 | [ ] | 服务端跨分页拼音/首字母检索：`music_track.search_pinyin/search_initials` 迁移、与 `lib/pinyin` 同源共享生成逻辑、写入同步+存量分批回填、服务端搜索前缀/包含排序；歌单内搜索同步支持 | B 级 | 待填 |
+| F-16 | [ ] | 独立白噪音助眠混音层与播客中心：独立 WebAudio GainNode 与程序化循环底噪，和歌曲音量/睡眠淡出完全解耦，支持「音乐停后白噪音继续 N 分钟再淡出」；播客未听完/稍后听列表与播客独立统计页 | B 级（依赖 P0-02、P1-15/16） | 待填 |
+| F-17 | [ ] | PWA 音频文件关联与音乐分享目标：manifest `file_handlers` 支持音频格式与 `/music/local-open`（走 F-01 本地直接播放，现有 `launchQueue` 分发接入）；`/share-target?target=music` 识别歌单链接并预填 `PlaylistImportDialog`；设置页给分享地址 | B 级（依赖 F-01） | 待填 |
+| F-18 | [ ] | OpenSubsonic 兼容服务端 API：独立音乐 scope 令牌/专用密码（可吊销、不碰主站 Cookie/密码）+ 按 IP/用户双维限流；`/api/subsonic/rest/*.view` 支持 **JSON 与正确转义 XML 双响应**；覆盖 ping、getMusicFolders、getIndexes/getMusicDirectory、getArtists/getArtist/getAlbum/getAlbumList2、search3、getStarred2、star/unstar、getPlaylists/getPlaylist、stream（R2 Range+变体映射与 maxBitRate 处理）、getCoverArt、getLyricsBySongId，以及 savePlayQueue/getPlayQueue/scrobble；写操作权限与隔离测试 | C 级战略项（单独立项式原子提交组，放后期基础稳定后） | 待填 |
+
+## 6. 最终闭环清单（W9）
+
+- [ ] 所有 74 个缺陷编号与 18 个 F 编号均为 `[x]` 且有对应测试文件记录；没有临时跳过项。
+- [ ] `npm run gates`、`npm run typecheck:tests:force`、`npm run test:unit`（全量）、`npm run build` 全部真实通过。
+- [ ] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
+- [ ] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
+- [ ] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
