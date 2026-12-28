@@ -577,6 +577,7 @@ export const ZH_CN_MUSIC = {
   'music.settings.download_concurrency.description': '同时提交到服务端下载队列的最大任务数，下载器按该并发数并行处理。',
   'music.settings.download_name.title': '导出文件名',
   'music.settings.download_name.description': '可用占位符：{title}、{artist}、{album}、{quality}、{ext}。',
+  'music.settings.download_name.preview': '示例：{name}',
   'music.settings.lyrics.title': '歌词',
   'music.settings.lyrics_font.title': '字号',
   'music.settings.lyrics_line_height.title': '行高',

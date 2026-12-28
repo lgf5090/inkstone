@@ -577,6 +577,7 @@ export const EN_US_MUSIC = {
   'music.settings.download_concurrency.description': 'Maximum tasks submitted to the download queue at once; the worker processes them in parallel up to this limit.',
   'music.settings.download_name.title': 'Export filename',
   'music.settings.download_name.description': 'Tokens: {title}, {artist}, {album}, {quality}, {ext}.',
+  'music.settings.download_name.preview': 'Example: {name}',
   'music.settings.lyrics.title': 'Lyrics',
   'music.settings.lyrics_font.title': 'Font size',
   'music.settings.lyrics_line_height.title': 'Line height',

@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
 import type { MessageKey } from '@shared/locales/en-US'
-import { formatBytes } from '@shared/music/format'
+import { formatBytes, previewExportFilename } from '@shared/music/format'
 import { MUSIC_ACCOUNT_PROVIDERS, MUSIC_STAGE_STYLES, type MusicQuality, type MusicSettings } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { Input, Segmented, SettingRow, Slider, Switch } from '../../../components/form'
@@ -369,12 +369,17 @@ export function MusicSettingsPage(): ReactElement {
           />
         </SettingRow>
         <SettingRow title={t('music.settings.download_name.title')} description={t('music.settings.download_name.description')}>
-          <Input
-            value={nameFormat}
-            aria-label={t('music.settings.download_name.title')}
-            onChange={(event) => setNameFormat(event.target.value)}
-            onBlur={() => save({ downloadNameFormat: nameFormat })}
-          />
+          <div className="flex flex-col items-end gap-1">
+            <Input
+              value={nameFormat}
+              aria-label={t('music.settings.download_name.title')}
+              onChange={(event) => setNameFormat(event.target.value)}
+              onBlur={() => save({ downloadNameFormat: nameFormat })}
+            />
+            <span className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+              {t('music.settings.download_name.preview', { name: previewExportFilename(nameFormat) })}
+            </span>
+          </div>
         </SettingRow>
       </Section>
 
