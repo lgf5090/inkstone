@@ -91,7 +91,7 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
   const resolver = createMusicSourceResolver(track, settings)
   const officialSource = async (): Promise<MusicStreamSource> => {
     try {
-      return await provider.stream(track.providerId, quality)
+      return await provider.stream(track.providerId, quality, track.providerMeta)
     } catch (error) {
       if (error instanceof MusicProviderError) {
         const auth = error.code === 'auth_required' || error.status === 401

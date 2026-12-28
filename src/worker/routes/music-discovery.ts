@@ -27,7 +27,7 @@ import type {
   MusicProvider,
   MusicRadioListQuery,
 } from '../music/providers/types'
-import { isMusicSourceId, type MusicSourceId } from '../music/providers/capabilities'
+import { isMusicSourceId, musicSourceCapabilities, type MusicSourceId } from '../music/providers/capabilities'
 import type { MusicRouteDeps } from './music'
 import { logger } from '../lib/logger'
 
@@ -51,11 +51,11 @@ function mergeSearchResults(
     hasMore: false,
   }
   const seenTracks = new Set<string>()
-  for (const { result } of entries) {
+  for (const { source, result } of entries) {
     merged.total += result.total
     merged.hasMore = merged.hasMore || result.hasMore
-    merged.artists.push(...result.artists)
-    merged.albums.push(...result.albums)
+    merged.artists.push(...(result.artists ?? []).map((item) => ({ ...item, provider: source })))
+    merged.albums.push(...(result.albums ?? []).map((item) => ({ ...item, provider: source })))
     merged.playlists.push(...result.playlists)
     merged.users.push(...result.users)
     merged.mvs.push(...result.mvs)
@@ -150,7 +150,11 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const url = new URL(c.req.url)
-    const key = new Request(`https://inkstone-music-cache.invalid${url.pathname}${url.search}`)
+    const account = await new MusicStore(c.env.DB, c.get('userId')).getAccount('netease')
+    const session = account ? `${account.accountId}:${account.status}:${account.updatedAt}` : 'anonymous'
+    const key = new Request(
+      `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(session)}${url.pathname}${url.search}`,
+    )
     try {
       const hit = await cache.match(key)
       if (hit) return hit
@@ -161,8 +165,8 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     if (response.ok) {
       try {
         const cached = response.clone()
-      cached.headers.set('Cache-Control', `public, max-age=${ttlSeconds}`)
-      await cache.put(key, cached)
+        cached.headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
+        await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be written:', error)
       }
@@ -199,7 +203,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     if (response.ok) {
       try {
         const cached = response.clone()
-        cached.headers.set('Cache-Control', `public, max-age=${HOME_CACHE_TTL_SECONDS}`)
+        cached.headers.set('Cache-Control', `private, max-age=${HOME_CACHE_TTL_SECONDS}`)
         await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be written:', error)
@@ -272,8 +276,21 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
         throw ApiError.badRequest('The music source is not supported')
       }
       const sources = requested as MusicSourceId[]
+      const typeCapability = (
+        type === 'playlist' ? 'playlists'
+          : type === 'album' ? 'albums'
+            : type === 'artist' ? 'artists'
+              : type === 'mv' ? 'mv'
+                : type === 'radio' ? 'radio'
+                  : 'search'
+      )
+      const capable = sources.filter((source) => musicSourceCapabilities(source)[typeCapability])
+      if (capable.length === 0) {
+        const empty = mergeSearchResults(type, [])
+        return c.json({ ...empty, sourceErrors: Object.fromEntries(sources.map((source) => [source, 'music_source_unsupported'])) })
+      }
       const page = pageOf(c)
-      const settled = await Promise.allSettled(sources.map(async (source) => {
+      const settled = await Promise.allSettled(capable.map(async (source) => {
         const provider = await deps.provider(c, { source })
         const result = await provider.search({ type, keywords, ...page })
         return { source, result }
@@ -287,7 +304,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       settled.forEach((entry, index) => {
         if (entry.status !== 'rejected') return
         const translated = deps.translate(entry.reason) as { code?: unknown }
-        sourceErrors[sources[index]] = typeof translated?.code === 'string' ? translated.code : 'music_provider_unavailable'
+        sourceErrors[capable[index]] = typeof translated?.code === 'string' ? translated.code : 'music_provider_unavailable'
       })
       const merged: MusicSearchResult = {
         ...mergeSearchResults(type, fulfilled),
@@ -298,6 +315,9 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     return guarded(c, async (provider) => {
       const page = pageOf(c)
       const result: MusicSearchResult = await provider.search({ type, keywords, ...page })
+      const source = provider.id
+      result.artists = (result.artists ?? []).map((item) => ({ ...item, provider: source }))
+      result.albums = (result.albums ?? []).map((item) => ({ ...item, provider: source }))
       return c.json(result)
     })
   })

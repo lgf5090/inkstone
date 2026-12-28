@@ -77,14 +77,36 @@ function HotSearchesSkeleton(): ReactElement {
 
 export interface SearchPageProps {
   query: string
+  type?: string
+  page?: number
+  sources?: string
 }
 
-export function SearchPage({ query }: SearchPageProps): ReactElement {
+function searchAddressOf(term: string, type: MusicSearchType, page: number, sources: string[]): string {
+  const params = new URLSearchParams()
+  if (term) params.set('q', term)
+  if (type !== 'song') params.set('type', type)
+  if (page > 1) params.set('page', String(page))
+  if (sources.length > 0) params.set('sources', sources.join(','))
+  const text = params.toString()
+  return text ? `/music/search?${text}` : '/music/search'
+}
+
+export function SearchPage({ query, type: initialType, page: initialPage, sources: initialSources }: SearchPageProps): ReactElement {
   const [text, setText] = useState(query)
   const [term, setTerm] = useState(query.trim())
-  const [type, setType] = useState<MusicSearchType>('song')
-  const [page, setPage] = useState(1)
-  const [sources, setSources] = useState<string[]>([])
+  const [type, setType] = useState<MusicSearchType>(() => (
+    initialType && (MUSIC_SEARCH_TYPES as readonly string[]).includes(initialType)
+      ? initialType as MusicSearchType
+      : 'song'
+  ))
+  const [page, setPage] = useState(initialPage && initialPage >= 1 ? initialPage : 1)
+  const [sources, setSources] = useState<string[]>(() => {
+    const raw = initialSources || (typeof window === 'undefined'
+      ? ''
+      : new URLSearchParams(window.location.search).get('sources') || '')
+    return raw ? raw.split(',').map((value) => value.trim()).filter(Boolean) : []
+  })
   /** The trimmed term whose address this box wrote last, so its own address echo cannot reset typing. */
   const addressed = useRef(query.trim())
   const hotId = useId()
@@ -99,16 +121,28 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     (item) => item.enabled && item.capabilities.search !== false,
   )
   const activeSources = sources.length > 0 ? sources : ['netease']
+  const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
+    const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
+    const info = providersQuery.data?.items.find((entry) => entry.id === provider)
+    const supported = info ? info.capabilities[kind === 'album' ? 'albums' : 'artists'] !== false : provider === 'netease'
+    if (!supported) {
+      navigateToAddress(`/music/search?q=${encodeURIComponent(item.name)}&sources=${encodeURIComponent(provider)}`)
+      return
+    }
+    navigateToAddress(musicPathFor({ kind, id: item.id, ...(provider !== 'netease' ? { source: provider } : {}) }))
+  }
   const toggleSource = (id: string): void => {
-    setPage(1)
-    setSources((previous) => {
-      const base = previous.length > 0 ? previous : ['netease']
+    const next = (() => {
+      const base = sources.length > 0 ? sources : ['netease']
       if (base.includes(id)) {
-        if (base.length <= 1) return previous
+        if (base.length <= 1) return base
         return base.filter((value) => value !== id)
       }
       return [...base, id]
-    })
+    })()
+    setPage(1)
+    setSources(next)
+    replaceAddress(searchAddressOf(term, type, 1, next))
   }
   const hot = useMusicQuery(() => musicApi.hot(), [], { enabled: !searching })
   const selectedSources = sources.length > 0 ? sources : undefined
@@ -133,16 +167,21 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
   }, [query])
 
   useEffect(() => {
+    if (!addressed.current) return
+    replaceAddress(searchAddressOf(addressed.current, type, page, sources))
+  }, [type, page, sources.join(',')])
+
+  useEffect(() => {
     const next = text.trim()
     if (next === term) return
     const timer = window.setTimeout(() => {
       addressed.current = next
       setTerm(next)
       setPage(1)
-      replaceAddress('/music/search', next ? `q=${encodeURIComponent(next)}` : '')
+      replaceAddress(searchAddressOf(next, type, 1, sources))
     }, DEBOUNCE_MS)
     return () => window.clearTimeout(timer)
-  }, [text, term])
+  }, [text, term, type, sources])
 
   const applyTerm = useCallback((value: string, remember: boolean): void => {
     const next = value.trim()
@@ -150,9 +189,9 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     setText(next)
     setTerm(next)
     setPage(1)
-    replaceAddress('/music/search', next ? `q=${encodeURIComponent(next)}` : '')
+    replaceAddress(searchAddressOf(next, type, 1, sources))
     if (remember && next) pushSearchHistory(next)
-  }, [pushSearchHistory])
+  }, [pushSearchHistory, type, sources])
 
   const pickSuggestion = useCallback((suggestion: MusicSearchSuggestion): void => {
     if (suggestion.kind === 'song') {
@@ -247,7 +286,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
                 coverSrc={item.coverUrl}
                 title={item.name}
                 meta={item.artists.join(' / ') || musicText('music.common.track_count', { count: item.trackCount })}
-                onOpen={() => navigateToAddress(musicPathFor({ kind: 'album', id: item.id }))}
+                onOpen={() => openEntity('album', item)}
               />
             ))}
           </div>
@@ -288,7 +327,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
                 coverSrc={item.coverUrl}
                 title={item.name}
                 meta={musicText('music.common.albums', { count: item.albumCount })}
-                onOpen={() => navigateToAddress(musicPathFor({ kind: 'artist', id: item.id }))}
+                onOpen={() => openEntity('artist', item)}
               />
             ))}
           </div>
@@ -370,7 +409,10 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
     return (
       <>
         {renderCards()}
-        <Pager page={page} pageCount={totalPages} onChange={setPage} />
+        <Pager page={page} pageCount={totalPages} onChange={(next) => {
+          setPage(next)
+          replaceAddress(searchAddressOf(term, type, next, sources))
+        }} />
       </>
     )
   }
@@ -433,6 +475,7 @@ export function SearchPage({ query }: SearchPageProps): ReactElement {
             onChange={(next) => {
               setType(next)
               setPage(1)
+              replaceAddress(searchAddressOf(term, next, 1, sources))
             }}
             label={musicText('music.search.tabs.label')}
           />

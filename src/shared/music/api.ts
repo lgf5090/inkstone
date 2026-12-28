@@ -5,6 +5,7 @@ import type {
   MusicHistoryEntry,
   MusicLyric,
   MusicPlaylist,
+  MusicProviderId,
   MusicRecentEntry,
   MusicSearchType,
   MusicSettings,
@@ -68,6 +69,8 @@ export interface MusicAlbumSummary {
   artists: string[]
   publishTime: number
   trackCount: number
+  /** Content source that answered the search; absent on single-source catalogue reads. */
+  provider?: MusicProviderId
 }
 
 export interface MusicArtistSummary {
@@ -76,6 +79,8 @@ export interface MusicArtistSummary {
   coverUrl: string
   albumCount: number
   followCount: number
+  /** Content source that answered the search; absent on single-source catalogue reads. */
+  provider?: MusicProviderId
 }
 
 /** A listener the search can open as a profile. */

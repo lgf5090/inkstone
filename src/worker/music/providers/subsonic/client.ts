@@ -23,6 +23,7 @@ interface SubsonicSong {
   id?: string
   title?: string
   artist?: string
+  artistId?: string
   album?: string
   albumId?: string
   coverArt?: string
@@ -76,7 +77,7 @@ function normalizeSong(config: SubsonicConfig, song: SubsonicSong): MusicTrack |
   return sourceTrack('subsonic', {
     providerId: `${config.mountId}:${song.id}`,
     title: song.title || song.id,
-    artists: song.artist ? [{ id: song.artist, name: song.artist }] : [],
+    artists: song.artist ? [{ id: song.artistId ? String(song.artistId) : '', name: song.artist }] : [],
     album: song.album ?? '',
     albumId: song.albumId ?? '',
     coverUrl: cover,

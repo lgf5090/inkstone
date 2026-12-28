@@ -295,16 +295,17 @@ export const musicApi = {
 
   newAlbums: (area = 'ALL', page = 1, limit = 30) =>
     request<MusicPage<MusicAlbumSummary>>(`/api/music/albums/new${query({ area, page, limit })}`),
-  album: (id: string, page = 1, limit = 100, signal?: AbortSignal) =>
-    request<MusicAlbumDetail>(`/api/music/albums/${encodeURIComponent(id)}${query({ page, limit })}`, { signal }),
+  album: (id: string, page = 1, limit = 100, signal?: AbortSignal, source?: string) =>
+    request<MusicAlbumDetail>(`/api/music/albums/${encodeURIComponent(id)}${query({ page, limit, source })}`, { signal }),
 
-  artist: (id: string) => request<MusicArtistDetail>(`/api/music/artists/${encodeURIComponent(id)}`),
-  artistSongs: (id: string, page = 1, limit = 50, order: 'hot' | 'time' = 'hot') =>
+  artist: (id: string, source?: string) =>
+    request<MusicArtistDetail>(`/api/music/artists/${encodeURIComponent(id)}${query({ source })}`),
+  artistSongs: (id: string, page = 1, limit = 50, order: 'hot' | 'time' = 'hot', source?: string) =>
     request<MusicPage<MusicTrack>>(
-      `/api/music/artists/${encodeURIComponent(id)}/songs${query({ page, limit, order })}`,
+      `/api/music/artists/${encodeURIComponent(id)}/songs${query({ page, limit, order, source })}`,
     ),
-  artistAlbums: (id: string, page = 1, limit = 30) =>
-    request<MusicPage<MusicAlbumSummary>>(`/api/music/artists/${encodeURIComponent(id)}/albums${query({ page, limit })}`),
+  artistAlbums: (id: string, page = 1, limit = 30, source?: string) =>
+    request<MusicPage<MusicAlbumSummary>>(`/api/music/artists/${encodeURIComponent(id)}/albums${query({ page, limit, source })}`),
   artistFollow: (id: string, follow: boolean) =>
     request<{ followed: boolean }>(`/api/music/artists/${encodeURIComponent(id)}/follow`, {
       method: 'POST',

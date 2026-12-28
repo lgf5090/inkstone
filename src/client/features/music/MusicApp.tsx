@@ -150,13 +150,13 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
     case 'daily':
       return <DailyPage />
     case 'search':
-      return <SearchPage query={page.query} />
+      return <SearchPage query={page.query} type={page.type} page={page.page} sources={page.sources} />
     case 'playlist':
       return <PlaylistPage key={page.id} id={page.id} />
     case 'album':
-      return <AlbumPage key={page.id} id={page.id} />
+      return <AlbumPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'artist':
-      return <ArtistPage key={page.id} id={page.id} />
+      return <ArtistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'toplist':
       return <ToplistPage key={page.id} id={page.id} />
     case 'mv':

@@ -8,10 +8,10 @@
 export type MusicPage =
   | { kind: 'home' }
   | { kind: 'daily' }
-  | { kind: 'search'; query: string }
+  | { kind: 'search'; query: string; type?: string; page?: number; sources?: string }
   | { kind: 'playlist'; id: string }
-  | { kind: 'album'; id: string }
-  | { kind: 'artist'; id: string }
+  | { kind: 'album'; id: string; source?: string }
+  | { kind: 'artist'; id: string; source?: string }
   | { kind: 'toplists' }
   | { kind: 'playlists' }
   | { kind: 'albums' }
@@ -65,15 +65,33 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
   switch (head) {
     case 'daily':
       return rest.length === 1 ? { kind: 'daily' } : { kind: 'notFound', path: pathname }
-    case 'search':
+    case 'search': {
       if (rest.length > 1) return { kind: 'notFound', path: pathname }
-      return { kind: 'search', query: new URLSearchParams(search).get('q') ?? '' }
+      const params = new URLSearchParams(search)
+      const type = params.get('type') || undefined
+      const pageRaw = Number(params.get('page'))
+      const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.trunc(pageRaw) : undefined
+      const sources = params.get('sources') || undefined
+      return {
+        kind: 'search',
+        query: params.get('q') ?? '',
+        ...(type ? { type } : {}),
+        ...(page && page > 1 ? { page } : {}),
+        ...(sources ? { sources } : {}),
+      }
+    }
     case 'playlist':
       return id ? { kind: 'playlist', id } : { kind: 'notFound', path: pathname }
-    case 'album':
-      return id ? { kind: 'album', id } : { kind: 'notFound', path: pathname }
-    case 'artist':
-      return id ? { kind: 'artist', id } : { kind: 'notFound', path: pathname }
+    case 'album': {
+      if (!id) return { kind: 'notFound', path: pathname }
+      const source = new URLSearchParams(search).get('source') || undefined
+      return { kind: 'album', id, ...(source ? { source } : {}) }
+    }
+    case 'artist': {
+      if (!id) return { kind: 'notFound', path: pathname }
+      const source = new URLSearchParams(search).get('source') || undefined
+      return { kind: 'artist', id, ...(source ? { source } : {}) }
+    }
     case 'toplists':
       return rest.length === 1 ? { kind: 'toplists' } : { kind: 'notFound', path: pathname }
     case 'playlists':
@@ -122,14 +140,22 @@ export function musicPathFor(page: MusicPage): string {
       return BASE
     case 'daily':
       return `${BASE}/daily`
-    case 'search':
-      return page.query ? `${BASE}/search?q=${encodeURIComponent(page.query)}` : `${BASE}/search`
+    case 'search': {
+      const params = new URLSearchParams()
+      if (page.query) params.set('q', page.query)
+      if (page.type && page.type !== 'song') params.set('type', page.type)
+      if (page.page && page.page > 1) params.set('page', String(page.page))
+      if (page.sources) params.set('sources', page.sources)
+      const suffix = params.toString()
+      return suffix ? `${BASE}/search?${suffix}` : `${BASE}/search`
+    }
     case 'playlist':
-    case 'album':
-    case 'artist':
     case 'toplist':
     case 'user':
       return `${BASE}/${page.kind}/${encodeURIComponent(page.id)}`
+    case 'album':
+    case 'artist':
+      return `${BASE}/${page.kind}/${encodeURIComponent(page.id)}${page.source ? `?source=${encodeURIComponent(page.source)}` : ''}`
     case 'me':
       return `${BASE}/user`
     case 'mv':

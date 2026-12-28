@@ -39,9 +39,10 @@ type ArtistTab = 'songs' | 'latest' | 'albums' | 'events'
 
 export interface ArtistPageProps {
   id: string
+  source?: string
 }
 
-export function ArtistPage({ id }: ArtistPageProps): ReactElement {
+export function ArtistPage({ id, source }: ArtistPageProps): ReactElement {
   const [tab, setTab] = useState<ArtistTab>('songs')
   const [albumPage, setAlbumPage] = useState(1)
   const [followed, setFollowed] = useState<boolean | null>(null)
@@ -50,15 +51,15 @@ export function ArtistPage({ id }: ArtistPageProps): ReactElement {
   const locale = useLocale()
   const history = useMusicLibrary((state) => state.history)
   const favorites = useMusicLibrary((state) => state.favorites)
-  const detailQuery = useMusicQuery(() => musicApi.artist(id), [id])
+  const detailQuery = useMusicQuery(() => musicApi.artist(id, source), [id, source])
   const albumsQuery = useMusicQuery(
-    () => musicApi.artistAlbums(id, albumPage, ALBUM_PAGE_SIZE),
-    [id, albumPage],
+    () => musicApi.artistAlbums(id, albumPage, ALBUM_PAGE_SIZE, source),
+    [id, albumPage, source],
     { enabled: tab === 'albums' },
   )
   const latestQuery = useMusicQuery(
-    () => musicApi.artistSongs(id, 1, LATEST_LIMIT, 'time'),
-    [id],
+    () => musicApi.artistSongs(id, 1, LATEST_LIMIT, 'time', source),
+    [id, source],
     { enabled: tab === 'latest' },
   )
 

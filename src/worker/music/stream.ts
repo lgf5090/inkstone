@@ -358,7 +358,7 @@ async function resolveStreamSource(
         freeTrial: false,
       }
     }
-    return await provider.stream(track.providerId, quality)
+    return await provider.stream(track.providerId, quality, track.providerMeta)
   } catch (error) {
     if (!(error instanceof MusicProviderError)) throw error
     logger.warn('music/stream', '[inkstone] Music provider could not resolve a stream:', error.code, error.status)

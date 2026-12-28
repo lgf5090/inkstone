@@ -19,9 +19,10 @@ export interface MusicProviderCapabilities {
   mv: boolean
   radio: boolean
   login: boolean
+  /** The source accepts a pasted account cookie stored encrypted per user. */
+  cookieAuth: boolean
   lyrics: boolean
   stream: boolean
-  proxyStream: boolean
   sourceQuality: boolean
 }
 
@@ -36,9 +37,9 @@ const FULL_CAPS: MusicProviderCapabilities = {
   mv: true,
   radio: true,
   login: true,
+  cookieAuth: true,
   lyrics: true,
   stream: true,
-  proxyStream: false,
   sourceQuality: true,
 }
 
@@ -55,9 +56,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: true,
     lyrics: true,
     stream: true,
-    proxyStream: true,
     sourceQuality: true,
   },
   kugou: {
@@ -71,9 +72,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: true,
     lyrics: true,
     stream: true,
-    proxyStream: false,
     sourceQuality: true,
   },
   bilibili: {
@@ -87,9 +88,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
-    lyrics: true,
+    cookieAuth: true,
+    lyrics: false,
     stream: true,
-    proxyStream: true,
     sourceQuality: false,
   },
   subsonic: {
@@ -103,9 +104,9 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     mv: false,
     radio: false,
     login: false,
+    cookieAuth: false,
     lyrics: true,
     stream: true,
-    proxyStream: true,
     sourceQuality: false,
   },
 }

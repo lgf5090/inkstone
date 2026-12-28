@@ -18,7 +18,7 @@ import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
-import { musicProviderFor } from '../music/providers/account'
+import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
 import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
@@ -89,6 +89,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
       spendBudget: false,
       ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
       ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
+      ...(track.provider === 'subsonic' ? { mountId: mountIdOfTrack(track.providerId, track.providerMeta) } : {}),
     })
     const effectiveSettings = settings && (sourceOverride === 'official' || sourceOverride === 'custom')
       ? {

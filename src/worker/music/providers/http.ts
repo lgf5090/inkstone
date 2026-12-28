@@ -1,13 +1,15 @@
 /**
  * Small bounded fetch helper shared by source providers.
  *
- * Every call uses an explicit timeout, reads a bounded body and turns transport/status failures into
- * `MusicProviderError` so the route layer can translate them consistently.
+ * Every call uses an explicit timeout that covers reading the body, reads a bounded body stream and
+ * turns transport/status failures into `MusicProviderError` so routes translate them consistently.
+ * Cross-origin redirects never forward credentials.
  */
 import { MusicProviderError } from './types'
 
 const DEFAULT_TIMEOUT_MS = 8_000
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+const MAX_REDIRECTS = 4
 
 export interface ProviderFetchOptions {
   method?: 'GET' | 'POST'
@@ -16,60 +18,163 @@ export interface ProviderFetchOptions {
   timeoutMs?: number
   referer?: string
   userAgent?: string
+  signal?: AbortSignal
+  maxBytes?: number
 }
 
 export const MOBILE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
 
-export async function providerFetch(url: string, options: ProviderFetchOptions = {}): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-  try {
-    const response = await fetch(url, {
-      method: options.method ?? 'GET',
-      headers: {
-        'User-Agent': options.userAgent ?? MOBILE_USER_AGENT,
-        ...(options.referer ? { Referer: options.referer } : {}),
-        ...(options.body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
-        ...options.headers,
-      },
-      body: options.body,
-      redirect: 'follow',
-      signal: controller.signal,
-    })
-    return response
-  } catch (error) {
-    throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
-  } finally {
-    clearTimeout(timer)
+function requestHeaders(options: ProviderFetchOptions): Record<string, string> {
+  return {
+    'User-Agent': options.userAgent ?? MOBILE_USER_AGENT,
+    ...(options.referer ? { Referer: options.referer } : {}),
+    ...(options.body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    ...options.headers,
   }
 }
 
-export async function providerJson<T>(url: string, options: ProviderFetchOptions = {}): Promise<T> {
-  const response = await providerFetch(url, options)
+function strippedCredentials(headers: Record<string, string>): Record<string, string> {
+  const next = { ...headers }
+  for (const key of Object.keys(next)) {
+    const lower = key.toLowerCase()
+    if (lower === 'cookie' || lower === 'authorization') delete next[key]
+  }
+  return next
+}
+
+async function fetchWithRedirects(
+  url: string,
+  options: ProviderFetchOptions,
+  signal: AbortSignal,
+): Promise<Response> {
+  let current = url
+  let headers = requestHeaders(options)
+  let method = options.method ?? 'GET'
+  let body = options.body
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    const response = await fetch(current, {
+      method,
+      headers,
+      body,
+      redirect: 'manual',
+      signal,
+    })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('Location')
+      await response.body?.cancel().catch(() => undefined)
+      if (!location) {
+        throw new MusicProviderError(502, 'upstream_error', 'Provider answered a redirect without a location')
+      }
+      let next: URL
+      try {
+        next = new URL(location, current)
+      } catch {
+        throw new MusicProviderError(502, 'upstream_error', 'Provider answered an invalid redirect')
+      }
+      if (next.protocol !== 'https:' && next.protocol !== 'http:') {
+        throw new MusicProviderError(502, 'upstream_error', 'Provider redirect used an unsupported protocol')
+      }
+      if (next.origin !== new URL(current).origin) {
+        headers = strippedCredentials(headers)
+      }
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'GET')) {
+        method = 'GET'
+        body = undefined
+      }
+      current = next.toString()
+      continue
+    }
+    return response
+  }
+  throw new MusicProviderError(502, 'upstream_error', 'Provider redirected too many times')
+}
+
+function timeoutSignal(options: ProviderFetchOptions): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+  const external = options.signal
+  const forward = () => controller.abort()
+  if (external) {
+    if (external.aborted) controller.abort()
+    else external.addEventListener('abort', forward, { once: true })
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer)
+      external?.removeEventListener('abort', forward)
+    },
+  }
+}
+
+export async function providerFetch(url: string, options: ProviderFetchOptions = {}): Promise<Response> {
+  const { signal, cleanup } = timeoutSignal(options)
+  try {
+    return await fetchWithRedirects(url, options, signal)
+  } catch (error) {
+    if (error instanceof MusicProviderError) throw error
+    throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
+  } finally {
+    cleanup()
+  }
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     throw new MusicProviderError(502, 'upstream_error', `Provider answered ${response.status}`)
   }
-  const buffer = await response.arrayBuffer()
-  if (buffer.byteLength > MAX_RESPONSE_BYTES) {
-    throw new MusicProviderError(502, 'upstream_error', 'Provider response is too large')
-  }
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
   try {
-    return JSON.parse(new TextDecoder().decode(buffer)) as T
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new MusicProviderError(502, 'upstream_error', 'Provider response is too large')
+      }
+      chunks.push(value)
+    }
+  } catch (error) {
+    if (error instanceof MusicProviderError) throw error
+    throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider response failed')
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(merged)
+}
+
+async function providerRead(url: string, options: ProviderFetchOptions): Promise<string> {
+  const { signal, cleanup } = timeoutSignal(options)
+  try {
+    const response = await fetchWithRedirects(url, options, signal)
+    return await readBoundedText(response, options.maxBytes ?? MAX_RESPONSE_BYTES)
+  } catch (error) {
+    if (error instanceof MusicProviderError) throw error
+    throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
+  } finally {
+    cleanup()
+  }
+}
+
+export async function providerJson<T>(url: string, options: ProviderFetchOptions = {}): Promise<T> {
+  const text = await providerRead(url, options)
+  try {
+    return JSON.parse(text) as T
   } catch {
     throw new MusicProviderError(502, 'upstream_error', 'Provider returned invalid JSON')
   }
 }
 
 export async function providerText(url: string, options: ProviderFetchOptions = {}): Promise<string> {
-  const response = await providerFetch(url, options)
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new MusicProviderError(502, 'upstream_error', `Provider answered ${response.status}`)
-  }
-  const buffer = await response.arrayBuffer()
-  if (buffer.byteLength > MAX_RESPONSE_BYTES) {
-    throw new MusicProviderError(502, 'upstream_error', 'Provider response is too large')
-  }
-  return new TextDecoder().decode(buffer)
+  return await providerRead(url, options)
 }

@@ -73,17 +73,28 @@ export async function fetchQqSearch(type: string, keywords: string, limit: numbe
   return searchResult('song', tracks, Number(body.data?.song?.totalnum ?? tracks.length))
 }
 
-async function qqStream(providerId: string, quality: string, headers: Record<string, string> = QQ_HEADERS): Promise<MusicStreamSource> {
-  const filenamePrefix = QQ_QUALITY_FILES[quality] ?? 'M500'
-  const levels = [...new Set([filenamePrefix, 'M500'])]
+function qqUinOf(headers: Record<string, string>): string {
+  const cookie = headers.Cookie ?? ''
+  const match = cookie.match(/(?:^|;\s*)(?:uin|p_uin)=([^;]+)/)
+  const digits = match?.[1]?.replace(/^o/, '').replace(/\D/g, '') ?? ''
+  return digits || '0'
+}
+
+async function qqStream(providerId: string, quality: string, headers: Record<string, string> = QQ_HEADERS, meta?: MusicTrack['providerMeta']): Promise<MusicStreamSource> {
+  const requested = QQ_QUALITY_FILES[quality] ?? 'M500'
+  const prefixLevel = quality === 'lossless' ? 'F000' : requested
+  const levels = [...new Set([prefixLevel, 'M500'])]
+  const uin = qqUinOf(headers)
+  const mediaMid = (meta as { mediaMid?: string } | undefined)?.mediaMid || providerId
   for (const prefix of levels) {
+    const extension = prefix === 'F000' ? 'flac' : 'mp3'
     const data = {
       req_0: {
         module: 'vkey.GetVkeyServer',
         method: 'CgiGetVkey',
-        param: { guid: '10000', songmid: [providerId], songtype: [0], uin: '0', loginflag: 1, platform: '20', filename: [`${prefix}${providerId}.mp3`] },
+        param: { guid: '10000', songmid: [providerId], songtype: [0], uin, loginflag: 1, platform: '20', filename: [`${prefix}${mediaMid}.${extension}`] },
       },
-      comm: { uin: 0, format: 'json', ct: 24, cv: 0 },
+      comm: { uin: Number(uin) || 0, format: 'json', ct: 24, cv: 0 },
     }
     const url = `https://u.y.qq.com/cgi-bin/musicu.fcg?data=${encodeURIComponent(JSON.stringify(data))}`
     const body = await providerJson<{
@@ -93,14 +104,16 @@ async function qqStream(providerId: string, quality: string, headers: Record<str
     if (!purl) continue
     const host = body.req_0?.data?.sip?.find((entry) => entry.startsWith('https://')) ?? body.req_0?.data?.sip?.[0] ?? 'https://ws.stream.qqmusic.qq.com/'
     const actual = prefix === 'F000' ? 'lossless' : prefix === 'M800' ? 'exhigh' : 'standard'
+    const fellBack = quality === 'lossless' && actual !== 'lossless'
     return {
       url: `${host.replace(/\/?$/, '/')}${purl}`,
       expiresAt: Date.now() + 10 * 60_000,
-      format: prefix === 'F000' ? 'flac' : 'mp3',
+      format: extension,
       bitrate: prefix === 'F000' ? 1411_000 : prefix === 'M800' ? 320_000 : 128_000,
       size: null,
       quality: actual,
       level: actual,
+      ...(fellBack ? { actualQuality: actual, fallbackFrom: quality } : {}),
       gain: 0,
       peak: 0,
       freeTrial: false,
@@ -143,7 +156,21 @@ async function qqLyrics(providerId: string, headers: Record<string, string> = QQ
 
 export function createQqProvider(cookie?: string | null): MusicProvider {
   const headers = cookie ? { ...QQ_HEADERS, Cookie: cookie } : QQ_HEADERS
+  const uinMatch = cookie?.match(/(?:^|;\s*)uin=([^;]+)/)
   return unsupportedProvider('qq', {
+    accountStatus: async () => ({
+      account: cookie
+        ? {
+            provider: 'qq',
+            accountId: uinMatch?.[1]?.replace(/\D/g, '') || 'qq',
+            nickname: 'QQ Music',
+            avatarUrl: '',
+            status: 'connected',
+            updatedAt: Date.now(),
+          }
+        : null,
+    }),
+    currentCookie: () => cookie ?? '',
     search: async (query) => await fetchQqSearch(query.type, query.keywords, query.limit, query.offset, headers),
     suggest: async (keywords): Promise<{ items: MusicSearchSuggestion[] }> => {
       const result = await fetchQqSearch('song', keywords, 8, 0, headers)
@@ -157,8 +184,8 @@ export function createQqProvider(cookie?: string | null): MusicProvider {
       }
     },
     lyrics: async (providerId) => await qqLyrics(providerId, headers),
-    stream: async (providerId, quality) => await qqStream(providerId, quality, headers),
-    downloadUrl: async (providerId, quality) => await qqStream(providerId, quality, headers),
+    stream: async (providerId, quality, meta) => await qqStream(providerId, quality, headers, meta),
+    downloadUrl: async (providerId, quality, meta) => await qqStream(providerId, quality, headers, meta),
     songDetail: async (providerIds) => {
       const tracks: MusicTrack[] = []
       for (const id of providerIds) {

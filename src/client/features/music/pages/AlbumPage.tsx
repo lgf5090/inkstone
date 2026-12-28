@@ -27,9 +27,10 @@ const PAGE_SIZE = 50
 
 export interface AlbumPageProps {
   id: string
+  source?: string
 }
 
-export function AlbumPage({ id }: AlbumPageProps): ReactElement {
+export function AlbumPage({ id, source }: AlbumPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const recentRecorded = useRef<string | null>(null)
   const locale = useLocale()
@@ -38,8 +39,8 @@ export function AlbumPage({ id }: AlbumPageProps): ReactElement {
     [locale],
   )
   const query = useMusicQuery(
-    (signal) => musicApi.album(id, page, PAGE_SIZE, signal),
-    [id, page],
+    (signal) => musicApi.album(id, page, PAGE_SIZE, signal, source),
+    [id, page, source],
   )
 
   useEffect(() => {
@@ -87,7 +88,7 @@ export function AlbumPage({ id }: AlbumPageProps): ReactElement {
           initialPage: page,
           initialHasMore: page < pageCount,
           fetchPage: async (nextPage) => {
-            const next = await musicApi.album(id, nextPage, PAGE_SIZE)
+            const next = await musicApi.album(id, nextPage, PAGE_SIZE, undefined, source)
             return {
               tracks: next.tracks,
               hasMore: nextPage < Math.max(1, Math.ceil(next.total / PAGE_SIZE)),
