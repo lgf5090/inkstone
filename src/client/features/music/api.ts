@@ -40,6 +40,7 @@ import type {
   MusicUserProfile,
   MusicPublicPlaylistPayload,
   MusicDriveBatchResult,
+  MusicDriveMoveBatchResult,
   MusicDriveR2Listing,
   MusicDriveR2MoveResult,
   MusicDriveR2QuotaBreakdown,
@@ -118,8 +119,8 @@ export const musicApi = {
   health: () => request<MusicHealth>('/api/music/health'),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
-  driveR2: (page = 1, dir = '') =>
-    request<MusicDriveR2Listing>(`/api/music/drive/r2${query({ page, dir })}`),
+  driveR2: (page = 1, dir = '', options: { q?: string; sort?: 'created' | 'name' | 'size'; order?: 'asc' | 'desc'; limit?: number } = {}) =>
+    request<MusicDriveR2Listing>(`/api/music/drive/r2${query({ page, dir, q: options.q ?? '', sort: options.sort, order: options.order, limit: options.limit })}`),
   driveR2Rename: (key: string, displayName: string) =>
     request<{ ok: true; displayName: string }>('/api/music/drive/r2/objects', {
       method: 'PATCH',
@@ -162,6 +163,11 @@ export const musicApi = {
       options.onProgress,
       options.signal,
     ),
+  alistMove: (id: string, from: string, to: string) =>
+    request<{ ok: true; from: string; to: string }>(`/api/music/drive/alist/${encodeURIComponent(id)}/move`, {
+      method: 'POST',
+      body: { from, to },
+    }),
   alistDelete: (id: string, paths: string[]) =>
     request<MusicDriveBatchResult>(`/api/music/drive/alist/${encodeURIComponent(id)}/delete`, {
       method: 'POST',
@@ -187,6 +193,16 @@ export const musicApi = {
       options.onProgress,
       options.signal,
     ),
+  driveWebdavMove: (from: string, to: string) =>
+    request<{ ok: true; from: string; to: string }>('/api/music/drive/webdav/move', {
+      method: 'POST',
+      body: { from, to },
+    }),
+  driveWebdavMoveBatch: (paths: string[], targetDir: string) =>
+    request<MusicDriveMoveBatchResult>('/api/music/drive/webdav/move-batch', {
+      method: 'POST',
+      body: { paths, targetDir },
+    }),
   driveWebdavDelete: (path: string) =>
     request<MusicDriveDeleteResult>(`/api/music/drive/webdav/object${query({ path })}`, { method: 'DELETE' }),
   driveWebdavDeleteMany: (paths: string[]) =>

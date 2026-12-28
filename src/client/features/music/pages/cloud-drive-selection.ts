@@ -15,7 +15,7 @@ export function filterCloudTracks(tracks: readonly MusicTrack[], filter: string)
 }
 
 export function filterR2Entries(entries: readonly MusicDriveR2Entry[], filter: string): MusicDriveR2Entry[] {
-  return entries.filter((entry) => matchesFilter([entry.title, entry.key, ...entry.artists], filter))
+  return entries.filter((entry) => matchesFilter([entry.title, entry.displayName, entry.key, ...entry.artists], filter))
 }
 
 export function filterCloudEntries(entries: readonly MusicCloudEntry[], filter: string): MusicCloudEntry[] {

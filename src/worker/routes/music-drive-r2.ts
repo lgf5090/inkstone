@@ -37,12 +37,18 @@ musicDriveR2Routes.get('/r2', async (c) => {
   const page = normalizeMusicPage(c.req.query('page'))
   const dir = normalizeFolderPath(c.req.query('dir') ?? '', true)
   if (dir === null) throw new ApiError(400, 'music_invalid_folder', 'The folder path is invalid.')
-  const objects = await store.listObjects(500, (page - 1) * 500, dir)
+  const limitParam = Number(c.req.query('limit') ?? 500)
+  const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(500, Math.trunc(limitParam))) : 500
+  const sortParam = c.req.query('sort')
+  const sort = sortParam === 'name' || sortParam === 'size' ? sortParam : 'created'
+  const order = c.req.query('order') === 'asc' ? 'asc' : 'desc'
+  const query = (c.req.query('q') ?? '').trim().slice(0, 120)
+  const objects = await store.listObjects(limit, (page - 1) * limit, dir, { query, sort, order })
   const result: MusicDriveR2Listing = {
     entries: objects.map(toDriveEntry),
     dir,
     folders: await store.listFolders(),
-    truncated: objects.length >= 500,
+    truncated: objects.length >= limit,
     page,
   }
   return c.json(result)
@@ -51,7 +57,8 @@ musicDriveR2Routes.get('/r2', async (c) => {
 musicDriveR2Routes.get('/r2/trash', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const page = normalizeMusicPage(c.req.query('page'))
-  const objects = await store.listTrashedObjects(500, (page - 1) * 500)
+  const query = (c.req.query('q') ?? '').trim().slice(0, 120)
+  const objects = await store.listTrashedObjects(500, (page - 1) * 500, { query })
   const result: MusicDriveR2Listing = {
     entries: objects.map(toDriveEntry),
     folders: [],

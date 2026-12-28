@@ -529,8 +529,8 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.findDownloadByObjectKey(this, r2Key)
   }
 
-    async listObjects(limit = 100, offset = 0, dir = ''): Promise<MusicObjectSummary[]> {
-    return objectsRepo.listObjects(this, limit, offset, dir)
+    async listObjects(limit = 100, offset = 0, dir = '', options: objectsRepo.MusicObjectQueryOptions = {}): Promise<MusicObjectSummary[]> {
+    return objectsRepo.listObjects(this, limit, offset, dir, options)
   }
 
   async renameObject(r2Key: string, displayName: string): Promise<boolean> {
@@ -557,8 +557,8 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.getObject(this, r2Key, includeDeleted)
   }
 
-    async listTrashedObjects(limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
-    return objectsRepo.listTrashedObjects(this, limit, offset)
+    async listTrashedObjects(limit = 100, offset = 0, options: objectsRepo.MusicObjectQueryOptions = {}): Promise<MusicObjectSummary[]> {
+    return objectsRepo.listTrashedObjects(this, limit, offset, options)
   }
 
   /** Put object keys on the retry queue. Duplicate keys keep their original timestamp. */

@@ -98,9 +98,45 @@ export async function findDownloadByObjectKey(store: MusicStore, r2Key: string):
   return row?.id ?? null
 }
 
-export async function listObjects(store: MusicStore, limit = 100, offset = 0, dir = ''): Promise<MusicObjectSummary[]> {
+export interface MusicObjectQueryOptions {
+  query?: string
+  sort?: 'created' | 'name' | 'size'
+  order?: 'asc' | 'desc'
+}
+
+async function queryObjectRows(
+  store: MusicStore,
+  limit: number,
+  offset: number,
+  trashed: boolean,
+  dir: string,
+  options: MusicObjectQueryOptions = {},
+): Promise<MusicObjectSummary[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const start = Math.max(0, Math.trunc(offset))
+  const bindings: Array<string | number> = [store.userId, capped, start]
+  const conditions = [
+    'o.user_id = ?1',
+    trashed ? 'o.deleted_at IS NOT NULL' : 'o.deleted_at IS NULL',
+  ]
+  if (!trashed) {
+    bindings.push(dir)
+    conditions.push(`o.folder_path = ?${bindings.length}`)
+  }
+  const keyword = (options.query ?? '').trim().slice(0, 120)
+  if (keyword) {
+    const escaped = keyword.replace(/[\\%_]/g, '\\$&')
+    bindings.push(`%${escaped}%`)
+    const param = `?${bindings.length}`
+    conditions.push(`(o.r2_key LIKE ${param} ESCAPE '\\' OR o.display_name LIKE ${param} ESCAPE '\\' OR COALESCE(t.title, c.title, '') LIKE ${param} ESCAPE '\\' OR COALESCE(t.artists, c.artists, '') LIKE ${param} ESCAPE '\\')`)
+  }
+  const sortColumns: Record<string, string> = {
+    name: "COALESCE(NULLIF(o.display_name, ''), t.title, o.r2_key) COLLATE NOCASE",
+    size: 'o.size',
+    created: 'o.created_at',
+  }
+  const sortColumn = sortColumns[options.sort ?? 'created'] ?? sortColumns.created!
+  const direction = options.order === 'asc' ? 'ASC' : 'DESC'
   const { results } = await store.db.prepare(
     `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
             o.display_name, o.folder_path,
@@ -114,10 +150,20 @@ export async function listObjects(store: MusicStore, limit = 100, offset = 0, di
           WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
           ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
        )
-      WHERE o.user_id = ?1 AND o.deleted_at IS NULL AND o.folder_path = ?4
-      ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
-  ).bind(store.userId, capped, start, dir).all<ObjectRow>()
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY ${sortColumn} ${direction}, o.r2_key ${direction} LIMIT ?2 OFFSET ?3`,
+  ).bind(...bindings).all<ObjectRow>()
   return results.map(toObjectSummary)
+}
+
+export async function listObjects(
+  store: MusicStore,
+  limit = 100,
+  offset = 0,
+  dir = '',
+  options: MusicObjectQueryOptions = {},
+): Promise<MusicObjectSummary[]> {
+  return await queryObjectRows(store, limit, offset, false, dir, options)
 }
 
 /** Renames the logical display name only; the physical R2 key and playback URLs stay unchanged. */
@@ -206,26 +252,13 @@ export async function getObject(store: MusicStore, r2Key: string, includeDeleted
   return row ? toObjectSummary(row) : null
 }
 
-export async function listTrashedObjects(store: MusicStore, limit = 100, offset = 0): Promise<MusicObjectSummary[]> {
-  const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
-  const start = Math.max(0, Math.trunc(offset))
-  const { results } = await store.db.prepare(
-    `SELECT o.r2_key, o.track_id, o.size, o.format, o.created_at,
-            o.display_name, o.folder_path,
-            COALESCE(t.title, c.title) AS title,
-            COALESCE(t.artists, c.artists) AS artists,
-            COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
-       FROM music_object o
-       LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-       LEFT JOIN music_track c ON c.id = (
-         SELECT t2.id FROM music_track t2
-          WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
-          ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
-       )
-      WHERE o.user_id = ?1 AND o.deleted_at IS NOT NULL
-      ORDER BY o.created_at DESC, o.r2_key DESC LIMIT ?2 OFFSET ?3`,
-  ).bind(store.userId, capped, start).all<ObjectRow>()
-  return results.map(toObjectSummary)
+export async function listTrashedObjects(
+  store: MusicStore,
+  limit = 100,
+  offset = 0,
+  options: MusicObjectQueryOptions = {},
+): Promise<MusicObjectSummary[]> {
+  return await queryObjectRows(store, limit, offset, true, '', options)
 }
 
 export async function queueCleanup(store: MusicStore, objectKeys: string | readonly string[], now = Date.now()): Promise<number> {

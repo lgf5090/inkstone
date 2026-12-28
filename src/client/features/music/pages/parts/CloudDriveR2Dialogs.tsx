@@ -12,6 +12,7 @@ export function R2TextDialog({
   label,
   initialValue = '',
   confirmLabel,
+  allowEmpty = false,
   onClose,
   onSubmit,
 }: {
@@ -21,6 +22,7 @@ export function R2TextDialog({
   label: string
   initialValue?: string
   confirmLabel: string
+  allowEmpty?: boolean
   onClose: () => void
   onSubmit: (value: string) => void
 }): ReactElement {
@@ -34,7 +36,7 @@ export function R2TextDialog({
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
     const trimmed = value.trim()
-    if (!trimmed) return
+    if (!allowEmpty && !trimmed) return
     onSubmit(trimmed)
     onClose()
   }
@@ -57,7 +59,7 @@ export function R2TextDialog({
           <Button variant="ghost" size="sm" type="button" onClick={onClose}>
             {musicText('common.cancel')}
           </Button>
-          <Button variant="primary" size="sm" type="submit" disabled={!value.trim()}>
+          <Button variant="primary" size="sm" type="submit" disabled={!allowEmpty && !value.trim()}>
             {confirmLabel}
           </Button>
         </div>

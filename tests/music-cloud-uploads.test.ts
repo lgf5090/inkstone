@@ -45,7 +45,7 @@ describe('cloud upload store', () => {
   })
 
   it('keeps a WebDAV upload running without a mounted page and reports real byte progress', async () => {
-    let report: ((sent: number) => void) | undefined
+    let report: ((sent: number, total: number) => void) | undefined
     let finish: (() => void) | undefined
     let observedSignal: AbortSignal | undefined
     vi.spyOn(musicApi, 'driveWebdavUpload').mockImplementation((_dir, _file, options = {}) => {
@@ -63,7 +63,7 @@ describe('cloud upload store', () => {
     expect(uploading.status).toBe('uploading')
     expect(uploading.targetLabel).toContain('/Album')
 
-    report?.(10)
+    report?.(10, 20)
     expect(useMusicCloudUploads.getState().tasks[0]?.loaded).toBe(10)
     expect(useMusicCloudUploads.getState().tasks[0]?.status).toBe('uploading')
     expect(cloudUploadSummary(useMusicCloudUploads.getState().tasks)).toMatchObject({ total: 1, done: 0, loaded: 10, size: 20, active: true })
@@ -99,7 +99,7 @@ describe('cloud upload store', () => {
     vi.spyOn(musicApi, 'initUpload').mockResolvedValue({
       uploadId: 'up-1', partSize: 4, uploadedParts: [],
     } as never)
-    let partTwoSent: ((sent: number) => void) | undefined
+    let partTwoSent: ((sent: number, total: number) => void) | undefined
     let partTwoSignal: AbortSignal | undefined
     vi.spyOn(musicApi, 'uploadPart').mockImplementation((_id, part, _chunk, onProgress, signal) => {
       if (part === 1) {
@@ -121,7 +121,7 @@ describe('cloud upload store', () => {
     expect(useMusicCloudUploads.getState().tasks[0]).toMatchObject({ status: 'uploading', loaded: 4, uploadId: 'up-1' })
     expect(complete).not.toHaveBeenCalled()
 
-    partTwoSent?.(2)
+    partTwoSent?.(2, 4)
     expect(useMusicCloudUploads.getState().tasks[0]?.loaded).toBe(6)
 
     const id = useMusicCloudUploads.getState().tasks[0]!.id

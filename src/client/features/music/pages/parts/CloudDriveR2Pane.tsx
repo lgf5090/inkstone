@@ -1,10 +1,10 @@
-import { useState, type HTMLAttributes, type ReactElement, type RefObject } from 'react'
-import { Cloud, Folder, FolderPlus, HardDrive, Image as ImageIcon, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
+import { Cloud, Download, Folder, FolderMinus, FolderPlus, HardDrive, Image as ImageIcon, ListPlus, Music, Pencil, PencilLine, Play, RotateCcw, Trash2 } from 'lucide-react'
 import type { MusicDriveR2Entry, MusicDriveR2QuotaBreakdown } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { formatBytes } from '@shared/music/format'
 import { Button, IconButton } from '../../../../components/primitives'
-import { Checkbox } from '../../../../components/form'
+import { Checkbox, Select } from '../../../../components/form'
 import { Empty } from '../../../../components/feedback'
 import { musicText } from '../../components/labels'
 import { CloudPane, DropOverlay, ImportedTracks, SelectionBar } from './CloudDriveParts'
@@ -16,6 +16,9 @@ type R2DialogState =
   | { kind: 'rename'; entry: MusicDriveR2Entry }
   | { kind: 'move' }
   | null
+
+export type R2SortField = 'created' | 'name' | 'size'
+export type R2SortOrder = 'asc' | 'desc'
 
 export function R2DrivePane({
   data,
@@ -29,16 +32,27 @@ export function R2DrivePane({
   dragging,
   dropProps,
   inputRef,
+  folderInputRef,
   onUpload,
+  onUploadFolder,
+  sort,
+  sortOrder,
+  onSortChange,
   onSelectAll,
   onToggle,
   onEdit,
   onDelete,
   onTrashEntry,
+  onPlayEntry,
+  onDownloadEntry,
+  onPlaySelected,
+  onDownloadSelected,
+  onAddToPlaylist,
   dir,
   folders,
   onNavigate,
   onCreateFolder,
+  onDeleteFolder,
   onRename,
   onMoveSelected,
   onClear,
@@ -49,10 +63,18 @@ export function R2DrivePane({
   trashOpen,
   trashEntries,
   trashLoading,
+  trashPage,
+  trashTruncated,
+  trashSelected,
+  onTrashPage,
+  onToggleTrash,
+  onToggleAllTrash,
   onOpenTrash,
   onCloseTrash,
   onRestore,
   onPurge,
+  onBatchRestore,
+  onBatchPurge,
 }: {
   data: { drive: { r2: { bytes: number; objects: number; breakdown?: MusicDriveR2QuotaBreakdown } }; entries: readonly MusicDriveR2Entry[]; page: number; truncated: boolean; dir?: string; folders?: readonly string[] }
   tracks: readonly MusicTrack[]
@@ -65,16 +87,27 @@ export function R2DrivePane({
   dragging: boolean
   dropProps: HTMLAttributes<HTMLElement>
   inputRef: RefObject<HTMLInputElement | null>
+  folderInputRef: RefObject<HTMLInputElement | null>
   onUpload: (files: readonly File[]) => void
+  onUploadFolder: (files: readonly File[]) => void
+  sort: R2SortField
+  sortOrder: R2SortOrder
+  onSortChange: (sort: R2SortField, order: R2SortOrder) => void
   onSelectAll: () => void
   onToggle: (key: string) => void
   onEdit: (entry: MusicDriveR2Entry) => void
   onDelete: () => void
   onTrashEntry: (entry: MusicDriveR2Entry) => void
+  onPlayEntry: (entry: MusicDriveR2Entry) => void
+  onDownloadEntry: (entry: MusicDriveR2Entry) => void
+  onPlaySelected: () => void
+  onDownloadSelected: () => void
+  onAddToPlaylist: (keys: readonly string[]) => void
   dir: string
   folders: readonly string[]
   onNavigate: (dir: string) => void
   onCreateFolder: (name: string) => void
+  onDeleteFolder: (path: string) => void
   onRename: (entry: MusicDriveR2Entry, name: string) => void
   onMoveSelected: (targetDir: string) => void
   onClear: () => void
@@ -85,12 +118,24 @@ export function R2DrivePane({
   trashOpen: boolean
   trashEntries: readonly MusicDriveR2Entry[]
   trashLoading: boolean
+  trashPage: number
+  trashTruncated: boolean
+  trashSelected: ReadonlySet<string>
+  onTrashPage: (page: number) => void
+  onToggleTrash: (key: string) => void
+  onToggleAllTrash: (checked: boolean) => void
   onOpenTrash: () => void
   onCloseTrash: () => void
   onRestore: (entry: MusicDriveR2Entry) => void
   onPurge: (entry: MusicDriveR2Entry) => void
+  onBatchRestore: (entries: readonly MusicDriveR2Entry[]) => void
+  onBatchPurge: (entries: readonly MusicDriveR2Entry[]) => void
 }): ReactElement {
   const [dialog, setDialog] = useState<R2DialogState>(null)
+  const [importedOpen, setImportedOpen] = useState(false)
+  const [activeKey, setActiveKey] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const rowRefs = useRef(new Map<string, HTMLLIElement>())
   const filteredOut = filtered && data.entries.length > 0
   const uploading = uploadTask !== null
   const dirs = data.dir ?? dir
@@ -102,10 +147,57 @@ export function R2DrivePane({
   const breakdown = data.drive.r2.breakdown
   const nearQuota = breakdown != null && breakdown.quotaBytes > 0
     && data.drive.r2.bytes >= breakdown.quotaBytes * 0.8
+
+  useEffect(() => {
+    if (!entries.some((entry) => entry.key === activeKey)) setActiveKey(entries[0]?.key ?? null)
+  }, [entries, activeKey])
+
+  const focusRow = (key: string): void => {
+    setActiveKey(key)
+    rowRefs.current.get(key)?.focus()
+  }
+
+  const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const target = event.target as HTMLElement
+    if (target.closest('input, select, textarea, [contenteditable="true"]')) return
+    const currentIndex = entries.findIndex((entry) => entry.key === activeKey)
+    if (event.key === 'ArrowDown' && entries.length > 0) {
+      event.preventDefault()
+      const next = entries[Math.min(entries.length - 1, Math.max(0, currentIndex + 1))]
+      if (next) {
+        focusRow(next.key)
+        setAnnouncement(`${next.displayName || next.title} · ${musicText('music.cloud.selected', { count: selectedKeys.size })}`)
+      }
+    } else if (event.key === 'ArrowUp' && entries.length > 0) {
+      event.preventDefault()
+      const next = entries[Math.max(0, (currentIndex < 0 ? 1 : currentIndex) - 1)]
+      if (next) {
+        focusRow(next.key)
+        setAnnouncement(`${next.displayName || next.title} · ${musicText('music.cloud.selected', { count: selectedKeys.size })}`)
+      }
+    } else if (event.key === 'Enter' && activeKey) {
+      event.preventDefault()
+      const entry = entries.find((item) => item.key === activeKey)
+      if (!entry) return
+      if (entry.trackId && entry.format !== 'cover') onPlayEntry(entry)
+      else onRename(entry, entry.displayName || entry.title)
+    } else if (event.key === 'Delete' && activeKey) {
+      event.preventDefault()
+      const entry = entries.find((item) => item.key === activeKey)
+      if (entry) onTrashEntry(entry)
+    } else if (event.key === 'Backspace') {
+      event.preventDefault()
+      onNavigate(dirs.includes('/') ? dirs.slice(0, dirs.lastIndexOf('/')) : '')
+    } else if (event.key === 'Escape' && selectedKeys.size > 0) {
+      event.preventDefault()
+      onClear()
+    }
+  }
+
   if (trashOpen) {
     return (
       <section className="flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.trash')}>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" icon={<RotateCcw size={14} />} onClick={onCloseTrash}>
             {musicText('music.cloud.trash_close')}
           </Button>
@@ -113,7 +205,22 @@ export function R2DrivePane({
         </div>
         <CloudPane title={musicText('music.cloud.trash')} count={trashEntries.length}>
           {trashLoading ? <Empty art="folder" compact title={musicText('common.loading')} /> : trashEntries.length > 0
-            ? <TrashList entries={trashEntries} onRestore={onRestore} onPurge={onPurge} />
+            ? (
+                <TrashList
+                  entries={trashEntries}
+                  selected={trashSelected}
+                  onToggle={onToggleTrash}
+                  onToggleAll={onToggleAllTrash}
+                  onRestore={onRestore}
+                  onPurge={onPurge}
+                  onBatchRestore={onBatchRestore}
+                  onBatchPurge={onBatchPurge}
+                  page={trashPage}
+                  truncated={trashTruncated}
+                  onPage={onTrashPage}
+                  loading={trashLoading}
+                />
+              )
             : <Empty art="folder" compact title={musicText('music.cloud.trash_empty')} />}
         </CloudPane>
       </section>
@@ -148,29 +255,40 @@ export function R2DrivePane({
           </p>
         )}
         <span className="flex-1" />
+        <Button size="sm" variant="ghost" icon={<Folder size={14} />} onClick={() => setImportedOpen((open) => !open)} aria-expanded={importedOpen}>
+          {musicText(importedOpen ? 'music.cloud.hide_imported' : 'music.cloud.show_imported')}
+        </Button>
         <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
           {musicText('music.cloud.trash_open')}
         </Button>
         <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
           {musicText('music.cloud.upload_files')}
         </UploadButton>
+        <Button size="sm" variant="secondary" disabled={uploading} icon={<Folder size={14} />} onClick={() => folderInputRef.current?.click()}>
+          {musicText('music.cloud.upload_folder')}
+        </Button>
         <UploadInput inputRef={inputRef} onUpload={onUpload} />
+        <UploadInput inputRef={folderInputRef} onUpload={onUploadFolder} directory label={musicText('music.cloud.upload_folder')} />
       </div>
-      <div className="grid min-h-0 flex-1 grid-rows-2 gap-3 lg:grid-cols-2 lg:grid-rows-1">
-        <CloudPane title={musicText('music.cloud.imported_tracks')} count={tracks.length}>
-          <ImportedTracks
-            heading={false}
-            tracks={tracks}
-            emptyTitle={filtered
-              ? musicText('music.cloud.no_match')
-              : musicText('music.cloud.no_imported', { source: musicText('music.cloud.source.r2') })}
-            emptyHint={filtered
-              ? musicText('music.cloud.no_match_hint')
-              : musicText('music.cloud.no_imported_hint', { source: musicText('music.cloud.source.r2') })}
-            onEditTrack={onEditTrack}
-            onRemoveTrack={onRemoveTrack}
-          />
-        </CloudPane>
+      <p className="sr-only">{musicText('music.cloud.keyboard_hint')}</p>
+      <div aria-live="polite" className="sr-only">{announcement}</div>
+      <div className={importedOpen ? 'grid min-h-0 flex-1 grid-rows-1 gap-3 lg:grid-cols-[minmax(0,1.8fr)_minmax(260px,1fr)]' : 'grid min-h-0 flex-1 grid-rows-1 gap-3'}>
+        {importedOpen && (
+          <CloudPane title={musicText('music.cloud.imported_tracks')} count={tracks.length}>
+            <ImportedTracks
+              heading={false}
+              tracks={tracks}
+              emptyTitle={filtered
+                ? musicText('music.cloud.no_match')
+                : musicText('music.cloud.no_imported', { source: musicText('music.cloud.source.r2') })}
+              emptyHint={filtered
+                ? musicText('music.cloud.no_match_hint')
+                : musicText('music.cloud.no_imported_hint', { source: musicText('music.cloud.source.r2') })}
+              onEditTrack={onEditTrack}
+              onRemoveTrack={onRemoveTrack}
+            />
+          </CloudPane>
+        )}
         <CloudPane
           title={musicText('music.cloud.all_files')}
           count={entries.length}
@@ -189,7 +307,7 @@ export function R2DrivePane({
             </>
           )}
         >
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3" onKeyDown={handleListKeyDown}>
             <nav aria-label={musicText('music.cloud.folder_path')} className="flex flex-wrap items-center gap-1 text-[length:var(--text-12)]">
               <Button size="sm" variant="ghost" onClick={() => onNavigate('')}>
                 {musicText('music.cloud.r2_root')}
@@ -206,14 +324,31 @@ export function R2DrivePane({
                 )
               })}
             </nav>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                {musicText('music.cloud.sort_label')}
+                <Select aria-label={musicText('music.cloud.sort_label')} value={sort} className="w-auto" onChange={(event) => onSortChange(event.target.value as R2SortField, sortOrder)}>
+                  <option value="created">{musicText('music.cloud.sort_created')}</option>
+                  <option value="name">{musicText('music.cloud.sort_name')}</option>
+                  <option value="size">{musicText('music.cloud.sort_size')}</option>
+                </Select>
+              </label>
+              <Button size="sm" variant="ghost" onClick={() => onSortChange(sort, sortOrder === 'asc' ? 'desc' : 'asc')}>
+                {musicText(sortOrder === 'asc' ? 'music.cloud.sort_order_asc' : 'music.cloud.sort_order_desc')}
+              </Button>
+              {filtered && <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.cloud.search_matches', { count: entries.length })}</span>}
+            </div>
             <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{musicText('music.cloud.drag_hint')}</p>
             {childFolders.length > 0 && (
               <ul aria-label={musicText('music.cloud.folders')} className="flex flex-wrap gap-2">
                 {childFolders.map((folder) => (
-                  <li key={folder.path}>
+                  <li key={folder.path} className="flex items-center gap-1">
                     <Button size="sm" variant="secondary" icon={<Folder size={14} />} onClick={() => onNavigate(folder.path)}>
                       {folder.name}
                     </Button>
+                    <IconButton label={`${musicText('music.cloud.delete_folder')} ${folder.name}`} size="sm" variant="ghost" onClick={() => onDeleteFolder(folder.path)}>
+                      <FolderMinus size={14} />
+                    </IconButton>
                   </li>
                 ))}
               </ul>
@@ -228,23 +363,90 @@ export function R2DrivePane({
                   onDelete={onDelete}
                   onClear={onClear}
                   deleteLabel={musicText('music.cloud.trash')}
+                  extraActions={(
+                    <>
+                      <Button size="sm" variant="secondary" disabled={uploading} onClick={onPlaySelected}>
+                        {musicText('music.cloud.batch_play')}
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={uploading} onClick={onDownloadSelected}>
+                        {musicText('music.cloud.batch_download')}
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={uploading} onClick={() => onAddToPlaylist([...selectedKeys])}>
+                        {musicText('music.cloud.add_to_playlist')}
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={uploading} onClick={() => setDialog({ kind: 'move' })}>
+                        {musicText('music.cloud.move_to')}
+                      </Button>
+                    </>
+                  )}
                 />
-                <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'move' })}>
-                  {musicText('music.cloud.move_to')}
-                </Button>
+                <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                  {musicText('music.cloud.r2_page_info', { page: data.page, count: entries.length })}
+                </span>
               </div>
             )}
             {entries.length > 0
               ? (
                 <>
-                  <R2List
-                    entries={entries}
-                    selected={selectedKeys}
-                    onToggle={onToggle}
-                    onEdit={onEdit}
-                    onTrash={onTrashEntry}
-                    onRename={(entry) => setDialog({ kind: 'rename', entry })}
-                  />
+                  <ul
+                    aria-label={musicText('music.cloud.r2_files')}
+                    className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                  >
+                    {entries.map((entry) => {
+                      const isCover = entry.format === 'cover'
+                      const label = entry.displayName || entry.title
+                      const editable = Boolean(entry.trackId) && !isCover
+                      return (
+                        <li
+                          key={entry.key}
+                          tabIndex={-1}
+                          ref={(node) => { if (node) rowRefs.current.set(entry.key, node); else rowRefs.current.delete(entry.key) }}
+                          onFocus={() => setActiveKey(entry.key)}
+                          className="flex min-w-0 items-center gap-2 px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        >
+                          <Checkbox
+                            checked={selectedKeys.has(entry.key)}
+                            label={<span className="sr-only">{musicText('music.cloud.select_file', { name: label })}</span>}
+                            className="size-8 min-h-0 justify-center"
+                            onChange={() => onToggle(entry.key)}
+                          />
+                          {isCover
+                            ? <ImageIcon size={15} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+                            : <Music size={15} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />}
+                          <span className="flex min-w-0 flex-1 flex-col gap-px">
+                            <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{label}</span>
+                            <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                              {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
+                            </span>
+                          </span>
+                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                            {editable && (
+                              <>
+                                <IconButton label={musicText('music.common.play')} size="sm" variant="ghost" onClick={() => onPlayEntry(entry)}>
+                                  <Play size={14} />
+                                </IconButton>
+                                <IconButton label={musicText('music.cloud.download_file')} size="sm" variant="ghost" onClick={() => onDownloadEntry(entry)}>
+                                  <Download size={14} />
+                                </IconButton>
+                                <IconButton label={musicText('music.cloud.add_to_playlist')} size="sm" variant="ghost" onClick={() => onAddToPlaylist([entry.key])}>
+                                  <ListPlus size={14} />
+                                </IconButton>
+                                <IconButton label={musicText('music.cloud.edit_track')} size="sm" variant="ghost" onClick={() => onEdit(entry)}>
+                                  <Pencil size={14} />
+                                </IconButton>
+                              </>
+                            )}
+                            <IconButton label={musicText('music.cloud.rename_file')} size="sm" variant="ghost" onClick={() => setDialog({ kind: 'rename', entry })}>
+                              <PencilLine size={14} />
+                            </IconButton>
+                            <IconButton label={musicText('music.cloud.trash')} size="sm" variant="ghost" onClick={() => onTrashEntry(entry)}>
+                              <Trash2 size={14} />
+                            </IconButton>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
                   {(data.page > 1 || data.truncated) && (
                     <div className="flex items-center justify-between gap-[var(--sp-2)]">
                       <Button variant="ghost" size="sm" disabled={data.page <= 1 || loading} onClick={() => onPage(data.page - 1)}>
@@ -295,6 +497,7 @@ export function R2DrivePane({
         description={musicText('music.cloud.move_prompt')}
         label={musicText('music.cloud.folder_path')}
         initialValue={dirs}
+        allowEmpty
         confirmLabel={musicText('music.cloud.move_to')}
         onClose={() => setDialog(null)}
         onSubmit={onMoveSelected}
@@ -303,86 +506,77 @@ export function R2DrivePane({
   )
 }
 
-function TrashList({ entries, onRestore, onPurge }: {
-  entries: readonly MusicDriveR2Entry[]
-  onRestore: (entry: MusicDriveR2Entry) => void
-  onPurge: (entry: MusicDriveR2Entry) => void
-}): ReactElement {
-  return (
-    <ul className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      {entries.map((entry) => (
-        <li key={entry.key} className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center">
-          <Music size={15} className="hidden shrink-0 text-[var(--text-tertiary)] sm:block" aria-hidden="true" />
-          <span className="flex min-w-0 flex-1 flex-col gap-px">
-            <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.title}</span>
-            <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
-            </span>
-          </span>
-          <div className="flex shrink-0 items-center justify-end gap-2">
-            <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => onRestore(entry)}>
-              {musicText('music.cloud.restore')}
-            </Button>
-            <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => onPurge(entry)}>
-              {musicText('music.cloud.purge')}
-            </Button>
-          </div>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function R2List({ entries, selected, onToggle, onEdit, onRename, onTrash }: {
+function TrashList({ entries, selected, onToggle, onToggleAll, onRestore, onPurge, onBatchRestore, onBatchPurge, page, truncated, onPage, loading }: {
   entries: readonly MusicDriveR2Entry[]
   selected: ReadonlySet<string>
   onToggle: (key: string) => void
-  onEdit: (entry: MusicDriveR2Entry) => void
-  onRename: (entry: MusicDriveR2Entry) => void
-  onTrash: (entry: MusicDriveR2Entry) => void
+  onToggleAll: (checked: boolean) => void
+  onRestore: (entry: MusicDriveR2Entry) => void
+  onPurge: (entry: MusicDriveR2Entry) => void
+  onBatchRestore: (entries: readonly MusicDriveR2Entry[]) => void
+  onBatchPurge: (entries: readonly MusicDriveR2Entry[]) => void
+  page: number
+  truncated: boolean
+  onPage: (page: number) => void
+  loading: boolean
 }): ReactElement {
+  const allSelected = entries.length > 0 && entries.every((entry) => selected.has(entry.key))
+  const selectedEntries = entries.filter((entry) => selected.has(entry.key))
   return (
-    <ul
-      aria-label={musicText('music.cloud.r2_files')}
-      className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-    >
-      {entries.map((entry) => {
-        const isCover = entry.format === 'cover'
-        const label = entry.displayName || entry.title
-        const editable = Boolean(entry.trackId) && !isCover
-        return (
-          <li key={entry.key} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2">
+        <Checkbox checked={allSelected} indeterminate={selectedEntries.length > 0 && !allSelected} ariaLabel={musicText('music.cloud.trash.select_all')} onChange={(next) => onToggleAll(next)} />
+        <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]" aria-live="polite">
+          {musicText('music.cloud.selected', { count: selectedEntries.length })}
+        </span>
+        <span className="flex-1" />
+        <Button size="sm" variant="secondary" disabled={selectedEntries.length === 0 || loading} icon={<RotateCcw size={13} />} onClick={() => onBatchRestore(selectedEntries)}>
+          {musicText('music.cloud.trash_restore_count', { count: selectedEntries.length })}
+        </Button>
+        <Button size="sm" variant="danger" disabled={selectedEntries.length === 0 || loading} icon={<Trash2 size={13} />} onClick={() => onBatchPurge(selectedEntries)}>
+          {musicText('music.cloud.trash_purge_count', { count: selectedEntries.length })}
+        </Button>
+      </div>
+      <ul className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        {entries.map((entry) => (
+          <li key={entry.key} className="flex min-w-0 flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center">
             <Checkbox
               checked={selected.has(entry.key)}
-              label={<span className="sr-only">{musicText('music.cloud.select_file', { name: label })}</span>}
+              label={<span className="sr-only">{musicText('music.cloud.select_file', { name: entry.title })}</span>}
               className="size-8 min-h-0 justify-center"
               onChange={() => onToggle(entry.key)}
             />
-            {isCover
-              ? <ImageIcon size={15} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
-              : <Music size={15} className="shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />}
+            <Music size={15} className="hidden shrink-0 text-[var(--text-tertiary)] sm:block" aria-hidden="true" />
             <span className="flex min-w-0 flex-1 flex-col gap-px">
-              <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{label}</span>
+              <span className="truncate text-[length:var(--text-12-5)] text-[var(--text-primary)]">{entry.title}</span>
               <span className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                 {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
               </span>
             </span>
-            <div className="flex shrink-0 items-center gap-1">
-              {editable && (
-                <IconButton label={musicText('music.cloud.edit_track')} size="sm" onClick={() => onEdit(entry)}>
-                  <Pencil size={14} />
-                </IconButton>
-              )}
-              <IconButton label={musicText('music.cloud.rename_file')} size="sm" onClick={() => onRename(entry)}>
-                <Pencil size={14} />
-              </IconButton>
-              <IconButton label={musicText('music.cloud.trash')} size="sm" onClick={() => onTrash(entry)}>
-                <Trash2 size={14} />
-              </IconButton>
+            <div className="flex shrink-0 items-center justify-end gap-2">
+              <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => onRestore(entry)}>
+                {musicText('music.cloud.restore')}
+              </Button>
+              <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => onPurge(entry)}>
+                {musicText('music.cloud.purge')}
+              </Button>
             </div>
           </li>
-        )
-      })}
-    </ul>
+        ))}
+      </ul>
+      {(page > 1 || truncated) && (
+        <div className="flex items-center justify-between gap-[var(--sp-2)]">
+          <Button variant="ghost" size="sm" disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>
+            {musicText('music.pager.previous')}
+          </Button>
+          <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {musicText('music.pager.page', { page })}
+          </span>
+          <Button variant="ghost" size="sm" disabled={!truncated || loading} onClick={() => onPage(page + 1)}>
+            {musicText('music.pager.next')}
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }

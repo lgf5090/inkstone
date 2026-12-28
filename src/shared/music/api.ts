@@ -435,6 +435,11 @@ export interface MusicDriveR2MoveResult {
   skipped: string[]
 }
 
+export interface MusicDriveMoveBatchResult {
+  moved: string[]
+  skipped: Array<{ path: string; reason: 'missing' | 'failed' | 'conflict' }>
+}
+
 export interface MusicDriveBatchResult {
   removed: string[]
   skipped: Array<{ path: string; reason: 'missing' | 'referenced' | 'failed' }>
