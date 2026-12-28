@@ -1108,6 +1108,7 @@ export const EN_US_MUSIC = {
   'music.eq.preset.hiphop': 'Hip-hop',
   'music.eq.preset.jazz': 'Jazz',
   'music.eq.preset.pop': 'Pop',
+  'music.eq.preset.podcast': 'Podcast clear voice',
   'music.eq.preset.rock': 'Rock',
   'music.eq.preset.vocal': 'Vocal',
   'music.eq.reset': 'Reset',

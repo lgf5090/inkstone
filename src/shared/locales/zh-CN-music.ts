@@ -1108,6 +1108,7 @@ export const ZH_CN_MUSIC = {
   'music.eq.preset.hiphop': '嘻哈',
   'music.eq.preset.jazz': '爵士',
   'music.eq.preset.pop': '流行',
+  'music.eq.preset.podcast': '播客清晰人声',
   'music.eq.preset.rock': '摇滚',
   'music.eq.preset.vocal': '人声',
   'music.eq.reset': '重置',
