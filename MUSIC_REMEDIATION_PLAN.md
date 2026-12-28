@@ -88,7 +88,7 @@
 | P1-29 | [ ] | `tokens.css` 新增低于 modal 的浮层令牌给上传面板；X 拆折叠与最小化（不清任务）；清除已完成独立按钮；手搓 32px 按钮换共享 `IconButton` | 待填 |
 | P1-30 | [ ] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | 待填 |
 | P1-31 | [x] | 解绑全部用 overlay `confirm` 二次确认 + `allSettled` 如实报成功/失败平台与失败重试 | tests/music-audit-unbind-all.test.tsx |
-| P1-32 | [ ] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | 待填 |
+| P1-32 | [x] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | tests/music-audit-backup-resolver-auth.test.ts |
 | P1-33 | [ ] | 按决策 `/export/track/:id` 仅本人属主可导出（403/404）；流播放用调用者 ID 配调用者密文解密；`role` 白名单未知拒绝 | 待填 |
 | P1-34 | [ ] | 音乐出站统一接 `resolvePublicHost`+`isBlockedTarget`（自定义 resolver/relayable/Alist/providerFetch 每一跳）；默认强制 HTTPS（白名单 origin 除外） | 待填 |
 | P1-35 | [ ] | 上游预算移到公共 fetch/provider 层覆盖全部 source，接跨 isolate 限流（用户+provider 维度）与发现页 guarded 预算 | 待填 |

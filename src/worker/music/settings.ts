@@ -203,6 +203,32 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   }
 }
 
+/**
+ * Merge a settings document for a caller's role.
+ *
+ * Non-owners never write custom resolver coordinates through this merge; the protected set matches
+ * the `PUT /settings` resolver guard. `sourcePriority` is left to the caller only because custom
+ * resolution also requires `customResolverEnabled` with a URL or non-empty profiles, all of which
+ * are preserved here from the stored settings.
+ */
+export function mergeSettingsForRole(
+  current: MusicSettings,
+  incoming: MusicSettings,
+  role: string | undefined,
+): MusicSettings {
+  if (role === 'owner') return incoming
+  return {
+    ...incoming,
+    customResolverEnabled: current.customResolverEnabled,
+    customResolverUrl: current.customResolverUrl,
+    customResolverMethod: current.customResolverMethod,
+    customResolverParams: current.customResolverParams,
+    customResolverResponsePath: current.customResolverResponsePath,
+    customResolverQualityMap: current.customResolverQualityMap,
+    customResolverProfiles: current.customResolverProfiles ?? [],
+  }
+}
+
 function lyricOffsetsOf(value: unknown): Record<string, number> {
   const result: Record<string, number> = {}
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result

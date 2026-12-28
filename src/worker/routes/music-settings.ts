@@ -20,7 +20,7 @@ import { readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { markMusicRouteDeprecated } from '../music/deprecation'
-import { normalizeMusicSettings, recordOf } from '../music/settings'
+import { mergeSettingsForRole, normalizeMusicSettings, recordOf } from '../music/settings'
 
 const SETTINGS_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
 const SOURCES_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
@@ -87,7 +87,8 @@ musicSettingsRoutes.put('/', async (c) => {
   const settings = normalizeMusicSettings(body.settings ?? body)
   // The resolver makes the worker fetch an arbitrary endpoint. The dedicated /sources route is
   // owner-only; this general document must not become the side door around that guard.
-  if (c.get('user')?.role !== 'owner') {
+  const role = c.get('user')?.role
+  if (role !== 'owner') {
     const requestedResolver = JSON.stringify([
       settings.customResolverEnabled,
       settings.customResolverUrl,
@@ -109,15 +110,8 @@ musicSettingsRoutes.put('/', async (c) => {
     if (requestedResolver !== currentResolver) {
       throw ApiError.forbidden('Only the owner can modify custom music resolver settings')
     }
-    settings.customResolverEnabled = current.customResolverEnabled
-    settings.customResolverUrl = current.customResolverUrl
-    settings.customResolverMethod = current.customResolverMethod
-    settings.customResolverParams = current.customResolverParams
-    settings.customResolverResponsePath = current.customResolverResponsePath
-    settings.customResolverQualityMap = current.customResolverQualityMap
-    settings.customResolverProfiles = current.customResolverProfiles
   }
-  const saved = await store.saveSettings(settings)
+  const saved = await store.saveSettings(mergeSettingsForRole(current, settings, role))
   return c.json({
     settings: { ...saved, storageQuotaBytes: MUSIC_LIMITS.quotaBytes },
   })

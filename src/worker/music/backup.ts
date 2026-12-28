@@ -52,6 +52,7 @@ import {
   type PlaylistItemInsert,
 } from './backup-codec'
 import { MusicStore } from './store'
+import { mergeSettingsForRole, normalizeMusicSettings } from './settings'
 
 export {
   MUSIC_BACKUP_LEGACY_VERSIONS,
@@ -188,6 +189,7 @@ export async function applyBackupMusic(
   db: D1Database,
   userId: string,
   text: string,
+  context: { role?: string } = {},
 ): Promise<MusicBackupSummary> {
   const document = parseMusicBackup(text, userId)
   const store = new MusicStore(db, userId)
@@ -217,7 +219,13 @@ export async function applyBackupMusic(
   for (let offset = 0; offset < statements.length; offset += MAX_BATCH_STATEMENTS) {
     await db.batch(statements.slice(offset, offset + MAX_BATCH_STATEMENTS))
   }
-  if (document.settings) await store.saveSettings(document.settings)
+  if (document.settings) {
+    // Settings restore shares the role guard with PUT /settings so an import cannot grant a
+    // non-owner resolver coordinates, and always re-normalizes before size-checked persistence.
+    const current = normalizeMusicSettings(await store.getSettings())
+    const merged = mergeSettingsForRole(current, document.settings, context.role)
+    await store.saveSettings(normalizeMusicSettings(merged))
+  }
 
   return {
     tracks: document.tracks.length,

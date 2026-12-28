@@ -13,6 +13,7 @@ import { applyBackupSubscriptions } from '../subscriptions/backup'
 import { parseRssBackup } from '@shared/rss/backup'
 import { restoreServerRssArticles, storeRssLibrary } from '../lib/rss-store'
 import { applyBackupTodos } from '../todos/backup'
+import type { Context } from 'hono'
 import { applyBackupMusic } from '../music/backup'
 import { applyBackupReader } from '../reader/backup'
 import { applyBackupInknote } from '../inknote/backup'
@@ -68,7 +69,7 @@ export function parsePostedBackupPaths(value: string | File | null, count: numbe
 }
 
 export async function importBackupFileBatch(
-  c: { env: AppBindings['Bindings'] },
+  c: Context<AppBindings>,
   userId: string,
   selected: readonly SelectedImportFile[],
   manifest: MarkdownBackupManifest,
@@ -330,7 +331,7 @@ export async function importBackupFileBatch(
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
       new Uint8Array(await musicItem.file.arrayBuffer()),
     )
-    await applyBackupMusic(c.env.DB, userId, text)
+    await applyBackupMusic(c.env.DB, userId, text, { role: c.get('user')?.role })
   }
   const readerItem = planned.find((item) => item.reader)
   if (readerItem) {
