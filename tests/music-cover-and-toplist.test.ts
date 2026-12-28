@@ -162,11 +162,11 @@ describe('QQ toplists and Bilibili lyric candidate exclusion (FG-17 / SRC-09)', 
 
   it('never invokes Bilibili search on /library/lyrics/:trackId/candidates even when enabled', async () => {
     const store = new MusicStore(makeD1(sqlite), USER)
-    const track = await store.upsertTrack({ provider: 'netease', providerId: '777', title: 'Lyric Target', artists: [{ id: '1', name: 'Artist' }], album: 'Alb' })
+    const track = await store.upsertTrack({ id: 'local-lyric-candidate-1', provider: 'upload', providerId: 'upload-lyric-1', title: 'Lyric Target', artists: [{ id: '1', name: 'Artist' }], album: 'Alb', kind: 'song' })
     const requestedUrls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
       requestedUrls.push(String(input))
-      return Response.json({ data: { song: { list: [], totalnum: 0 } } })
+      return Response.json({ code: 0, result: { songs: [], songCount: 0 }, data: { song: { list: [], totalnum: 0 } }, abslist: [] })
     }))
     const env: Env = testBindings(makeD1(sqlite), { MUSIC_ENABLE_BILIBILI: '1', MUSIC_ENABLE_QQ: '1' })
     const res = await app.request(`/api/music/library/lyrics/${encodeURIComponent(track.id)}/candidates`, {}, env)

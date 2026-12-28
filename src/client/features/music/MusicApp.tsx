@@ -155,7 +155,7 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
     case 'search':
       return <SearchPage query={page.query} type={page.type} page={page.page} sources={page.sources} />
     case 'playlist':
-      return <PlaylistPage key={page.id} id={page.id} />
+      return <PlaylistPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'album':
       return <AlbumPage key={`${page.source ?? ''}:${page.id}`} id={page.id} source={page.source} />
     case 'artist':

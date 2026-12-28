@@ -290,9 +290,9 @@ export const musicApi = {
     request<{ items: MusicSearchSuggestion[] }>(`/api/music/search/suggest${query({ q: keywords })}`),
   hot: () => request<{ items: string[] }>('/api/music/search/hot'),
 
-  playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot') =>
-    request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order })}`),
-  playlistCategories: () => request<{ items: Array<{ name: string; hot: boolean }> }>('/api/music/playlists/categories'),
+  playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot', source?: string) =>
+    request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order, ...(source ? { source } : {}) })}`),
+  playlistCategories: (source?: string) => request<{ items: Array<{ name: string; hot: boolean }> }>(`/api/music/playlists/categories${source ? query({ source }) : ''}`),
   playlist: (id: string, provider: 'netease' | 'local' | 'qq' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
     request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, ...(provider === 'local' ? {} : { source: provider }), page, limit })}`, { signal }),
   playlistAll: async (

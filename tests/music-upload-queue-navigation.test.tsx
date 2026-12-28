@@ -144,7 +144,7 @@ beforeEach(async () => {
   vi.spyOn(musicApi, 'initUpload').mockResolvedValue({ uploadId: 'upload-nav-1', partSize: 4, uploadedParts: [] })
   vi.spyOn(musicApi, 'completeUpload').mockResolvedValue({ track: track(), upload: upload('completed') })
   vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ ok: true })
-  vi.spyOn(musicApi, 'driveR2Move').mockResolvedValue({ moved: [], skipped: [] } as never)
+  vi.spyOn(musicApi, 'driveR2Move').mockResolvedValue({ moved: [], skipped: [] } as unknown as Awaited<ReturnType<typeof musicApi.driveR2Move>>)
   vi.spyOn(musicApi, 'drive').mockRejectedValue(new Error('offline'))
   navigateToAddress.mockReset()
 })

@@ -113,7 +113,7 @@ describe('multipart resume with resumeUploadId', () => {
       upload: upload('resume-upload-10', 'completed'),
     })
     vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ ok: true })
-    vi.spyOn(musicApi, 'driveR2Move').mockResolvedValue({ moved: [], skipped: [] } as never)
+    vi.spyOn(musicApi, 'driveR2Move').mockResolvedValue({ moved: [], skipped: [] } as unknown as Awaited<ReturnType<typeof musicApi.driveR2Move>>)
 
     await useMusicUploads.getState().uploadItem(itemId, 'resume-upload-10')
 

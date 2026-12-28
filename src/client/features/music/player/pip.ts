@@ -144,10 +144,12 @@ export async function openLyricPip(getContent: () => LyricPipContent): Promise<b
   }
   const unsubscribe = useMusicPlayer.subscribe(render)
   const timer = pipWindow.setInterval(render, 500)
-  pipWindow.addEventListener('pagehide', () => {
+  const onLyricPageHide = (): void => {
+    // The lyric picture-in-picture window is closing: drop the store subscription and render timer.
     unsubscribe()
     pipWindow.clearInterval(timer)
-  }, { once: true })
+  }
+  pipWindow.addEventListener('pagehide', onLyricPageHide, { once: true })
   render()
   return true
 }

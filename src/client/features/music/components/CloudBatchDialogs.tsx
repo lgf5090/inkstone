@@ -46,7 +46,7 @@ export function BatchReportDialog({ report, onClose }: {
           {report?.items.length ? ` · ${musicText('music.cloud.batch_skipped', { count: report.items.length })}` : ''}
         </p>
         {report?.items.length ? (
-          <ul className="max-h-72 overflow-y-auto rounded-md border border-[var(--border)] divide-y divide-[var(--border)]">
+          <ul className="max-h-72 overflow-y-auto rounded-md border border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
             {report.items.map((item, index) => (
               <li key={`${item.path}-${index}`} className="px-3 py-2">
                 <p className="break-all font-medium text-[var(--text-primary)]">{item.path}</p>
@@ -143,7 +143,7 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
           <p className="text-xs text-[var(--text-secondary)]">{musicText('music.cloud.preflight_renamed', { count: plan.conflictsRenamed })}</p>
         ) : null}
         {plan.skipped.length > 0 ? (
-          <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--bg-raised)] p-3" role="status">
+          <div className="space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-raised)] p-3" role="status">
             <p className="font-medium">{musicText('music.cloud.preflight_skipped', { count: plan.skipped.length })}</p>
             <ul className="flex flex-wrap gap-2">
               {skipGroups.map(([reason, count]) => (

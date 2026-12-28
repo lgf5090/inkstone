@@ -52,7 +52,7 @@ describe('cloud upload store', () => {
       observedSignal = options.signal
       report = options.onProgress
       return new Promise((resolve) => {
-        finish = () => resolve({ path: '/Album/song.mp3', track: null } as never)
+        finish = () => resolve({ path: '/Album/song.mp3', track: null } as unknown as Awaited<ReturnType<typeof musicApi.driveWebdavUpload>>)
       })
     })
 
@@ -95,16 +95,16 @@ describe('cloud upload store', () => {
   })
 
   it('accumulates multipart progress and aborts the server session on cancel', async () => {
-    const abortUpload = vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ ok: true } as never)
+    const abortUpload = vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ ok: true } as unknown as Awaited<ReturnType<typeof musicApi.abortUpload>>)
     vi.spyOn(musicApi, 'initUpload').mockResolvedValue({
       uploadId: 'up-1', partSize: 4, uploadedParts: [],
-    } as never)
+    } as unknown as Awaited<ReturnType<typeof musicApi.initUpload>>)
     let partTwoSent: ((sent: number, total: number) => void) | undefined
     let partTwoSignal: AbortSignal | undefined
     vi.spyOn(musicApi, 'uploadPart').mockImplementation((_id, part, _chunk, onProgress, signal) => {
       if (part === 1) {
         onProgress?.(4, 4)
-        return Promise.resolve({ partNumber: 1, etag: 'e1' } as never)
+        return Promise.resolve({ partNumber: 1, etag: 'e1' } as unknown as Awaited<ReturnType<typeof musicApi.uploadPart>>)
       }
       partTwoSent = onProgress
       partTwoSignal = signal
@@ -112,7 +112,7 @@ describe('cloud upload store', () => {
         signal?.addEventListener('abort', () => reject(new Error('aborted')))
       })
     })
-    const complete = vi.spyOn(musicApi, 'completeUpload').mockResolvedValue({ track: null } as never)
+    const complete = vi.spyOn(musicApi, 'completeUpload').mockResolvedValue({ track: null } as unknown as Awaited<ReturnType<typeof musicApi.completeUpload>>)
 
     const file = mp3('multi.mp3', 10)
     useMusicCloudUploads.getState().addFiles([file], { kind: 'r2' })

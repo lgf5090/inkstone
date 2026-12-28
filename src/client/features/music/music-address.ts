@@ -9,7 +9,7 @@ export type MusicPage =
   | { kind: 'home' }
   | { kind: 'daily' }
   | { kind: 'search'; query: string; type?: string; page?: number; sources?: string }
-  | { kind: 'playlist'; id: string }
+  | { kind: 'playlist'; id: string; source?: string }
   | { kind: 'album'; id: string; source?: string }
   | { kind: 'artist'; id: string; source?: string }
   | { kind: 'toplists' }
@@ -80,8 +80,11 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
         ...(sources ? { sources } : {}),
       }
     }
-    case 'playlist':
-      return id ? { kind: 'playlist', id } : { kind: 'notFound', path: pathname }
+    case 'playlist': {
+      if (!id) return { kind: 'notFound', path: pathname }
+      const source = new URLSearchParams(search).get('source') || undefined
+      return { kind: 'playlist', id, ...(source ? { source } : {}) }
+    }
     case 'album': {
       if (!id) return { kind: 'notFound', path: pathname }
       const source = new URLSearchParams(search).get('source') || undefined
@@ -153,8 +156,9 @@ export function musicPathFor(page: MusicPage): string {
       return suffix ? `${BASE}/search?${suffix}` : `${BASE}/search`
     }
     case 'playlist':
+      return `${BASE}/playlist/${encodeURIComponent(page.id)}${page.source ? `?source=${encodeURIComponent(page.source)}` : ''}`
     case 'user':
-      return `${BASE}/${page.kind}/${encodeURIComponent(page.id)}`
+      return `${BASE}/user/${encodeURIComponent(page.id)}`
     case 'toplist':
       return `${BASE}/toplist/${encodeURIComponent(page.id)}${page.source ? `?source=${encodeURIComponent(page.source)}` : ''}`
     case 'album':

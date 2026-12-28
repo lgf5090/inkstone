@@ -12,6 +12,7 @@ export const ZH_CN_MUSIC = {
   'music.page.playlists': '歌单',
   'music.page.albums': '专辑',
   'music.page.toplists': '排行榜',
+  'music.browse.playlist_source_label': '歌单音源',
   'music.browse.playlists_hint': '发现编辑精选与主题歌单。',
   'music.browse.albums_hint': '新发行专辑与热门唱片。',
   'music.browse.toplists_hint': '实时榜单与每周更新。',

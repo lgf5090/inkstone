@@ -106,7 +106,7 @@ export function R2DrivePane({
   dir: string
   folders: readonly string[]
   onNavigate: (dir: string) => void
-  onCreateFolder: (name: string) => void
+  onCreateFolder: (name: string) => void | Promise<void | boolean>
   onDeleteFolder: (path: string) => void
   onRename: (entry: MusicDriveR2Entry, name: string) => void
   onMoveSelected: (targetDir: string) => void
@@ -489,7 +489,7 @@ export function R2DrivePane({
         initialValue={dialog?.kind === 'rename' ? (dialog.entry.displayName || dialog.entry.title) : ''}
         confirmLabel={musicText('music.cloud.rename_file')}
         onClose={() => setDialog(null)}
-        onSubmit={(value) => { if (dialog?.kind === 'rename') onRename(dialog.entry, value) }}
+        onSubmit={(value) => dialog?.kind === 'rename' ? onRename(dialog.entry, value) : false}
       />
       <R2TextDialog
         open={dialog?.kind === 'move'}

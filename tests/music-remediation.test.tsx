@@ -220,7 +220,7 @@ describe('cloud file rows and uploads', () => {
   it('aborts an initialized R2 upload and cleans up remote multipart parts when cancelled', async () => {
     let resolveInit!: (value: { uploadId: string; partSize: number; uploadedParts: number[] }) => void
     const initSpy = vi.spyOn(musicApi, 'initUpload').mockImplementation(() => new Promise((resolve) => { resolveInit = resolve }))
-    const abort = vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ aborted: true } as never)
+    const abort = vi.spyOn(musicApi, 'abortUpload').mockResolvedValue({ aborted: true } as unknown as Awaited<ReturnType<typeof musicApi.abortUpload>>)
     window.history.replaceState(null, '', '/music/cloud?source=r2')
     rendered = renderElement(createElement(Fragment, null, createElement(CloudDrivePage), createElement(CloudUploadPanel)))
     await flush()

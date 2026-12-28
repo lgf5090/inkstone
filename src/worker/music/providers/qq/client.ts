@@ -6,8 +6,8 @@
  */
 import { providerJson, providerText } from '../http'
 import { artistNames, partialMeta, searchResult, sourceTrack, unsupportedProvider } from '../adapter'
-import type { MusicPageQuery, MusicProvider, MusicStreamSource } from '../types'
-import type { MusicPlaylistDetail, MusicSearchResult, MusicSearchSuggestion, MusicToplistSummary } from '../../../../shared/music/api'
+import type { MusicCursorPage, MusicPageQuery, MusicPlaylistCategory, MusicPlaylistQuery, MusicProvider, MusicStreamSource } from '../types'
+import type { MusicPlaylistDetail, MusicPlaylistSummary, MusicSearchResult, MusicSearchSuggestion, MusicToplistSummary } from '../../../../shared/music/api'
 import { decodeQrcContent } from '../../../../shared/music/lyric-decode'
 import { sanitizeMusicProviderMeta } from '../../../../shared/music/provider-meta'
 import type { MusicTrack } from '../../../../shared/music/model'
@@ -226,6 +226,208 @@ async function qqToplist(providerId: string, page: MusicPageQuery, headers: Reco
   }
 }
 
+const QQ_CATEGORY_CONF_URL = 'https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_tag_conf.fcg'
+const QQ_DISS_BY_TAG_URL = 'https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg'
+const QQ_MUSICU_URL = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
+const QQ_HOT_CATEGORY_ID = '10000000'
+const QQ_HOT_GROUP_NAME = '\u70ed\u95e8'
+const QQ_SORT_NEW = '2'
+const QQ_SORT_HOT = '3'
+
+interface QqCategoryEntry {
+  id: string
+  name: string
+  hot: boolean
+}
+
+interface QqTagCategoryGroup {
+  categoryGroupName?: string
+  items?: Array<{ categoryId?: number | string; categoryName?: string }>
+}
+
+function httpsCover(url: string | undefined): string {
+  return (url ?? '').trim().replace(/^http:\/\//i, 'https://')
+}
+
+async function fetchQqCategoryEntries(): Promise<QqCategoryEntry[]> {
+  const url = new URL(QQ_CATEGORY_CONF_URL)
+  const params: Record<string, string> = {
+    picmid: '1', rnd: '1', g_tk: '5381', loginUin: '0', hostUin: '0', format: 'json',
+    inCharset: 'utf8', outCharset: 'utf-8', notice: '0', platform: 'yqq.json', needNewCode: '0',
+  }
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+  const body = await providerJson<{ code?: number; data?: { categories?: QqTagCategoryGroup[] } }>(url.toString(), {
+    headers: QQ_HEADERS,
+  })
+  if (body.code !== 0) {
+    throw new MusicProviderError(502, 'upstream_error', `QQ playlist categories failed (code ${body.code ?? 'unknown'})`)
+  }
+  const entries: QqCategoryEntry[] = []
+  const seen = new Set<string>()
+  for (const group of body.data?.categories ?? []) {
+    const hot = group.categoryGroupName === QQ_HOT_GROUP_NAME
+    for (const item of group.items ?? []) {
+      const id = String(item.categoryId ?? '').trim()
+      const name = item.categoryName?.trim() ?? ''
+      // 10000000 is the aggregate shelf, which the UI already provides as its first "all" tab.
+      if (!id || id === QQ_HOT_CATEGORY_ID || !name || seen.has(id)) continue
+      seen.add(id)
+      entries.push({ id, name, hot })
+    }
+  }
+  return entries
+}
+
+async function resolveQqCategoryId(category: string | undefined): Promise<string> {
+  const clean = (category ?? '').trim()
+  if (!clean) return QQ_HOT_CATEGORY_ID
+  if (/^\d+$/.test(clean)) return clean
+  const entries = await fetchQqCategoryEntries()
+  const found = entries.find((entry) => entry.name === clean)
+  if (!found) throw new MusicProviderError(400, 'music_category_not_found', `Unknown QQ playlist category: ${clean}`)
+  return found.id
+}
+
+async function fetchQqPlaylistSquare(
+  query: MusicPlaylistQuery,
+  headers: Record<string, string>,
+): Promise<MusicCursorPage<MusicPlaylistSummary>> {
+  const offset = Math.max(0, Math.trunc(query.offset))
+  const limit = Math.min(50, Math.max(1, Math.trunc(query.limit)))
+  const categoryId = await resolveQqCategoryId(query.category)
+  const url = new URL(QQ_DISS_BY_TAG_URL)
+  const params: Record<string, string> = {
+    picmid: '1', rnd: '1', g_tk: '5381', loginUin: '0', hostUin: '0', format: 'json',
+    inCharset: 'utf8', outCharset: 'utf-8', notice: '0', platform: 'yqq.json', needNewCode: '0',
+    categoryId,
+    sortId: query.order === 'new' ? QQ_SORT_NEW : QQ_SORT_HOT,
+    sin: String(offset),
+    ein: String(offset + limit - 1),
+  }
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+  const body = await providerJson<{
+    code?: number
+    data?: {
+      sum?: number
+      list?: Array<{ dissid?: string | number; dissname?: string; imgurl?: string; creator?: { name?: string } }>
+    }
+  }>(url.toString(), { headers })
+  if (body.code !== 0) {
+    throw new MusicProviderError(502, 'upstream_error', `QQ playlist square failed (code ${body.code ?? 'unknown'})`)
+  }
+  const rawList = body.data?.list ?? []
+  const items = rawList.flatMap((entry) => {
+    const providerId = String(entry.dissid ?? '').trim()
+    const name = entry.dissname?.trim() ?? ''
+    if (!providerId || !name) return []
+    return [{
+      id: providerId,
+      provider: 'qq' as const,
+      providerId,
+      name,
+      description: '',
+      coverUrl: httpsCover(entry.imgurl),
+      trackCount: 0,
+      ...(entry.creator?.name ? { creator: entry.creator.name } : {}),
+    }]
+  })
+  const total = Number(body.data?.sum ?? 0) || offset + items.length
+  return { items, total, hasMore: offset + rawList.length < total, cursor: offset + rawList.length }
+}
+
+function mapQqDissSong(entry: Record<string, unknown>): QqSong {
+  const albumObj = (entry.album && typeof entry.album === 'object' ? entry.album : {}) as { name?: string; mid?: string }
+  const fileObj = (entry.file && typeof entry.file === 'object' ? entry.file : {}) as { media_mid?: string }
+  const payObj = (entry.pay && typeof entry.pay === 'object' ? entry.pay : {}) as { pay_play?: number; payplay?: number }
+  const singers = Array.isArray(entry.singer)
+    ? entry.singer.map((s) => (s as { name?: string })?.name || '').filter(Boolean).join('/')
+    : ''
+  return {
+    songmid: String(entry.mid ?? entry.songmid ?? ''),
+    songname: String(entry.name ?? entry.songname ?? ''),
+    singername: singers || String(entry.singername ?? ''),
+    albumname: String(entry.albumname ?? albumObj.name ?? ''),
+    albummid: String(entry.albummid ?? albumObj.mid ?? ''),
+    interval: Number(entry.interval ?? 0),
+    media_mid: String(fileObj.media_mid ?? entry.media_mid ?? entry.strMediaMid ?? ''),
+    pay: { pay_play: Number(payObj.pay_play ?? 0), payplay: Number(payObj.payplay ?? payObj.pay_play ?? 0) },
+  }
+}
+
+interface QqDissDirInfo {
+  title?: string
+  desc?: string
+  picurl?: string
+  songnum?: number
+  host_nick?: string
+  creator?: { name?: string }
+}
+
+async function fetchQqPublicPlaylist(
+  providerId: string,
+  page: MusicPageQuery,
+  headers: Record<string, string>,
+): Promise<MusicPlaylistDetail> {
+  if (!/^\d+$/.test(providerId)) {
+    throw new MusicProviderError(400, 'music_playlist_invalid', 'QQ playlist id must be numeric')
+  }
+  const offset = Math.max(0, Math.trunc(page.offset))
+  const limit = Math.min(100, Math.max(1, Math.trunc(page.limit)))
+  const payload = {
+    comm: { ct: 24, cv: 0 },
+    req_1: {
+      module: 'music.srfDissInfo.DissInfo',
+      method: 'CgiGetDiss',
+      param: {
+        disstid: Number(providerId),
+        dirid: 1,
+        tag: false,
+        song_begin: offset,
+        song_num: limit,
+        userinfo: false,
+        orderlist: true,
+        onlysonglist: 0,
+      },
+    },
+  }
+  const body = await providerJson<{
+    req_1?: {
+      code?: number
+      data?: { dirinfo?: QqDissDirInfo; songlist?: Array<Record<string, unknown>>; totalnum?: number }
+    }
+  }>(QQ_MUSICU_URL, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = body.req_1?.data
+  if (body.req_1?.code !== 0 || !data) {
+    throw new MusicProviderError(502, 'upstream_error', `QQ playlist detail failed (code ${body.req_1?.code ?? 'unknown'})`)
+  }
+  const dir = data.dirinfo ?? {}
+  const rawList = Array.isArray(data.songlist) ? data.songlist : []
+  const tracks = rawList.flatMap((entry) => {
+    const track = normalizeQqSong(mapQqDissSong(entry))
+    return track ? [track] : []
+  })
+  const total = Number(dir.songnum ?? data.totalnum ?? 0) || offset + tracks.length
+  return {
+    playlist: {
+      id: providerId,
+      provider: 'qq',
+      providerId,
+      name: dir.title || providerId,
+      description: dir.desc || '',
+      coverUrl: httpsCover(dir.picurl) || tracks[0]?.coverUrl || '',
+      trackCount: total,
+      creator: dir.creator?.name || dir.host_nick || '',
+    },
+    tracks,
+    total,
+    hasMore: offset + rawList.length < total,
+  }
+}
+
 export function createQqProvider(cookie?: string | null): MusicProvider {
   const headers = cookie ? { ...QQ_HEADERS, Cookie: cookie } : QQ_HEADERS
   const uinMatch = cookie?.match(/(?:^|;\s*)uin=([^;]+)/)
@@ -256,6 +458,9 @@ export function createQqProvider(cookie?: string | null): MusicProvider {
       }
     },
     lyrics: async (providerId) => await qqLyrics(providerId, headers),
+    playlists: async (query) => await fetchQqPlaylistSquare(query, headers),
+    playlistCategories: async (): Promise<MusicPlaylistCategory[]> => (await fetchQqCategoryEntries()).map(({ name, hot }) => ({ name, hot })),
+    playlist: async (providerId, page) => await fetchQqPublicPlaylist(providerId, page, headers),
     toplists: async () => await qqToplists(headers),
     toplist: async (providerId, page) => await qqToplist(providerId, page, headers),
     stream: async (providerId, quality, meta) => await qqStream(providerId, quality, headers, meta),

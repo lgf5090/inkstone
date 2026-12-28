@@ -49,7 +49,7 @@ const SOURCE_CAPS: Record<MusicSourceId, MusicProviderCapabilities> = {
     search: true,
     suggest: true,
     home: false,
-    playlists: false,
+    playlists: true,
     albums: false,
     artists: false,
     comments: false,
