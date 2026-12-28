@@ -574,7 +574,7 @@ export const EN_US_MUSIC = {
   'music.settings.download_format.title': 'Download format',
   'music.settings.download_format.description': "The provider's original format is kept. This choice is only a fallback when the source does not report one; no transcoding is performed.",
   'music.settings.download_concurrency.title': 'Bulk download requests',
-  'music.settings.download_concurrency.description': 'How many tasks are submitted at once; the queue still downloads them one by one.',
+  'music.settings.download_concurrency.description': 'Maximum tasks submitted to the download queue at once; the worker processes them in parallel up to this limit.',
   'music.settings.download_name.title': 'Export filename',
   'music.settings.download_name.description': 'Tokens: {title}, {artist}, {album}, {quality}, {ext}.',
   'music.settings.lyrics.title': 'Lyrics',

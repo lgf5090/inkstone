@@ -574,7 +574,7 @@ export const ZH_CN_MUSIC = {
   'music.settings.download_format.title': '下载格式',
   'music.settings.download_format.description': '保留音源原始格式；仅当音源未报告格式时使用此选项作为兜底，不进行转码。',
   'music.settings.download_concurrency.title': '批量下载并发数',
-  'music.settings.download_concurrency.description': '同时提交到队列的任务数；服务端仍逐个下载。',
+  'music.settings.download_concurrency.description': '同时提交到服务端下载队列的最大任务数，下载器按该并发数并行处理。',
   'music.settings.download_name.title': '导出文件名',
   'music.settings.download_name.description': '可用占位符：{title}、{artist}、{album}、{quality}、{ext}。',
   'music.settings.lyrics.title': '歌词',

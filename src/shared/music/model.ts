@@ -6,8 +6,8 @@
  */
 
 /**
- * `webdav` is a reference row rather than an upload: the audio stays on the reader's WebDAV server
- * and `r2Key` is null, so it costs no R2 quota. Alist and external links are not modelled yet.
+ * `webdav`, `alist` and `subsonic` are reference rows rather than uploads: the audio stays on the
+ * reader's server and `r2Key` is null, so they cost no R2 quota. Online sources keep a provider id.
  */
 export const MUSIC_PROVIDERS = ['netease', 'upload', 'custom', 'webdav', 'alist', 'qq', 'kugou', 'bilibili', 'subsonic'] as const
 export type MusicProviderId = (typeof MUSIC_PROVIDERS)[number]
