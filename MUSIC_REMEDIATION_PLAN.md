@@ -49,7 +49,7 @@
 | 编号 | 状态 | 任务要点 | 验收测试（随实现填文件名） |
 | --- | --- | --- | --- |
 | P0-01 | [ ] | 新建持久歌词表 `music_track_lyric`（无 TTL、`embedded_backup_json`、`locked`、`revision`、`source`），迁移存量 `manual/embedded`，上传/WebDAV 写持久层，读取优先持久层，DELETE 恢复内嵌底稿 | 待填 |
-| P0-02 | [ ] | 引擎新增不被 `setVolume` 取消的 `fadeOutAndPause`，睡眠定时结束后真正 `audio.pause()` 再恢复内部音量 | 待填 |
+| P0-02 | [x] | 引擎新增不被 `setVolume` 取消的 `fadeOutAndPause`，睡眠定时结束后真正 `audio.pause()` 再恢复内部音量 | tests/music-audit-sleep-pause.test.ts |
 | P0-03 | [ ] | 公开分享页固定视口内部滚动容器；顺手修封面 fallback/referrer、卸载恢复 title、错误文案不重复 | 待填 |
 | P0-04 | [ ] | 跨源回退限在线源且禁本地 `upload/webdav/alist/download` 自动替换槽位；不重置 `consecutiveFailures`；整链预算与 preview 排除、时长差校验 | 待填 |
 

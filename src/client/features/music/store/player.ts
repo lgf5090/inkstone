@@ -618,11 +618,12 @@ let queueContinuationBusy = false
       return playCurrent(resumeAt)
     },
 
-    pause() {
+    pause(options?: { immediate?: boolean; skipFade?: boolean }) {
       if (!currentTrack(get().queue)) return
       generation++
       cancelTransition()
-      musicAudioEngine.pause()
+      if (options?.immediate || options?.skipFade) musicAudioEngine.pause({ immediate: true })
+      else musicAudioEngine.pause()
       set({ status: 'paused', awaitingGesture: false })
       syncMediaSession(get())
       persistPlayer(get().queue, get().positionMs)

@@ -95,7 +95,7 @@ export interface MusicPlayerState {
   next: (reason?: MusicNextReason) => Promise<boolean>
   prev: () => Promise<boolean>
   toggle: () => Promise<boolean>
-  pause: () => void
+  pause: (options?: { immediate?: boolean; skipFade?: boolean }) => void
   seek: (positionMs: number) => void
   seekBy: (deltaMs: number) => void
   setMode: (mode: MusicPlayMode) => void

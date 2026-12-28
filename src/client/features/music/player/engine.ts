@@ -125,6 +125,7 @@ export class MusicAudioEngine {
   private rate = 1
   private fadeGeneration = 0
   private fadeFrame = 0
+  private sleepFadeCancel: (() => void) | null = null
   private outgoing: HTMLAudioElement | null = null
 
   subscribe<K extends MusicEngineEventName>(name: K, listener: Listener<EngineEvents[K]>): () => void {
@@ -326,17 +327,100 @@ export class MusicAudioEngine {
     await this.start(audio, request.autoplay, generation)
   }
 
-  pause(): void {
+  pause(options?: { immediate?: boolean }): void {
     this.loadGeneration++
     this.cancelPending(this.replacedError())
     this.loading = false
+    this.cancelFade()
     const audio = this.audio
     if (!audio) return
-    this.cancelFade()
+    if (options?.immediate) {
+      audio.volume = this.volume
+      if (!audio.paused) audio.pause()
+      return
+    }
     if (audio.paused) return
     this.fadeTo(audio, 0, FADE_OUT_MS, () => {
       if (this.audio === audio) audio.pause()
     })
+  }
+
+  /**
+   * Fade the current element to silence and pause it, then restore the engine volume baseline.
+   * Ordinary setVolume calls only move the baseline and cannot cancel this fade's pause callback.
+   */
+  fadeOutAndPause(durationMs: number): Promise<boolean> {
+    this.cancelFadeOutAndPause()
+    this.cancelFade()
+    const audio = this.audio
+    if (!audio) return Promise.resolve(false)
+    if (audio.paused) {
+      audio.volume = this.volume
+      return Promise.resolve(true)
+    }
+    if (durationMs <= 0 || Math.abs(audio.volume) < 0.001) {
+      audio.pause()
+      audio.volume = this.volume
+      return Promise.resolve(audio.paused)
+    }
+    const from = audio.volume
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      let timer = 0
+      let frame = 0
+      const cleanup = (): void => {
+        window.clearTimeout(timer)
+        if (frame) window.cancelAnimationFrame(frame)
+        if (this.fadeFrame === frame) this.fadeFrame = 0
+        if (this.sleepFadeCancel === cancel) this.sleepFadeCancel = null
+      }
+      const cancel = (): void => {
+        if (settled) return
+        settled = true
+        cleanup()
+        if (this.audio === audio && !audio.paused) audio.volume = this.volume
+        resolve(false)
+      }
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        cleanup()
+        if (this.audio !== audio) {
+          resolve(false)
+          return
+        }
+        audio.volume = 0
+        audio.pause()
+        audio.volume = this.volume
+        resolve(audio.paused)
+      }
+      this.sleepFadeCancel = cancel
+      const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      const step = (): void => {
+        if (settled) return
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        const progress = Math.min(1, (now - start) / durationMs)
+        audio.volume = from * (1 - (0.5 - 0.5 * Math.cos(Math.PI * progress)))
+        if (progress >= 1) {
+          finish()
+          return
+        }
+        frame = window.requestAnimationFrame(step)
+        this.fadeFrame = frame
+      }
+      frame = window.requestAnimationFrame(step)
+      this.fadeFrame = frame
+      // Hidden tabs pause animation frames; the timeout still pauses and restores the baseline.
+      timer = window.setTimeout(finish, durationMs + 120)
+    })
+  }
+
+  /** Cancel an in-flight fadeOutAndPause, restoring the element volume without pausing. */
+  cancelFadeOutAndPause(): boolean {
+    const cancel = this.sleepFadeCancel
+    if (!cancel) return false
+    cancel()
+    return true
   }
 
   /** Stop the current stream; optionally keep the element alive for a remote source change. */
@@ -373,6 +457,7 @@ export class MusicAudioEngine {
 
   setVolume(volume: number): void {
     this.volume = clampVolume(volume)
+    if (this.sleepFadeCancel) return
     this.cancelFade()
     if (this.audio) this.audio.volume = this.volume
   }
@@ -467,6 +552,9 @@ export class MusicAudioEngine {
       window.cancelAnimationFrame(this.fadeFrame)
       this.fadeFrame = 0
     }
+    const cancelSleepFade = this.sleepFadeCancel
+    this.sleepFadeCancel = null
+    cancelSleepFade?.()
     const outgoing = this.outgoing
     this.outgoing = null
     if (outgoing && outgoing !== this.audio) this.releaseAudio(outgoing)
