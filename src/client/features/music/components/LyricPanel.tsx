@@ -400,7 +400,7 @@ export function LyricOffsetControls({
         disabled={offset <= -MUSIC_LYRIC_OFFSET_LIMIT_MS}
         onClick={() => onChange(offset - MUSIC_LYRIC_OFFSET_FINE_MS)}
       >
-        -0.1s
+        {musicText('music.lyrics.offset_decrease_fine_short')}
       </Button>
       <span aria-live="polite" className="min-w-[44px] text-center text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)]">
         {formatLyricOffset(offset)}
@@ -413,7 +413,7 @@ export function LyricOffsetControls({
         disabled={offset >= MUSIC_LYRIC_OFFSET_LIMIT_MS}
         onClick={() => onChange(offset + MUSIC_LYRIC_OFFSET_FINE_MS)}
       >
-        +0.1s
+        {musicText('music.lyrics.offset_increase_fine_short')}
       </Button>
       <IconButton
         size="xs"
