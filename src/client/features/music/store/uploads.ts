@@ -98,17 +98,17 @@ const UPLOAD_ERROR_KEYS: Record<string, string> = {
   source_disabled: 'music.upload.error.source_disabled',
 }
 
-function describeUploadError(error: unknown): string {
+export function describeUploadError(error: unknown): string {
   if (error instanceof ApiError) {
     const key = UPLOAD_ERROR_KEYS[error.code]
     if (key) return musicText(key)
-    if (error.serverMessage && error.serverMessage !== error.message) {
-      return `${error.message} (${error.serverMessage})`
-    }
-    return error.message
+    // HTTP 413 (payload/quota too large) maps to the localized quota notice even without a music code.
+    if (error.status === 413) return musicText('music.upload.error.quota')
+    const detail = describeErrorCode(error)
+    return musicText('music.upload.error.generic') + (detail ? ' [' + detail + ']' : '')
   }
   if (error instanceof TypeError) return musicText('music.upload.error.network')
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error ? error.message : musicText('music.upload.error.generic')
 }
 
 function describeErrorCode(error: unknown): string | null {

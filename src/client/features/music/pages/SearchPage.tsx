@@ -15,6 +15,8 @@ import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
 import { MUSIC_SEARCH_TYPES, type MusicSearchType, type MusicTrack } from '@shared/music/model'
 import { Badge, Button, IconButton } from '../../../components/primitives'
+import { Switch } from '../../../components/form'
+import { isTrackLikelyPreview } from '@shared/music/preview'
 import { Empty, Skeleton } from '../../../components/feedback'
 import { confirm } from '../../../components/overlay'
 import { navigateToAddress, replaceAddress } from '../../../lib/app-history'
@@ -123,6 +125,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
     (item) => item.enabled && item.capabilities.search !== false,
   )
   const activeSources = sources.length > 0 ? sources : ['netease']
+  const [onlyPlayable, setOnlyPlayable] = useState(false)
   const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
     const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
     const info = providersQuery.data?.items.find((entry) => entry.id === provider)
@@ -265,13 +268,29 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
 
     if (type === 'song' || type === 'lyric') {
       if (result.tracks.length === 0) return noResults
+      const visibleTracks = type === 'song' && onlyPlayable
+        ? result.tracks.filter((track) => !isTrackLikelyPreview(track))
+        : result.tracks
+      const hiddenCount = result.tracks.length - visibleTracks.length
       return (
         <>
           {errorBar}
-          <SongList
-            tracks={result.tracks}
-            onPlay={(track, queue) => playSearchResult(track, queue)}
-          />
+          {type === 'song' && (
+            <div className="mb-[var(--sp-2)] flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-12)] text-[var(--text-secondary)]">
+              <Switch checked={onlyPlayable} onChange={setOnlyPlayable} label={musicText('music.search.only_playable')} />
+              <span>{musicText('music.search.only_playable')}</span>
+              {onlyPlayable && hiddenCount > 0 && (
+                <span className="text-[var(--text-tertiary)]">{musicText('music.search.playable_hidden_count', { count: hiddenCount })}</span>
+              )}
+            </div>
+          )}
+          {visibleTracks.length === 0 ? noResults : (
+            <SongList
+              tracks={visibleTracks}
+              columns={type === 'song' ? { source: true, size: true, format: true } : undefined}
+              onPlay={(track, queue) => playSearchResult(track, queue)}
+            />
+          )}
         </>
       )
     }

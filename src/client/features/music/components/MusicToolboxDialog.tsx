@@ -1,0 +1,92 @@
+import { useState, type ReactElement } from 'react'
+import { Modal } from '../../../components/overlay'
+import { Button } from '../../../components/primitives'
+import { Segmented, Switch } from '../../../components/form'
+import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { useMusicSettings } from '../store/settings'
+import { useLyricOffset } from '../lyrics/offset'
+import { EqPanel } from './EqPanel'
+import { SleepTimer } from './SleepTimer'
+import { SourcePicker } from './SourcePicker'
+import { LyricMatchDialog } from './LyricMatchDialog'
+import { LyricOffsetControls } from './LyricLineParts'
+import { musicText } from './labels'
+
+type ToolboxTab = 'eq' | 'rate' | 'lyrics'
+const TOOLBOX_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
+
+export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: () => void }): ReactElement {
+  const [tab, setTab] = useState<ToolboxTab>('eq')
+  const [matchOpen, setMatchOpen] = useState(false)
+  const track = useMusicPlayer(selectCurrentTrack)
+  const rate = useMusicSettings((state) => state.local.rate)
+  const setRate = useMusicSettings((state) => state.setRate)
+  const server = useMusicSettings((state) => state.server)
+  const serverLoaded = useMusicSettings((state) => state.serverLoaded)
+  const saveServer = useMusicSettings((state) => state.saveServer)
+  const [offset, setOffset] = useLyricOffset(track ?? null)
+
+  return (
+    <>
+      <Modal open={open} onClose={onClose} title={musicText('music.toolbox.title')} width={560}>
+        <div className="flex flex-col gap-[var(--sp-3)]">
+          <Segmented
+            value={tab}
+            options={[
+              { value: 'eq', label: musicText('music.panel.eq') },
+              { value: 'rate', label: musicText('music.toolbox.tab_rate') },
+              { value: 'lyrics', label: musicText('music.playbar.lyrics') },
+            ]}
+            onChange={(next: ToolboxTab) => setTab(next)}
+            label={musicText('music.toolbox.title')}
+          />
+          {tab === 'eq' && <EqPanel />}
+          {tab === 'rate' && (
+            <div className="flex flex-col gap-[var(--sp-4)]">
+              <div className="flex flex-wrap items-center gap-[var(--sp-2)]" role="group" aria-label={musicText('music.toolbox.tab_rate')}>
+                {TOOLBOX_RATES.map((value) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={Math.abs(rate - value) < 0.001 ? 'primary' : 'secondary'}
+                    aria-pressed={Math.abs(rate - value) < 0.001}
+                    onClick={() => setRate(value)}
+                  >
+                    {value}×
+                  </Button>
+                ))}
+              </div>
+              <SleepTimer />
+              <SourcePicker />
+            </div>
+          )}
+          {tab === 'lyrics' && (
+            <div className="flex flex-col gap-[var(--sp-3)]">
+              <LyricOffsetControls offset={offset} onChange={setOffset} />
+              <Button size="sm" variant="secondary" disabled={!track} onClick={() => setMatchOpen(true)}>
+                {musicText('music.lyrics.match')}
+              </Button>
+              <div className="flex flex-col gap-[var(--sp-2)] border-t border-[var(--border-subtle)] pt-[var(--sp-3)]">
+                <div className="flex items-center justify-between gap-[var(--sp-2)]">
+                  <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{musicText('music.settings.download_include_lyrics')}</span>
+                  <Switch checked={server.downloadIncludeLyrics ?? false} disabled={!serverLoaded} onChange={(downloadIncludeLyrics) => void saveServer({ downloadIncludeLyrics })} label={musicText('music.settings.download_include_lyrics')} />
+                </div>
+                <div className="flex items-center justify-between gap-[var(--sp-2)]">
+                  <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{musicText('music.settings.download_include_cover')}</span>
+                  <Switch checked={server.downloadIncludeCover ?? false} disabled={!serverLoaded} onChange={(downloadIncludeCover) => void saveServer({ downloadIncludeCover })} label={musicText('music.settings.download_include_cover')} />
+                </div>
+                <div className="flex items-center justify-between gap-[var(--sp-2)]">
+                  <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{musicText('music.settings.download_zip_bundle')}</span>
+                  <Switch checked={server.downloadZipBundle ?? false} disabled={!serverLoaded} onChange={(downloadZipBundle) => void saveServer({ downloadZipBundle })} label={musicText('music.settings.download_zip_bundle')} />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+      {track && (
+        <LyricMatchDialog trackId={track.id} open={matchOpen} onClose={() => setMatchOpen(false)} onChanged={() => {}} />
+      )}
+    </>
+  )
+}

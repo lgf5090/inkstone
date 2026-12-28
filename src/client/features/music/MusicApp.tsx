@@ -39,6 +39,9 @@ const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
 import { AssistantDock } from '../chat/AssistantDock'
 import { CloudUploadPanel } from './components/CloudUploadPanel'
+import { SessionSyncBanner } from './components/SessionSyncBanner'
+import { MusicGlobalOverlays } from './components/MusicCommandPalette'
+import { startPlaybackSessionSync } from './player/session-sync'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
 import { FullLyrics } from './components/FullLyrics'
@@ -216,6 +219,8 @@ export function MusicApp(): ReactElement {
     }
   }, [])
 
+  useEffect(() => startPlaybackSessionSync(), [])
+
   // Playback and radio failures belong to the store's control flow, but their copy and toast belong
   // to this mounted display layer. The unsubscribe also keeps StrictMode's probe mount silent.
   useEffect(() => subscribeMusicPlayerNotices(({ key, tone, description }) => {
@@ -314,6 +319,8 @@ export function MusicApp(): ReactElement {
         {assistantDockOpen && <AssistantDock surface="music" music={musicContext} />}
       </div>
 
+      <SessionSyncBanner />
+      <MusicGlobalOverlays />
       <PlayBar />
       <CloudUploadPanel />
       <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />

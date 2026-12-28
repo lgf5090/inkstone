@@ -8,428 +8,55 @@
  * A track with no lyric is a normal answer, not a failed request. The panel says so and playback
  * carries on; only a transport or provider failure offers a retry.
  */
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from 'react'
-import { Download, Languages, ListMusic, Maximize2, Minus, Music2, Plus, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react'
-import {
-  findActiveLineIndex,
-  isInstrumentalLyrics,
-  mergeLyricTranslation,
-  parseLyrics,
-  type LyricLine,
-} from '@shared/music/lyrics'
-import type { MusicAiTranslatedLine } from '@shared/music/lyrics-ai'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { Download, Languages, ListMusic, Maximize2, Music2, PictureInPicture2, RefreshCw, Search, Settings2, Sparkles } from 'lucide-react'
+import { isInstrumentalLyrics, type LyricLine } from '@shared/music/lyrics'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
-import type { MusicLyricResponse } from '@shared/music/api'
-import { ApiError } from '../../../lib/api'
 import { cn } from '../../../lib/cn'
-import { IS_DEMO_MODE } from '../../../lib/runtime'
 import { useUi } from '../../../store/ui'
 import { Button, IconButton, Spinner } from '../../../components/primitives'
-import { musicApi } from '../api'
 import { defaultLyricTranslationLang, translateTrackLyrics } from '../lyrics-ai'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { musicAudioEngine } from '../player/engine'
-import { KaraokeLine } from '../lyrics/karaoke-line'
+import { openLyricPip, supportsDocumentPip } from '../player/pip'
 import { useActiveLineScroll } from '../lyrics/lyrics-scroll'
 import { downloadLyricPoster, renderLyricPoster } from '../lyrics/poster'
+import { activeLyricLine, useActiveLyricLine, useTrackLyrics } from '../lyrics/document'
+import { useLyricOffset } from '../lyrics/offset'
+import type { MusicLyricMatchStatus, MusicLyricStatus } from '../lyrics/document'
+import { convertScript } from '../lyrics/chinese-variant'
 import { QuietCommentLayer } from '../comments/QuietCommentLayer'
-
-export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
 import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { LyricSettings } from './LyricSettings'
 import { LyricMatchDialog } from './LyricMatchDialog'
+import { LyricLineContent, LyricOffsetControls, LyricTranslation } from './LyricLineParts'
 import { musicText } from './labels'
 
-export const MUSIC_LYRIC_OFFSET_LIMIT_MS = 10_000
-export const MUSIC_LYRIC_OFFSET_STEP_MS = 1_000
-/** Fine adjustment offered alongside the one-second buttons. */
-export const MUSIC_LYRIC_OFFSET_FINE_MS = 100
-
-const OFFSET_STORAGE_PREFIX = IS_DEMO_MODE
-  ? 'inkstone.demo.music.lyricOffset.'
-  : 'inkstone.music.lyricOffset.'
-
-export type MusicLyricStatus = 'idle' | 'loading' | 'ready' | 'error'
-export type MusicLyricMatchStatus = 'idle' | 'loading' | 'error'
-
-export interface MusicLyricDocument {
-  lines: LyricLine[]
-  status: MusicLyricStatus
-  error: string | null
-  /** Whether the provider supplied a translation line of its own; the AI action only fills a gap. */
-  providerTranslationIncomplete: boolean
-  retry: () => void
-  matchStatus: MusicLyricMatchStatus
-  matchError: string | null
-  matchLyrics: () => Promise<void>
-  /**
-   * Merge translated lines into the current document. Lines the provider already translated are left
-   * alone unless their timestamp is in `replace`, which is how a regenerated AI translation replaces
-   * the previous AI one without touching the provider's.
-   */
-  mergeTranslation: (translated: readonly MusicAiTranslatedLine[], replace?: ReadonlySet<number>) => void
-}
-
-/**
- * The timed text a provider answer stands for.
- *
- * YRC carries per-word timing and is preferred when present; LRC is the fallback for tracks that only
- * have line timing. A provider may include both, and picking one here keeps the parser from seeing a
- * doubled document.
- */
-export function lyricTextOf(answer: Pick<MusicLyricResponse, 'lrc' | 'yrc'>): string {
-  return answer.yrc.trim() ? answer.yrc : answer.lrc
-}
-
-/** Clamp an offset to the range the panel offers, so a stale record cannot move a lyric off-screen. */
-export function clampLyricOffset(offsetMs: number): number {
-  if (!Number.isFinite(offsetMs)) return 0
-  return Math.min(MUSIC_LYRIC_OFFSET_LIMIT_MS, Math.max(-MUSIC_LYRIC_OFFSET_LIMIT_MS, Math.round(offsetMs)))
-}
-
-export function lyricOffsetStorageKey(trackKey: string): string {
-  return `${OFFSET_STORAGE_PREFIX}${trackKey}`
-}
-
-/** Removes every saved per-track offset and reports how many entries were deleted. */
-export function clearAllLyricOffsets(): number {
-  if (typeof localStorage === 'undefined') return 0
-  let removed = 0
-  try {
-    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-      const key = localStorage.key(index)
-      if (key?.startsWith(OFFSET_STORAGE_PREFIX)) {
-        localStorage.removeItem(key)
-        removed += 1
-      }
-    }
-  } catch {
-    // Storage can be denied; there is nothing to clear in that case.
-  }
-  return removed
-}
-
-export function readLyricOffset(trackKey: string): number {
-  if (!trackKey || typeof localStorage === 'undefined') return 0
-  try {
-    const raw = localStorage.getItem(lyricOffsetStorageKey(trackKey))
-    if (!raw) return 0
-    const parsed = Number(raw)
-    return Number.isFinite(parsed) ? clampLyricOffset(parsed) : 0
-  } catch {
-    // Storage can be denied or full; an offset that does not persist is still usable this session.
-    return 0
-  }
-}
-
-export function writeLyricOffset(trackKey: string, offsetMs: number): void {
-  if (!trackKey || typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(lyricOffsetStorageKey(trackKey), String(clampLyricOffset(offsetMs)))
-  } catch {
-    // Private mode and a full quota land here. The lyric still moves for this session.
-  }
-}
-
-/** The active line at a position the offset has shifted; -1 before the first timed line. */
-export function activeLyricLine(lines: readonly LyricLine[], positionMs: number, offsetMs: number): number {
-  return findActiveLineIndex(lines, positionMs + offsetMs)
-}
-
-/**
- * Follow the audio element itself while a line is on screen.
- *
- * `timeupdate` arrives about four times a second, which is enough for a progress bar and far too
- * slow for a word that may last 120 ms. The store still owns the position for the rest of the app;
- * this hook samples the engine on animation frames and re-renders only when the active line changes.
- */
-export function useActiveLyricLine(
-  lines: readonly LyricLine[],
-  positionMs: number,
-  offsetMs: number,
-  playing: boolean,
-): number {
-  const fallback = positionMs + offsetMs
-  const fallbackRef = useRef(fallback)
-  fallbackRef.current = fallback
-  const [liveIndex, setLiveIndex] = useState<number | null>(null)
-
-  useEffect(() => {
-    setLiveIndex(null)
-    if (!playing || typeof requestAnimationFrame !== 'function') return
-    let frame = 0
-    let last = findActiveLineIndex(lines, fallbackRef.current)
-    const tick = (): void => {
-      const engineMs = musicAudioEngine.currentTimeMs()
-      if (Number.isFinite(engineMs) && engineMs > 0) {
-        const next = findActiveLineIndex(lines, engineMs + offsetMs)
-        if (next !== last) {
-          last = next
-          setLiveIndex(next)
-        }
-      }
-      frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [lines, offsetMs, playing])
-
-  return playing && liveIndex !== null ? liveIndex : findActiveLineIndex(lines, fallback)
-}
-
-/** A signed, one-decimal description of an offset, used beside the controls and in the aria text. */
-export function formatLyricOffset(offsetMs: number): string {
-  const seconds = clampLyricOffset(offsetMs) / 1000
-  if (seconds === 0) return '0.0s'
-  return `${seconds > 0 ? '+' : ''}${seconds.toFixed(1)}s`
-}
+export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
+export {
+  MUSIC_LYRIC_OFFSET_FINE_MS,
+  MUSIC_LYRIC_OFFSET_LIMIT_MS,
+  MUSIC_LYRIC_OFFSET_STEP_MS,
+  clampLyricOffset,
+  clearAllLyricOffsets,
+  formatLyricOffset,
+  lyricOffsetStorageKey,
+  readLyricOffset,
+  useLyricOffset,
+  writeLyricOffset,
+} from '../lyrics/offset'
+export {
+  activeLyricLine,
+  lyricTextOf,
+  useActiveLyricLine,
+  useTrackLyrics,
+} from '../lyrics/document'
+export type { MusicLyricDocument, MusicLyricMatchStatus, MusicLyricStatus } from '../lyrics/document'
+export { LyricLineContent, LyricOffsetControls } from './LyricLineParts'
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/**
- * Read and merge one track's lyric.
- *
- * The effect clears the previous document before loading the next one. Keeping the old lines visible
- * while a new request is in flight would highlight a line the new track never had.
- */
-export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
-  const [lines, setLines] = useState<LyricLine[]>([])
-  const [status, setStatus] = useState<MusicLyricStatus>('idle')
-  const [error, setError] = useState<string | null>(null)
-  const [providerTranslationIncomplete, setProviderTranslationIncomplete] = useState(false)
-  const [matchStatus, setMatchStatus] = useState<MusicLyricMatchStatus>('idle')
-  const [matchError, setMatchError] = useState<string | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
-  const trackId = track?.id ?? null
-  const trackIdRef = useRef<string | null>(trackId)
-  trackIdRef.current = trackId
-  const matchBusyRef = useRef(false)
-  const isPodcast = track?.kind === 'podcast'
-  const canMatch = Boolean(trackId && track && track.provider !== 'netease' && track.kind === 'song')
-
-  const applyLyric = useCallback((answer: MusicLyricResponse) => {
-    const parsed = parseLyrics(lyricTextOf(answer))
-    const next = parsed.ok ? mergeLyricTranslation(parsed.data.lines, answer.tlyric) : []
-    setLines(next)
-    setStatus('ready')
-    setError(parsed.ok ? null : parsed.error)
-    const timed = next.filter((line) => line.startTime >= 0 && line.fullText.trim())
-    setProviderTranslationIncomplete(timed.some((line) => !line.translation))
-  }, [])
-
-  useEffect(() => {
-    matchBusyRef.current = false
-    setMatchStatus('idle')
-    setMatchError(null)
-    if (!trackId || isPodcast) {
-      setLines([])
-      setStatus(isPodcast ? 'ready' : 'idle')
-      setError(null)
-      setProviderTranslationIncomplete(false)
-      return
-    }
-    let active = true
-    setLines([])
-    setStatus('loading')
-    setError(null)
-    setProviderTranslationIncomplete(false)
-    musicApi.lyrics(trackId)
-      .then((answer) => {
-        if (!active) return
-        applyLyric(answer)
-      })
-      .catch((reason: unknown) => {
-        if (!active) return
-        // A provider without a lyric answers 404. That is an empty result, not a broken panel.
-        if (reason instanceof ApiError && reason.status === 404) {
-          setLines([])
-          setStatus('ready')
-          setError(null)
-          return
-        }
-        setLines([])
-        setStatus('error')
-        setError(describe(reason))
-      })
-    return () => {
-      active = false
-    }
-  }, [applyLyric, isPodcast, reloadKey, trackId])
-
-  const retry = useCallback(() => {
-    setMatchStatus('idle')
-    setMatchError(null)
-    setReloadKey((value) => value + 1)
-  }, [])
-
-  const matchLyrics = useCallback(async (): Promise<void> => {
-    const requestedTrackId = trackId
-    if (!requestedTrackId || !canMatch || matchBusyRef.current) return
-    matchBusyRef.current = true
-    setMatchStatus('loading')
-    setMatchError(null)
-    try {
-      const answer = await musicApi.matchLyrics(requestedTrackId)
-      if (trackIdRef.current !== requestedTrackId) return
-      applyLyric(answer)
-      setMatchStatus('idle')
-    } catch (reason) {
-      if (trackIdRef.current !== requestedTrackId) return
-      setMatchStatus('error')
-      setMatchError(describe(reason))
-    } finally {
-      if (trackIdRef.current === requestedTrackId) matchBusyRef.current = false
-    }
-  }, [applyLyric, canMatch, trackId])
-
-  /**
-   * Attach AI translations by timestamp, falling back to line order when the counts agree.
-   *
-   * The rounded timestamp is the same join `mergeLyricTranslation` uses: LRC carries centiseconds, so
-   * a provider line at 1002 ms and its cached translation at 1000 ms are the same line.
-   */
-  const mergeTranslation = useCallback((translated: readonly MusicAiTranslatedLine[], replace?: ReadonlySet<number>) => {
-    if (!translated.length) return
-    const byTime = new Map<number, string>()
-    for (const line of translated) byTime.set(Math.round(line.startTime / 100) * 100, line.text)
-    setLines((previous) => {
-      const timed = previous.filter((line) => line.startTime >= 0 && line.fullText.trim())
-      let timedIndex = 0
-      return previous.map((line) => {
-        if (line.startTime < 0 || !line.fullText.trim()) return line
-        const index = timedIndex++
-        const at = Math.round(line.startTime / 100) * 100
-        const text = byTime.get(at) ?? (translated.length === timed.length ? translated[index]?.text : undefined)
-        if (!text) return line
-        if (line.translation && !replace?.has(at)) return line
-        return { ...line, translation: text }
-      })
-    })
-  }, [])
-
-  return {
-    lines,
-    status,
-    error,
-    providerTranslationIncomplete,
-    retry,
-    matchStatus,
-    matchError,
-    matchLyrics,
-    mergeTranslation,
-  }
-}
-
-/** The persisted offset for one track, reloaded when the track changes. */
-export function useLyricOffset(track: MusicTrack | null): [number, (next: number) => void] {
-  const trackKey = track ? musicTrackKey(track.provider, track.providerId) : ''
-  const [offset, setOffsetState] = useState(() => readLyricOffset(trackKey))
-
-  useEffect(() => {
-    setOffsetState(readLyricOffset(trackKey))
-  }, [trackKey])
-
-  const setOffset = useCallback((next: number) => {
-    const clamped = clampLyricOffset(next)
-    setOffsetState(clamped)
-    writeLyricOffset(trackKey, clamped)
-  }, [trackKey])
-
-  return [offset, setOffset]
-}
-
-/** One line's text, filled word by word at the audio element's own clock. */
-export function LyricLineContent({
-  line,
-  timeMs,
-  wordByWord,
-  offsetMs = 0,
-  playing = false,
-}: {
-  line: LyricLine
-  timeMs: number
-  wordByWord: boolean
-  offsetMs?: number
-  playing?: boolean
-}): ReactElement {
-  if (!wordByWord) return <>{line.fullText}</>
-  return <KaraokeLine line={line} timeMs={timeMs} offsetMs={offsetMs} playing={playing} />
-}
-
-function LyricTranslation({ line }: { line: LyricLine }): ReactElement | null {
-  if (!line.translation) return null
-  return <span className="music-lyrics__translation">{line.translation}</span>
-}
-
-/** The shared offset controls: two steps, the value and a reset once the value is not zero. */
-export function LyricOffsetControls({
-  offset,
-  onChange,
-  className,
-}: {
-  offset: number
-  onChange: (next: number) => void
-  className?: string
-}): ReactElement {
-  return (
-    <div className={cn('flex flex-wrap items-center gap-1', className)} role="group" aria-label={musicText('music.lyrics.offset')}>
-      <IconButton
-        size="xs"
-        label={musicText('music.lyrics.offset_decrease')}
-        disabled={offset <= -MUSIC_LYRIC_OFFSET_LIMIT_MS}
-        onClick={() => onChange(offset - MUSIC_LYRIC_OFFSET_STEP_MS)}
-      >
-        <Minus size={13} />
-      </IconButton>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 px-1.5 tabular-nums"
-        aria-label={musicText('music.lyrics.offset_decrease_fine')}
-        disabled={offset <= -MUSIC_LYRIC_OFFSET_LIMIT_MS}
-        onClick={() => onChange(offset - MUSIC_LYRIC_OFFSET_FINE_MS)}
-      >
-        {musicText('music.lyrics.offset_decrease_fine_short')}
-      </Button>
-      <span aria-live="polite" className="min-w-[44px] text-center text-[length:var(--text-11)] tabular-nums text-[var(--text-secondary)]">
-        {formatLyricOffset(offset)}
-      </span>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 px-1.5 tabular-nums"
-        aria-label={musicText('music.lyrics.offset_increase_fine')}
-        disabled={offset >= MUSIC_LYRIC_OFFSET_LIMIT_MS}
-        onClick={() => onChange(offset + MUSIC_LYRIC_OFFSET_FINE_MS)}
-      >
-        {musicText('music.lyrics.offset_increase_fine_short')}
-      </Button>
-      <IconButton
-        size="xs"
-        label={musicText('music.lyrics.offset_increase')}
-        disabled={offset >= MUSIC_LYRIC_OFFSET_LIMIT_MS}
-        onClick={() => onChange(offset + MUSIC_LYRIC_OFFSET_STEP_MS)}
-      >
-        <Plus size={13} />
-      </IconButton>
-      {offset !== 0 && (
-        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => onChange(0)}>
-          {musicText('music.lyrics.offset_reset')}
-        </Button>
-      )}
-    </div>
-  )
 }
 
 function LyricEmpty({
@@ -522,6 +149,8 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const scrollRef = useRef<HTMLDivElement>(null)
   const lyric = useTrackLyrics(resolved)
   const [offset, setOffset] = useLyricOffset(resolved)
+  const lyricStateRef = useRef({ lyric, offset })
+  lyricStateRef.current = { lyric, offset }
   const activeIndex = useActiveLyricLine(lyric.lines, positionMs, offset, playing)
   useActiveLineScroll(scrollRef, activeIndex, resolved ? musicTrackKey(resolved.provider, resolved.providerId) : '')
   const [aiStatus, setAiStatus] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle')
@@ -600,6 +229,28 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
     seek(Math.max(0, line.startTime - offset))
   }
 
+  const openLyricFloatWindow = async (): Promise<void> => {
+    const opened = await openLyricPip(() => {
+      const { lyric: doc, offset: currentOffset } = lyricStateRef.current
+      const now = musicAudioEngine.currentTimeMs() || useMusicPlayer.getState().positionMs
+      const index = activeLyricLine(doc.lines, now, currentOffset)
+      const currentPrefs = useMusicSettings.getState().local.lyrics
+      const variant = currentPrefs.scriptVariant
+      const textAt = (i: number): string => {
+        const entry = doc.lines[i]
+        return entry ? convertScript(entry.fullText, variant) : ''
+      }
+      const activeLine = index >= 0 ? doc.lines[index] : undefined
+      return {
+        title: resolved?.title ?? '',
+        primary: index >= 0 ? textAt(index) : textAt(0),
+        secondary: activeLine?.translation && currentPrefs.showTranslation ? convertScript(activeLine.translation, variant) : '',
+        next: index >= 0 ? textAt(index + 1) : '',
+      }
+    })
+    if (!opened) useUi.getState().toast({ title: musicText('music.lyrics.pip_unsupported'), tone: 'warning' })
+  }
+
   const exportPoster = async (): Promise<void> => {
     if (!resolved || posterBusy) return
     setPosterBusy(true)
@@ -665,6 +316,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
         </IconButton>
         <IconButton
           size="xs"
+          label={supportsDocumentPip() ? musicText('music.lyrics.pip_open') : musicText('music.lyrics.pip_unsupported')}
+          disabled={!resolved}
+          onClick={() => { void openLyricFloatWindow() }}
+        >
+          <PictureInPicture2 size={14} />
+        </IconButton>
+        <IconButton
+          size="xs"
           label={musicText('music.lyrics.fullscreen')}
           disabled={!resolved}
           onClick={() => setLyricsOpen(true)}
@@ -727,8 +386,11 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
                 offsetMs={offset}
                 playing={playing}
                 wordByWord={active && preferences.wordByWord}
+                variant={preferences.scriptVariant}
+                roma={lyric.romas[index]}
+                showRomanization={preferences.showRomanization}
               />
-              {preferences.showTranslation && <LyricTranslation line={line} />}
+              {preferences.showTranslation && <LyricTranslation line={line} variant={preferences.scriptVariant} />}
             </>
           )
           if (line.startTime < 0) {

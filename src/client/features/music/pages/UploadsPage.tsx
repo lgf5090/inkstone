@@ -30,6 +30,7 @@ import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { commitFolderScanFiles } from '../player/folder-scan'
+import { collectDroppedFiles, DropFolderLimitError } from '../player/drop-folder'
 import {
   isQueueItemBusy,
   useMusicUploads,
@@ -148,7 +149,20 @@ export function UploadsPage(): ReactElement {
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
     setDragging(false)
-    if (event.dataTransfer.files.length > 0) void addFiles(event.dataTransfer.files, serverUploads)
+    void collectDroppedFiles(event.dataTransfer.items, event.dataTransfer.files)
+      .then((files) => {
+        if (files.length > 0) void addFiles(files, serverUploads)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DropFolderLimitError) {
+          useUi.getState().toast({
+            title: error.kind === 'depth' ? musicText('music.upload.drop_depth_limit') : musicText('music.upload.drop_count_limit'),
+            tone: 'warning',
+          })
+          return
+        }
+        useUi.getState().toast({ title: musicText('music.upload.drop_read_failed'), tone: 'warning' })
+      })
   }
 
   return (

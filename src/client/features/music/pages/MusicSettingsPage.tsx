@@ -31,6 +31,10 @@ import { musicApi } from '../api'
 import { clearAllLyricOffsets } from '../components/LyricPanel'
 import { clearAllOfflineTracks } from '../offline/store'
 import { clearBlocklist } from '../blocklist'
+import { BlocklistPanel } from '../components/BlocklistPanel'
+import { CustomResolverPanel } from '../components/CustomResolverPanel'
+import { PrivacyPanel } from '../components/PrivacyPanel'
+import { musicText } from '../components/labels'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
   { value: 'standard', key: 'music.quality.standard' },
@@ -65,11 +69,6 @@ const TRANSITION_MODES: ReadonlyArray<{ value: 'gapless' | 'crossfade' | 'off'; 
   { value: 'crossfade', key: 'music.settings.transition_crossfade' },
   { value: 'off', key: 'music.settings.transition_off' },
 ]
-
-const METHOD_MODES = [
-  { value: 'GET', label: 'GET' },
-  { value: 'POST', label: 'POST' },
-] as const
 
 type AccountProvider = (typeof MUSIC_ACCOUNT_PROVIDERS)[number]
 
@@ -108,8 +107,6 @@ export function MusicSettingsPage(): ReactElement {
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
-  const [resolverUrl, setResolverUrl] = useState(server.customResolverUrl)
-  const [resolverPath, setResolverPath] = useState(server.customResolverResponsePath)
   const account = useMusicQuery(() => musicApi.account(), [])
 
   useEffect(() => {
@@ -118,9 +115,7 @@ export function MusicSettingsPage(): ReactElement {
 
   useEffect(() => {
     setNameFormat(server.downloadNameFormat)
-    setResolverUrl(server.customResolverUrl)
-    setResolverPath(server.customResolverResponsePath)
-  }, [server.downloadNameFormat, server.customResolverUrl, server.customResolverResponsePath])
+  }, [server.downloadNameFormat])
 
   const save = (patch: Partial<MusicSettings>): void => {
     if (serverLoaded) saveServer(patch)
@@ -409,6 +404,27 @@ export function MusicSettingsPage(): ReactElement {
             </span>
           </div>
         </SettingRow>
+        <SettingRow title={musicText('music.settings.download_include_lyrics')}>
+          <Switch
+            checked={server.downloadIncludeLyrics ?? false}
+            label={musicText('music.settings.download_include_lyrics')}
+            onChange={(downloadIncludeLyrics) => save({ downloadIncludeLyrics })}
+          />
+        </SettingRow>
+        <SettingRow title={musicText('music.settings.download_include_cover')}>
+          <Switch
+            checked={server.downloadIncludeCover ?? false}
+            label={musicText('music.settings.download_include_cover')}
+            onChange={(downloadIncludeCover) => save({ downloadIncludeCover })}
+          />
+        </SettingRow>
+        <SettingRow title={musicText('music.settings.download_zip_bundle')} description={musicText('music.settings.download_zip_bundle_desc')}>
+          <Switch
+            checked={server.downloadZipBundle ?? false}
+            label={musicText('music.settings.download_zip_bundle')}
+            onChange={(downloadZipBundle) => save({ downloadZipBundle })}
+          />
+        </SettingRow>
       </Section>
 
       <Section title={t('music.settings.lyrics.title')}>
@@ -473,32 +489,15 @@ export function MusicSettingsPage(): ReactElement {
             label={t('music.settings.sources_enabled.title')}
           />
         </SettingRow>
-        <SettingRow title={t('music.settings.sources_url.title')} description={t('music.settings.sources_url.description')}>
-          <Input
-            value={resolverUrl}
-            aria-label={t('music.settings.sources_url.title')}
-            onChange={(event) => setResolverUrl(event.target.value)}
-            onBlur={() => save({ customResolverUrl: resolverUrl })}
-            placeholder="https://resolver.example.test/audio"
-          />
-        </SettingRow>
-        <SettingRow title={t('music.settings.sources_method.title')}>
-          <Segmented
-            value={server.customResolverMethod}
-            options={[...METHOD_MODES]}
-            onChange={(customResolverMethod) => save({ customResolverMethod })}
-            label={t('music.settings.sources_method.title')}
-          />
-        </SettingRow>
-        <SettingRow title={t('music.settings.sources_path.title')} description={t('music.settings.sources_path.description')}>
-          <Input
-            value={resolverPath}
-            aria-label={t('music.settings.sources_path.title')}
-            onChange={(event) => setResolverPath(event.target.value)}
-            onBlur={() => save({ customResolverResponsePath: resolverPath })}
-            placeholder="data.url"
-          />
-        </SettingRow>
+        <CustomResolverPanel />
+      </Section>
+
+      <Section title={musicText('music.settings.blocklist.title')}>
+        <BlocklistPanel />
+      </Section>
+
+      <Section title={musicText('music.privacy.title')}>
+        <PrivacyPanel />
       </Section>
 
       <Section title={t('music.settings.storage.title')}>

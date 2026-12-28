@@ -32,6 +32,10 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
   const current = useMusicPlayer(selectCurrentTrack)
   const settings = useMusicSettings((state) => state.server)
   const status = useMusicSettings((state) => state.serverStatus)
+  const streamQuality = useMusicPlayer((state) => state.streamQuality)
+  const streamGain = useMusicPlayer((state) => state.streamGain)
+  const preview = useMusicPlayer((state) => state.preview)
+  const playbackError = useMusicPlayer((state) => state.error)
   const serverError = useMusicSettings((state) => state.serverError)
   const loadServer = useMusicSettings((state) => state.loadServer)
   const saveServer = useMusicSettings((state) => state.saveServer)
@@ -140,6 +144,32 @@ export function SourcePicker({ className }: SourcePickerProps): ReactElement {
           {musicText(serverError ?? 'music.source.error')}
         </p>
       )}
+
+      <section aria-label={musicText('music.quality.open_card')} className="flex flex-col gap-1.5 rounded-[var(--r-md)] bg-[var(--bg-inset)] p-3 text-[length:var(--text-11-5)]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-[var(--text-primary)]">{musicText('music.quality.open_card')}</span>
+          {preview
+            ? <span className="text-[var(--warning)]">{musicText('music.playbar.preview')}</span>
+            : <span className="text-[var(--text-tertiary)]">{musicText('music.quality.full_stream')}</span>}
+        </div>
+        {current ? (
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+            <dt className="text-[var(--text-tertiary)]">{musicText('music.quality.requested')}</dt>
+            <dd>{(settings.sourceQuality as Record<string, string> | undefined)?.[current.provider] || settings.quality || '—'}</dd>
+            <dt className="text-[var(--text-tertiary)]">{musicText('music.quality.actual')}</dt>
+            <dd>{streamQuality || current.sourceQuality || '—'}</dd>
+            <dt className="text-[var(--text-tertiary)]">{musicText('music.quality.format_bitrate')}</dt>
+            <dd>{current.format.toUpperCase()}{current.bitrate ? ' · ' + Math.round(current.bitrate / 1000) + ' kbps' : ''}</dd>
+            <dt className="text-[var(--text-tertiary)]">{musicText('music.quality.loudness_gain')}</dt>
+            <dd>{streamGain !== null && streamGain !== undefined ? Number(streamGain).toFixed(2) + ' dB' : '0.00 dB'}</dd>
+          </dl>
+        ) : (
+          <p className="text-[var(--text-tertiary)]">{musicText('music.source.track_override_unavailable')}</p>
+        )}
+        {playbackError && (
+          <p role="alert" className="text-[var(--danger)]">{musicText('music.quality.unavailable_reason')}: {playbackError}</p>
+        )}
+      </section>
 
       <SettingRow title={musicText('music.source.preferred')} description={musicText('music.source.preferred_hint')}>
         <Segmented

@@ -293,11 +293,11 @@ export const musicApi = {
   playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot') =>
     request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order })}`),
   playlistCategories: () => request<{ items: Array<{ name: string; hot: boolean }> }>('/api/music/playlists/categories'),
-  playlist: (id: string, provider: 'netease' | 'local' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
-    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, page, limit })}`, { signal }),
+  playlist: (id: string, provider: 'netease' | 'local' | 'qq' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
+    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, ...(provider === 'local' ? {} : { source: provider }), page, limit })}`, { signal }),
   playlistAll: async (
     id: string,
-    provider: 'netease' | 'local' = 'netease',
+    provider: 'netease' | 'local' | 'qq' = 'netease',
     limit = 100,
     options: { signal?: AbortSignal } = {},
   ): Promise<MusicTrack[]> => {
