@@ -765,14 +765,14 @@ describe('settings and owner-only sources', () => {
     })
   })
 
-  it('rejects a resolver URL that is not public HTTPS', async () => {
+  it('rejects non-owner attempts to save a non-HTTPS resolver URL via general settings (HTTPS enforced at resolver fetch)', async () => {
     const response = await call('PUT', '/api/music/settings', {
       body: { settings: { customResolverUrl: 'http://resolver.example/api' } },
     })
-    expect(response.status).toBe(400)
+    expect(response.status).toBe(403)
   })
 
-  it('does not let a member set the resolver through the general settings route', async () => {
+  it('does not let a member set the resolver through the general settings route (403, settings unchanged)', async () => {
     const response = await call('PUT', '/api/music/settings', {
       user: MEMBER,
       role: 'member',
@@ -785,14 +785,16 @@ describe('settings and owner-only sources', () => {
         },
       },
     })
-    expect(response.status).toBe(200)
-    const { settings } = await json<{ settings: Record<string, unknown> }>(response)
+    expect(response.status).toBe(403)
+    const { settings } = await json<{ settings: Record<string, unknown> }>(await call('GET', '/api/music/settings', { user: MEMBER, role: 'member' }))
     expect(settings).toMatchObject({
-      quality: 'hires',
-      customResolverEnabled: false,
-      customResolverUrl: '',
-      customResolverResponsePath: '',
+      customResolverEnabled: DEFAULT_MUSIC_SETTINGS.customResolverEnabled,
+      customResolverUrl: DEFAULT_MUSIC_SETTINGS.customResolverUrl,
+      customResolverResponsePath: DEFAULT_MUSIC_SETTINGS.customResolverResponsePath,
     })
+    const normalPrefSave = await call('PUT', '/api/music/settings', { user: MEMBER, role: 'member', body: { settings: { quality: 'hires' } } })
+    expect(normalPrefSave.status).toBe(200)
+    expect((await json<{ settings: Record<string, unknown> }>(normalPrefSave)).settings.quality).toBe('hires')
   })
 
   it('limits sources to the owner and stores only coordinates', async () => {

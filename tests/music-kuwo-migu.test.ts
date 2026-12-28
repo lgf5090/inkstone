@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { zlibSync } from 'fflate'
 import { parseKuwoMinfo, parseKuwoMinfoSize, normalizeKuwoSong, normalizeKuwoCover } from '../src/worker/music/providers/kuwo/normalize'
-import { decodeKuwoLyricEnvelope, parseKuwoWordLyric } from '../src/worker/music/providers/kuwo/lyrics'
+import { decodeKuwoLyricEnvelope, parseKuwoWordLyric, kuwoScaleFactors } from '../src/worker/music/providers/kuwo/lyrics'
 import { createKuwoProvider } from '../src/worker/music/providers/kuwo/client'
 import { normalizeMiguSong, parseMiguDuration } from '../src/worker/music/providers/migu/normalize'
 import { createMiguProvider } from '../src/worker/music/providers/migu/client'
@@ -146,5 +146,46 @@ describe('Migu official adapter', () => {
     const result = await provider.search({ type: 'song', keywords: '小幸运', limit: 10, offset: 0 })
     expect(result.tracks[0]?.provider).toBe('migu')
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('search_all.do')
+  })
+})
+
+describe("Kuwo MINFO dirty vectors and kuwo scale edge cases (report section 7 acceptance)", () => {
+  it("handles 43.64Mb, 999.06Kb, zpMb, empty, negative and extreme size inputs without throwing or failing other levels", () => {
+    expect(parseKuwoMinfoSize("43.64Mb")).toBe(Math.round(43.64 * 1024 ** 2))
+    expect(parseKuwoMinfoSize("999.06Kb")).toBe(Math.round(999.06 * 1024))
+    expect(parseKuwoMinfoSize("zpMb")).toBeNull()
+    expect(parseKuwoMinfoSize("")).toBeNull()
+    expect(parseKuwoMinfoSize("-12Mb")).toBeNull()
+    const extreme = "9".repeat(400) + "Mb"
+    expect(parseKuwoMinfoSize(extreme)).toBeNull()
+    const dirtyValues = ["43.64Mb", "999.06Kb", "zpMb", "", "-5Mb", extreme]
+    for (const dirty of dirtyValues) {
+      const minfo = "flac: size:" + dirty + ",bitrate:800,format:flac; mp3: size:8.00Mb,bitrate:320,format:mp3"
+      let levels: ReturnType<typeof parseKuwoMinfo> = []
+      expect(() => { levels = parseKuwoMinfo(minfo) }).not.toThrow()
+      expect(levels.some((level) => level.format === "mp3" && level.sizeBytes === Math.round(8 * 1024 ** 2))).toBe(true)
+      const song = normalizeKuwoSong({ MUSICRID: "123456", SONGNAME: "Dirty size song", ARTIST: "Artist", MINFO: minfo })
+      expect(song).not.toBeNull()
+      expect(song!.provider).toBe("kuwo")
+    }
+  })
+
+  it("scales [kuwo:110] via octal 72 to a=7, b=2 and falls back safely on [kuwo:0]", () => {
+    expect(kuwoScaleFactors("[kuwo:110]\n[00:00.00]<140,0>\u5b57")).toEqual({ a: 7, b: 2 })
+    const scaled = parseKuwoWordLyric("[kuwo:110]\n[00:00.000]<140,0>\u5b57")
+    expect(scaled).not.toBeNull()
+    const lines = parseLyrics(scaled!.yrc)
+    expect(lines.ok).toBe(true)
+    if (lines.ok) {
+      const words = lines.data.lines[0]!.words
+      expect(words).toHaveLength(1)
+      expect(words[0]!.startTime).toBe(10)
+      expect(words[0]!.startTime + words[0]!.duration).toBe(45)
+    }
+    expect(kuwoScaleFactors("[kuwo:0]\n[00:00.00]<140,0>\u5b57")).toEqual({ a: 1, b: 1 })
+    const zero = parseKuwoWordLyric("[kuwo:0]\n[00:00.000]<140,0>\u5b57")
+    expect(zero).not.toBeNull()
+    expect(zero!.yrc).not.toContain("NaN")
+    expect(zero!.yrc).not.toContain("Infinity")
   })
 })

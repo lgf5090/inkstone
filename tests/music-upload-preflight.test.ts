@@ -1,3 +1,7 @@
+import { describeUploadError } from '../src/client/features/music/store/uploads'
+import { ApiError } from '../src/client/lib/api-core'
+import { initI18n } from '../src/client/lib/i18n'
+import { musicText } from '../src/client/features/music/components/labels'
 import { describe, expect, it } from 'vitest'
 import { planBatchUpload, resolveCloudTargetDir, summarizeSkippedReasons, suffixedUploadName, uniqueUploadFilename } from '../src/client/features/music/upload-preflight'
 
@@ -43,5 +47,17 @@ describe('upload preflight', () => {
     })
     expect(plan.accepted.map((item) => item.name)).toEqual(['a.mp3', 'c.mp3'])
     expect(plan.skipped).toEqual([{ name: 'b.mp3', reason: 'quota' }])
+  })
+})
+describe('UPL-06 structured upload error localization', () => {
+  it('maps 413 quota, explicit quota code, and network TypeError to localized messages without raw English', async () => {
+    await initI18n()
+    const quotaNotice = musicText('music.upload.error.quota')
+    expect(describeUploadError(new ApiError(413, 'request_too_large', 'Quota exceeded for key user/a.mp3'))).toBe(quotaNotice)
+    expect(describeUploadError(new ApiError(400, 'music_quota_exceeded', 'Quota exceeded for key...'))).toBe(quotaNotice)
+    const generic = describeUploadError(new ApiError(400, 'unknown_code', 'Some raw English server failure'))
+    expect(generic).toContain(musicText('music.upload.error.generic'))
+    expect(generic).not.toContain('Some raw English server failure')
+    expect(describeUploadError(new TypeError('Failed to fetch'))).toBe(musicText('music.upload.error.network'))
   })
 })

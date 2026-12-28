@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicTrack } from '../src/shared/music/model'
+import { clearStreamProbeCache } from '../src/client/features/music/player/source-resolve'
 
 const engineMock = vi.hoisted(() => {
   const listeners = new Map<string, Set<(payload: unknown) => void>>()
@@ -166,6 +167,7 @@ function failed(status: number, text: string): Response {
 
 beforeEach(() => {
   localStorage.clear()
+  clearStreamProbeCache()
   vi.unstubAllGlobals()
   engineMock.play.mockReset()
   engineMock.play.mockResolvedValue(undefined)

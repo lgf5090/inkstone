@@ -225,7 +225,7 @@ describe('ArtistPage tabs', () => {
     act(() => buttonByText(rendered!.container, musicText('music.artist.tab.latest'))!.click())
     await flush()
 
-    expect(songs).toHaveBeenCalledWith('artist-1', 1, 100, 'time')
+    expect(songs).toHaveBeenCalledWith('artist-1', 1, 100, 'time', undefined)
     expect(rendered.container.textContent).toContain('Latest one')
   })
 
