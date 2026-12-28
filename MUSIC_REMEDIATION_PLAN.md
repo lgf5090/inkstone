@@ -63,7 +63,7 @@
 | P1-04 | [ ] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐 | 待填 |
 | P1-05 | [ ] | 上传分片流式计算 `sha256` 写入 `music_track.sha256`；续传校验内容指纹并补跑元数据解析（不覆盖已有资产） | 待填 |
 | P1-06 | [ ] | 上传状态区分 `audioCompleted` 与移目录附加动作；complete 结果未知先查服务端状态不误 abort/重传；init `clientToken` 幂等；409 区分文件名冲突与槽位忙不改名 | 待填 |
-| P1-07 | [ ] | 新增 `'completing'` 状态原子抢占，`addPart/abort/complete` 状态条件与 `changes` 检查；complete 写库单批原子；catch 不删已 completed 资产 | 待填 |
+| P1-07 | [x] | 新增 `'completing'` 状态原子抢占，`addPart/abort/complete` 状态条件与 `changes` 检查；complete 写库单批原子；catch 不删已 completed 资产 | tests/music-audit-upload-completing.test.ts |
 | P1-08 | [ ] | 对象引用计数含 `music_upload.cover_key`；歌单封面删除走引用检查；cleanup sweep 删 R2 前条件复核引用并带 `user_id`，复用封面撤销待删标记 | 待填 |
 | P1-09 | [ ] | 统一歌词自动匹配到服务端 `/match`（多源+高置信分数/时长/艺人阈值，不盲取 `items[0]`）；`/apply` 保留 `roma`；非歌曲弹窗不发 409 候选请求 | 待填 |
 | P1-10 | [ ] | `music_track.metadata_scanned_at/scan_error` 持久扫描标记取代内存 Set；服务端只填空缺字段，不覆盖用户手改标题/手动歌词 | 待填 |

@@ -456,7 +456,7 @@ export function MetadataDialog({
 function serverUploadTone(status: MusicUploadStatus): 'neutral' | 'accent' | 'success' | 'danger' {
   if (status === 'completed') return 'success'
   if (status === 'failed') return 'danger'
-  if (status === 'uploading') return 'accent'
+  if (status === 'uploading' || status === 'completing') return 'accent'
   return 'neutral'
 }
 

@@ -63,7 +63,7 @@ export type MusicPlayMode = (typeof MUSIC_PLAY_MODES)[number]
 export const MUSIC_DOWNLOAD_STATUSES = ['queued', 'running', 'paused', 'done', 'failed', 'canceled'] as const
 export type MusicDownloadStatus = (typeof MUSIC_DOWNLOAD_STATUSES)[number]
 
-export const MUSIC_UPLOAD_STATUSES = ['uploading', 'completed', 'failed', 'aborted'] as const
+export const MUSIC_UPLOAD_STATUSES = ['uploading', 'completing', 'completed', 'failed', 'aborted'] as const
 export type MusicUploadStatus = (typeof MUSIC_UPLOAD_STATUSES)[number]
 
 export const MUSIC_SUBSCRIPTION_KINDS = ['radio', 'artist', 'album'] as const
