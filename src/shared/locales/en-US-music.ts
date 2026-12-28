@@ -12,6 +12,7 @@ export const EN_US_MUSIC = {
   'music.page.playlists': 'Playlists',
   'music.page.albums': 'Albums',
   'music.page.toplists': 'Top lists',
+  'music.browse.playlist_source_label': 'Playlist source',
   'music.browse.playlists_hint': 'Editor picks and themed playlists.',
   'music.browse.albums_hint': 'New releases and popular records.',
   'music.browse.toplists_hint': 'Live charts and weekly updates.',

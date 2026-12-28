@@ -36,9 +36,10 @@ const PAGE_SIZE = 100
 
 export interface PlaylistPageProps {
   id: string
+  source?: string
 }
 
-export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
+export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState('')
   const [compact, setCompact] = useState(false)
@@ -55,9 +56,13 @@ export function PlaylistPage({ id }: PlaylistPageProps): ReactElement {
   const loadListening = useMusicListening((state) => state.load)
   const startListening = useMusicListening((state) => state.start)
   const leaveListening = useMusicListening((state) => state.leave)
-  // A Netease playlist id is numeric; a local one is a generated 26-character id. This keeps a
-  // deep link correct on the first render, before the library store has answered.
-  const provider = localPlaylist ? 'local' : /^\d+$/.test(id) ? 'netease' : 'local'
+  // An explicit source param wins (QQ dissids are also numeric); otherwise fall back to a local
+  // playlist or numeric Netease id so deep links resolve on the first render.
+  const provider: 'netease' | 'local' | 'qq' = source === 'qq'
+    ? 'qq'
+    : localPlaylist
+      ? 'local'
+      : source === 'netease' || /^\d+$/.test(id) ? 'netease' : 'local'
   const query = useMusicQuery(
     (signal) => musicApi.playlist(id, provider, page, PAGE_SIZE, signal),
     [id, page, provider],

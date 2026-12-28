@@ -34,14 +34,30 @@ function cardMeta(playlist: MusicPlaylistSummary): string {
   return playlist.creator || musicText('music.common.track_count', { count: playlist.trackCount })
 }
 
+const PLAYLIST_SOURCE_LABEL_KEYS: Record<string, string> = {
+  netease: 'music.provider.netease',
+  qq: 'music.provider.qq',
+}
+
 export function PlaylistsPage(): ReactElement {
   const headingId = useId()
+  const [source, setSource] = useState('netease')
   const [category, setCategory] = useState('')
   const [pageIndex, setPageIndex] = useState(1)
-  const categories = useMusicQuery(() => musicApi.playlistCategories(), [])
+  const providersQuery = useMusicQuery(() => musicApi.providers(), [])
+  const sourceItems: MusicTabItem<string>[] = (() => {
+    const supported = (providersQuery.data?.items ?? []).filter(
+      (item) => item.enabled && item.capabilities.playlists === true && PLAYLIST_SOURCE_LABEL_KEYS[item.id],
+    )
+    if (supported.length === 0) return [{ value: 'netease', label: musicText('music.provider.netease') }]
+    return supported.map((item) => ({ value: item.id, label: musicText(PLAYLIST_SOURCE_LABEL_KEYS[item.id]!) }))
+  })()
+  const activeSource = sourceItems.some((item) => item.value === source) ? source : 'netease'
+  const querySource = activeSource === 'netease' ? undefined : activeSource
+  const categories = useMusicQuery(() => musicApi.playlistCategories(querySource), [querySource])
   const query = useMusicQuery(
-    () => musicApi.playlistSquare(pageIndex, PAGE_SIZE, category),
-    [category, pageIndex],
+    () => musicApi.playlistSquare(pageIndex, PAGE_SIZE, category, 'hot', querySource),
+    [querySource, category, pageIndex],
   )
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
@@ -54,6 +70,18 @@ export function PlaylistsPage(): ReactElement {
   return (
     <section aria-labelledby={headingId} className={PAGE_STACK}>
       <SectionHeader level={1} id={headingId} title={musicText('music.page.playlists')} description={musicText('music.browse.playlists_hint')} />
+      {sourceItems.length > 1 && (
+        <MusicTabs
+          value={activeSource}
+          items={sourceItems}
+          label={musicText('music.browse.playlist_source_label')}
+          onChange={(next) => {
+            setSource(next)
+            setCategory('')
+            setPageIndex(1)
+          }}
+        />
+      )}
       <MusicTabs
         value={category}
         items={tabs}
@@ -70,7 +98,7 @@ export function PlaylistsPage(): ReactElement {
         <>
           {query.status === 'error' && <PageError compact error={query.error} onRetry={query.reload} />}
           <Grid>{items.map((item: MusicPlaylistSummary) => (
-            <MusicCard key={item.id} coverSrc={item.coverUrl || undefined} title={item.name} meta={cardMeta(item)} onOpen={() => navigateToAddress(musicPathFor({ kind: 'playlist', id: item.id }))} />
+            <MusicCard key={`${activeSource}:${item.id}`} coverSrc={item.coverUrl || undefined} title={item.name} meta={cardMeta(item)} onOpen={() => navigateToAddress(musicPathFor({ kind: 'playlist', id: item.id, ...(querySource ? { source: querySource } : {}) }))} />
           ))}</Grid>
           <Pager page={pageIndex} pageCount={pageCount} onChange={setPageIndex} />
         </>
