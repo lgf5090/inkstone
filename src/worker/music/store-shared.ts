@@ -149,6 +149,7 @@ export interface MusicLyricInput {
   lrc?: string
   tlyric?: string
   yrc?: string
+  roma?: string
   fetchedAt?: number
 }
 
@@ -372,6 +373,7 @@ export interface LyricRow {
   lrc: string
   tlyric: string
   yrc: string
+  roma?: string | null
   fetched_at: number
 }
 
@@ -598,6 +600,7 @@ export function toLyric(row: LyricRow): MusicLyric {
     lrc: row.lrc,
     tlyric: row.tlyric,
     yrc: row.yrc,
+    ...(row.roma ? { roma: row.roma } : {}),
     fetchedAt: row.fetched_at,
   }
 }

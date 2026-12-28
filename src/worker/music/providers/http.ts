@@ -59,7 +59,7 @@ async function fetchWithRedirects(
       redirect: 'manual',
       signal,
     })
-    if (response.status >= 300 && response.status < 400) {
+    if (response.status === 301 || response.status === 302 || response.status === 303 || response.status === 307 || response.status === 308) {
       const location = response.headers.get('Location')
       await response.body?.cancel().catch(() => undefined)
       if (!location) {
@@ -108,7 +108,7 @@ function timeoutSignal(options: ProviderFetchOptions): { signal: AbortSignal; cl
 }
 
 function withBodyCleanup(response: Response, cleanup: () => void): Response {
-  if (!response.body) {
+  if (!response.body || response.status === 204 || response.status === 205 || response.status === 304) {
     cleanup()
     return response
   }

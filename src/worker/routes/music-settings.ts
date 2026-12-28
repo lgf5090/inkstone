@@ -12,7 +12,8 @@
  */
 import { Hono } from 'hono'
 import { MUSIC_LIMITS } from '@shared/music/constants'
-import type { MusicSettings } from '@shared/music/model'
+import type { CustomResolverProfile, MusicSettings, MusicTrack } from '@shared/music/model'
+import { resolveCustomSource } from '../music/providers/custom/resolver'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
@@ -31,6 +32,7 @@ interface MusicSources {
   params: Record<string, string>
   responsePath: string
   qualityMap: Record<string, string>
+  profiles: CustomResolverProfile[]
 }
 
 function sourcesOf(settings: MusicSettings): MusicSources {
@@ -41,6 +43,7 @@ function sourcesOf(settings: MusicSettings): MusicSources {
     params: settings.customResolverParams,
     responsePath: settings.customResolverResponsePath,
     qualityMap: settings.customResolverQualityMap,
+    profiles: settings.customResolverProfiles ?? [],
   }
 }
 
@@ -66,6 +69,7 @@ function mergeSources(current: MusicSettings, patchValue: unknown): MusicSetting
     customResolverParams: patch.params ?? current.customResolverParams,
     customResolverResponsePath: patch.responsePath ?? current.customResolverResponsePath,
     customResolverQualityMap: patch.qualityMap ?? current.customResolverQualityMap,
+    customResolverProfiles: patch.profiles ?? current.customResolverProfiles,
   })
 }
 
@@ -84,17 +88,98 @@ musicSettingsRoutes.put('/', async (c) => {
   // The resolver makes the worker fetch an arbitrary endpoint. The dedicated /sources route is
   // owner-only; this general document must not become the side door around that guard.
   if (c.get('user')?.role !== 'owner') {
+    const requestedResolver = JSON.stringify([
+      settings.customResolverEnabled,
+      settings.customResolverUrl,
+      settings.customResolverMethod,
+      settings.customResolverParams,
+      settings.customResolverResponsePath,
+      settings.customResolverQualityMap,
+      settings.customResolverProfiles ?? [],
+    ])
+    const currentResolver = JSON.stringify([
+      current.customResolverEnabled,
+      current.customResolverUrl,
+      current.customResolverMethod,
+      current.customResolverParams,
+      current.customResolverResponsePath,
+      current.customResolverQualityMap,
+      current.customResolverProfiles ?? [],
+    ])
+    if (requestedResolver !== currentResolver) {
+      throw ApiError.forbidden('Only the owner can modify custom music resolver settings')
+    }
     settings.customResolverEnabled = current.customResolverEnabled
     settings.customResolverUrl = current.customResolverUrl
     settings.customResolverMethod = current.customResolverMethod
     settings.customResolverParams = current.customResolverParams
     settings.customResolverResponsePath = current.customResolverResponsePath
     settings.customResolverQualityMap = current.customResolverQualityMap
+    settings.customResolverProfiles = current.customResolverProfiles
   }
   const saved = await store.saveSettings(settings)
   return c.json({
     settings: { ...saved, storageQuotaBytes: MUSIC_LIMITS.quotaBytes },
   })
+})
+
+musicSettingsRoutes.post('/sources/test', requireOwner, async (c) => {
+  const body = await readJson<Record<string, unknown>>(c, SOURCES_BODY_LIMIT)
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const current = await loadSettings(store)
+  const profile = normalizeMusicSettings({
+    ...current,
+    customResolverProfiles: [body.profile],
+  }).customResolverProfiles?.[0]
+  if (!profile) throw ApiError.badRequest('A valid resolver profile is required')
+  const track: MusicTrack = {
+    id: 'netease:resolver-test',
+    provider: 'netease',
+    providerId: typeof body.id === 'string' && body.id.trim() ? body.id.trim().slice(0, 128) : 'resolver-test',
+    kind: 'song',
+    title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : 'resolver-test',
+    artists: [{ id: 'test-artist', name: typeof body.artist === 'string' && body.artist.trim() ? body.artist.trim().slice(0, 200) : 'test-artist' }],
+    album: '',
+    durationMs: 180_000,
+    format: 'mp3',
+  } as unknown as MusicTrack
+  const started = Date.now()
+  try {
+    const source = await resolveCustomSource({
+      track,
+      quality: typeof body.quality === 'string' ? body.quality : 'exhigh',
+      config: {
+        url: profile.urlTemplate,
+        method: profile.method,
+        params: (() => {
+          try {
+            const parsed = profile.paramsTemplate ? JSON.parse(profile.paramsTemplate) as Record<string, unknown> : {}
+            return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+          } catch {
+            return {}
+          }
+        })(),
+        responseUrlPath: profile.urlPath || 'data.url',
+        qualityMapping: profile.qualityMap ?? {},
+        ...(profile.formatPath ? { formatPath: profile.formatPath } : {}),
+        ...(profile.bitratePath ? { bitratePath: profile.bitratePath } : {}),
+        ...(profile.sizePath ? { sizePath: profile.sizePath } : {}),
+        ...(profile.timeoutMs ? { timeoutMs: profile.timeoutMs } : {}),
+      },
+      ...(c.env.MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN ? { allowedInsecureOrigin: c.env.MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN } : {}),
+    })
+    return c.json({
+      ok: true,
+      host: new URL(source.url).host,
+      format: source.format,
+      elapsedMs: Date.now() - started,
+    })
+  } catch (error) {
+    const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'source_unavailable'
+    const rawMessage = error instanceof Error ? error.message : String(error)
+    const message = rawMessage.replace(/https?:\/\/[^\s?]+\?\S+/g, '$1').slice(0, 200)
+    return c.json({ ok: false, code, message, elapsedMs: Date.now() - started })
+  }
 })
 
 musicSettingsRoutes.get('/sources', requireOwner, async (c) => {

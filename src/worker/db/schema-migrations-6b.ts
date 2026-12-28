@@ -777,4 +777,11 @@ export const SCHEMA_MIGRATIONS_6_B: readonly SchemaMigration[] = [
       )`,
     ],
   },
+  {
+    version: 642,
+    statements: [
+      'ALTER TABLE music_lyric ADD COLUMN roma TEXT NOT NULL DEFAULT \'\'',
+    ],
+    skipIfColumnExists: { table: 'music_lyric', column: 'roma' },
+  },
 ]

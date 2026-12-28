@@ -97,7 +97,7 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
           sourcePriority: [sourceOverride, ...settings.sourcePriority.filter((entry) => entry !== sourceOverride)] as Array<'official' | 'custom'>,
         }
       : settings
-    const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings) : undefined
+    const resolver = effectiveSettings ? createMusicSourceResolver(track, effectiveSettings, { allowedInsecureOrigin: c.env.MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN }) : undefined
     const quality = settings ? settings.sourceQuality[track.provider] ?? settings.quality : undefined
     const cacheKey = track.r2Key ? undefined : `${userId}:${track.id}:${quality ?? ''}:${settings?.quality ?? ''}:${resolver?.cacheKey ?? ''}`
     response = await serveMusicStream(c.env, track, c.req.raw, provider, quality, resolver, cacheKey)

@@ -16,6 +16,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
 import { MusicStore, musicPageOffset, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
+import { filterBlockedTracks, listBlocklistRows } from '../music/repos/blocklist-repo'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import type {
@@ -214,7 +215,11 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
 
   routes.get('/home', (c) => cachedHome(c, async (provider) => c.json(await provider.home())))
 
-  routes.get('/daily', (c) => guarded(c, async (provider) => c.json({ tracks: await provider.dailyTracks() })))
+  routes.get('/daily', (c) => guarded(c, async (provider) => {
+    const tracks = await provider.dailyTracks()
+    const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+    return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
+  }))
 
   routes.get('/home/fm', (c) => {
     const raw = c.req.query('mode') ?? 'DEFAULT'
@@ -222,7 +227,11 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       throw ApiError.badRequest('The FM mode is not supported')
     }
     const mode = raw as MusicFmMode
-    return guarded(c, async (provider) => c.json({ tracks: await provider.personalFm(mode) }))
+    return guarded(c, async (provider) => {
+      const tracks = await provider.personalFm(mode)
+      const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+      return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
+    })
   })
 
   routes.post('/radio/heart', async (c) => {

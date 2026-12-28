@@ -70,6 +70,7 @@ import type {
   MusicPlaylistMember,
   MusicSearchType,
   MusicSettings,
+  CustomResolverProfile,
   MusicSmartPlaylist,
   MusicSourceOverride,
   MusicSubscription,
@@ -110,6 +111,17 @@ export interface MusicWebdavListing {
   entries: MusicCloudEntry[]
   truncated: boolean
   reason: string | null
+}
+
+export interface MusicPlaybackSessionInfo {
+  deviceId: string
+  deviceLabel: string
+  track: MusicTrack | null
+  queue: MusicTrack[]
+  positionMs: number
+  playing: boolean
+  version: number
+  updatedAt: number
 }
 
 export const musicApi = {
@@ -575,6 +587,16 @@ export const musicApi = {
     request<{ settings: MusicSettings }>('/api/music/settings', { method: 'PUT', body: { settings } }),
   sourceOverride: (trackKey: string) =>
     request<{ override: MusicSourceOverride | null }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`),
+  testCustomResolver: (profile: CustomResolverProfile, sample?: { id?: string; title?: string; artist?: string }) =>
+    request<{ ok: boolean; host?: string; format?: string; elapsedMs: number; code?: string; message?: string }>('/api/music/settings/sources/test', { method: 'POST', body: { profile, ...sample } }),
+  listBlocklist: () => request<{ items: Array<{ key: string; scope: 'track' | 'artist'; provider: string; providerId: string; artistKey: string; createdAt: number }> }>('/api/music/blocklist'),
+  syncBlocklist: (keys: string[]) => request<{ items: Array<{ key: string }> }>('/api/music/blocklist', { method: 'PUT', body: { keys } }),
+  addBlocklistKey: (key: string) => request<{ item: { key: string } }>('/api/music/blocklist', { method: 'POST', body: { key } }),
+  removeBlocklistKey: (key: string) => request<{ removed: boolean }>(`/api/music/blocklist?key=${encodeURIComponent(key)}`, { method: 'DELETE' }),
+  clearServerBlocklist: () => request<{ removed: number }>('/api/music/blocklist/all', { method: 'DELETE' }),
+  playbackSessions: (excludeDevice?: string) => request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${excludeDevice ? `?excludeDevice=${encodeURIComponent(excludeDevice)}` : ''}`),
+  savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean }) =>
+    request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(deviceId)}`, { method: 'PUT', body }),
   saveSourceOverride: (trackKey: string, source: 'official' | 'custom') =>
     request<{ override: MusicSourceOverride }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, {
       method: 'PUT',

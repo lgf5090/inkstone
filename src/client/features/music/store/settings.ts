@@ -52,6 +52,8 @@ export interface MusicLyricPreferences {
   fontSize: number
   lineHeight: number
   showTranslation: boolean
+  showRomanization?: boolean
+  scriptVariant?: 'original' | 'simplified' | 'traditional'
   wordByWord: boolean
   align: 'left' | 'center'
   blurBackground: boolean
@@ -61,6 +63,8 @@ export const DEFAULT_LYRIC_PREFERENCES: MusicLyricPreferences = {
   fontSize: 20,
   lineHeight: 1.7,
   showTranslation: true,
+  showRomanization: false,
+  scriptVariant: 'original',
   wordByWord: true,
   align: 'center',
   blurBackground: true,

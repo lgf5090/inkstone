@@ -27,6 +27,8 @@ export interface OutboundOptions {
   body?: string
   timeoutMs?: number
   maxBytes?: number
+  /** Exact origin allowed to resolve to a private (non-link-local) IP for self-hosted resolvers. */
+  allowPrivateOrigin?: string
 }
 
 export interface OutboundResponse {
@@ -51,7 +53,12 @@ function contentTypeOf(response: Response): string {
 }
 
 /** A URL a channel may send to, or the reason it may not. */
-export function checkTarget(raw: string): { url: URL | null; error: string } {
+function isLinkLocalTarget(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/[\[\]]/g, '')
+  return host === '169.254.169.254' || host.startsWith('169.254.') || host === 'metadata.google.internal'
+}
+
+export function checkTarget(raw: string, allowPrivateOrigin?: string): { url: URL | null; error: string } {
   let url: URL
   try {
     url = new URL(raw)
@@ -64,14 +71,22 @@ export function checkTarget(raw: string): { url: URL | null; error: string } {
   if (url.username || url.password) {
     return { url: null, error: 'The address may not carry credentials' }
   }
-  if (isBlockedTarget(url.hostname)) {
+  let allowPrivate = false
+  if (allowPrivateOrigin && !isLinkLocalTarget(url.hostname)) {
+    try {
+      allowPrivate = url.origin === new URL(allowPrivateOrigin).origin
+    } catch {
+      allowPrivate = false
+    }
+  }
+  if (isLinkLocalTarget(url.hostname) || (!allowPrivate && isBlockedTarget(url.hostname))) {
     return { url: null, error: 'That address is not reachable from this deployment' }
   }
   return { url, error: '' }
 }
 
 export async function outbound(raw: string, options: OutboundOptions = {}): Promise<OutboundResponse> {
-  const target = checkTarget(raw)
+  const target = checkTarget(raw, options.allowPrivateOrigin)
   if (!target.url) return { ok: false, status: 0, contentType: '', text: '', error: target.error }
 
   const maxBytes = options.maxBytes ?? OUTBOUND_MAX_BYTES

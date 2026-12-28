@@ -203,6 +203,8 @@ export interface Env {
    * blank leaves only the built-in Netease image hosts.
    */
   MUSIC_COVER_HOSTS?: string
+  /** Exact origin allowlist for self-hosted HTTP custom resolvers, e.g. http://192.168.1.10:8080. */
+  MUSIC_ALLOW_INSECURE_RESOLVER_ORIGIN?: string
 
   /**
    * Minimum log level emitted by the Worker logger: `debug`, `info`, `warn` (default), `error` or

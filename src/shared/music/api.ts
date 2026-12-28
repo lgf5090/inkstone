@@ -336,6 +336,7 @@ export interface MusicDownloadListPayload {
 export interface MusicLyricResponse {
   lrc: string
   tlyric: string
+  roma?: string
   yrc: string
   source: string
   fetchedAt: number

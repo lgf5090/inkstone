@@ -560,12 +560,14 @@ export function normalizeLyric(input: unknown, trackKey: string): MusicLyricPayl
   const lrc = lyricText(root.lrc)
   const tlyric = lyricText(root.tlyric) || lyricText(root.ytlyric)
   const yrc = lyricText(root.yrc)
+  const roma = lyricText(root.romalrc)
   const lyric: MusicLyric = {
     trackKey,
     source: 'netease',
     lrc,
     tlyric,
     yrc,
+    ...(roma ? { roma } : {}),
     fetchedAt: Date.now(),
   }
   return {

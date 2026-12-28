@@ -276,8 +276,32 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     lrc TEXT NOT NULL DEFAULT '',
     tlyric TEXT NOT NULL DEFAULT '',
     yrc TEXT NOT NULL DEFAULT '',
+    roma TEXT NOT NULL DEFAULT '',
     fetched_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, track_key)
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS music_blocklist (
+    user_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    provider_id TEXT NOT NULL DEFAULT '',
+    artist_key TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, scope, provider, provider_id, artist_key)
+  )`,
+
+  `CREATE TABLE IF NOT EXISTS music_playback_session (
+    user_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    device_label TEXT NOT NULL DEFAULT '',
+    track_json TEXT NOT NULL DEFAULT '{}',
+    queue_json TEXT NOT NULL DEFAULT '[]',
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    playing INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, device_id)
   )`,
 
   `CREATE TABLE IF NOT EXISTS music_lyric_ai (
@@ -442,6 +466,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     PRIMARY KEY (object_key)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_cleanup_created ON music_cleanup(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_blocklist_user_scope ON music_blocklist(user_id, scope)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_playback_session_user_updated ON music_playback_session(user_id, updated_at DESC)`,
 ]
 
 export const MUSIC_REQUIRED_TABLES: readonly string[] = [
@@ -462,6 +488,8 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_upload_part',
   'music_lyric',
   'music_lyric_ai',
+  'music_blocklist',
+  'music_playback_session',
   'music_account',
   'music_scrobble_account',
   'music_scrobble',
@@ -511,6 +539,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_mount_user',
   'idx_music_smart_playlist_user',
   'idx_music_cleanup_created',
+  'idx_music_blocklist_user_scope',
+  'idx_music_playback_session_user_updated',
   'idx_music_podcast_watch_due',
   'idx_music_podcast_episode_program',
 ]
@@ -555,7 +585,9 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'cover_key', 'metadata_json', 'upload_id', 'parts_json', 'error', 'created_at', 'updated_at',
   ],
   music_upload_part: ['user_id', 'upload_id', 'part_number', 'etag', 'size', 'created_at'],
-  music_lyric: ['user_id', 'track_key', 'source', 'lrc', 'tlyric', 'yrc', 'fetched_at'],
+  music_lyric: ['user_id', 'track_key', 'source', 'lrc', 'tlyric', 'yrc', 'roma', 'fetched_at'],
+  music_blocklist: ['user_id', 'scope', 'provider', 'provider_id', 'artist_key', 'created_at'],
+  music_playback_session: ['user_id', 'device_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'updated_at'],
   music_lyric_ai: [
     'user_id', 'track_key', 'kind', 'lang', 'source_hash', 'payload', 'model', 'created_at',
     'updated_at',

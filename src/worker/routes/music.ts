@@ -45,6 +45,7 @@ import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
 import { musicFavoritesRoutes } from './music-favorites'
 import { musicHistoryRoutes } from './music-history'
+import { musicSyncRoutes } from './music-sync'
 import { musicPlaylistRoutes } from './music-playlists'
 import { musicPlaylistMemberRoutes } from './music-playlist-members'
 import { musicListeningRoutes } from './music-listening'
@@ -224,6 +225,7 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
       lrc: payload.lyric.lrc,
       tlyric: payload.lyric.tlyric,
       yrc: payload.lyric.yrc,
+      roma: payload.lyric.roma,
     })
     return c.json(saved)
   } catch (error) {
@@ -317,6 +319,7 @@ musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
       lrc: saved.lrc,
       tlyric: saved.tlyric,
       yrc: saved.yrc,
+      ...(saved.roma ? { roma: saved.roma } : {}),
       source: saved.source,
       fetchedAt: saved.fetchedAt,
     })
@@ -352,6 +355,7 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
       lrc: lyric.lrc,
       tlyric: lyric.tlyric,
       yrc: lyric.yrc,
+      roma: lyric.roma,
     })
     return c.json({
       lrc: saved.lrc,
@@ -386,6 +390,7 @@ musicRoutes.put('/library/lyrics/:trackId/manual', async (c) => {
     lrc: saved.lrc,
     tlyric: saved.tlyric,
     yrc: saved.yrc,
+    ...(saved.roma ? { roma: saved.roma } : {}),
     source: saved.source,
     fetchedAt: saved.fetchedAt,
   })
@@ -554,3 +559,4 @@ musicRoutes.route('/drive', musicDriveRoutes)
 musicRoutes.route('/settings', musicSettingsRoutes)
 musicRoutes.route('/', createMusicCommentsRoutes(deps))
 musicRoutes.route('/', createMusicDiscoveryRoutes(deps))
+musicRoutes.route('/', musicSyncRoutes)

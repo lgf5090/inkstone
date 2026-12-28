@@ -283,6 +283,8 @@ export interface MusicLyric {
   source: string
   lrc: string
   tlyric: string
+  /** Romanization (romaji or pinyin) lines when the provider supplies them. */
+  roma?: string
   yrc: string
   fetchedAt: number
 }
@@ -358,6 +360,23 @@ export interface MusicPodcastWatch {
   lastError: string
 }
 
+export interface CustomResolverProfile {
+  id: string
+  name: string
+  enabled: boolean
+  /** Music source ids this profile applies to; 'all' matches every provider. */
+  platforms: string[]
+  urlTemplate: string
+  method: 'GET' | 'POST'
+  paramsTemplate?: string
+  urlPath: string
+  formatPath?: string
+  bitratePath?: string
+  sizePath?: string
+  qualityMap?: Record<string, string>
+  timeoutMs?: number
+}
+
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
   downloadQuality: Exclude<MusicQuality, 'original'>
@@ -379,6 +398,12 @@ export interface MusicSettings {
   customResolverParams: Record<string, string>
   customResolverResponsePath: string
   customResolverQualityMap: Record<string, string>
+  customResolverProfiles?: CustomResolverProfile[]
+  /** Per-track lyric offset in milliseconds, synced through user settings. */
+  lyricOffsets?: Record<string, number>
+  downloadIncludeLyrics?: boolean
+  downloadIncludeCover?: boolean
+  downloadZipBundle?: boolean
   /** A backup WebDAV target this account lets the music cloud browse; empty means not configured. */
   cloudWebdavTargetId: string
   /** The folder inside that target; relative to its root and never empty in the UI. */
@@ -405,6 +430,11 @@ export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   customResolverParams: {},
   customResolverResponsePath: '',
   customResolverQualityMap: {},
+  customResolverProfiles: [],
+  lyricOffsets: {},
+  downloadIncludeLyrics: false,
+  downloadIncludeCover: false,
+  downloadZipBundle: false,
   cloudWebdavTargetId: '',
   cloudWebdavDir: 'music',
   storageQuotaBytes: 0,

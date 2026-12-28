@@ -16,19 +16,21 @@ export async function saveLyric(store: MusicStore, input: MusicLyricInput): Prom
   const lrc = input.lrc ?? ''
   const tlyric = input.tlyric ?? ''
   const yrc = input.yrc ?? ''
-  const bytes = utf8ByteLength(lrc) + utf8ByteLength(tlyric) + utf8ByteLength(yrc)
+  const roma = input.roma ?? ''
+  const bytes = utf8ByteLength(lrc) + utf8ByteLength(tlyric) + utf8ByteLength(yrc) + utf8ByteLength(roma)
   if (bytes > MUSIC_LIMITS.lyricMaxBytes) {
     throw ApiError.tooLarge(`Lyrics exceed the ${MUSIC_LIMITS.lyricMaxBytes / 1024} KB limit`)
   }
   const fetchedAt = input.fetchedAt ?? Date.now()
   await store.db.prepare(
-    `INSERT INTO music_lyric (user_id, track_key, source, lrc, tlyric, yrc, fetched_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+    `INSERT INTO music_lyric (user_id, track_key, source, lrc, tlyric, yrc, roma, fetched_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
      ON CONFLICT(user_id, track_key) DO UPDATE SET
        source = excluded.source,
        lrc = excluded.lrc,
        tlyric = excluded.tlyric,
        yrc = excluded.yrc,
+       roma = excluded.roma,
        fetched_at = excluded.fetched_at`,
   ).bind(
     store.userId,
@@ -37,9 +39,10 @@ export async function saveLyric(store: MusicStore, input: MusicLyricInput): Prom
     lrc,
     tlyric,
     yrc,
+    roma,
     fetchedAt,
   ).run()
-  return { trackKey: input.trackKey, source: input.source ?? 'netease', lrc, tlyric, yrc, fetchedAt }
+  return { trackKey: input.trackKey, source: input.source ?? 'netease', lrc, tlyric, yrc, ...(roma ? { roma } : {}), fetchedAt }
 }
 
 export async function getLyric(store: MusicStore, 
@@ -47,7 +50,7 @@ export async function getLyric(store: MusicStore,
   options: { now?: number; maxAgeMs?: number } = {},
 ): Promise<MusicLyric | null> {
   const row = await store.db.prepare(
-    `SELECT user_id, track_key, source, lrc, tlyric, yrc, fetched_at
+    `SELECT user_id, track_key, source, lrc, tlyric, yrc, roma, fetched_at
        FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`,
   ).bind(store.userId, trackKey).first<LyricRow>()
   if (!row) return null
