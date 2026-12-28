@@ -16,58 +16,48 @@ import {
   type DragEvent,
   type ReactElement,
 } from 'react'
-import { FileAudio, FolderOpen, Pencil, Play, RotateCcw, Upload, X } from 'lucide-react'
+import { FileAudio, FolderOpen, Upload } from 'lucide-react'
 import {
   MUSIC_ALL_FORMATS,
   MUSIC_FORMAT_EXTENSIONS,
   MUSIC_LIMITS,
 } from '@shared/music/constants'
 import { formatBytes } from '@shared/music/format'
-import type { MusicUpload, MusicUploadStatus } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
-import { Badge, Button, IconButton } from '../../../components/primitives'
-import { Field, Input } from '../../../components/form'
-import { Modal } from '../../../components/overlay'
+import { Button } from '../../../components/primitives'
+import { Field, Input, Select } from '../../../components/form'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
-import { commitFolderScanFiles, loadFolderScanIndex, scanFolderFiles } from '../player/folder-scan'
-import { useMusicPlayer } from '../store/player'
+import { commitFolderScanFiles } from '../player/folder-scan'
 import {
-  UPLOAD_COVER_ACCEPT,
-  acceptableUploadCover,
   isQueueItemBusy,
   useMusicUploads,
-  type QueueItem,
-  type QueueStatus,
 } from '../store/uploads'
+import { useMusicCloudUploads } from '../store/cloud-uploads'
+import type { UploadConflictStrategy } from '../upload-preflight'
 import { musicText } from '../components/labels'
 import { Pager } from '../components/Pager'
-import { BlobCover } from './parts/P2MediaCard'
-import { Cover } from '../components/Cover'
 import {
   PAGE_STACK,
   QueryError,
-  formatDateTime,
   toastFailure,
 } from './parts/P2QueryState'
+import {
+  FolderRescanPreviewDialog,
+  MetadataDialog,
+  ServerUploadRow,
+  UploadPreflightSummaryPanel,
+  UploadQueueRow,
+  buildFolderRescanPreview,
+  type FolderRescanPreview,
+} from './parts/UploadsPageParts'
 
 const ACCEPT = MUSIC_ALL_FORMATS
   .flatMap((format) => MUSIC_FORMAT_EXTENSIONS[format].map((extension) => `.${extension}`))
   .join(',')
 
 const PART_LABEL = `${Math.round(MUSIC_LIMITS.uploadPartBytes / (1024 * 1024))} MiB`
-
-const QUEUE_TONE: Record<QueueStatus, 'neutral' | 'accent' | 'success' | 'danger'> = {
-  parsing: 'neutral',
-  ready: 'neutral',
-  uploading: 'accent',
-  cover: 'accent',
-  completing: 'accent',
-  done: 'success',
-  failed: 'danger',
-  aborted: 'neutral',
-}
 
 export function UploadsPage(): ReactElement {
   const headingId = useId()
@@ -81,11 +71,24 @@ export function UploadsPage(): ReactElement {
   const patchItem = useMusicUploads((state) => state.patchItem)
   const uploadItem = useMusicUploads((state) => state.uploadItem)
   const uploadAll = useMusicUploads((state) => state.uploadAll)
+  const pause = useMusicUploads((state) => state.pause)
+  const resumePaused = useMusicUploads((state) => state.resumePaused)
   const cancel = useMusicUploads((state) => state.cancel)
   const retry = useMusicUploads((state) => state.retry)
+  const retryAllFailed = useMusicUploads((state) => state.retryAllFailed)
+  const clearFinished = useMusicUploads((state) => state.clearFinished)
   const remove = useMusicUploads((state) => state.remove)
+  const targetDir = useMusicUploads((state) => state.targetDir)
+  const conflictStrategy = useMusicUploads((state) => state.conflictStrategy)
+  const setTargetDir = useMusicUploads((state) => state.setTargetDir)
+  const setConflictStrategy = useMusicUploads((state) => state.setConflictStrategy)
+  const preflightSkipped = useMusicUploads((state) => state.preflightSkipped)
+  const clearPreflightSkipped = useMusicUploads((state) => state.clearPreflightSkipped)
+  const resumeServerUpload = useMusicUploads((state) => state.resumeServerUpload)
+  const cloudTasks = useMusicCloudUploads((state) => state.tasks)
   const [dragging, setDragging] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [folderPreview, setFolderPreview] = useState<FolderRescanPreview | null>(null)
   const [serverPage, setServerPage] = useState(1)
   const uploadsQuery = useMusicQuery(
     () => musicApi.uploads(serverPage, MUSIC_LIMITS.taskListMax),
@@ -122,7 +125,10 @@ export function UploadsPage(): ReactElement {
 
   const uploading = items.some(isQueueItemBusy)
   const readyCount = items.filter((item) => item.status === 'ready' || item.status === 'parsing').length
+  const failedCount = items.filter((item) => item.status === 'failed' || item.status === 'aborted').length
+  const finishedCount = items.filter((item) => item.status === 'done' || item.status === 'failed' || item.status === 'aborted').length
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
+  const activeCloudTasks = cloudTasks.filter((task) => task.status === 'uploading' || task.status === 'queued')
 
   const onFilesChosen = (event: ChangeEvent<HTMLInputElement>): void => {
     const files = event.target.files
@@ -134,13 +140,7 @@ export function UploadsPage(): ReactElement {
   const onFolderChosen = (event: ChangeEvent<HTMLInputElement>): void => {
     const files = event.target.files
     if (files && files.length > 0) {
-      const result = scanFolderFiles(Array.from(files), loadFolderScanIndex())
-      // The index is only committed once a file finishes uploading (see the done-items effect below).
-      if (result.changed.length > 0) void addFiles(result.changed, serverUploads)
-      useUi.getState().toast({
-        title: musicText('music.upload.folder_summary', { added: result.changed.length, skipped: result.skipped }),
-        tone: result.changed.length > 0 ? 'success' : 'default',
-      })
+      setFolderPreview(buildFolderRescanPreview(Array.from(files)))
     }
     event.target.value = ''
   }
@@ -252,10 +252,63 @@ export function UploadsPage(): ReactElement {
         />
       </div>
 
+      <div className="grid gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] p-[var(--sp-3)] md:grid-cols-2">
+        <Field label={musicText('music.upload.target_dir_label')}>
+          <Input
+            value={targetDir}
+            placeholder={musicText('music.upload.target_dir_placeholder')}
+            onChange={(event) => setTargetDir(event.target.value)}
+          />
+        </Field>
+        <Field label={musicText('music.upload.conflict_label')}>
+          <Select
+            value={conflictStrategy}
+            onChange={(event) => setConflictStrategy(event.target.value as UploadConflictStrategy)}
+          >
+            <option value="rename">{musicText('music.upload.conflict_rename')}</option>
+            <option value="skip">{musicText('music.upload.conflict_skip')}</option>
+          </Select>
+        </Field>
+      </div>
+
+      <UploadPreflightSummaryPanel skipped={preflightSkipped} onClear={clearPreflightSkipped} />
+
+      {cloudTasks.length > 0 && (
+        <section aria-label={musicText('music.upload.cloud_queue_section')} className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] p-[var(--sp-3)]">
+          <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+            {musicText('music.upload.cloud_queue_section')} ({activeCloudTasks.length}/{cloudTasks.length})
+          </h3>
+          <ul className="flex flex-col gap-[var(--sp-1)]">
+            {cloudTasks.slice(0, 8).map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
+                <span className="truncate">{task.name}</span>
+                <span className="tabular-nums">
+                  {task.size > 0 ? `${Math.min(100, Math.round((task.loaded / task.size) * 100))}%` : task.status}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-label={musicText('music.upload.queue')} className="flex flex-col gap-[var(--sp-3)]">
-        <h3 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
-          {musicText('music.upload.queue')}
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
+          <h3 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
+            {musicText('music.upload.queue')}
+          </h3>
+          <div className="flex flex-wrap gap-[var(--sp-2)]">
+            {failedCount > 0 && (
+              <Button size="sm" variant="secondary" disabled={bulkRunning} onClick={() => void retryAllFailed()}>
+                {musicText('music.upload.retry_failed')} ({failedCount})
+              </Button>
+            )}
+            {finishedCount > 0 && (
+              <Button size="sm" variant="ghost" onClick={clearFinished}>
+                {musicText('music.upload.clear_finished')}
+              </Button>
+            )}
+          </div>
+        </div>
         {items.length === 0 ? (
           <Empty
             art="folder"
@@ -276,6 +329,8 @@ export function UploadsPage(): ReactElement {
                 onRetry={() => retry(item.id)}
                 onCancel={() => cancel(item.id)}
                 onRemove={() => remove(item.id)}
+                onPause={() => pause(item.id)}
+                onResume={() => resumePaused(item.id)}
               />
             ))}
           </ul>
@@ -319,6 +374,10 @@ export function UploadsPage(): ReactElement {
                     }
                   })()
                 }}
+                onResumeFile={async (file) => {
+                  await resumeServerUpload(upload, file)
+                  uploadsQuery.reload()
+                }}
               />
             ))}
           </ul>
@@ -340,6 +399,21 @@ export function UploadsPage(): ReactElement {
         />
       )}
 
+      <FolderRescanPreviewDialog
+        preview={folderPreview}
+        onCancel={() => setFolderPreview(null)}
+        onConfirm={() => {
+          if (!folderPreview) return
+          const chosen = folderPreview
+          setFolderPreview(null)
+          void addFiles(chosen.changed, serverUploads)
+          useUi.getState().toast({
+            title: musicText('music.upload.folder_summary', { added: chosen.changed.length, skipped: chosen.unchangedCount }),
+            tone: chosen.changed.length > 0 ? 'success' : 'default',
+          })
+        }}
+      />
+
       {uploading && (
         <p role="status" className="sr-only">
           {musicText('music.upload.uploading_status')}
@@ -347,287 +421,4 @@ export function UploadsPage(): ReactElement {
       )}
     </section>
   )
-}
-
-function UploadQueueRow({
-  item,
-  onEdit,
-  onUpload,
-  onRetry,
-  onCancel,
-  onRemove,
-}: {
-  item: QueueItem
-  onEdit: () => void
-  onUpload: () => void
-  onRetry: () => void
-  onCancel: () => void
-  onRemove: () => void
-}): ReactElement {
-  const busy = isQueueItemBusy(item)
-  const editable = item.status === 'ready' || item.status === 'failed' || item.status === 'aborted'
-  return (
-    <li className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-3)]">
-      <div className="flex items-start gap-[var(--sp-3)]">
-        <BlobCover blob={item.cover} size="sm" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
-            {item.title}
-          </p>
-          <p className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-            {item.file.name} · {formatBytes(item.file.size)} · {item.format.toLocaleUpperCase()}
-          </p>
-          {item.artists.length > 0 && (
-            <p className="truncate text-[length:var(--text-11)] text-[var(--text-quaternary)]">
-              {item.artists.join(' / ')}
-            </p>
-          )}
-        </div>
-        <Badge tone={QUEUE_TONE[item.status]}>
-          {musicText(`music.upload.status.${item.status}`)}
-        </Badge>
-      </div>
-
-      {busy && (
-        <div className="flex flex-col gap-[var(--sp-1)]">
-          <progress
-            className="h-2 w-full accent-[var(--accent)]"
-            max={100}
-            value={item.progress}
-            aria-label={musicText('music.upload.progress_label', { name: item.file.name })}
-          />
-          <span className="text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
-            {musicText('music.upload.progress', { percent: item.progress })}
-          </span>
-        </div>
-      )}
-
-      {item.duplicate && (
-        <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--warning)]">
-          {musicText('music.upload.duplicate')}
-        </p>
-      )}
-      {item.note && (
-        <p className="text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">
-          {item.note}
-        </p>
-      )}
-      {item.error && (
-        <p role="alert" className="break-words text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">
-          {item.error}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center justify-end gap-[var(--sp-1)]">
-        {editable && (
-          <IconButton label={musicText('common.edit')} size="sm" onClick={onEdit}>
-            <Pencil size={14} />
-          </IconButton>
-        )}
-        {item.status === 'ready' && (
-          <Button size="sm" variant="primary" icon={<Upload size={13} />} onClick={onUpload}>
-            {musicText('music.upload.upload')}
-          </Button>
-        )}
-        {item.status === 'done' && item.track && (
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Play size={13} />}
-            onClick={() => {
-              const track = item.track
-              if (!track) return
-              void useMusicPlayer.getState().playTrack(track)
-            }}
-          >
-            {musicText('music.common.play')}
-          </Button>
-        )}
-        {(item.status === 'failed' || item.status === 'aborted') && (
-          <Button size="sm" variant="secondary" icon={<RotateCcw size={13} />} onClick={onRetry}>
-            {musicText('common.retry')}
-          </Button>
-        )}
-        {busy && item.status !== 'completing' && (
-          <Button size="sm" variant="ghost" onClick={onCancel}>
-            {musicText('music.upload.cancel')}
-          </Button>
-        )}
-        {!busy && (
-          <IconButton label={musicText('music.upload.remove')} size="sm" onClick={onRemove}>
-            <X size={14} />
-          </IconButton>
-        )}
-      </div>
-    </li>
-  )
-}
-
-function ServerUploadRow({
-  upload,
-  onAbort,
-}: {
-  upload: MusicUpload
-  onAbort: () => void
-}): ReactElement {
-  return (
-    <li className="flex flex-wrap items-center gap-[var(--sp-2)] rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-[var(--sp-3)] py-[var(--sp-2)]">
-      <Cover trackId={upload.trackId ?? undefined} size="sm" radius="sm" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
-          {upload.filename}
-        </p>
-        <p className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-          {formatBytes(upload.size)} · {upload.format.toLocaleUpperCase()} · {formatDateTime(upload.createdAt)}
-        </p>
-        {upload.error && (
-          <p className="break-words text-[length:var(--text-11)] text-[var(--danger)]">{upload.error}</p>
-        )}
-      </div>
-      <Badge tone={serverUploadTone(upload.status)}>{serverUploadLabel(upload.status)}</Badge>
-      {upload.status === 'completed' && upload.trackId && (
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<Play size={13} />}
-          onClick={() => {
-            void musicApi.track(upload.trackId!).then(({ track }) => {
-              void useMusicPlayer.getState().playTrack(track, { queue: [track] })
-            }).catch((error: unknown) => toastFailure(musicText('music.upload.play_failed'), error))
-          }}
-        >
-          {musicText('music.upload.play')}
-        </Button>
-      )}
-      {upload.status === 'uploading' && (
-        <Button size="sm" variant="ghost" onClick={onAbort}>
-          {musicText('music.upload.cancel')}
-        </Button>
-      )}
-    </li>
-  )
-}
-
-function MetadataDialog({
-  item,
-  onClose,
-  onSave,
-}: {
-  item: QueueItem
-  onClose: () => void
-  onSave: (patch: Pick<QueueItem, 'title' | 'artists' | 'album' | 'cover'>) => void
-}): ReactElement {
-  const [title, setTitle] = useState(item.title)
-  const [artists, setArtists] = useState(item.artists.join(', '))
-  const [album, setAlbum] = useState(item.album)
-  const [cover, setCover] = useState<Blob | null>(item.cover)
-  const [coverNote, setCoverNote] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const coverInputRef = useRef<HTMLInputElement>(null)
-  const errorId = useId()
-
-  const chooseCover = (event: ChangeEvent<HTMLInputElement>): void => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    const next = acceptableUploadCover(file)
-    if (next.blob) setCover(next.blob)
-    setCoverNote(next.note)
-  }
-
-  const save = (): void => {
-    const nextTitle = title.trim()
-    if (!nextTitle) {
-      setError(musicText('music.upload.title_required'))
-      return
-    }
-    setError(null)
-    onSave({
-      title: nextTitle,
-      artists: artists.split(',').map((name) => name.trim()).filter(Boolean),
-      album: album.trim(),
-      cover,
-    })
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={musicText('music.upload.edit_title')}
-      description={item.file.name}
-      width={480}
-      footer={(
-        <>
-          <Button variant="ghost" onClick={onClose}>{musicText('common.cancel')}</Button>
-          <Button variant="primary" onClick={save}>{musicText('common.save')}</Button>
-        </>
-      )}
-    >
-      <div className="flex flex-col gap-[var(--sp-3)]">
-        <div className="flex items-center gap-[var(--sp-3)]">
-          <BlobCover blob={cover} size="md" />
-          <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => coverInputRef.current?.click()}
-            >
-              {musicText('music.upload.cover_choose')}
-            </Button>
-            {cover && (
-              <Button size="sm" variant="ghost" onClick={() => {
-                setCover(null)
-                setCoverNote(null)
-              }}>
-                {musicText('music.upload.cover_remove')}
-              </Button>
-            )}
-          </div>
-          <input
-            ref={coverInputRef}
-            type="file"
-            accept={UPLOAD_COVER_ACCEPT}
-            onChange={chooseCover}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-          />
-        </div>
-        {coverNote && <p className="text-[length:var(--text-11)] text-[var(--warning)]">{coverNote}</p>}
-
-        <Field label={musicText('music.upload.field_title')} required>
-          <Input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            invalid={Boolean(error)}
-            aria-describedby={error ? errorId : undefined}
-          />
-        </Field>
-        <Field label={musicText('music.upload.field_artists')} hint={musicText('music.upload.field_artists_hint')}>
-          <Input value={artists} onChange={(event) => setArtists(event.target.value)} />
-        </Field>
-        <Field label={musicText('music.upload.field_album')}>
-          <Input value={album} onChange={(event) => setAlbum(event.target.value)} />
-        </Field>
-        {error && (
-          <p id={errorId} role="alert" className="text-[length:var(--text-11-5)] text-[var(--danger)]">
-            {error}
-          </p>
-        )}
-      </div>
-    </Modal>
-  )
-}
-
-function serverUploadTone(status: MusicUploadStatus): 'neutral' | 'accent' | 'success' | 'danger' {
-  if (status === 'completed') return 'success'
-  if (status === 'failed') return 'danger'
-  if (status === 'uploading') return 'accent'
-  return 'neutral'
-}
-
-function serverUploadLabel(status: MusicUploadStatus): string {
-  if (status === 'completed') return musicText('music.upload.status.done')
-  return musicText(`music.upload.status.${status}`)
 }

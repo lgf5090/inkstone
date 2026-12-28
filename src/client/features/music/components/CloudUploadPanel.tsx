@@ -4,7 +4,8 @@ import { formatBytes } from '@shared/music/format'
 import { Button } from '../../../components/primitives'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
-import { cloudUploadSummary, useMusicCloudUploads } from '../store/cloud-uploads'
+import { cloudUploadSummary, computeUploadEtaSeconds, useMusicCloudUploads } from '../store/cloud-uploads'
+import { isQueueItemBusy, useMusicUploads } from '../store/uploads'
 
 /**
  * Floating cloud upload queue shown on every music screen. It renders the app-wide upload store, so
@@ -20,8 +21,10 @@ export function CloudUploadPanel(): ReactElement | null {
   const paused = useMusicCloudUploads((state) => state.paused)
   const pauseAll = useMusicCloudUploads((state) => state.pauseAll)
   const resumeAll = useMusicCloudUploads((state) => state.resumeAll)
+  const localItems = useMusicUploads((state) => state.items)
+  const localActive = localItems.filter((item) => isQueueItemBusy(item) || item.status === 'ready').length
   const [collapsed, setCollapsed] = useState(false)
-  if (tasks.length === 0) return null
+  if (tasks.length === 0 && localActive === 0) return null
 
   const summary = cloudUploadSummary(tasks)
   const percent = summary.size > 0 ? Math.min(100, Math.round((summary.loaded / summary.size) * 100)) : 0
@@ -36,6 +39,7 @@ export function CloudUploadPanel(): ReactElement | null {
         <Upload size={14} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
         <p className="min-w-0 flex-1 truncate text-[length:var(--text-12)] font-medium text-[var(--text-primary)]">
           {musicText('music.cloud.upload_panel_summary', { done: finished, total: summary.total })}
+          {localActive > 0 ? ` · ${musicText('music.upload.local_queue_active', { count: localActive })}` : ''}
         </p>
         {(summary.total - finished > 0) && (
           <button
@@ -75,7 +79,10 @@ export function CloudUploadPanel(): ReactElement | null {
         />
         <p className="mt-1 flex items-center justify-between text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
           <span>{musicText('music.cloud.upload_panel_bytes', { loaded: formatBytes(summary.loaded), size: formatBytes(summary.size) })}</span>
-          <span>{percent}%</span>
+          <span>
+            {summary.speedBps > 0 ? `${formatBytes(summary.speedBps)}/s · ` : ''}
+            {percent}%
+          </span>
         </p>
       </div>
 
@@ -90,7 +97,7 @@ export function CloudUploadPanel(): ReactElement | null {
                   <p className="truncate text-[length:var(--text-12)] text-[var(--text-primary)]" title={task.name}>{task.name}</p>
                   <p className="truncate text-[length:var(--text-11)] text-[var(--text-tertiary)]">
                     {task.targetLabel} · {task.status === 'uploading'
-                      ? `${itemPercent}% · ${formatBytes(task.size)}`
+                      ? `${itemPercent}% · ${formatBytes(task.size)}${task.speedBps > 0 ? ` · ${formatBytes(task.speedBps)}/s` : ''}${computeUploadEtaSeconds(task.size, task.loaded, task.speedBps) !== null ? ` · ${musicText('music.upload.eta_short', { seconds: computeUploadEtaSeconds(task.size, task.loaded, task.speedBps) ?? 0 })}` : ''}`
                       : task.status === 'done'
                         ? musicText('music.upload.status.done')
                         : task.status === 'failed'
@@ -100,7 +107,9 @@ export function CloudUploadPanel(): ReactElement | null {
                             : musicText('music.cloud.upload_panel_queued')}
                   </p>
                   {task.status === 'failed' && task.error && (
-                    <p className="mt-0.5 break-words text-[length:var(--text-11)] text-[var(--text-danger)]">{task.error}</p>
+                    <p className="mt-0.5 break-words text-[length:var(--text-11)] text-[var(--text-danger)]">
+                      {task.error}{task.errorCode ? ` [${task.errorCode}]` : ''}
+                    </p>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center">

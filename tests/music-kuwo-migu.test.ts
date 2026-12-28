@@ -73,7 +73,7 @@ describe('Kuwo official adapter', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       if (url.includes('newlyric.lrc')) {
         // Non-word response contains no [kuwo:] marker, so the decoder rejects the inner layer and falls back.
-        return new Response(envelope, { status: 200 })
+        return new Response(envelope.buffer as ArrayBuffer, { status: 200 })
       }
       if (url.includes('nmobi.kuwo.cn/mobi.s')) {
         return Response.json({ code: 200, data: { url: 'http://car-er.kuwo.cn/song.mp3?bitrate$320', format: 'mp3', bitrate: 320 } })
@@ -137,7 +137,7 @@ describe('Migu official adapter', () => {
   })
 
   it('uses search_all.do for Migu song search with encoded payload', async () => {
-    const fetchMock = vi.fn(async () => Response.json({
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => Response.json({
       code: '000000',
       songResultData: { totalCount: 1, result: [{ id: '99', copyrightId: '100', name: '歌', singers: [{ name: '人' }] }] },
     }))
