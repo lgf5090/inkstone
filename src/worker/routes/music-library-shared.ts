@@ -120,6 +120,10 @@ export function trackInputOf(value: unknown): MusicTrackInput {
   const bitrate = bitrateRaw === undefined || bitrateRaw === null
     ? null
     : integer(bitrateRaw, 0, BITRATE_MAX, 0, 'Bitrate')
+  const sizeRaw = raw.size
+  const size = sizeRaw === undefined || sizeRaw === null
+    ? undefined
+    : integer(sizeRaw, 0, Number.MAX_SAFE_INTEGER, 0, 'Size')
 
   return {
     provider: raw.provider,
@@ -133,6 +137,7 @@ export function trackInputOf(value: unknown): MusicTrackInput {
     durationMs: integer(raw.durationMs, 0, DURATION_MAX_MS, 0, 'Duration'),
     format: text(raw.format, FORMAT_MAX, 'Format'),
     bitrate,
+    ...(size === undefined ? {} : { size }),
     fee: feeOf(raw.fee),
     providerMeta: sanitizeMusicProviderMeta(raw.providerMeta),
     programId: text(raw.programId, PROVIDER_ID_MAX, 'Programme id'),

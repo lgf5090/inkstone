@@ -56,6 +56,9 @@ import { logger } from '../logger'
 
 export type SongRowVariant = 'list' | 'compact' | 'card'
 
+/** Online sources the transfer route accepts as the origin of a cloud copy. */
+const ONLINE_TRANSFER_PROVIDERS: readonly string[] = ['netease', 'qq', 'kugou', 'bilibili', 'subsonic']
+
 export interface SongRowProps {
   track: MusicTrack
   /** Zero-based position in the list the row was rendered from. */
@@ -72,6 +75,8 @@ export interface SongRowProps {
   extraMenuItems?: MenuItem[]
   offline?: boolean
   onPlay: (track: MusicTrack) => void
+  /** Starts playback with the current list from this row onward; falls back to onPlay. */
+  onPlayFromHere?: (track: MusicTrack) => void
   /** A page that owns an edit dialog can add the metadata action to the default menu. */
   onEditTrack?: (track: MusicTrack) => void
   /** A page that can remove a library row adds the destructive action to the default menu. */
@@ -105,6 +110,7 @@ export function SongRow({
   extraMenuItems,
   offline = false,
   onPlay,
+  onPlayFromHere,
   onEditTrack,
   onRemoveTrack,
   selectionMode = false,
@@ -288,7 +294,9 @@ export function SongRow({
     ? musicText('music.song.source_r2')
     : sourceKind === 'webdav'
       ? musicText('music.song.source_webdav')
-      : musicText('music.song.source_alist')
+      : sourceKind === 'alist'
+        ? musicText('music.song.source_alist')
+        : musicText('music.song.source_online')
   const access = musicTrackAccess(track.fee)
   const accessLabel = musicText(`music.songlist.access_${access}`)
 
@@ -328,12 +336,13 @@ export function SongRow({
       : `https://music.163.com/song?id=${encodeURIComponent(track.providerId)}`
     : ''
   const linkedArtists = track.artists.filter((artist) => artist.id)
+  const sourceQuery = track.provider && track.provider !== 'netease' ? `?source=${encodeURIComponent(track.provider)}` : ''
   const linkedViews = [
     ...linkedArtists.map((artist) => ({
       id: `artist-${artist.id}`,
       label: musicText('music.song.view_artist', { name: artist.name }),
       icon: <UserRound size={14} />,
-      onSelect: () => navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}`),
+      onSelect: () => navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}${sourceQuery}`),
     })),
     ...(track.kind === 'podcast' && track.albumId
       ? [{
@@ -347,7 +356,7 @@ export function SongRow({
             id: 'view-album',
             label: musicText('music.song.view_album', { name: track.album }),
             icon: <Disc3 size={14} />,
-            onSelect: () => navigateToAddress(`/music/album/${encodeURIComponent(track.albumId)}`),
+            onSelect: () => navigateToAddress(`/music/album/${encodeURIComponent(track.albumId)}${sourceQuery}`),
           }]
         : []),
   ]
@@ -380,7 +389,7 @@ export function SongRow({
       id: 'play-from-here',
       label: musicText('music.song.play_from_here'),
       icon: <Play size={14} />,
-      onSelect: () => onPlay(track),
+      onSelect: () => (onPlayFromHere ?? onPlay)(track),
     },
     {
       id: 'copy-title',
@@ -404,7 +413,7 @@ export function SongRow({
         }]
       : []),
     ...linkedViews,
-    ...(track.provider === 'netease'
+    ...(ONLINE_TRANSFER_PROVIDERS.includes(track.provider)
       ? [
           ...(track.r2Key
             ? []

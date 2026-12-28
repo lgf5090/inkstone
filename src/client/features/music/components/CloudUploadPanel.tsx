@@ -1,10 +1,10 @@
 import { useState, type ReactElement } from 'react'
 import { ChevronDown, ChevronUp, Pause, Play, Trash2, Upload, X } from 'lucide-react'
 import { formatBytes } from '@shared/music/format'
-import { Button } from '../../../../components/primitives'
-import { navigateToAddress } from '../../../../lib/app-history'
-import { musicText } from '../../components/labels'
-import { cloudUploadSummary, useMusicCloudUploads } from '../../store/cloud-uploads'
+import { Button } from '../../../components/primitives'
+import { navigateToAddress } from '../../../lib/app-history'
+import { musicText } from './labels'
+import { cloudUploadSummary, useMusicCloudUploads } from '../store/cloud-uploads'
 
 /**
  * Floating cloud upload queue shown on every music screen. It renders the app-wide upload store, so

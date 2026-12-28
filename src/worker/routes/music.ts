@@ -12,14 +12,22 @@
  */
 import { Hono, type Context } from 'hono'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
-import { rankLyricCandidates } from '@shared/music/lyric-match'
+import { lyricMatchArtists, normalizeLyricMatchText, rankLyricCandidates } from '@shared/music/lyric-match'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
-import { musicProviderFor } from '../music/providers/account'
+import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
+import { encryptMusicCookie } from '../lib/crypto'
+import { readJson } from '../lib/request'
+import {
+  accountIdentityOf,
+  chargeAccountCookieBudget,
+  parseCookieProvider,
+  providerCookieOf,
+} from './music-account'
 import {
   MusicRecognizeError,
   isValidRecognizeFingerprint,
@@ -53,6 +61,8 @@ export interface MusicProviderRequestOptions {
   /** Login flows must start from an empty jar rather than merging the account already stored. */
   anonymous?: boolean
   source?: MusicSourceId
+  /** Selects a specific Subsonic mount instead of the first active one. */
+  mountId?: string
 }
 
 const LYRIC_MATCH_SEARCH_LIMIT = 20
@@ -144,7 +154,11 @@ async function providerFor(c: Ctx, options: MusicProviderRequestOptions = {}): P
     throw ApiError.badRequest('The music source is not supported')
   }
   if (rawSource) source = rawSource as MusicSourceId
-  return await musicProviderFor(c.env, c.get('userId'), { anonymous: options.anonymous, ...(source ? { source } : {}) })
+  return await musicProviderFor(c.env, c.get('userId'), {
+    anonymous: options.anonymous,
+    ...(source ? { source } : {}),
+    ...(options.mountId ? { mountId: options.mountId } : {}),
+  })
 }
 
 export const musicRoutes = new Hono<AppBindings>()
@@ -194,7 +208,10 @@ musicRoutes.get('/library/lyrics/:trackId', async (c) => {
   }
 
   try {
-    const provider = await providerFor(c, { source: track.provider as MusicSourceId })
+    const provider = await providerFor(c, {
+      source: track.provider as MusicSourceId,
+      ...(track.provider === 'subsonic' ? { mountId: mountIdOfTrack(track.providerId, track.providerMeta) } : {}),
+    })
     const payload = await provider.lyrics(track.providerId)
     if (!payload.lyric) throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
     const settings = await store.getSettings()
@@ -257,6 +274,58 @@ musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
   }
 })
 
+/** Exact-match lyric lookup for a local song: title and full artist set must both agree. */
+musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  const { store, track } = await resolveLyricTrack(c, trackId)
+  if (track.kind !== 'song' || ['netease', 'qq', 'kugou', 'bilibili'].includes(track.provider)) {
+    throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
+  }
+  const title = normalizeLyricMatchText(track.title)
+  const localArtists = lyricMatchArtists(track)
+  if (!title || localArtists.size === 0) {
+    throw new ApiError(404, 'music_lyric_match_not_found', 'No matching online lyric was found')
+  }
+  const keywords = [track.title, ...track.artists.map((artist) => artist.name)].join(' ').trim()
+  try {
+    const provider = await providerFor(c, { source: 'netease' })
+    const search = await provider.search({ type: 'song', keywords, limit: LYRIC_MATCH_SEARCH_LIMIT, offset: 0 })
+    const matched = search.tracks.find((candidate) => {
+      if (candidate.kind !== 'song' || !candidate.providerId) return false
+      if (normalizeLyricMatchText(candidate.title) !== title) return false
+      const candidateArtists = lyricMatchArtists(candidate)
+      return candidateArtists.size === localArtists.size
+        && [...localArtists].every((artist) => candidateArtists.has(artist))
+    })
+    if (!matched) throw new ApiError(404, 'music_lyric_match_not_found', 'No matching online lyric was found')
+    const payload = await provider.lyrics(matched.providerId)
+    if (!payload.lyric || !payload.lyric.lrc.trim()) {
+      throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
+    }
+    const settings = await store.getSettings()
+    if (settings?.cacheLyrics === false) {
+      return c.json({ ...payload.lyric, fetchedAt: Date.now() })
+    }
+    const saved = await store.saveLyric({
+      trackKey: musicTrackKey(track.provider, track.providerId),
+      source: payload.lyric.source,
+      lrc: payload.lyric.lrc,
+      tlyric: payload.lyric.tlyric,
+      yrc: payload.lyric.yrc,
+    })
+    return c.json({
+      lrc: saved.lrc,
+      tlyric: saved.tlyric,
+      yrc: saved.yrc,
+      source: saved.source,
+      fetchedAt: saved.fetchedAt,
+    })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw musicProviderErrorToApiError(error)
+  }
+})
+
 musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { store, track } = await resolveLyricTrack(c, trackId)
@@ -270,6 +339,7 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
     }
     const provider = await providerFor(c, {
       ...(providerName ? { source: providerName as MusicSourceId } : {}),
+      ...(providerName === 'subsonic' ? { mountId: mountIdOfTrack(providerId) } : {}),
     })
     const payload = await provider.lyrics(providerId)
     const lyric = payload.lyric
@@ -349,6 +419,79 @@ musicRoutes.get('/providers', async (c) => {
     }
   }))
   return c.json({ items })
+})
+
+const ACCOUNT_COOKIE_BODY_LIMIT = 16 * 1024
+
+/** Generic per-provider account surface: QQ, KuGou and Bilibili cookies share the encrypted slot. */
+musicRoutes.get('/accounts/:provider', async (c) => {
+  const provider = parseCookieProvider(c.req.param('provider'))
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const stored = await store.getAccount(provider)
+  if (!stored) return c.json({ account: null })
+  if (provider !== 'netease') return c.json({ account: stored })
+  try {
+    const active = await providerFor(c, { source: 'netease' })
+    const status = await active.accountStatus()
+    if (!status.account) {
+      await store.markAccountStatus('expired', 'netease')
+      return c.json({ account: await store.getAccount('netease') })
+    }
+    const account = await store.saveAccount({
+      provider: 'netease',
+      accountId: status.account.accountId,
+      nickname: status.account.nickname,
+      avatarUrl: status.account.avatarUrl,
+      status: 'connected',
+    })
+    return c.json({ account })
+  } catch (error) {
+    if (error instanceof MusicProviderError && error.code === 'auth_required') {
+      await store.markAccountStatus('expired', 'netease')
+      return c.json({ account: await store.getAccount('netease') })
+    }
+    throw musicProviderErrorToApiError(error)
+  }
+})
+
+musicRoutes.put('/accounts/:provider/cookie', async (c) => {
+  const provider = parseCookieProvider(c.req.param('provider'))
+  const userId = c.get('userId')
+  await chargeAccountCookieBudget(c.env, userId)
+  const body = await readJson<Record<string, unknown>>(c, ACCOUNT_COOKIE_BODY_LIMIT)
+  const cookie = providerCookieOf(provider, body)
+  try {
+    let identity = accountIdentityOf(provider, cookie)
+    let normalizedCookie = cookie
+    if (provider === 'netease') {
+      const anonymous = await deps.provider(c, { anonymous: true, source: 'netease' })
+      const session = await anonymous.loginCookie(cookie)
+      identity = {
+        accountId: session.account.accountId,
+        nickname: session.account.nickname,
+        avatarUrl: session.account.avatarUrl,
+      }
+      normalizedCookie = session.cookie
+    }
+    const ciphertext = await encryptMusicCookie(c.env, userId, normalizedCookie)
+    const account = await new MusicStore(c.env.DB, userId).saveAccount({
+      provider,
+      accountId: identity.accountId,
+      nickname: identity.nickname,
+      avatarUrl: identity.avatarUrl,
+      cookieCiphertext: ciphertext,
+      status: 'connected',
+    })
+    return c.json(account)
+  } catch (error) {
+    throw musicProviderErrorToApiError(error)
+  }
+})
+
+musicRoutes.delete('/accounts/:provider', async (c) => {
+  const provider = parseCookieProvider(c.req.param('provider'))
+  await new MusicStore(c.env.DB, c.get('userId')).deleteAccount(provider)
+  return c.json({ ok: true })
 })
 
 const RECOGNIZE_BODY_MAX_BYTES = 256 * 1024

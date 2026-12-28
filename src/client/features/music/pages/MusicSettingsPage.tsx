@@ -134,6 +134,20 @@ export function MusicSettingsPage(): ReactElement {
   }
   const qualityOptions = QUALITY_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
   const sourceQualityOptions = [{ value: '', label: t('music.settings.source_quality.default') }, ...qualityOptions]
+  const providerQualityOptions = (provider: AccountProvider) => {
+    const supported: Record<string, readonly MusicQuality[] | null> = {
+      netease: null,
+      qq: ['standard', 'higher', 'exhigh', 'lossless'],
+      kugou: ['standard', 'higher', 'exhigh', 'lossless'],
+      bilibili: ['standard'],
+    }
+    const allowed = supported[provider]
+    if (!allowed) return sourceQualityOptions
+    return [
+      { value: '', label: t('music.settings.source_quality.default') },
+      ...qualityOptions.filter((option) => allowed.includes(option.value as MusicQuality)),
+    ]
+  }
   const providerLabel = (provider: AccountProvider): string =>
     t('music.settings.source_quality.provider_label', { provider: t(`music.settings.provider.${provider}` as MessageKey) })
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
@@ -215,7 +229,7 @@ export function MusicSettingsPage(): ReactElement {
             <SelectMenu
               label={providerLabel(provider)}
               value={server.sourceQuality[provider] ?? ''}
-              options={sourceQualityOptions}
+              options={providerQualityOptions(provider)}
               disabled={!serverLoaded}
               onChange={(value) => saveSourceQuality(provider, value)}
             />

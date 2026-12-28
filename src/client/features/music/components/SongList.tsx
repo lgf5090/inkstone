@@ -267,6 +267,10 @@ export function SongList({
                   extraMenuItems={extraMenuItemsFor?.(track)}
                   offline={offlineIds?.has(track.id)}
                   onPlay={(next) => onPlay(next, bucket.tracks)}
+                  onPlayFromHere={(next) => {
+                    const start = bucket.tracks.findIndex((entry) => entry.id === next.id)
+                    onPlay(next, start > 0 ? bucket.tracks.slice(start) : bucket.tracks)
+                  }}
                   onEditTrack={onEditTrack}
                   onRemoveTrack={onRemoveTrack}
                   columns={columns}

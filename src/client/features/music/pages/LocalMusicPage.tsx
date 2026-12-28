@@ -133,11 +133,27 @@ export function LocalMusicPage(): ReactElement {
     [shown, selectedIds],
   )
   const allVisibleSelected = shown.length > 0 && shown.every((track) => selectedIds.has(track.id))
+  const someVisibleSelected = shown.some((track) => selectedIds.has(track.id))
 
   useEffect(() => {
     setSelectedIds(new Set())
     setRenderLimit(200)
   }, [filter, source, offlineOnly, sort])
+
+  // Deleting, filtering or changing pages must not leave invisible ids in the selection count.
+  useEffect(() => {
+    setSelectedIds((current) => {
+      if (current.size === 0) return current
+      const visibleIds = new Set(visible.map((track) => track.id))
+      let changed = false
+      const next = new Set<string>()
+      for (const id of current) {
+        if (visibleIds.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : current
+    })
+  }, [visible])
 
   const play = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     void useMusicPlayer.getState().playTrack(track, { queue })
@@ -398,7 +414,15 @@ export function LocalMusicPage(): ReactElement {
         <div className="ms-auto flex items-center gap-[var(--sp-1)]">
           {selectionMode ? (
             <>
-              <Button size="sm" variant="secondary" disabled={visible.length === 0} onClick={toggleSelectAll}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={visible.length === 0}
+                aria-pressed={allVisibleSelected}
+                aria-checked={someVisibleSelected && !allVisibleSelected ? 'mixed' : allVisibleSelected}
+                role="checkbox"
+                onClick={toggleSelectAll}
+              >
                 {musicText(allVisibleSelected ? 'music.local.clear_selection' : 'music.local.select_all')}
               </Button>
               <Button size="sm" variant="ghost" onClick={leaveSelection}>
