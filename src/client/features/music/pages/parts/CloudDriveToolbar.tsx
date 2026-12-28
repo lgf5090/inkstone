@@ -54,7 +54,7 @@ export function CloudDriveSearch({ filter, searchCount, onChange }: {
           <button
             type="button"
             aria-label={musicText('music.cloud.clear_search')}
-            className="grid h-5 w-5 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
             onClick={() => onChange('')}
           >
             <X size={13} aria-hidden="true" />
