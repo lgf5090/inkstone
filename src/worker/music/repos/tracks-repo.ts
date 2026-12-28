@@ -16,6 +16,7 @@ import { logger } from '../../lib/logger'
 import { TRACK_COLUMNS, TRACK_COLUMNS_T, parseArtists, parseStoredObject, toTrack } from '../store-shared'
 import type { MusicTrackInput, MusicTrackDeleteResult, TrackRow } from '../store-shared'
 import { stringifyMusicProviderMeta } from '@shared/music/provider-meta'
+import { deleteTrackLyricStatement, deleteTrackLyricsBatchStatement } from './lyrics-repo'
 
 export async function getTrack(store: MusicStore, id: string, includeDeleted = false): Promise<MusicTrack | null> {
   const row = await store.trackRow(id, includeDeleted)
@@ -493,6 +494,7 @@ export async function deleteTrack(store: MusicStore, id: string): Promise<MusicT
     store.db.prepare(`DELETE FROM music_download
       WHERE user_id = ?1 AND track_id = ?2 AND status IN ('queued', 'running', 'paused')`)
       .bind(store.userId, id),
+    deleteTrackLyricStatement(store.db, store.userId, id),
     store.db.prepare(`DELETE FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`)
       .bind(store.userId, trackKey),
     store.db.prepare(`DELETE FROM music_lyric_ai WHERE user_id = ?1 AND track_key = ?2`)
@@ -600,6 +602,7 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
     store.db.prepare(`DELETE FROM music_download
       WHERE user_id = ?1 AND track_id IN (SELECT value FROM json_each(?2))
         AND status IN ('queued', 'running', 'paused')`).bind(store.userId, idsJson),
+    deleteTrackLyricsBatchStatement(store.db, store.userId, idsJson),
     store.db.prepare(`DELETE FROM music_lyric
       WHERE user_id = ?1 AND track_key IN (SELECT value FROM json_each(?2))`).bind(store.userId, trackKeysJson),
     store.db.prepare(`DELETE FROM music_lyric_ai

@@ -365,7 +365,7 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
       lrc: lyric.lrc,
       tlyric: lyric.tlyric,
       yrc: lyric.yrc,
-      roma: lyric.roma,
+      ...(lyric.roma ? { roma: lyric.roma } : {}),
     })
     return c.json({
       lrc: saved.lrc,
@@ -411,6 +411,14 @@ musicRoutes.delete('/library/lyrics/:trackId', async (c) => {
   const { store, track } = await resolveLyricTrack(c, trackId)
   const cleared = await store.deleteLyric(musicTrackKey(track.provider, track.providerId))
   return c.json({ cleared })
+})
+
+musicRoutes.post('/library/lyrics/:trackId/restore-embedded', async (c) => {
+  const trackId = c.req.param('trackId') ?? ''
+  const { store, track } = await resolveLyricTrack(c, trackId)
+  const restored = await store.restoreEmbeddedLyric(musicTrackKey(track.provider, track.providerId))
+  if (!restored) throw new ApiError(404, 'music_lyrics_unavailable', 'No embedded lyric backup is available')
+  return c.json(restored)
 })
 
 const deps: MusicRouteDeps = {

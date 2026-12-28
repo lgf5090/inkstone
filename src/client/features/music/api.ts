@@ -572,6 +572,10 @@ export const musicApi = {
     }),
   clearLyric: (trackId: string) =>
     request<{ cleared: boolean }>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
+  restoreEmbeddedLyric: (trackId: string) =>
+    request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/restore-embedded`, {
+      method: 'POST',
+    }),
   matchLyrics: async (trackId: string) => {
     const result = await request<{ items: MusicLyricCandidate[] }>(
       `/api/music/library/lyrics/${encodeURIComponent(trackId)}/candidates`,

@@ -280,6 +280,21 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     fetched_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, track_key)
   )`,
+  `CREATE TABLE IF NOT EXISTS music_track_lyric (
+    user_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    lrc TEXT NOT NULL DEFAULT '',
+    tlyric TEXT NOT NULL DEFAULT '',
+    yrc TEXT NOT NULL DEFAULT '',
+    roma TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'embedded',
+    synced INTEGER NOT NULL DEFAULT 1,
+    embedded_backup_json TEXT NOT NULL DEFAULT '{}',
+    locked INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, track_id)
+  )`,
 
   `CREATE TABLE IF NOT EXISTS music_blocklist (
     user_id TEXT NOT NULL,
@@ -487,6 +502,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_upload',
   'music_upload_part',
   'music_lyric',
+  'music_track_lyric',
   'music_lyric_ai',
   'music_blocklist',
   'music_playback_session',
@@ -586,6 +602,10 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   ],
   music_upload_part: ['user_id', 'upload_id', 'part_number', 'etag', 'size', 'created_at'],
   music_lyric: ['user_id', 'track_key', 'source', 'lrc', 'tlyric', 'yrc', 'roma', 'fetched_at'],
+  music_track_lyric: [
+    'user_id', 'track_id', 'lrc', 'tlyric', 'yrc', 'roma', 'source', 'synced',
+    'embedded_backup_json', 'locked', 'revision', 'updated_at',
+  ],
   music_blocklist: ['user_id', 'scope', 'provider', 'provider_id', 'artist_key', 'created_at'],
   music_playback_session: ['user_id', 'device_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'updated_at'],
   music_lyric_ai: [

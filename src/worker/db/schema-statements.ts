@@ -42,6 +42,7 @@ import { SCHEMA_MIGRATIONS_3 } from './schema-migrations-3'
 import { SCHEMA_MIGRATIONS_4 } from './schema-migrations-4'
 import { SCHEMA_MIGRATIONS_5 } from './schema-migrations-5'
 import { SCHEMA_MIGRATIONS_6 } from './schema-migrations-6'
+import { SCHEMA_MIGRATIONS_7 } from './schema-migrations-7'
 import { BACKUP_ARCHIVES_INDEX, BACKUP_ARCHIVES_TABLE, NOTE_WEBHOOK_INSERT_TRIGGER, NOTE_WEBHOOK_UPDATE_TRIGGER, REWRITE_QUEUE_INDEX, REWRITE_QUEUE_TABLE, RSS_LIBRARY_STATEMENTS } from './schema-fragments'
 export const SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS app_meta (
@@ -632,6 +633,7 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
   ...SCHEMA_MIGRATIONS_4,
   ...SCHEMA_MIGRATIONS_5,
   ...SCHEMA_MIGRATIONS_6,
+  ...SCHEMA_MIGRATIONS_7,
 ]
 
 export const FTS_STATEMENT = `CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(

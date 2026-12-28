@@ -387,7 +387,7 @@ export class MusicStore implements MusicStoreContract {
     return lyricsRepo.saveLyric(this, input)
   }
 
-  /** A cache entry older than the TTL is a miss: the caller may refetch and overwrite it. */
+  /** Persistent track lyrics never expire; only online cache entries follow the TTL. */
     async getLyric(trackKey: string, options: { now?: number; maxAgeMs?: number } = {}): Promise<MusicLyric | null> {
     return lyricsRepo.getLyric(this, trackKey, options)
   }
@@ -402,6 +402,10 @@ export class MusicStore implements MusicStoreContract {
 
   async deleteLyric(trackKey: string): Promise<boolean> {
     return lyricsRepo.deleteLyric(this, trackKey)
+  }
+
+  async restoreEmbeddedLyric(trackKey: string): Promise<MusicLyric | null> {
+    return lyricsRepo.restoreEmbeddedLyric(this, trackKey)
   }
 
   // AI lyric cache -----------------------------------------------------------------------------

@@ -1,0 +1,10 @@
+import type { SchemaMigration } from './schema-types'
+
+export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
+  {
+    version: 643,
+    statements: [
+      "INSERT OR IGNORE INTO music_track_lyric (user_id, track_id, lrc, tlyric, yrc, roma, source, synced, embedded_backup_json, locked, revision, updated_at)\nSELECT t.user_id, t.id, ml.lrc, ml.tlyric, ml.yrc, ml.roma, ml.source, 1,\n  CASE WHEN ml.source = 'embedded' AND (ml.lrc <> '' OR ml.tlyric <> '') THEN json_object('lrc', ml.lrc, 'tlyric', ml.tlyric, 'yrc', ml.yrc, 'roma', ml.roma) ELSE '{}' END,\n  CASE WHEN ml.source = 'manual' THEN 1 ELSE 0 END,\n  1, ml.fetched_at\nFROM music_lyric ml\nJOIN music_track t ON t.user_id = ml.user_id AND (ml.track_key = t.provider || ':' || t.provider_id OR (t.provider = 'upload' AND ml.track_key = 'upload:' || t.id))\nWHERE ml.source IN ('manual', 'embedded')",
+    ],
+  },
+]
