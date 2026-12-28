@@ -107,7 +107,9 @@ export async function resolvePlaylistAccess(store: MusicStore, id: string): Prom
       LIMIT 1`,
   ).bind(store.userId, id).first<{ owner_id: string; role: string }>()
   if (!row) return null
-  return { ownerId: row.owner_id, role: row.role === 'editor' ? 'editor' : 'owner' }
+  // Whitelist only roles this deployment writes; an unknown member row never falls back to owner.
+  if (row.role !== 'owner' && row.role !== 'editor') return null
+  return { ownerId: row.owner_id, role: row.role }
 }
 
 export async function resolveTrackAccess(store: MusicStore, id: string): Promise<{ ownerId: string } | null> {

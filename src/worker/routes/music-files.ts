@@ -78,6 +78,8 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   const access = localTrack ? { ownerId: userId } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const playbackUserId = access.ownerId
+  // Content comes from the track owner's row, while getPlaybackTrack's account parameter reads the
+  // caller's cookie ciphertext, settings and source override (accountUserId = userId above).
   const playback = await new MusicStore(c.env.DB, playbackUserId).getPlaybackTrack(id, userId)
   if (!playback) throw ApiError.notFound('Track not found')
   const { track, settings, cookieCiphertext, sourceOverride } = playback
@@ -85,7 +87,10 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
   else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {
-    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, playbackUserId, {
+    // Online platform cookies are sealed to the caller's id and must be opened by musicProviderFor
+    // with that same id. Subsonic mounts belong to the track owner and keep the owner's mount store.
+    const providerUserId = track.provider === 'subsonic' ? playbackUserId : userId
+    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, providerUserId, {
       spendBudget: false,
       ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
       ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
@@ -295,7 +300,9 @@ musicFileRoutes.get('/cover/playlist/:playlistId', async (c) => {
 })
 
 musicFileRoutes.get('/export/track/:id', async (c) => {
-  const track = await ownedTrack(c, 'id')
+  // Original uploaded bytes are private to their owner; playlist collaboration grants playback and
+  // track curation, never master-file export.
+  const track = await ownedTrack(c, 'id', true)
   if (!track.r2Key) {
     throw new ApiError(409, 'music_source_unavailable', 'The track has no file stored in the music library')
   }
@@ -318,6 +325,7 @@ musicFileRoutes.get('/export/track/:id', async (c) => {
 async function ownedTrack(
   c: Context<AppBindings>,
   param: 'trackId' | 'id',
+  ownerOnly = false,
 ): Promise<MusicTrack> {
   const id = c.req.param(param)
   // Provider ids are numeric or opaque strings, while a row this deployment created is a 26-char id.
@@ -326,6 +334,10 @@ async function ownedTrack(
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const caller = new MusicStore(c.env.DB, c.get('userId'))
   const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
+  if (ownerOnly) {
+    if (!localTrack) throw ApiError.notFound('Track not found')
+    return localTrack
+  }
   const access = localTrack ? { ownerId: c.get('userId') } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)

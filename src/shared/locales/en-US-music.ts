@@ -737,7 +737,7 @@ export const EN_US_MUSIC = {
   'music.playlist.update_failed': 'The playlist details could not be saved',
   'music.playlist.collaborators': 'Collaborators',
   'music.playlist.collaborators_title': 'Collaborators on “{name}”',
-  'music.playlist.collaborators_hint': 'Invite someone by username. After they accept, they can add, remove and reorder tracks, but cannot change playlist details or sharing.',
+  'music.playlist.collaborators_hint': 'Invite someone by username. After they accept, they can play tracks and add, remove or reorder them, but cannot edit playlist details, change sharing or export your original uploaded files. Online member tracks use the music account each collaborator linked.',
   'music.playlist.collaborators_empty': 'No collaborators yet',
   'music.playlist.invite_username': 'Username',
   'music.playlist.invite_username_placeholder': 'Enter a username',

@@ -737,7 +737,7 @@ export const ZH_CN_MUSIC = {
   'music.playlist.update_failed': '歌单信息保存失败',
   'music.playlist.collaborators': '协作者',
   'music.playlist.collaborators_title': '「{name}」的协作者',
-  'music.playlist.collaborators_hint': '按用户名邀请成员。对方接受后可以添加、移除和排序曲目，但不能修改歌单信息或分享设置。',
+  'music.playlist.collaborators_hint': '按用户名邀请成员。对方接受后可以共同播放并添加、移除和排序曲目，但不能修改歌单信息、分享设置或导出你的原始上传文件；在线 VIP 曲目播放使用协作者本人绑定的账号凭据。',
   'music.playlist.collaborators_empty': '还没有协作者',
   'music.playlist.invite_username': '用户名',
   'music.playlist.invite_username_placeholder': '输入用户名',
