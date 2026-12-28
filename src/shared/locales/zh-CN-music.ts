@@ -1601,4 +1601,9 @@ export const ZH_CN_MUSIC = {
   'music.upload.drop_read_failed': '无法读取拖入的文件或目录',
   'music.upload.error.generic': '上传失败，请重试或查看技术详情。',
   'music.common.cancel': '取消',
+  'music.settings.account.unbind_confirm_title': '解绑所有平台账号？',
+  'music.settings.account.unbind_confirm_body': '将删除本站保存的各音乐平台登录凭据。解绑后需要重新登录才能继续使用会员权益与私有歌单。',
+  'music.settings.account.unbind_partial': '已解绑 {ok} 个平台，{failed} 个失败：{names}',
+  'music.settings.account.unbind_failed': '解绑失败（{failed} 个）：{names}。请检查网络后重试。',
+  'music.settings.account.retry_failed_unbind': '重试失败平台',
 }

@@ -1601,4 +1601,9 @@ export const EN_US_MUSIC = {
   'music.upload.drop_read_failed': 'Could not read the dropped files or folders',
   'music.upload.error.generic': 'Upload failed. Retry or check the technical details.',
   'music.common.cancel': 'Cancel',
+  'music.settings.account.unbind_confirm_title': 'Disconnect all platform accounts?',
+  'music.settings.account.unbind_confirm_body': 'This removes your saved music platform credentials from this site. You will need to sign in again for membership benefits and private playlists.',
+  'music.settings.account.unbind_partial': 'Unbound {ok} platform(s); {failed} failed: {names}',
+  'music.settings.account.unbind_failed': 'Failed to unbind {failed} platform(s): {names}. Check your connection and retry.',
+  'music.settings.account.retry_failed_unbind': 'Retry failed platforms',
 }

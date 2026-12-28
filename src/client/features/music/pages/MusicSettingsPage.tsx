@@ -34,6 +34,7 @@ import { clearBlocklist } from '../blocklist'
 import { BlocklistPanel } from '../components/BlocklistPanel'
 import { CustomResolverPanel } from '../components/CustomResolverPanel'
 import { PrivacyPanel } from '../components/PrivacyPanel'
+import { UnbindAllAccountsButton } from '../components/UnbindAllAccountsButton'
 import { musicText } from '../components/labels'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
@@ -103,7 +104,6 @@ export function MusicSettingsPage(): ReactElement {
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const [storageMessage, setStorageMessage] = useState('')
-  const [unbinding, setUnbinding] = useState(false)
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
@@ -206,31 +206,9 @@ export function MusicSettingsPage(): ReactElement {
             <Button size="sm" variant="secondary" onClick={() => navigateToPath('/music/login')}>
               {t(account.data?.account ? 'music.settings.account.manage' : 'music.settings.account.connect')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={unbinding}
-              onClick={() => {
-                setUnbinding(true)
-                void Promise.all(
-                  MUSIC_ACCOUNT_PROVIDERS.map((provider) =>
-                    musicApi.logoutProvider(provider).catch(() => ({ ok: true as const }))),
-                ).finally(() => {
-                  setUnbinding(false)
-                  setStorageMessage(t('music.settings.account.unbound_all'))
-                  account.reload()
-                })
-              }}
-            >
-              {t('music.settings.account.unbind_all')}
-            </Button>
+            <UnbindAllAccountsButton onDone={account.reload} />
           </div>
         </SettingRow>
-        {storageMessage && (
-          <p role="status" className="pb-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-            {storageMessage}
-          </p>
-        )}
       </Section>
 
       <ScrobbleSettings />
