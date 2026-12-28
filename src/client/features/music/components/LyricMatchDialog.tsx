@@ -115,6 +115,20 @@ export function LyricMatchDialog({
     }
   }
 
+  const restoreEmbedded = async (): Promise<void> => {
+    setBusy('restore')
+    setError(null)
+    try {
+      await musicApi.restoreEmbeddedLyric(trackId)
+      onChanged()
+      onClose()
+    } catch (reason) {
+      setError(messageOf(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const clearLyric = async (): Promise<void> => {
     setBusy('clear')
     setError(null)
@@ -204,6 +218,9 @@ export function LyricMatchDialog({
             </Button>
             <Button size="sm" variant="primary" loading={busy === 'manual'} disabled={busy !== null} onClick={() => { void saveManual(paste) }}>
               {musicText('music.lyrics.match.save_manual')}
+            </Button>
+            <Button size="sm" variant="ghost" loading={busy === 'restore'} disabled={busy !== null} onClick={() => { void restoreEmbedded() }}>
+              {musicText('music.lyrics.match.restore_embedded')}
             </Button>
             {!confirmClear ? (
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setConfirmClear(true)}>
