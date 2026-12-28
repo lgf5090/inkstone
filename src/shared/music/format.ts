@@ -80,9 +80,9 @@ export function buildExportFilename(template: string, track: ExportFilenameTrack
 /** A deterministic filename for the settings preview so tokens can be checked before downloading. */
 export function previewExportFilename(template: string, extension = 'mp3'): string {
   return buildExportFilename(template, {
-    title: '晴天',
-    artists: [{ name: '周杰伦' }],
-    album: '叶惠美',
+    title: 'Sunny Day',
+    artists: [{ name: 'Jay Chou' }],
+    album: 'Ye Hui Mei',
     sourceQuality: 'exhigh',
   }, extension)
 }

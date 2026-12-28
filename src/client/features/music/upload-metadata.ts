@@ -163,7 +163,7 @@ export function sniffAudioFormat(bytes: Uint8Array): string | null {
   return null
 }
 
-const ARTIST_SEPARATORS = /\s*(?:;|；|\/|、|\bfeat\.?\s|\bft\.?\s)\s*/iu
+const ARTIST_SEPARATORS = /\s*(?:;|\uFF1B|\/|\u3001|\bfeat\.?\s|\bft\.?\s)\s*/iu
 
 /** Splits a single artist tag while trimming and de-duplicating without splitting plain band names. */
 export function normalizeUploadArtists(metadata: Awaited<ReturnType<typeof parseBlob>>): string[] {
