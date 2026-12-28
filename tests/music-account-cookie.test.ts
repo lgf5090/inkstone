@@ -71,7 +71,7 @@ describe('QQ and Bilibili saved Cookie propagation to provider HTTP requests', (
     app.onError((err, c) => errorResponse(c, err))
     app.use('/api/music/*', async (c, next) => {
       c.set('userId', 'cookie-user')
-      c.set('user', { id: 'cookie-user', username: 'cookie-user', login: 'cookie-user', name: 'cookie-user', avatarUrl: '', role: 'owner', createdAt: 0, settingsRaw: '{}' } as never)
+      c.set('user', { id: 'cookie-user', username: 'cookie-user', login: 'cookie-user', name: 'cookie-user', avatarUrl: '', role: 'owner', createdAt: 0, settingsRaw: '{}' } as unknown as AppBindings['Variables']['user'])
       await next()
     })
     app.route('/api/music', musicRoutes)

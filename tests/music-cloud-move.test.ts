@@ -14,7 +14,7 @@ describe('music cloud move primitives', () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
     const context: MusicWebdavContext = {
-      targetId: 'target', config: {} as never, secret: {} as never, dir: '',
+      targetId: 'target', config: {} as unknown as MusicWebdavContext['config'], secret: {} as unknown as MusicWebdavContext['secret'], dir: '',
       base: new URL('https://dav.example.com/music/'), auth: 'Basic test',
     }
 
@@ -31,7 +31,7 @@ describe('music cloud move primitives', () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 412 }))
     vi.stubGlobal('fetch', fetchMock)
     const context: MusicWebdavContext = {
-      targetId: 'target', config: {} as never, secret: {} as never, dir: '',
+      targetId: 'target', config: {} as unknown as MusicWebdavContext['config'], secret: {} as unknown as MusicWebdavContext['secret'], dir: '',
       base: new URL('https://dav.example.com/music/'), auth: 'Basic test',
     }
 
@@ -44,7 +44,7 @@ describe('music cloud move primitives', () => {
     const fetchMock = vi.fn(async () => Response.json({ code: 200, data: null }))
     vi.stubGlobal('fetch', fetchMock)
     const context = {
-      mount: {} as never,
+      mount: {} as unknown as Parameters<typeof moveAlistFile>[0]['mount'],
       base: new URL('https://alist.example.com/'),
       root: '/music',
       token: 'alist-token',

@@ -59,7 +59,7 @@ describe('music owner-only settings auth and UI consistency', () => {
     app.onError((err, c) => errorResponse(c, err))
     app.use('/api/music/*', async (c, next) => {
       c.set('userId', currentUser)
-      c.set('user', { id: currentUser, username: currentUser, login: currentUser, name: currentUser, avatarUrl: '', role, createdAt: 0, settingsRaw: '{}' } as never)
+      c.set('user', { id: currentUser, username: currentUser, login: currentUser, name: currentUser, avatarUrl: '', role, createdAt: 0, settingsRaw: '{}' } as unknown as AppBindings['Variables']['user'])
       await next()
     })
     app.route('/api/music', musicRoutes)
@@ -123,7 +123,7 @@ describe('music owner-only settings auth and UI consistency', () => {
   it('matches UI disabled state with server 403: non-owner CustomResolverPanel renders zero editable inputs', async () => {
     await initI18n()
     useMusicSettings.setState({ server: { ...DEFAULT_MUSIC_SETTINGS, customResolverUrl: 'https://owner.example.test/audio' } })
-    useSession.setState({ user: { id: USER, role: 'member' } as never })
+    useSession.setState({ user: { id: USER, role: 'member' } as unknown as NonNullable<ReturnType<typeof useSession.getState>['user']> })
     rendered = renderElement(createElement(CustomResolverPanel))
     expect(rendered.container.querySelector('input')).toBeNull()
     expect(rendered.container.textContent).toContain(musicText('music.custom.owner_only_note'))

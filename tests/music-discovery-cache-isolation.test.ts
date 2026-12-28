@@ -92,7 +92,7 @@ describe('music discovery cachedGuarded cross-layer cache isolation', () => {
     app.use('/api/music/*', async (c, next) => {
       const userId = c.req.header('x-test-user') ?? USER_A
       c.set('userId', userId)
-      c.set('user', { id: userId, username: userId, login: userId, name: userId, avatarUrl: '', role: 'owner', createdAt: 0, settingsRaw: '{}' } as never)
+      c.set('user', { id: userId, username: userId, login: userId, name: userId, avatarUrl: '', role: 'owner', createdAt: 0, settingsRaw: '{}' } as unknown as AppBindings['Variables']['user'])
       await next()
     })
     app.route('/api/music', musicRoutes)
