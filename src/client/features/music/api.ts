@@ -344,6 +344,8 @@ export const musicApi = {
   loginCookie: (cookie: string) =>
     request<MusicAccount>('/api/music/account/netease/cookie', { method: 'PUT', body: { cookie } }),
   logoutAccount: () => request<{ ok: true }>('/api/music/account/netease', { method: 'DELETE' }),
+  logoutProvider: (provider: string) =>
+    request<{ ok: true }>(`/api/music/accounts/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
   user: (id: string) => request<MusicUserProfile>(`/api/music/user/${encodeURIComponent(id)}`),
 
   scrobble: () => request<MusicScrobbleLibrary>('/api/music/library/scrobble'),

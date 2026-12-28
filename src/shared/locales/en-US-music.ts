@@ -480,6 +480,8 @@ export const EN_US_MUSIC = {
   'music.settings.account.status': 'Netease account',
   'music.settings.account.description': 'Optional. It unlocks daily recommendations, private FM and your cloud playlists.',
   'music.settings.account.disconnected': 'Not connected',
+  'music.settings.account.unbind_all': 'Unbind all platforms',
+  'music.settings.account.unbound_all': 'Requested to remove sign-in credentials for every platform.',
   'music.settings.account.connect': 'Connect',
   'music.settings.account.manage': 'Manage',
   'music.settings.scrobble.title': 'Scrobbling',

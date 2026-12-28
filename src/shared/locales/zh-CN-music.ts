@@ -480,6 +480,8 @@ export const ZH_CN_MUSIC = {
   'music.settings.account.status': '网易云账号',
   'music.settings.account.description': '可选。连接后可解锁每日推荐、私人 FM 和云歌单。',
   'music.settings.account.disconnected': '未连接',
+  'music.settings.account.unbind_all': '解绑所有平台',
+  'music.settings.account.unbound_all': '已请求解绑所有平台的登录凭据。',
   'music.settings.account.connect': '连接',
   'music.settings.account.manage': '管理',
   'music.settings.scrobble.title': '收听记录同步',
