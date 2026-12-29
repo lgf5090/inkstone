@@ -606,7 +606,7 @@ export async function completeMusicUpload(
           trackKey: `upload:${snapshot.upload.id}`,
           source: 'embedded',
           lrc: snapshot.metadata.lyrics,
-          tlyric: '',
+          tlyric: snapshot.metadata.tlyric ?? '',
           yrc: '',
         }).catch((error: unknown) => {
           logger.warn('music/upload-store', '[inkstone] Embedded music lyrics could not be cached:', error)

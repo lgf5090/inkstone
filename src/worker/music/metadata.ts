@@ -49,6 +49,8 @@ export interface MusicUploadMetadata {
   loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics; empty means none. Kept below the lyric cache ceiling. */
   lyrics: string
+  /** Embedded translation lyrics; empty means none. */
+  tlyric: string
 }
 
 export interface MusicCoverInfo {
@@ -111,6 +113,7 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     ? Math.trunc(record.bitrate)
     : null
   const lyrics = typeof record.lyrics === 'string' ? record.lyrics.trim().slice(0, 20_000) : ''
+  const tlyric = typeof record.tlyric === 'string' ? record.tlyric.trim().slice(0, 20_000) : ''
   const gainDb = typeof record.gainDb === 'number' && Number.isFinite(record.gainDb) ? record.gainDb : 0
   const peak = typeof record.peak === 'number' && Number.isFinite(record.peak) ? record.peak : 0
   const loudnessSource = record.loudnessSource === 'replaygain' || record.loudnessSource === 'r128'
@@ -130,6 +133,7 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     peak: Math.max(0, Math.min(MAX_PEAK, peak)),
     loudnessSource,
     lyrics,
+    tlyric,
   }
 }
 

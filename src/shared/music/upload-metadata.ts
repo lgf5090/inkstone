@@ -35,6 +35,7 @@ export interface UploadInitMetadata {
   peak: number
   loudnessSource: UploadLoudnessSource | null
   lyrics: string
+  tlyric: string
 }
 
 /** Loose input shape accepted from queue items, parsed tags or remote-tag payloads. */
@@ -49,6 +50,7 @@ export interface UploadInitMetadataInput {
   peak?: unknown
   loudnessSource?: unknown
   lyrics?: unknown
+  tlyric?: unknown
 }
 
 function boundedText(value: unknown, maxChars: number): string {
@@ -93,6 +95,7 @@ export function buildUploadInitMetadata(input: UploadInitMetadataInput): UploadI
       ? input.loudnessSource
       : null,
     lyrics: boundedText(input.lyrics, MAX_LYRICS_CHARS),
+    tlyric: boundedText(input.tlyric, MAX_LYRICS_CHARS),
   }
 }
 

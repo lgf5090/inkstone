@@ -3,6 +3,7 @@ import { parseBlob } from 'music-metadata'
 import { formatFromFilename } from '@shared/music/constants'
 import { asciiAt } from '@shared/bytes'
 import { readMusicLoudnessTags } from '@shared/music/loudness'
+import { extractEmbeddedLyrics } from '@shared/music/embedded-lyrics'
 import { musicApi } from './api'
 
 export interface UploadMetadata {
@@ -18,6 +19,8 @@ export interface UploadMetadata {
   loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics as LRC/text, already bounded; an empty string means none. */
   lyrics: string
+  /** Embedded translation lyrics as LRC/text, already bounded; empty when none. */
+  tlyric: string
   /** Album-level artist tag, kept separate from per-track artists. */
   albumArtist?: string
   /** Format detected from magic bytes rather than the file extension. */
@@ -35,25 +38,8 @@ export type UploadMetadataResult =
   | { ok: true; data: UploadMetadata }
   | { ok: false; error: string }
 
-function lrcFromSync(lines: readonly { text: string, timestamp?: number }[]): string {
-  return lines
-    .filter((line) => line.text.trim() && typeof line.timestamp === 'number')
-    .map((line) => {
-      const total = Math.max(0, Math.round(line.timestamp!))
-      const minutes = Math.floor(total / 60_000)
-      const seconds = Math.floor((total % 60_000) / 1000)
-      const centiseconds = Math.floor((total % 1000) / 10)
-      return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}]${line.text.trim()}`
-    })
-    .join('\n')
-}
-
-function embeddedLyrics(metadata: Awaited<ReturnType<typeof parseBlob>>): string {
-  const tag = metadata.common.lyrics?.[0]
-  if (!tag) return ''
-  const text = typeof tag.text === 'string' ? tag.text.trim() : ''
-  if (text) return text.slice(0, 20_000)
-  return lrcFromSync(tag.syncText ?? []).slice(0, 20_000)
+function embeddedLyrics(metadata: Awaited<ReturnType<typeof parseBlob>>): { lrc: string, tlyric: string } {
+  return extractEmbeddedLyrics(metadata.common.lyrics)
 }
 
 function titleFromFilename(filename: string): string {
@@ -189,6 +175,7 @@ function metadataOf(
   const loudness = readMusicLoudnessTags(metadata)
   const audioFormat = detectedFormat || extensionFormat || metadata.format.container?.toLowerCase() || ''
   const albumArtist = metadata.common.albumartist?.trim() || ''
+  const lyrics = embeddedLyrics(metadata)
   return {
     title: metadata.common.title?.trim() || fallbackTitle,
     artists: normalizeUploadArtists(metadata),
@@ -206,7 +193,8 @@ function metadataOf(
     gainDb: loudness?.gainDb ?? 0,
     peak: loudness?.peak ?? 0,
     loudnessSource: loudness?.loudnessSource ?? null,
-    lyrics: embeddedLyrics(metadata),
+    lyrics: lyrics.lrc,
+    tlyric: lyrics.tlyric,
     ...(albumArtist ? { albumArtist } : {}),
   }
 }
@@ -384,6 +372,7 @@ export async function parseRemoteTrackMetadata(track: {
         peak: 0,
         loudnessSource: null,
         lyrics: '',
+        tlyric: '',
       },
     }
   }

@@ -58,7 +58,7 @@
 | 编号 | 状态 | 任务要点 | 验收测试 |
 | --- | --- | --- | --- |
 | P1-01 | [ ] | 三条上传入口伴生 `.lrc`/同干图/`cover.jpg` 收集配对（不进 unsupported）；新增 owner `PUT/DELETE /library/tracks/:trackId/cover` 与 `EditTrackDialog` 封面控件 | 待填 |
-| P1-02 | [ ] | `embeddedLyrics` 优先 native 原串/带时间戳 `syncText`；SYLT 聚合成行；多语言/翻译 `tlyric`；整行边界截断 | 待填 |
+| P1-02 | [x] | `embeddedLyrics` 优先 native 原串/带时间戳 `syncText`；SYLT 聚合成行；多语言/翻译 `tlyric`；整行边界截断 | tests/music-audit-embedded-lyrics.test.ts |
 | P1-03 | [ ] | `ServerUploadRow` 用 `upload.coverKey` 或 `trackId + version(updatedAt)`；队列 `item.track` 时改用 `Cover`；`Cover` 失败后版本变化/冷却可恢复 | 待填 |
 | P1-04 | [ ] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐 | 待填 |
 | P1-05 | [ ] | 上传分片流式计算 `sha256` 写入 `music_track.sha256`；续传校验内容指纹并补跑元数据解析（不覆盖已有资产） | 待填 |

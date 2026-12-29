@@ -128,11 +128,11 @@ describe('upload init metadata contract (P1-12)', () => {
     const built = buildUploadInitMetadata({
       title: '  Title  ', artists: [' A ', 'A', 'B'], album: ' Album ', albumArtist: ' Artist A ',
       durationMs: 5_000, bitrate: 320_000, gainDb: 999, peak: Number.NaN, loudnessSource: 'bogus', lyrics: ' l ',
-      unexpectedField: 'must not leak',
+      tlyric: ' t ', unexpectedField: 'must not leak',
     } as Record<string, unknown>)
     expect(built).toEqual({
       title: 'Title', artists: ['A', 'B'], album: 'Album', albumArtist: 'Artist A',
-      durationMs: 5_000, bitrate: 320_000, gainDb: 60, peak: 0, loudnessSource: null, lyrics: 'l',
+      durationMs: 5_000, bitrate: 320_000, gainDb: 60, peak: 0, loudnessSource: null, lyrics: 'l', tlyric: 't',
     })
   })
 
