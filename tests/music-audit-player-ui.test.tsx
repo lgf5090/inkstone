@@ -60,11 +60,12 @@ describe('player UI and lyric keyboard navigation (P1-27/28/29)', () => {
         errorCode: null, uploadId: 'u1', conflictStrategy: 'rename',
       }],
     })
-    rendered = renderElement(<CloudUploadPanel />)
+    rendered = renderElement(<CloudUploadPanel bottomOffset={164} />)
     const close = rendered.container.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')
       ?? Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent?.includes('取消') === false && button.querySelector('svg') !== null)
     expect(rendered.container.querySelector('section')).not.toBeNull()
     const section = rendered.container.querySelector('section')!
+    expect(section.style.bottom).toContain('164px')
     const buttons = Array.from(section.querySelectorAll<HTMLButtonElement>('header button'))
     const minimize = buttons[buttons.length - 1]!
     act(() => minimize.click())
@@ -73,6 +74,7 @@ describe('player UI and lyric keyboard navigation (P1-27/28/29)', () => {
     expect(close).toBeDefined()
     const reopen = rendered.container.querySelector<HTMLButtonElement>('button')
     expect(reopen).not.toBeNull()
+    expect(reopen!.style.bottom).toContain('164px')
     act(() => reopen!.click())
     expect(rendered.container.querySelector('section')).not.toBeNull()
   })

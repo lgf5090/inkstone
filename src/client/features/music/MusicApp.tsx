@@ -5,7 +5,7 @@
  * restore and the library's first load. The screen itself is chosen by `page.kind`; pages below own
  * their own loading, empty, error and ready answers.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, type ReactElement } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Sparkles } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { navigateToAddress, usePathname, useSearch } from '../../lib/app-history'
@@ -163,6 +163,8 @@ export function MusicApp(): ReactElement {
   const pathname = usePathname()
   const search = useSearch()
   const mobileNavRef = useRef<HTMLElement>(null)
+  const bottomChromeRef = useRef<HTMLDivElement>(null)
+  const [bottomChromeHeight, setBottomChromeHeight] = useState(96)
   const page = useMemo(() => parseMusicAddress(pathname, search), [pathname, search])
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const normalize = useMusicSettings((state) => state.local.normalize)
@@ -216,6 +218,17 @@ export function MusicApp(): ReactElement {
     const active = mobileNavRef.current?.querySelector<HTMLElement>('[aria-current="page"]')
     active?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [pathname])
+
+  useEffect(() => {
+    const node = bottomChromeRef.current
+    if (!node) return
+    const measure = (): void => setBottomChromeHeight(Math.ceil(node.getBoundingClientRect().height))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   // Favourites and the library shelves are read by rows on many pages, so the first load belongs to
   // the frame rather than to whichever page happens to mount first. A failure is reported once here;
@@ -275,11 +288,13 @@ export function MusicApp(): ReactElement {
         </main>
       </div>
 
-      <SessionSyncBanner />
       <MusicGlobalOverlays />
-      <PlayBar />
-      <CloudUploadPanel />
-      <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
+      <div ref={bottomChromeRef} className="flex shrink-0 flex-col">
+        <SessionSyncBanner />
+        <PlayBar />
+        <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
+      </div>
+      <CloudUploadPanel bottomOffset={bottomChromeHeight} />
       <QueueDrawer />
       <NowPlaying />
       <DrivingMode />

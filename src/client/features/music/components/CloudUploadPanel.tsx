@@ -11,7 +11,7 @@ import { isQueueItemBusy, useMusicUploads } from '../store/uploads'
  * Floating cloud upload queue shown on every music screen. It renders the app-wide upload store, so
  * browsing folders or opening the upload manager never interrupts a running transfer.
  */
-export function CloudUploadPanel(): ReactElement | null {
+export function CloudUploadPanel({ bottomOffset = 96 }: { bottomOffset?: number } = {}): ReactElement | null {
   const tasks = useMusicCloudUploads((state) => state.tasks)
   const cancel = useMusicCloudUploads((state) => state.cancel)
   const cancelAll = useMusicCloudUploads((state) => state.cancelAll)
@@ -31,12 +31,14 @@ export function CloudUploadPanel(): ReactElement | null {
   const percent = summary.size > 0 ? Math.min(100, Math.round((summary.loaded / summary.size) * 100)) : 0
   const finished = summary.total - tasks.filter((task) => task.status === 'queued' || task.status === 'uploading').length
 
+  const bottomStyle = { bottom: `calc(${Math.max(0, bottomOffset)}px + var(--sp-3))` }
   if (minimized) {
     return (
       <Button
         size="sm"
         variant="secondary"
-        className="fixed bottom-24 right-4 z-[var(--z-floating)] shadow-[var(--shadow-pop)]"
+        className="fixed right-4 z-[var(--z-floating)] shadow-[var(--shadow-pop)]"
+        style={bottomStyle}
         icon={<Upload size={14} aria-hidden="true" />}
         onClick={() => setMinimized(false)}
       >
@@ -48,7 +50,8 @@ export function CloudUploadPanel(): ReactElement | null {
   return (
     <section
       aria-label={musicText('music.cloud.upload_panel_title')}
-      className="fixed bottom-24 right-4 z-[var(--z-floating)] flex max-h-[420px] w-[min(360px,calc(100vw-2rem))] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-modal)]"
+      className="fixed right-4 z-[var(--z-floating)] flex max-h-[420px] w-[min(360px,calc(100vw-2rem))] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-modal)]"
+      style={bottomStyle}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <Upload size={14} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
