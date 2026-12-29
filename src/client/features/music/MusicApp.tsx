@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, type ReactElement } from 'r
 import { Sparkles } from 'lucide-react'
 import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
-import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../lib/app-history'
+import { navigateToAddress, usePathname, useSearch } from '../../lib/app-history'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { parseMusicAddress, type MusicPage } from './music-address'
@@ -220,11 +220,6 @@ export function MusicApp(): ReactElement {
       normalize,
     ))
   }, [normalize])
-
-  // The old heatmap address still reads as history; move the bar so the active nav matches again.
-  useEffect(() => {
-    if (pathname === '/music/heatmap') replaceAddress('/music/history')
-  }, [pathname])
 
   useEffect(() => {
     const active = mobileNavRef.current?.querySelector<HTMLElement>('[aria-current="page"]')

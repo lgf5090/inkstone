@@ -157,31 +157,6 @@ export async function putMusicObject(
   })
 }
 
-/** Stream a file body into R2 without holding a second full copy in the isolate. */
-export async function putMusicObjectStream(
-  env: Env,
-  key: string,
-  body: ReadableStream<Uint8Array>,
-  options: MusicObjectPutOptions,
-): Promise<void> {
-  if (!key.startsWith('music/')) throw new Error('music object keys must live under the music/ prefix')
-  const bucket = requireMusicBucket(env)
-  const customMetadata: Record<string, string> = {
-    userId: options.userId,
-    trackId: options.trackId,
-    kind: options.kind,
-  }
-  if (options.sha256) customMetadata.sha256 = options.sha256
-  await bucket.put(key, body, {
-    httpMetadata: {
-      contentType: options.contentType,
-      cacheControl: options.cacheControl ?? (options.kind === 'cover'
-        ? MUSIC_COVER_CACHE_CONTROL
-        : MUSIC_AUDIO_CACHE_CONTROL),
-    },
-    customMetadata,
-  })
-}
 
 export async function headMusicObject(env: Env, key: string): Promise<MusicObjectHead | null> {
   const bucket = requireMusicBucket(env)

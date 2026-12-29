@@ -8,8 +8,7 @@
  */
 import {
   MUSIC_COVER_EXTENSION_BY_MIME,
-  MUSIC_FORMAT_EXTENSIONS,
-  formatFromFilename,
+    formatFromFilename,
   isMusicFormat,
   normalizeMusicCoverMime,
   type MusicFormat,
@@ -204,10 +203,6 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
   }
 }
 
-/** The canonical extension for a format, used only when a filename must be synthesised. */
-export function extensionForMusicFormat(format: MusicFormat): string {
-  return MUSIC_FORMAT_EXTENSIONS[format][0] ?? format
-}
 
 function invalidCover(message: string): ApiError {
   return new ApiError(415, 'music_upload_invalid', message)
