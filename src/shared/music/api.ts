@@ -286,14 +286,6 @@ export interface MusicAccountStatus {
 export interface MusicHealth {
   provider: 'native' | 'external'
   storage: 'r2' | 'none'
-  netease: boolean
-  upstream: boolean
-  account?: { netease: boolean }
-  deprecations?: {
-    fields: string[]
-    replacement: Record<string, string | null>
-    sunset: string
-  }
 }
 
 export interface MusicUploadInit {

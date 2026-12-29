@@ -11,7 +11,6 @@ import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readJson } from '../lib/request'
 import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
-import { markMusicRouteDeprecated } from '../music/deprecation'
 import { MusicStore } from '../music/store'
 import { alistMountBaseUrl, alistMountName, alistMountRoot, alistMountToken, listAlistDirectory, moveAlistFile, normalizeAlistPath, putAlistFile, removeAlistFile, resolveAlistMount, statAlistFile, searchAlist, testAlistMount } from '../music/cloud/alist'
 import { logger } from '../lib/logger'
@@ -46,7 +45,6 @@ musicDriveAlistRoutes.post('/alist', async (c) => {
 })
 
 musicDriveAlistRoutes.patch('/alist/:id', async (c) => {
-  markMusicRouteDeprecated(c)
   const body = await readJson<Record<string, unknown>>(c, MOUNT_BODY_LIMIT)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
@@ -225,7 +223,6 @@ musicDriveAlistRoutes.get('/alist/:id/search', async (c) => {
 })
 
 musicDriveAlistRoutes.post('/alist/:id/test', async (c) => {
-  markMusicRouteDeprecated(c)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
   try {

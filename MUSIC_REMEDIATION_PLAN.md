@@ -126,7 +126,7 @@
 | P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |
 | P2-19 | [ ] | 拆 `SongRow.tsx`（≤450 行，抽 Dialogs 与 actions hook）及 `CloudDrivePage`、`upload-store`、`download-engine`、`HistoryPage`、`AlistPanel` 等超预算职责；`file-size` 脚本打印超 800 清单；拆 `music-shell.css` 播放器样式 | 待填 |
 | P2-20 | [ ] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize | 待填 |
-| P2-21 | [ ] | 清理自指 successor 与第一方仍在调的假 Deprecation（Alist PATCH/test、source-overrides DELETE、health 别名）：私有 API 直接迁移并删旧路由，或给真实 successor | 待填 |
+| P2-21 | [x] | 清理自指 successor 与第一方仍在调的假 Deprecation（Alist PATCH/test、source-overrides DELETE、health 别名）：私有 API 直接迁移并删旧路由，或给真实 successor | tests/music-route.test.ts |
 | P2-22 | [ ] | `AssistantDock` 全局唯一挂载、音乐只通过 store action 带 surface/context 打开，删除 `../chat/*` 深路径；扩展 `check-feature-boundaries.mjs` 覆盖全部 features 跨目录深路径 | 待填 |
 | P2-23 | [ ] | 浮窗播放器按持久队列/播放意图按需挂载完整运行时（纯笔记用户不立即下载重链）；`music-metadata` 解析/封面规范化/哈希移入 Web Worker，限制 duration 扫描上限 | 待填 |
 | P2-24 | [ ] | 手搓按钮收敛共享原语；全选用共享 `Checkbox`；`LocalMusicPage` 用 `Input wrapperClassName` 修清除按钮漂移；海报 hex 抽公共常量、圆角令牌；去 `musicText` 多余 `as`、修 3 处虚假注释、去 `trackId!` | 待填 |
