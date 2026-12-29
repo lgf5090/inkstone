@@ -129,4 +129,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_playback_session", column: "takeover_by_instance_id" },
   },
+  {
+    version: 661,
+    statements: [
+      "CREATE TABLE IF NOT EXISTS music_track_variant (user_id TEXT NOT NULL, track_id TEXT NOT NULL, kind TEXT NOT NULL, quality TEXT NOT NULL DEFAULT '', target_track_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'ready', format TEXT NOT NULL DEFAULT '', r2_key TEXT NOT NULL DEFAULT '', size INTEGER, error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, track_id, kind, quality))",
+      "CREATE INDEX IF NOT EXISTS idx_music_track_variant_user ON music_track_variant(user_id, track_id)",
+    ],
+  },
 ]

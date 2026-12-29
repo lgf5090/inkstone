@@ -50,6 +50,7 @@ import { musicFavoritesRoutes } from './music-favorites'
 import { musicHistoryRoutes } from './music-history'
 import { musicSyncRoutes } from './music-sync'
 import { musicPlaylistRoutes } from './music-playlists'
+import { musicVariantRoutes } from './music-variants'
 import { musicPlaylistMemberRoutes } from './music-playlist-members'
 import { musicListeningRoutes } from './music-listening'
 import { createMusicAccountRoutes } from './music-account'
@@ -581,6 +582,7 @@ musicRoutes.route('/library', musicSmartPlaylistEvaluateRoutes)
 musicRoutes.route('/library', musicFavoritesRoutes)
 musicRoutes.route('/library', musicHistoryRoutes)
 musicRoutes.route('/library', musicPlaylistRoutes)
+musicRoutes.route('/library', musicVariantRoutes)
 musicRoutes.route('/library', musicPlaylistMemberRoutes)
 musicRoutes.route('/library', musicListeningRoutes)
 musicRoutes.route('/library/scrobble', musicScrobbleRoutes)

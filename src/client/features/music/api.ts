@@ -567,6 +567,17 @@ export const musicApi = {
     request<{ items: MusicTrack[]; total: number; hasMore: boolean }>(
       `/api/music/library/playlists/${encodeURIComponent(id)}/items${query({ page, limit })}`,
     ),
+  instrumentalVariant: (trackId: string) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant | null }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`),
+  saveInstrumentalVariant: (trackId: string, targetTrackId: string) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`, {
+      method: 'PUT',
+      body: { targetTrackId },
+    }),
+  deleteInstrumentalVariant: (trackId: string) =>
+    request<{ removed: boolean }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`, {
+      method: 'DELETE',
+    }),
   addPlaylistItems: (id: string, tracks: MusicTrack[]) =>
     request<{ items: MusicTrack[] }>(`/api/music/library/playlists/${encodeURIComponent(id)}/items`, {
       method: 'POST',

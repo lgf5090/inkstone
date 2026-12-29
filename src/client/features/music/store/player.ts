@@ -800,6 +800,39 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       useMusicSettings.getState().setRate(next)
     },
 
+    async switchCurrentTrack(nextTrack) {
+      const state = get()
+      const current = currentTrack(state.queue)
+      if (!current) return false
+      if (current.id === nextTrack.id) return true
+      generation++
+      scrobble.finish(false)
+      finishListen(false)
+      cancelTransition()
+      handleFailure.resetBudget()
+      const queue = replaceTrackAt(state.queue, nextTrack)
+      const position = Math.min(state.positionMs, Math.max(0, nextTrack.durationMs || state.positionMs))
+      const wasActive = state.status === 'playing' || state.status === 'loading'
+      musicAudioEngine.stop(false, wasActive)
+      revokeLocalDeviceUrl(state.sourceUrl)
+      set({
+        queue,
+        positionMs: position,
+        durationMs: nextTrack.durationMs,
+        status: wasActive ? 'loading' : 'paused',
+        sourceUrl: streamUrlFor(nextTrack),
+        error: null,
+        errorDetail: null,
+        consecutiveFailures: 0,
+        preview: false,
+        fallbackOriginal: null,
+      })
+      persistPlayer(queue, position)
+      syncMediaSession(get())
+      if (wasActive) return playCurrent(position)
+      return true
+    },
+
     ...queueActions,
   }
 })

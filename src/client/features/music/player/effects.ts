@@ -26,6 +26,8 @@ export interface EffectsSettings {
   preset: EffectsScene | 'custom'
   custom: EffectsPreset
   saved: EffectsPreset[]
+  /** Experimental center-channel subtraction; degrades stereo bass and is not real stem separation. */
+  vocalRemoval: boolean
 }
 
 export const EFFECTS_LIMITS = {
@@ -56,6 +58,7 @@ export function defaultEffectsSettings(): EffectsSettings {
     preset: 'flat',
     custom: { name: 'custom', scene: 'custom', ...SCENE_DEFAULTS.flat },
     saved: [],
+    vocalRemoval: false,
   }
 }
 
@@ -122,6 +125,7 @@ export function sanitizeEffectsSettings(value: unknown): EffectsSettings {
     preset: sanitizeScene(record.preset),
     custom: sanitizeCustomPreset(record.custom),
     saved: uniqueSaved,
+    vocalRemoval: typeof record.vocalRemoval === 'boolean' ? record.vocalRemoval : defaults.vocalRemoval,
   }
 }
 
@@ -131,6 +135,7 @@ export function activeEffectsPreset(settings: EffectsSettings): EffectsPreset {
 
 export function effectsAreActive(settings: EffectsSettings): boolean {
   if (!settings.enabled) return false
+  if (settings.vocalRemoval) return true
   const preset = activeEffectsPreset(settings)
   return preset.reverb > 0 || preset.bassBoost > 0 || preset.vocalBoost > 0
 }
@@ -217,6 +222,8 @@ export interface EffectsChainNodes {
   wet: GainNode
   convolver: ConvolverNode
   shaper: WaveShaperNode
+  vocalDry: GainNode | null
+  vocalWet: GainNode | null
   nodes: AudioNode[]
 }
 
@@ -225,6 +232,8 @@ interface EffectsCapableContext {
   createWaveShaper?: () => WaveShaperNode
   createBiquadFilter?: () => BiquadFilterNode
   createGain?: () => GainNode
+  createChannelSplitter?: (channels: number) => ChannelSplitterNode
+  createChannelMerger?: (channels: number) => ChannelMergerNode
   createBuffer?: (channels: number, length: number, sampleRate: number) => AudioBuffer
 }
 
@@ -311,18 +320,56 @@ export function createEffectsChain(context: BaseAudioContext): EffectsChainNodes
     convolver.connect(wet)
     dry.connect(shaper)
     wet.connect(shaper)
-    shaper.connect(output)
-    return { input, output, bass, vocal, dry, wet, convolver, shaper, nodes: [input, bass, vocal, dry, wet, convolver, shaper, output] }
+
+    const nodes: AudioNode[] = [input, bass, vocal, dry, wet, convolver, shaper, output]
+    let vocalDry: GainNode | null = null
+    let vocalWet: GainNode | null = null
+    if (typeof capable.createChannelSplitter === 'function' && typeof capable.createChannelMerger === 'function') {
+      const splitter = context.createChannelSplitter(2)
+      const merger = context.createChannelMerger(2)
+      const left = context.createGain()
+      left.gain.value = 1
+      const right = context.createGain()
+      right.gain.value = -1
+      const sum = context.createGain()
+      sum.gain.value = 1
+      vocalDry = context.createGain()
+      vocalDry.gain.value = 1
+      vocalWet = context.createGain()
+      vocalWet.gain.value = 0
+      shaper.connect(vocalDry)
+      vocalDry.connect(output)
+      shaper.connect(splitter)
+      splitter.connect(left, 0)
+      splitter.connect(right, 1)
+      left.connect(sum)
+      right.connect(sum)
+      sum.connect(merger, 0, 0)
+      sum.connect(merger, 0, 1)
+      merger.connect(vocalWet)
+      vocalWet.connect(output)
+      nodes.push(splitter, merger, left, right, sum, vocalDry, vocalWet)
+    } else {
+      shaper.connect(output)
+    }
+    return { input, output, bass, vocal, dry, wet, convolver, shaper, vocalDry, vocalWet, nodes }
   } catch {
     return null
   }
 }
 
-export function applyEffectsChain(context: BaseAudioContext, chain: EffectsChainNodes, preset: EffectsPreset): void {
+export function applyEffectsChain(
+  context: BaseAudioContext,
+  chain: EffectsChainNodes,
+  preset: EffectsPreset,
+  vocalRemoval = false,
+): void {
   chain.bass.gain.value = preset.bassBoost
   chain.vocal.gain.value = preset.vocalBoost
   chain.dry.gain.value = 1
   chain.wet.gain.value = preset.reverb * 0.35
+  if (chain.vocalDry) chain.vocalDry.gain.value = vocalRemoval ? 0 : 1
+  if (chain.vocalWet) chain.vocalWet.gain.value = vocalRemoval ? 1 : 0
   const capable = context as unknown as EffectsCapableContext
   if (typeof capable.createBuffer === 'function') {
     try {
@@ -358,6 +405,10 @@ export class MusicEffects {
       custom: { ...this.settings.custom },
       saved: this.settings.saved.map((entry) => ({ ...entry })),
     }
+  }
+
+  get vocalRemoval(): boolean {
+    return this.settings.enabled && this.settings.vocalRemoval
   }
 
   setSettings(next: EffectsSettings): void {

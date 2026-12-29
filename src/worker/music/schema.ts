@@ -509,6 +509,23 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_cleanup_created ON music_cleanup(created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_music_blocklist_user_scope ON music_blocklist(user_id, scope)`,
   `CREATE INDEX IF NOT EXISTS idx_music_playback_session_user_updated ON music_playback_session(user_id, updated_at DESC)`,
+
+  `CREATE TABLE IF NOT EXISTS music_track_variant (
+    user_id TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    quality TEXT NOT NULL DEFAULT '',
+    target_track_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ready',
+    format TEXT NOT NULL DEFAULT '',
+    r2_key TEXT NOT NULL DEFAULT '',
+    size INTEGER,
+    error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, track_id, kind, quality)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_variant_user ON music_track_variant(user_id, track_id)`,
 ]
 
 export const MUSIC_REQUIRED_TABLES: readonly string[] = [
@@ -532,6 +549,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_lyric_ai',
   'music_blocklist',
   'music_playback_session',
+  'music_track_variant',
   'music_account',
   'music_scrobble_account',
   'music_scrobble',
@@ -589,6 +607,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_cleanup_created',
   'idx_music_blocklist_user_scope',
   'idx_music_playback_session_user_updated',
+  'idx_music_track_variant_user',
   'idx_music_podcast_watch_due',
   'idx_music_podcast_episode_program',
 ]
@@ -641,6 +660,10 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   ],
   music_blocklist: ['user_id', 'scope', 'provider', 'provider_id', 'artist_key', 'created_at'],
   music_playback_session: ['user_id', 'device_id', 'instance_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'takeover_by_instance_id', 'takeover_at', 'updated_at'],
+  music_track_variant: [
+    'user_id', 'track_id', 'kind', 'quality', 'target_track_id', 'status',
+    'format', 'r2_key', 'size', 'error', 'created_at', 'updated_at',
+  ],
   music_lyric_ai: [
     'user_id', 'track_key', 'kind', 'lang', 'source_hash', 'payload', 'model', 'created_at',
     'updated_at',

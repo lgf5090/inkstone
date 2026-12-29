@@ -119,6 +119,8 @@ export interface MusicPlayerState {
   ) => Promise<number>
   /** Replace a queue row after its snapshot changed, such as when an imported file's tags were read. */
   updateTrackSnapshot: (track: MusicTrack) => void
+  /** Swap the active queue row for a rendition (e.g. accompaniment) while keeping playback position. */
+  switchCurrentTrack: (nextTrack: MusicTrack) => Promise<boolean>
   addNext: (track: MusicTrack) => void
   appendToQueue: (track: MusicTrack) => void
   restore: () => boolean

@@ -8,6 +8,7 @@ import { MUSIC_RATE_RANGE, useMusicSettings } from '../store/settings'
 import { useLyricOffset } from '../lyrics/offset'
 import { EqPanel } from './EqPanel'
 import { EffectsPanel } from './EffectsPanel'
+import { AccompanimentPanel } from './AccompanimentPanel'
 import { SleepTimer } from './SleepTimer'
 import { SourcePicker } from './SourcePicker'
 import { LyricMatchDialog } from './LyricMatchDialog'
@@ -15,7 +16,7 @@ import { RecognizeMusicDialog } from './RecognizeMusicDialog'
 import { LyricOffsetControls } from './LyricLineParts'
 import { musicText } from './labels'
 
-type ToolboxTab = 'eq' | 'effects' | 'rate' | 'lyrics'
+type ToolboxTab = 'eq' | 'effects' | 'accompaniment' | 'rate' | 'lyrics'
 const TOOLBOX_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
 export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: () => void }): ReactElement {
@@ -39,6 +40,7 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
             options={[
               { value: 'eq', label: musicText('music.panel.eq') },
               { value: 'effects', label: musicText('music.fx.title') },
+              { value: 'accompaniment', label: musicText('music.accompaniment.tab') },
               { value: 'rate', label: musicText('music.toolbox.tab_rate') },
               { value: 'lyrics', label: musicText('music.playbar.lyrics') },
             ]}
@@ -59,6 +61,7 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
           </div>
           {tab === 'eq' && <EqPanel />}
           {tab === 'effects' && <EffectsPanel />}
+          {tab === 'accompaniment' && <AccompanimentPanel />}
           {tab === 'rate' && (
             <div className="flex flex-col gap-[var(--sp-4)]">
               <Slider

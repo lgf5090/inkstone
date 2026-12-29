@@ -166,6 +166,16 @@ export function EffectsPanel({ className }: { className?: string }): ReactElemen
           onChange={(softClip) => updateCustom({ softClip })}
         />
       </SettingRow>
+      <SettingRow
+        title={musicText('music.fx.vocal_removal')}
+        description={musicText('music.fx.vocal_removal_hint')}
+      >
+        <Switch
+          checked={effects.vocalRemoval}
+          label={musicText('music.fx.vocal_removal')}
+          onChange={(vocalRemoval) => setEffects({ vocalRemoval })}
+        />
+      </SettingRow>
 
       <SettingRow title={musicText('music.fx.custom_name')} controlId={nameId}>
         <Input

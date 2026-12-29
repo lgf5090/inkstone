@@ -112,6 +112,22 @@ export interface MusicProviderMeta {
   quality?: string
 }
 
+export type MusicTrackVariantKind = 'instrumental' | 'transcode'
+
+export interface MusicTrackVariant {
+  trackId: string
+  kind: MusicTrackVariantKind
+  quality: string
+  targetTrackId: string
+  status: 'ready' | 'pending' | 'processing' | 'failed'
+  format: string
+  r2Key: string
+  size: number | null
+  error: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MusicTrack {
   id: string
   provider: MusicProviderId

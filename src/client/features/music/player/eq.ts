@@ -419,7 +419,7 @@ export class MusicEqualizer {
       // others; the rewire below is what matters.
     }
     try {
-      if (effects) applyEffectsChain(context, effects, musicEffects.current)
+      if (effects) applyEffectsChain(context, effects, musicEffects.current, musicEffects.vocalRemoval)
       const effectsInput = effects ? effects.input : gain
       const tail = this.leveling && compressor ? compressor : effectsInput
       if (this.enabled && filters.length > 0) {
