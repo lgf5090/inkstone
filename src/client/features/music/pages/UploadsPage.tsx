@@ -28,6 +28,7 @@ import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { Field, Input, Select } from '../../../components/form'
 import { useUi } from '../../../store/ui'
+import { isImeComposing } from '../../../lib/ime'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { commitFolderScanFiles } from '../player/folder-scan'
@@ -227,7 +228,7 @@ export function UploadsPage(): ReactElement {
         aria-label={musicText('music.upload.drop')}
         aria-describedby={constraintsId}
         onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return
+          if (event.target !== event.currentTarget || isImeComposing(event)) return
           if (event.key !== 'Enter' && event.key !== ' ') return
           event.preventDefault()
           fileInputRef.current?.click()
