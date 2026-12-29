@@ -43,7 +43,7 @@ describe('SmartPlaylistPanel', () => {
     const open = [...rendered!.container.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => button.textContent?.trim() === 'Rain')!
     await act(async () => { open.click() })
-    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledWith('smart-1'))
+    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledWith('smart-1', { page: 1, pageSize: 50 }))
     expect(rendered!.container.textContent).toContain('Rain')
     expect(rendered!.container.textContent).not.toContain('Sun')
     expect(list).toHaveBeenCalledOnce()

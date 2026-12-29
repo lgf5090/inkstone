@@ -123,17 +123,59 @@ export function compileSmartPlaylistQuery(
   }
 }
 
+export interface SmartPlaylistPaging {
+  page?: number
+  pageSize?: number
+}
+
+export interface SmartPlaylistEvaluation {
+  items: Awaited<ReturnType<MusicStore['getTracks']>>
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+export const SMART_PLAYLIST_PAGE_SIZE_MAX = 100
+
+/**
+ * Evaluate a smart playlist and optionally slice a stable page.
+ *
+ * Random ordering is intentionally returned whole on page one: SQLite RANDOM() cannot produce the
+ * same shuffle across requests, so paging it would duplicate or skip tracks.
+ */
 export async function evaluateSmartPlaylistSql(
   db: D1Database,
   userId: string,
   rules: SmartPlaylistRulesV2,
-): Promise<{ items: Awaited<ReturnType<MusicStore['getTracks']>> }> {
+  paging?: SmartPlaylistPaging,
+): Promise<SmartPlaylistEvaluation> {
   const compiled = compileSmartPlaylistQuery(rules)
   const { results } = await db.prepare(compiled.sql).bind(userId, ...compiled.params).all<{ id: string }>()
-  const ids = results.map((row) => row.id)
-  if (ids.length === 0) return { items: [] }
+  const allIds = results.map((row) => row.id)
+  const total = allIds.length
+  let page = 1
+  let pageSize = Math.max(1, total)
+  let hasMore = false
+  let ids = allIds
+  const requestedSize = typeof paging?.pageSize === 'number' && Number.isFinite(paging.pageSize)
+    ? Math.min(SMART_PLAYLIST_PAGE_SIZE_MAX, Math.max(1, Math.trunc(paging.pageSize)))
+    : null
+  if (requestedSize !== null && rules.sort !== 'random' && paging) {
+    const pageCount = Math.max(1, Math.ceil(total / requestedSize))
+    page = Math.min(pageCount, Math.max(1, Math.trunc(paging.page ?? 1)))
+    pageSize = requestedSize
+    const start = (page - 1) * requestedSize
+    ids = allIds.slice(start, start + requestedSize)
+    hasMore = start + requestedSize < total
+  } else if (requestedSize !== null && rules.sort === 'random' && paging) {
+    pageSize = Math.max(1, total)
+    page = 1
+    hasMore = false
+  }
+  if (ids.length === 0) return { items: [], total, page, pageSize, hasMore }
   const tracks = await new MusicStore(db, userId).getTracks(ids)
   const byId = new Map(tracks.map((track) => [track.id, track]))
   const ordered = ids.map((id) => byId.get(id)).filter((track): track is NonNullable<typeof track> => track !== undefined)
-  return { items: ordered }
+  return { items: ordered, total, page, pageSize, hasMore }
 }

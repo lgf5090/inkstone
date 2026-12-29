@@ -532,8 +532,18 @@ export const musicApi = {
   smartPlaylists: () => request<{ items: MusicSmartPlaylist[] }>('/api/music/library/smart-playlists'),
   createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules'] | MusicSmartPlaylistRules) =>
     request<MusicSmartPlaylist>('/api/music/library/smart-playlists', { method: 'POST', body: { name, rules } }),
-  evaluateSmartPlaylist: (id: string) =>
-    request<{ items: MusicTrack[] }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}/evaluate`, { method: 'POST', body: {} }),
+  updateSmartPlaylist: (id: string, patch: { name?: string; rules?: MusicSmartPlaylist['rules'] | MusicSmartPlaylistRules }) =>
+    request<MusicSmartPlaylist>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  evaluateSmartPlaylist: (id: string, paging?: { page?: number; pageSize?: number }) =>
+    request<{ items: MusicTrack[]; total?: number; page?: number; pageSize?: number; hasMore?: boolean }>(
+      `/api/music/library/smart-playlists/${encodeURIComponent(id)}/evaluate`,
+      { method: 'POST', body: paging ?? {} },
+    ),
+  snapshotSmartPlaylist: (id: string, name: string) =>
+    request<{ playlist: MusicPlaylist; trackCount: number }>(
+      `/api/music/library/smart-playlists/${encodeURIComponent(id)}/snapshot`,
+      { method: 'POST', body: { name } },
+    ),
   deleteSmartPlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createPlaylist: (name: string, folderId?: string | null) =>

@@ -1,8 +1,8 @@
-import { useId, useState, type FormEvent, type ReactElement } from 'react'
-import { ListFilter, Plus, Trash2 } from 'lucide-react'
-import type { MusicSmartPlaylist, MusicSmartPlaylistRules } from '@shared/music/model'
+import { useEffect, useId, useState, type FormEvent, type ReactElement } from 'react'
+import { ListFilter, ListPlus, Pencil, Plus, Trash2 } from 'lucide-react'
+import type { MusicSmartPlaylist, MusicTrack, SmartPlaylistRulesV2 } from '@shared/music/model'
 import { Button, IconButton } from '../../../components/primitives'
-import { Checkbox, Input, Segmented } from '../../../components/form'
+import { Input } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { Modal, confirm } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
@@ -10,41 +10,92 @@ import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { musicText } from './labels'
 import { SongList } from './SongList'
+import { Pager } from './Pager'
+import { SmartPlaylistRuleBuilder } from './SmartPlaylistRuleBuilder'
 import { playTracks } from '../pages/parts/playback'
+import { createPagedQueueContinuation } from '../player/queue-continuation'
+import { useMusicLibrary } from '../store/library'
 import { QueryError } from '../pages/parts/P2QueryState'
+import {
+  SMART_PAGE_SIZE,
+  cloneSmartPlaylistRules,
+  createEmptySmartPlaylistRules,
+  prepareSmartPlaylistRules,
+} from '../smart-playlist-editor'
 
-const EMPTY_RULES: MusicSmartPlaylistRules = { query: '', source: 'all', favoritesOnly: false, sort: 'recent' }
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 export function SmartPlaylistPanel(): ReactElement {
   const prefix = useId()
   const [open, setOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const [rules, setRules] = useState<MusicSmartPlaylistRules>(EMPTY_RULES)
+  const [rules, setRules] = useState<SmartPlaylistRulesV2>(createEmptySmartPlaylistRules)
   const [saving, setSaving] = useState(false)
+  const [page, setPage] = useState(1)
+  const [snapshotOpen, setSnapshotOpen] = useState(false)
+  const [snapshotName, setSnapshotName] = useState('')
+  const [snapshotBusy, setSnapshotBusy] = useState(false)
   const query = useMusicQuery(() => musicApi.smartPlaylists(), [])
   const tracksQuery = useMusicQuery(async () => {
-    if (!selectedId) return { items: [] }
-    return musicApi.evaluateSmartPlaylist(selectedId)
-  }, [selectedId], { enabled: selectedId !== null })
+    if (!selectedId) return { items: [], total: 0, page: 1, pageSize: SMART_PAGE_SIZE, hasMore: false }
+    return musicApi.evaluateSmartPlaylist(selectedId, { page, pageSize: SMART_PAGE_SIZE })
+  }, [selectedId, page], { enabled: selectedId !== null })
   const selected = query.data?.items.find((item) => item.id === selectedId) ?? null
   const tracks = tracksQuery.data?.items ?? []
+  const total = tracksQuery.data?.total ?? tracks.length
+  const pageSize = tracksQuery.data?.pageSize ?? SMART_PAGE_SIZE
+  const pageCount = Math.max(1, Math.ceil(total / Math.max(1, pageSize)))
 
-  const create = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  useEffect(() => {
+    setPage(1)
+    setSnapshotOpen(false)
+  }, [selectedId])
+
+  const openCreate = (): void => {
+    setEditingId(null)
+    setName('')
+    setRules(createEmptySmartPlaylistRules())
+    setOpen(true)
+  }
+
+  const openEdit = (playlist: MusicSmartPlaylist): void => {
+    setEditingId(playlist.id)
+    setName(playlist.name)
+    setRules(cloneSmartPlaylistRules(playlist.rules))
+    setOpen(true)
+  }
+
+  const save = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (saving || !name.trim()) return
+    const prepared = prepareSmartPlaylistRules(rules)
+    if (!prepared.ok) {
+      useUi.getState().toast({ title: musicText('music.smart.invalid_rules'), tone: 'danger' })
+      return
+    }
     setSaving(true)
     try {
-      await musicApi.createSmartPlaylist(name.trim(), rules)
+      if (editingId) {
+        await musicApi.updateSmartPlaylist(editingId, { name: name.trim(), rules: prepared.rules })
+        if (editingId === selectedId) tracksQuery.reload()
+        useUi.getState().toast({ title: musicText('music.smart.updated'), tone: 'success' })
+      } else {
+        await musicApi.createSmartPlaylist(name.trim(), prepared.rules)
+        useUi.getState().toast({ title: musicText('music.smart.created'), tone: 'success' })
+      }
       setName('')
-      setRules(EMPTY_RULES)
+      setRules(createEmptySmartPlaylistRules())
+      setEditingId(null)
       setOpen(false)
       await query.reload()
-      useUi.getState().toast({ title: musicText('music.smart.created'), tone: 'success' })
     } catch (error) {
       useUi.getState().toast({
-        title: musicText('music.smart.create_failed'),
-        description: error instanceof Error ? error.message : String(error),
+        title: musicText(editingId ? 'music.smart.update_failed' : 'music.smart.create_failed'),
+        description: describe(error),
         tone: 'danger',
       })
     } finally {
@@ -67,9 +118,48 @@ export function SmartPlaylistPanel(): ReactElement {
     } catch (error) {
       useUi.getState().toast({
         title: musicText('music.smart.delete_failed'),
-        description: error instanceof Error ? error.message : String(error),
+        description: describe(error),
         tone: 'danger',
       })
+    }
+  }
+
+  const playSelected = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
+    const continuation = selectedId && page < pageCount && queue[0]
+      ? createPagedQueueContinuation({
+          firstTrackId: queue[0].id,
+          initialPage: page,
+          initialHasMore: page < pageCount,
+          fetchPage: async (nextPage) => {
+            const next = await musicApi.evaluateSmartPlaylist(selectedId, { page: nextPage, pageSize: SMART_PAGE_SIZE })
+            return { tracks: next.items, hasMore: next.hasMore ?? false }
+          },
+        })
+      : undefined
+    playTracks(queue, track, continuation)
+  }
+
+  const createSnapshot = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    if (!selected || snapshotBusy || !snapshotName.trim()) return
+    setSnapshotBusy(true)
+    try {
+      const answer = await musicApi.snapshotSmartPlaylist(selected.id, snapshotName.trim())
+      useUi.getState().toast({
+        title: musicText('music.smart.snapshot_created', { count: answer.trackCount }),
+        tone: 'success',
+      })
+      setSnapshotOpen(false)
+      setSnapshotName('')
+      void useMusicLibrary.getState().load()
+    } catch (error) {
+      useUi.getState().toast({
+        title: musicText('music.smart.snapshot_failed'),
+        description: describe(error),
+        tone: 'danger',
+      })
+    } finally {
+      setSnapshotBusy(false)
     }
   }
 
@@ -80,7 +170,7 @@ export function SmartPlaylistPanel(): ReactElement {
           <h2 className="music-section-header__title">{musicText('music.smart.title')}</h2>
           <p className="music-section-header__description">{musicText('music.smart.description')}</p>
         </div>
-        <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>
+        <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={openCreate}>
           {musicText('music.smart.create')}
         </Button>
       </div>
@@ -103,6 +193,9 @@ export function SmartPlaylistPanel(): ReactElement {
             >
               {playlist.name}
             </Button>
+            <IconButton size="xs" label={musicText('music.smart.edit_action')} onClick={() => openEdit(playlist)}>
+              <Pencil size={13} />
+            </IconButton>
             <IconButton size="xs" label={musicText('music.smart.delete')} onClick={() => { void remove(playlist) }}>
               <Trash2 size={13} />
             </IconButton>
@@ -112,63 +205,94 @@ export function SmartPlaylistPanel(): ReactElement {
 
       {selected && (
         <div className="flex flex-col gap-[var(--sp-2)]">
-          <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]">{selected.name}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
+            <div className="flex flex-col gap-0.5">
+              <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-secondary)]">{selected.name}</h3>
+              <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {musicText('music.smart.conditions_summary', {
+                  count: selected.rules.conditions.length,
+                  limit: selected.rules.limit,
+                })}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ListPlus size={14} />}
+              onClick={() => {
+                setSnapshotName(`${selected.name} (${musicText('music.smart.snapshot_default_suffix')})`)
+                setSnapshotOpen(true)
+              }}
+            >
+              {musicText('music.smart.snapshot')}
+            </Button>
+          </div>
           {tracksQuery.status === 'error' && !tracksQuery.data && (
             <QueryError title={musicText('music.smart.tracks_failed')} detail={tracksQuery.error} onRetry={tracksQuery.reload} />
           )}
           {tracksQuery.status === 'loading' && !tracksQuery.data && <p role="status">{musicText('common.loading')}</p>}
           {tracksQuery.data && tracks.length === 0 && <Empty art="search" compact title={musicText('music.smart.no_matches')} />}
-          {tracks.length > 0 && <SongList tracks={tracks} onPlay={(track, queue) => playTracks(queue, track)} />}
+          {tracks.length > 0 && <SongList tracks={tracks} onPlay={playSelected} />}
+          {pageCount > 1 && <Pager page={page} pageCount={pageCount} onChange={setPage} />}
         </div>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title={musicText('music.smart.create')} width={520} dismissible={!saving}>
-        <form className="flex flex-col gap-[var(--sp-3)]" onSubmit={(event) => { void create(event) }}>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={musicText(editingId ? 'music.smart.edit' : 'music.smart.create')}
+        width={640}
+        dismissible={!saving}
+      >
+        <form className="flex flex-col gap-[var(--sp-3)]" onSubmit={(event) => { void save(event) }}>
           <div className="flex flex-col gap-1">
             <label htmlFor={`${prefix}-name`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
               {musicText('music.smart.name_label')}
             </label>
             <Input id={`${prefix}-name`} value={name} maxLength={200} disabled={saving} onChange={(event) => setName(event.target.value)} />
           </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`${prefix}-query`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
-              {musicText('music.smart.query_label')}
-            </label>
-            <Input id={`${prefix}-query`} value={rules.query} maxLength={200} disabled={saving} onChange={(event) => setRules((current) => ({ ...current, query: event.target.value }))} />
-          </div>
-          <Segmented
-            value={rules.source}
-            options={[
-              { value: 'all', label: musicText('music.filter.all') },
-              { value: 'upload', label: musicText('music.song.source_r2') },
-              { value: 'download', label: musicText('music.page.downloads') },
-              { value: 'webdav', label: musicText('music.song.source_webdav') },
-              { value: 'alist', label: musicText('music.song.source_alist') },
-            ]}
-            onChange={(source) => setRules((current) => ({ ...current, source }))}
-            label={musicText('music.smart.source_label')}
-            disabled={saving}
-          />
-          <Segmented
-            value={rules.sort}
-            options={[
-              { value: 'recent', label: musicText('music.smart.sort_recent') },
-              { value: 'title', label: musicText('music.smart.sort_title') },
-              { value: 'duration', label: musicText('music.smart.sort_duration') },
-            ]}
-            onChange={(sort) => setRules((current) => ({ ...current, sort }))}
-            label={musicText('music.smart.sort_label')}
-            disabled={saving}
-          />
-          <Checkbox
-            checked={rules.favoritesOnly}
-            disabled={saving}
-            label={musicText('music.smart.favorites_only')}
-            onChange={(favoritesOnly) => setRules((current) => ({ ...current, favoritesOnly }))}
-          />
+          <SmartPlaylistRuleBuilder idPrefix={`${prefix}-builder`} rules={rules} onChange={setRules} disabled={saving} />
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setOpen(false)}>{musicText('common.cancel')}</Button>
-            <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!name.trim()}>{musicText('music.smart.create')}</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setOpen(false)}>
+              {musicText('common.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={saving} disabled={!name.trim()}>
+              {musicText(editingId ? 'music.edit.save' : 'music.smart.create')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={snapshotOpen}
+        onClose={() => { if (!snapshotBusy) setSnapshotOpen(false) }}
+        title={musicText('music.smart.snapshot_title')}
+        width={420}
+        dismissible={!snapshotBusy}
+      >
+        <form className="flex flex-col gap-[var(--sp-3)]" onSubmit={(event) => { void createSnapshot(event) }}>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${prefix}-snapshot`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+              {musicText('music.smart.snapshot_name_label')}
+            </label>
+            <Input
+              id={`${prefix}-snapshot`}
+              value={snapshotName}
+              maxLength={200}
+              disabled={snapshotBusy}
+              onChange={(event) => setSnapshotName(event.target.value)}
+            />
+          </div>
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            {musicText('music.smart.snapshot_hint')}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" disabled={snapshotBusy} onClick={() => setSnapshotOpen(false)}>
+              {musicText('common.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={snapshotBusy} disabled={!snapshotName.trim()}>
+              {musicText('music.smart.snapshot')}
+            </Button>
           </div>
         </form>
       </Modal>
