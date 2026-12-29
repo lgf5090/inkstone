@@ -2,10 +2,10 @@
  * One playlist: the header that says what it is, the toolbar that makes a long list usable, and the
  * rows themselves.
  *
- * The filter is local to the page — it narrows the tracks already fetched rather than asking the
- * provider for a new search — so a reader can find a track in a 500-row playlist without leaving it.
- * Compact rows and "locate current" are the other two tools a long list needs; neither changes what
- * the player queued, which remains the list the pressed row came from.
+ * Local playlists search on the server with `q` across every page; online provider playlists keep
+ * the in-page filter over the fetched page. Compact rows and "locate current" are the other two
+ * tools a long list needs; neither changes what the player queued, which remains the list the pressed
+ * row came from.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Headphones, LocateFixed, MoreHorizontal, Play, Rows3, Search, Trash2 } from 'lucide-react'
@@ -42,6 +42,7 @@ export interface PlaylistPageProps {
 export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState('')
+  const [debouncedFilter, setDebouncedFilter] = useState('')
   const [compact, setCompact] = useState(false)
   const [loadingAll, setLoadingAll] = useState(false)
   const [itemsByPlaylist, setItemsByPlaylist] = useState<Record<string, readonly MusicTrack[]>>({})
@@ -64,18 +65,32 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
       ? 'local'
       : source === 'netease' || /^\d+$/.test(id) ? 'netease' : 'local'
   const query = useMusicQuery(
-    (signal) => musicApi.playlist(id, provider, page, PAGE_SIZE, signal),
-    [id, page, provider],
+    (signal) => provider === 'local'
+      ? musicApi.playlist(id, provider, page, PAGE_SIZE, signal, debouncedFilter)
+      : musicApi.playlist(id, provider, page, PAGE_SIZE, signal),
+    [id, page, provider, debouncedFilter],
   )
 
   useEffect(() => {
     setPage(1)
     setFilter('')
+    setDebouncedFilter('')
     setCompact(false)
     playAllController.current?.abort()
     playAllController.current = null
     setLoadingAll(false)
   }, [id])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedFilter(filter.trim())
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [filter])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedFilter])
 
   useEffect(() => () => {
     playAllController.current?.abort()
@@ -136,15 +151,15 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
       coverUrl: detail.playlist.coverUrl,
     })
   }, [detail?.playlist.id])
-  const needle = filter.trim().toLocaleLowerCase()
+  const needle = provider === 'local' ? debouncedFilter.toLocaleLowerCase() : filter.trim().toLocaleLowerCase()
   const visibleTracks = useMemo(() => {
-    if (!needle) return tracks
+    if (!needle || provider === 'local') return tracks
     return tracks.filter((track) => (
       track.title.toLocaleLowerCase().includes(needle)
       || track.album.toLocaleLowerCase().includes(needle)
       || musicArtistNames(track).toLocaleLowerCase().includes(needle)
     ))
-  }, [tracks, needle])
+  }, [tracks, needle, provider])
   const currentInList = current !== null && visibleTracks.some((track) => track.id === current.id)
 
   const locateCurrent = (): void => {
@@ -154,7 +169,7 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
     row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
   }
 
-  const canReorder = Boolean(localPlaylist && localPlaylist.role !== 'viewer' && !needle && tracks.length > 1)
+  const canReorder = Boolean(localPlaylist && !debouncedFilter && !needle && tracks.length > 1)
   const reorderTracks = (fromId: string, toId: string): void => {
     if (!localPlaylist || !canReorder) return
     const ids = tracks.map((track) => track.id)
@@ -300,8 +315,8 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
           <Input
             value={filter}
             leading={<Search size={14} aria-hidden="true" />}
-            placeholder={musicText('music.playlist.filter_placeholder')}
-            aria-label={musicText('music.playlist.filter_placeholder')}
+            placeholder={musicText('music.playlist.search_placeholder')}
+            aria-label={musicText('music.playlist.search_placeholder')}
             onChange={(event) => setFilter(event.target.value)}
           />
         </div>
@@ -369,7 +384,8 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
         pageCount={pageCount}
         onChange={(next) => {
           setPage(next)
-          listRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' })
+          const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+          listRef.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
         }}
       />
 

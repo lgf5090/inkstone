@@ -28,7 +28,8 @@ import {
   type MusicTrackSortKey,
 } from '../track-order'
 import { runBatch, uniqueTracksByIdentity } from '../player/batch-run'
-import { PAGE_STACK, QueryError } from './parts/P2QueryState'
+import { QueryError } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 const ORDER_KEY = 'inkstone.music.favoriteOrder'
 
@@ -221,7 +222,7 @@ export function FavoritesPage(): ReactElement {
   const searching = settledSearch.trim().length > 0
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -349,6 +350,6 @@ export function FavoritesPage(): ReactElement {
           )}
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }

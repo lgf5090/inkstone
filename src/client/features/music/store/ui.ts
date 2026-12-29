@@ -14,6 +14,7 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import { DEFAULT_MUSIC_SETTINGS, type MusicQuality } from '@shared/music/model'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import type { MusicPage } from '../music-address'
+import { logger } from '../logger'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.searchHistory' : 'inkstone.music.searchHistory'
 const MAX_TERM_LENGTH = 200
@@ -73,8 +74,9 @@ function readHistory(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     return raw ? normaliseHistory(JSON.parse(raw)) : []
-  } catch {
+  } catch (error) {
     // A corrupt record or a storage-denied browser: an empty list is still a working search box.
+    logger.debug('music/store/ui', '[inkstone] Search history could not be read:', error)
     return []
   }
 }
@@ -82,8 +84,9 @@ function readHistory(): string[] {
 function writeHistory(history: string[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
-  } catch {
+  } catch (error) {
     // Private mode and a full quota both land here; the in-memory list still works this session.
+    logger.debug('music/store/ui', '[inkstone] Search history could not be written:', error)
   }
 }
 

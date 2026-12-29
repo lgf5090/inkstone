@@ -26,10 +26,10 @@ import { Cover } from '../components/Cover'
 import { Pager } from '../components/Pager'
 import { musicText } from '../components/labels'
 import {
-  PAGE_STACK,
   QueryError,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 const POLL_MS = 3000
 
@@ -162,7 +162,7 @@ export function DownloadsPage(): ReactElement {
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -190,9 +190,9 @@ export function DownloadsPage(): ReactElement {
         className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
-          <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <h2 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {musicText('music.downloads.quota')}
-          </h3>
+          </h2>
           <span className="text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
             {musicText('music.downloads.quota_used', {
               used: formatBytes(usedBytes),
@@ -222,7 +222,7 @@ export function DownloadsPage(): ReactElement {
       ) : query.status === 'loading' && !query.data ? (
         <div className="flex flex-col gap-[var(--sp-2)]" role="status" aria-busy="true" aria-label={musicText('common.loading')}>
           {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="h-[88px] rounded-[var(--r-md)] bg-[var(--bg-sunken)]" />
+            <div key={index} className="h-[132px] rounded-[var(--r-md)] bg-[var(--bg-sunken)]" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -263,7 +263,7 @@ export function DownloadsPage(): ReactElement {
         </>
       )}
       {pageCount > 1 && <Pager page={page} pageCount={pageCount} onChange={setPage} />}
-    </section>
+    </MusicPageBody>
   )
 }
 

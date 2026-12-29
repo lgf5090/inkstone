@@ -39,8 +39,8 @@ import { MusicStatCard } from './parts/StatCard'
 import { LibraryHealthPanel } from '../components/LibraryHealthPanel'
 import { SectionHeader } from '../components/SectionHeader'
 import { musicText } from '../components/labels'
-import { PageError } from './parts/PageState'
-import { PAGE_STACK, toastFailure } from './parts/P2QueryState'
+import { MusicPageBody, PageError } from './parts/PageState'
+import { toastFailure } from './parts/P2QueryState'
 
 type SourceFilter = 'all' | MusicTrackSource
 
@@ -368,7 +368,7 @@ export function LocalMusicPage(): ReactElement {
   const sourceOptions = SOURCE_OPTIONS.map((option) => ({ value: option.value, label: musicText(option.key) }))
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader
         level={1}
         id={headingId}
@@ -615,6 +615,6 @@ export function LocalMusicPage(): ReactElement {
           useMusicLibrary.getState().bumpTrackRevision()
         }}
       />
-    </section>
+    </MusicPageBody>
   )
 }

@@ -3,13 +3,13 @@ import { useId, useState, type ReactNode, type ReactElement } from 'react'
 import type { MusicAlbumSummary, MusicPlaylistSummary, MusicToplistSummary } from '@shared/music/api'
 import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { PageError } from './parts/PageState'
-import { PAGE_STACK } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { musicPathFor } from '../music-address'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
-import { MusicTabs, type MusicTabItem } from '../components/Tabs'
+import { MusicFilterChips, type MusicTabItem } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { navigateToAddress } from '../../../lib/app-history'
 import { Empty } from '../../../components/feedback'
@@ -68,10 +68,10 @@ export function PlaylistsPage(): ReactElement {
   ]
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader level={1} id={headingId} title={musicText('music.page.playlists')} description={musicText('music.browse.playlists_hint')} />
       {sourceItems.length > 1 && (
-        <MusicTabs
+        <MusicFilterChips
           value={activeSource}
           items={sourceItems}
           label={musicText('music.browse.playlist_source_label')}
@@ -82,7 +82,7 @@ export function PlaylistsPage(): ReactElement {
           }}
         />
       )}
-      <MusicTabs
+      <MusicFilterChips
         value={category}
         items={tabs}
         label={musicText('music.playlist.category_label')}
@@ -103,7 +103,7 @@ export function PlaylistsPage(): ReactElement {
           <Pager page={pageIndex} pageCount={pageCount} onChange={setPageIndex} />
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -124,9 +124,9 @@ export function AlbumsPage(): ReactElement {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader level={1} id={headingId} title={musicText('music.page.albums')} description={musicText('music.browse.albums_hint')} />
-      <MusicTabs
+      <MusicFilterChips
         value={area}
         items={areaTabs}
         label={musicText('music.album.area_label')}
@@ -144,7 +144,7 @@ export function AlbumsPage(): ReactElement {
           <Pager page={pageIndex} pageCount={pageCount} onChange={setPageIndex} />
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -154,9 +154,9 @@ export function ToplistsPage(): ReactElement {
   const query = useMusicQuery(() => musicApi.toplists(source === 'netease' ? undefined : source), [source])
   const items = query.data?.items ?? []
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader level={1} id={headingId} title={musicText('music.page.toplists')} description={musicText('music.browse.toplists_hint')} />
-      <MusicTabs
+      <MusicFilterChips
         value={source}
         items={[
           { value: 'netease' as const, label: musicText('music.provider.netease') },
@@ -170,6 +170,6 @@ export function ToplistsPage(): ReactElement {
           <MusicCard key={item.id} coverSrc={item.coverUrl || undefined} title={item.name} meta={item.description || musicText('music.common.track_count', { count: item.trackCount })} onOpen={() => navigateToAddress(musicPathFor({ kind: 'toplist', id: item.id, ...(source !== 'netease' ? { source } : {}) }))} />
         ))}</Grid>
       )}
-    </section>
+    </MusicPageBody>
   )
 }

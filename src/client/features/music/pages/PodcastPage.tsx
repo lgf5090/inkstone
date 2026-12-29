@@ -1,6 +1,6 @@
 /** Podcasts and radio: category shelves, recommended shows, a show page with episodes, and subscriptions. */
 import { useEffect, useId, useState, type ReactElement } from 'react'
-import { Bell, BellOff, ChevronLeft } from 'lucide-react'
+import { Bell, Check, ChevronLeft } from 'lucide-react'
 import { formatPlayCount } from '@shared/music/format'
 import type { MusicPage, MusicRadioCategory, MusicRadioSummary } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
@@ -16,17 +16,17 @@ import { useUi } from '../../../store/ui'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
 import { SongList } from '../components/SongList'
-import { MusicTabs, type MusicTabItem } from '../components/Tabs'
+import { MusicFilterChips, type MusicTabItem } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton } from './parts/P2MediaCard'
 import { DetailHero } from './parts/Hero'
 import {
-  PAGE_STACK,
   QueryError,
   formatCount,
   onMusicLink,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 const PAGE_SIZE = 30
 const DISCOVER_TAB = 'discover'
@@ -57,7 +57,7 @@ function PodcastListPage(): ReactElement {
   const selectedName = categoryItems.find((category) => category.id === tab)?.name ?? ''
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader
         level={1}
         id={headingId}
@@ -65,7 +65,7 @@ function PodcastListPage(): ReactElement {
         description={musicText('music.podcast.list_description')}
       />
 
-      <MusicTabs
+      <MusicFilterChips
         value={tab}
         items={tabs}
         label={musicText('music.podcast.categories_label')}
@@ -128,7 +128,7 @@ function PodcastListPage(): ReactElement {
           onPage={setPageIndex}
         />
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -292,7 +292,7 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
   const backHref = musicPathFor({ kind: 'podcast' })
 
   return (
-    <section aria-label={musicText('music.page.podcast_detail')} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-label={musicText('music.page.podcast_detail')}>
       <div>
         <a
           href={backHref}
@@ -345,7 +345,7 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
               <Button
                 variant={isSubscribed ? 'secondary' : 'primary'}
                 loading={saving}
-                icon={isSubscribed ? <BellOff size={14} /> : <Bell size={14} />}
+                icon={isSubscribed ? <Check size={14} /> : <Bell size={14} />}
                 onClick={() => { void toggleSubscription() }}
               >
                 {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
@@ -406,6 +406,6 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
           description={musicText('music.podcast.detail_empty_hint')}
         />
       )}
-    </section>
+    </MusicPageBody>
   )
 }

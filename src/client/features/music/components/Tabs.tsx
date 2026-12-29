@@ -95,3 +95,38 @@ export function MusicTabs<T extends string>({
     </div>
   )
 }
+
+export interface MusicFilterChipsProps<T extends string> {
+  value: T
+  items: readonly MusicTabItem<T>[]
+  onChange: (value: T) => void
+  label: string
+  className?: string
+}
+
+/** A filter group, not a tab strip: pressed state is exposed with `aria-pressed` and vertical
+ *  arrows are never intercepted, so page scrolling stays with the browser. */
+export function MusicFilterChips<T extends string>({
+  value,
+  items,
+  onChange,
+  label,
+  className,
+}: MusicFilterChipsProps<T>): ReactElement {
+  return (
+    <div role="group" aria-label={label} className={className ? `music-filter-chips ${className}` : 'music-filter-chips'}>
+      {items.map((item) => (
+        <button
+          key={item.value}
+          type="button"
+          className="music-filter-chips__chip"
+          aria-pressed={item.value === value}
+          onClick={() => onChange(item.value)}
+        >
+          {item.label}
+          {typeof item.count === 'number' && <span className="music-tabs__count">{item.count}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}

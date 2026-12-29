@@ -6,11 +6,10 @@
  * never nests one control inside another. A right-click on the row opens the same menu at the
  * pointer; the overflow button opens it under itself.
  *
- * Enter and Space are handled explicitly because the tests drive keydown directly and because the row
- * must start playback even when a future variant is not a native button; the default action is
- * cancelled so the browser does not fire the click a second time.
+ * Playback activation is left entirely to the native button's click event; Enter and Space are
+ * never re-handled in script, which would double-fire in browsers.
  */
-import { memo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
+import { memo, useRef, useState, type DragEvent, type ReactElement } from 'react'
 import {
   AudioLines,
   Check,
@@ -630,19 +629,6 @@ function SongRowInner({
   const hasMenu = items.length > 0
   const menuOpen = moreOpen || context.point !== null
 
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
-    if (event.key !== 'Enter' && event.key !== ' ') return
-    if (event.repeat) return
-    // Both keys are the button's own activation; cancelling the default keeps the browser from
-    // firing the click a second time after this handler (Enter on keydown, Space on keyup).
-    event.preventDefault()
-    if (selectionMode) {
-      onToggleSelect?.()
-      return
-    }
-    if (!disabledReason) requestPlay(() => onPlay(track))
-  }
-
   const rowButton = (
     <button
       type="button"
@@ -656,7 +642,6 @@ function SongRowInner({
         }
         if (!disabledReason) requestPlay(() => onPlay(track))
       }}
-      onKeyDown={onKeyDown}
     >
       <span
         className={cn(

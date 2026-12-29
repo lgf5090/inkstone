@@ -3,6 +3,7 @@ import { musicTrackKey, type MusicTrack } from '@shared/music/model'
 import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import { useMusicSettings } from '../store/settings'
+import { logger } from '../logger'
 
 export const MUSIC_LYRIC_OFFSET_LIMIT_MS = 10_000
 export const MUSIC_LYRIC_OFFSET_STEP_MS = 1_000
@@ -55,8 +56,9 @@ export function clearAllLyricOffsets(): number {
         removed += 1
       }
     }
-  } catch {
+  } catch (error) {
     // Storage can be denied; there is nothing to clear in that case.
+    logger.debug('music/lyrics/offset', '[inkstone] Saved lyric offsets could not be cleared:', error)
   }
   return removed
 }
@@ -88,8 +90,9 @@ export function readLyricOffset(trackKey: string): number {
     if (!raw) return 0
     const parsed = Number(raw)
     return Number.isFinite(parsed) ? clampLyricOffset(parsed) : 0
-  } catch {
+  } catch (error) {
     // Storage can be denied or full; an offset that does not persist is still usable this session.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset could not be read:', error)
     return 0
   }
 }
@@ -98,8 +101,9 @@ export function writeLyricOffset(trackKey: string, offsetMs: number): void {
   if (!trackKey || typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(lyricOffsetStorageKey(trackKey), String(clampLyricOffset(offsetMs)))
-  } catch {
+  } catch (error) {
     // Private mode and a full quota land here. The lyric still moves for this session.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset could not be written:', error)
   }
 }
 
@@ -114,8 +118,9 @@ function hasLocalLyricOffset(trackKey: string): boolean {
   if (!trackKey || typeof localStorage === 'undefined') return false
   try {
     return localStorage.getItem(lyricOffsetStorageKey(trackKey)) !== null
-  } catch {
+  } catch (error) {
     // Storage access can be denied in private mode; treat it as having no saved local offset.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset presence could not be checked:', error)
     return false
   }
 }

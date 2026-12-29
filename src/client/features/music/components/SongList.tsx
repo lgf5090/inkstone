@@ -89,13 +89,18 @@ function HeaderCell({
   if (!sortKey || !onSort) return <span className={className}>{label}</span>
   const active = sort?.key === sortKey
   const direction = active ? sort?.direction : null
+  const sortState = direction === 'asc'
+    ? musicText('music.songlist.sort_asc', { label })
+    : direction === 'desc'
+      ? musicText('music.songlist.sort_desc', { label })
+      : musicText('music.songlist.sort_none', { label })
   return (
-    <span
-      className={className}
-    >
+    <span className={className}>
       <button
         type="button"
         className="music-songlist__sort"
+        aria-label={sortState}
+        aria-pressed={direction !== null}
         title={musicText('music.songlist.sort_hint')}
         onClick={() => onSort(sortKey)}
       >
@@ -201,7 +206,9 @@ export function SongList({
             {variant === 'list' && (
               <div
                 className={cn('music-songlist__head', library && 'music-songlist__head--library')}
-                aria-hidden="true"
+                role={library ? 'group' : undefined}
+                aria-label={library ? musicText('music.songlist.columns') : undefined}
+                aria-hidden={library ? undefined : true}
               >
                 {library && <span className="music-songlist__head-grip" aria-hidden="true" />}
                 <span className="music-songlist__head-state">{musicText('music.songlist.number')}</span>

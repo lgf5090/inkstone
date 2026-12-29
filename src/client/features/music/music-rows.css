@@ -96,9 +96,25 @@
   color: var(--accent);
 }
 
+.music-row,
+.music-songlist__head {
+  --music-col-grip: 18px;
+  --music-col-state: 24px;
+  --music-col-cover: 40px;
+  --music-col-title: minmax(0, 1.7fr);
+  --music-col-title-library: minmax(0, 1.6fr);
+  --music-col-album: minmax(0, 1fr);
+  --music-col-access: 64px;
+  --music-col-source: 72px;
+  --music-col-size: 76px;
+  --music-col-time: 52px;
+  --music-col-actions: 52px;
+  --music-col-gap: var(--sp-3);
+}
+
 .music-row__main {
   display: grid;
-  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 64px 52px;
+  grid-template-columns: var(--music-col-state) var(--music-col-cover) var(--music-col-title) var(--music-col-album) var(--music-col-access) var(--music-col-time);
   flex: 1 1 auto;
   align-items: center;
   gap: var(--sp-3);
@@ -244,9 +260,9 @@
 /* The list's column names, aligned with the row grid rather than a second arrangement. */
 .music-songlist__head {
   display: grid;
-  grid-template-columns: 24px 40px minmax(0, 1.7fr) minmax(0, 1fr) 64px 52px 52px;
+  grid-template-columns: var(--music-col-state) var(--music-col-cover) var(--music-col-title) var(--music-col-album) var(--music-col-access) var(--music-col-time) var(--music-col-actions);
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--music-col-gap);
   min-block-size: 30px;
   padding-inline: var(--sp-2);
   border-block-end: 1px solid var(--border-subtle);
@@ -266,7 +282,7 @@
 
 /* The merged library table: one drag handle, source and size beside the usual columns. */
 .music-songlist__head--library {
-  grid-template-columns: 18px 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 64px 72px 76px 52px 52px;
+  grid-template-columns: var(--music-col-grip) var(--music-col-state) var(--music-col-cover) var(--music-col-title-library) var(--music-col-album) var(--music-col-access) var(--music-col-source) var(--music-col-size) var(--music-col-time) var(--music-col-actions);
   min-block-size: 34px;
   font-size: var(--text-12);
   font-weight: 600;
@@ -326,7 +342,7 @@
 }
 
 .music-row--library .music-row__main {
-  grid-template-columns: 24px 40px minmax(0, 1.6fr) minmax(0, 1fr) 64px 72px 76px 52px;
+  grid-template-columns: var(--music-col-state) var(--music-col-cover) var(--music-col-title-library) var(--music-col-album) var(--music-col-access) var(--music-col-source) var(--music-col-size) var(--music-col-time);
 }
 
 .music-row__grip {

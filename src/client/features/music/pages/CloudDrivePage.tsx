@@ -30,7 +30,7 @@ import { MusicPageBody } from './parts/PageState'
 import { CloudDriveHeader, CloudDriveSearch, type CloudSource } from './parts/CloudDriveToolbar'
 import { CloudDriveQueryState } from './parts/CloudDriveQueryState'
 import { R2DrivePane, type R2SortField, type R2SortOrder } from './parts/CloudDriveR2Pane'
-import { BatchReportDialog, PlaylistPickerDialog, UploadPreflightDialog, type BatchReport } from '../components/CloudBatchDialogs'
+import { BatchReportDialog, PlaylistPickerDialog, UploadPreflightDialog, type BatchReport, type BatchReportItem } from '../components/CloudBatchDialogs'
 import type { UploadConflictStrategy } from '../upload-preflight'
 import { WebdavDrivePane } from './parts/CloudDriveWebdavPane'
 import { AlistDrivePane } from './parts/CloudDriveAlistPane'
@@ -446,6 +446,7 @@ export function CloudDrivePage(): ReactElement {
   }
   const addR2KeysToPlaylist = async (playlistId: string, keys: readonly string[]): Promise<void> => {
     const tracks: MusicTrack[] = []
+    const failures: BatchReportItem[] = []
     const seenIds = new Set<string>()
     for (const entry of (r2Data?.entries ?? []).filter((item) => keys.includes(item.key))) {
       if (!entry.trackId || entry.format === 'cover' || seenIds.has(entry.trackId)) continue
@@ -454,13 +455,26 @@ export function CloudDrivePage(): ReactElement {
         const { track } = await musicApi.track(entry.trackId)
         tracks.push(track)
       } catch {
-        // Missing tracks are omitted here and surfaced in the added count below.
+        // A vanished track is reported per row so the reader can retry instead of guessing.
+        failures.push({ path: entry.displayName || entry.key, reasonLabel: musicText('music.cloud.track_load_failed') })
       }
     }
+    let added = 0
     for (const batch of chunks(tracks, 50)) {
-      await musicApi.addPlaylistItems(playlistId, batch)
+      try {
+        await musicApi.addPlaylistItems(playlistId, batch)
+        added += batch.length
+      } catch (error) {
+        for (const track of batch) {
+          failures.push({ path: track.title, reasonLabel: error instanceof Error ? error.message : musicText('music.song.action_failed') })
+        }
+      }
     }
-    useUi.getState().toast({ title: musicText('music.cloud.add_to_playlist_done', { count: tracks.length }), tone: tracks.length > 0 ? 'success' : 'warning' })
+    if (failures.length > 0) {
+      setBatchReport({ title: musicText('music.cloud.add_to_playlist'), succeeded: added, failed: failures.length, items: failures })
+      return
+    }
+    useUi.getState().toast({ title: musicText('music.cloud.add_to_playlist_done', { count: added }), tone: added > 0 ? 'success' : 'warning' })
   }
 
   const moveWebdavSelection = async (entries: readonly MusicCloudEntry[], targetDir: string): Promise<void> => {
@@ -590,7 +604,7 @@ export function CloudDrivePage(): ReactElement {
       />
       <CloudDriveSearch filter={filter} searchCount={searchCount} onChange={setFilter} />
 
-      <div className="min-h-0 flex-1">
+      <div role="tabpanel" id="music-cloud-panel" aria-labelledby={`music-cloud-tabs-tab-${source}`} className="min-h-0 flex-1">
         <CloudDriveQueryState active={source === 'r2'} status={r2Query.status} error={r2Query.error} hasData={r2Data !== null} onRetry={r2Query.reload} />
 
       {source === 'r2' && r2Data && (

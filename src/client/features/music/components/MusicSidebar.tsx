@@ -4,7 +4,7 @@
  * never repeats the title.
  */
 import { type ReactElement } from 'react'
-import { Settings, Sparkles, UserRound } from 'lucide-react'
+import { Settings, Sparkles } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'

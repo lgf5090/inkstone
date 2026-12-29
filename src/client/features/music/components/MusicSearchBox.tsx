@@ -6,6 +6,7 @@ import { Input } from '../../../components/form'
 import { isImeComposing } from '../../../lib/ime'
 import { musicApi } from '../api'
 import { useMusicUi } from '../store/ui'
+import { logger } from '../logger'
 import { musicText } from './labels'
 
 /** Minimal surface of the Web Speech API used for one-shot dictation. */
@@ -70,6 +71,7 @@ export function MusicSearchBox({
   const [open, setOpen] = useState(false)
   const [suggestions, setSuggestions] = useState<MusicSearchSuggestion[]>([])
   const [loading, setLoading] = useState(false)
+  const [suggestFailed, setSuggestFailed] = useState(false)
   const [active, setActive] = useState(-1)
   const [listening, setListening] = useState(false)
   const recognizerRef = useRef<SpeechRecognizer | null>(null)
@@ -77,7 +79,7 @@ export function MusicSearchBox({
   const history = useMusicUi((state) => state.searchHistory)
   const term = value.trim()
   const items: Candidate[] = term ? suggestions : history
-  const listOpen = open && (loading || items.length > 0)
+  const listOpen = open && (loading || items.length > 0 || (suggestFailed && term.length > 0))
 
   useEffect(() => {
     if (!open || !term) {
@@ -90,17 +92,23 @@ export function MusicSearchBox({
     // Options belong to the term that produced them. Clear the previous term's rows immediately so
     // Enter cannot commit a stale suggestion while the next request is settling.
     setSuggestions([])
+    setSuggestFailed(false)
     setLoading(true)
     const timer = window.setTimeout(() => {
       musicApi.suggest(term)
         .then((answer) => {
           if (!current) return
           setSuggestions(answer.items.slice(0, 8))
+          setSuggestFailed(false)
           setActive(-1)
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           // A failed suggestion is a quiet miss: the reader can still press Enter to search.
-          if (current) setSuggestions([])
+          logger.debug('music/MusicSearchBox', '[inkstone] Search suggestions failed:', error)
+          if (current) {
+            setSuggestions([])
+            setSuggestFailed(true)
+          }
         })
         .finally(() => {
           if (current) setLoading(false)
@@ -146,7 +154,8 @@ export function MusicSearchBox({
       recognizerRef.current = recognizer
       setListening(true)
       recognizer.start()
-    } catch {
+    } catch (error) {
+      logger.debug('music/MusicSearchBox', '[inkstone] Voice search could not start:', error)
       setListening(false)
     }
   }
@@ -270,6 +279,10 @@ export function MusicSearchBox({
             {loading ? (
               <li role="option" aria-disabled="true" aria-selected="false" className="px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
                 {musicText('music.search.suggest.loading')}
+              </li>
+            ) : suggestFailed && term && items.length === 0 ? (
+              <li role="option" aria-disabled="true" aria-selected="false" className="px-2 py-1.5 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+                {musicText('music.search.suggest.failed')}
               </li>
             ) : items.map((item, index) => {
               const suggestion = typeof item === 'string' ? null : item

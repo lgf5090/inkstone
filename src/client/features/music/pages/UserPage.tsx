@@ -8,7 +8,7 @@ import { formatPlayCount, musicArtistNames } from '@shared/music/format'
 import type { MusicHistorySummary, MusicUserProfile } from '@shared/music/api'
 import type { MusicAccount, MusicPlaylist, MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
-import { Button, IconButton } from '../../../components/primitives'
+import { Button } from '../../../components/primitives'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
@@ -22,9 +22,9 @@ import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton, RemoteAvatar } from './parts/P2MediaCard'
 import { MusicStatCard } from './parts/StatCard'
 import {
-  PAGE_STACK,
   QueryError,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 interface UserPageData {
   connected: boolean
@@ -72,7 +72,7 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
     : remoteAvatarUrl
   if (!isMe && data && !connected) {
     return (
-      <section aria-label={musicText('music.page.user')} className={PAGE_STACK}>
+      <MusicPageBody as="section" aria-label={musicText('music.page.user')}>
         <h1 className="sr-only">{musicText('music.page.user')}</h1>
         <Empty
           art="subscriptions"
@@ -84,12 +84,12 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
             </Button>
           )}
         />
-      </section>
+      </MusicPageBody>
     )
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <h1 id={headingId} className="sr-only">
         {musicText(isMe ? 'music.user.me' : 'music.page.user')}
       </h1>
@@ -231,7 +231,7 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
           )}
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -391,14 +391,6 @@ function UserCentre({
                     {musicText('music.user.times', { count: row.count })}
                   </span>
                 </button>
-                <IconButton
-                  label={musicText('music.history.play_track', { title: row.track.title })}
-                  size="sm"
-                  className="me-[var(--sp-1)]"
-                  onClick={() => playTop(row.track, queue)}
-                >
-                  <Play size={14} />
-                </IconButton>
               </li>
             ))}
           </ol>

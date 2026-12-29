@@ -506,6 +506,8 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
               replaceAddress(searchAddressOf(term, next, 1, sources))
             }}
             label={musicText('music.search.tabs.label')}
+            idPrefix="music-search-tabs"
+            panelId="music-search-panel"
           />
           {failedSources.length > 0 && (
             <div
@@ -520,7 +522,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
               </Button>
             </div>
           )}
-          <section aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
+          <section role="tabpanel" id="music-search-panel" aria-labelledby={`music-search-tabs-tab-${type}`} aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
             {renderResults()}
           </section>
         </>

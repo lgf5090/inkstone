@@ -29,6 +29,8 @@ export function CloudDriveHeader({ source, onChange }: {
           value={source}
           label={musicText('music.cloud.sources')}
           onChange={onChange}
+          idPrefix="music-cloud-tabs"
+          panelId="music-cloud-panel"
           items={[
             { value: 'r2', label: musicText('music.cloud.source.r2') },
             { value: 'webdav', label: musicText('music.cloud.source.webdav') },

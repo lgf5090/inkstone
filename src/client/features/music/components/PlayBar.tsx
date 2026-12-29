@@ -13,7 +13,7 @@
  * changes the mode and the icon follows the store. On a phone the MiniPlayer and the full-screen
  * layer are the surfaces instead of this bar.
  */
-import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useRef, useState, type ReactElement } from 'react'
 import {
   Heart,
   ListMusic,
@@ -23,6 +23,8 @@ import {
   Music,
   Radio,
   SlidersHorizontal,
+  Cast,
+  Gauge,
   Pause,
   Play,
   FastForward,
@@ -42,7 +44,7 @@ import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { MUSIC_PLAY_MODES } from '@shared/music/model'
 import { Badge, Button, IconButton, Spinner } from '../../../components/primitives'
 import { Slider } from '../../../components/form'
-import { Drawer, Menu, Tooltip } from '../../../components/overlay'
+import { Drawer, Menu, MenuSubmenuList, Tooltip } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
 import { Z_INDEX } from '../../../lib/z-index'
 import { useMusicLibrary } from '../store/library'
@@ -54,7 +56,7 @@ import { EqPanel } from './EqPanel'
 import { MusicToolboxDialog } from './MusicToolboxDialog'
 import { SleepTimer } from './SleepTimer'
 import { SourcePicker } from './SourcePicker'
-import { RemotePlaybackButton } from './RemotePlaybackButton'
+import { useRemotePlayback } from './RemotePlaybackButton'
 import { musicText } from './labels'
 
 const RATE_STEPS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2].filter(
@@ -92,12 +94,11 @@ export function PlayBar(): ReactElement {
   const toggleQueue = useMusicUi((state) => state.toggleQueue)
   const setNowPlayingOpen = useMusicUi((state) => state.setNowPlayingOpen)
 
-  const [rateOpen, setRateOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [toolboxOpen, setToolboxOpen] = useState(false)
   const [panel, setPanel] = useState<'eq' | 'sleep' | 'source' | null>(null)
-  const rateRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
+  const remote = useRemotePlayback()
 
   const favorite = current ? favorites.some((entry) => entry.id === current.id) : false
   const playing = status === 'playing'
@@ -206,14 +207,15 @@ export function PlayBar(): ReactElement {
                 </Button>
               </>
             )}
-            <button
-              type="button"
-              className="ms-1 inline-flex items-center rounded-[var(--r-xs)] bg-[var(--bg-hover)] px-1.5 py-0.5 text-[length:var(--text-10)] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ms-1"
               aria-label={musicText('music.quality.open_card')}
               onClick={() => setPanel('source')}
             >
               {current.format.toUpperCase()}{streamQuality ? ' · ' + streamQuality : ''}
-            </button>
+            </Button>
           </span>
           <span className="music-playbar__artist">
             {awaitingGesture
@@ -352,36 +354,6 @@ export function PlayBar(): ReactElement {
           </IconButton>
         </Tooltip>
         <Button
-          ref={rateRef}
-          variant="ghost"
-          size="sm"
-          aria-label={musicText('music.playbar.rate', { rate })}
-          aria-haspopup="menu"
-          aria-expanded={rateOpen}
-          onClick={() => setRateOpen(true)}
-          className="tabular"
-        >
-          {rate}×
-        </Button>
-        <Menu
-          anchor={rateRef}
-          open={rateOpen}
-          onClose={() => setRateOpen(false)}
-          items={RATE_STEPS.map((value) => ({
-            id: `rate-${value}`,
-            label: `${value}×`,
-            checked: Math.abs(rate - value) < 0.001,
-            onSelect: () => {
-              setRate(value)
-              setRateOpen(false)
-            },
-          }))}
-          align="end"
-          width={160}
-          label={musicText('music.playbar.rate', { rate })}
-        />
-        <RemotePlaybackButton />
-        <Button
           ref={moreRef}
           variant="ghost"
           size="sm"
@@ -397,6 +369,39 @@ export function PlayBar(): ReactElement {
           open={moreOpen}
           onClose={() => setMoreOpen(false)}
           items={[
+            {
+              id: 'more-rate',
+              label: `${musicText('music.playbar.rate', { rate })} · ${rate}×`,
+              icon: <Gauge size={14} />,
+              subItems: RATE_STEPS.map((value) => ({
+                id: `rate-${value}`,
+                label: `${value}×`,
+                checked: Math.abs(rate - value) < 0.001,
+              })),
+              submenu: () => (
+                <MenuSubmenuList
+                  label={musicText('music.playbar.rate', { rate })}
+                  items={RATE_STEPS.map((value) => ({
+                    id: `rate-${value}`,
+                    label: `${value}×`,
+                    checked: Math.abs(rate - value) < 0.001,
+                    onSelect: () => {
+                      setRate(value)
+                      setMoreOpen(false)
+                    },
+                  }))}
+                />
+              ),
+            },
+            ...(remote.available
+              ? [{
+                  id: 'more-remote',
+                  label: remote.label,
+                  icon: <Cast size={14} />,
+                  disabled: remote.busy,
+                  onSelect: () => { setMoreOpen(false); remote.prompt() },
+                }]
+              : []),
             {
               id: 'more-eq',
               label: musicText('music.panel.eq'),

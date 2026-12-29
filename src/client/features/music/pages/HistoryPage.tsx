@@ -30,17 +30,17 @@ import {
 } from './parts/P2ListeningHeatmap'
 import { MusicStatCard } from './parts/StatCard'
 import {
-  PAGE_STACK,
   QueryError,
   formatDateTime,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 import { getLocale } from '../../../lib/i18n'
 import { useDebounced } from '../../../lib/hooks'
 import { playTracks } from './parts/playback'
 import { useUi } from '../../../store/ui'
 
-type HistoryTab = 'songs' | 'playlists' | 'albums' | 'podcasts'
+type HistoryTab = 'songs' | 'playlists' | 'albums' | 'podcasts' | 'overview'
 type SourceFilter = 'all' | 'local' | 'online'
 
 interface PlayedItem {
@@ -209,6 +209,7 @@ export function HistoryPage(): ReactElement {
     { value: 'playlists', label: musicText('music.history.tab.playlists'), count: playlists.length },
     { value: 'albums', label: musicText('music.history.tab.albums'), count: albums.length },
     { value: 'podcasts', label: musicText('music.history.tab.podcasts'), count: podcasts.length + radios.length },
+    { value: 'overview', label: musicText('music.history.tab.overview') },
   ]
 
   const discoverHref = musicPathFor({ kind: 'home' })
@@ -271,7 +272,7 @@ export function HistoryPage(): ReactElement {
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -305,88 +306,14 @@ export function HistoryPage(): ReactElement {
         </div>
       </header>
 
-      {summaryQuery.status === 'loading' && !summary ? (
-        <div className="grid gap-[var(--sp-3)] [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]" role="status" aria-busy="true" aria-label={musicText('common.loading')}>
-          {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="h-[84px] rounded-[var(--r-lg)] bg-[var(--bg-sunken)]" />
-          ))}
-        </div>
-      ) : summary ? (
-        <Stats summary={summary} />
-      ) : null}
-
-      <HistoryReportPanel />
-
-      <section
-        aria-label={musicText('music.history.heatmap')}
-        className="flex flex-col gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-[var(--sp-3)]">
-          <div>
-            <h2 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
-              {musicText('music.history.heatmap')}
-            </h2>
-            <p className="mt-[var(--sp-1)] text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-              {summary
-                ? musicText('music.history.heatmap_summary', { count: summary.totalPlays })
-                : musicText('common.loading')}
-              {' · '}
-              {musicText('music.heatmap.description')}
-            </p>
-          </div>
-          <div
-            role="group"
-            aria-label={musicText('music.heatmap.palette')}
-            className="flex items-center gap-[var(--sp-2)]"
-          >
-            <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-              {musicText('music.heatmap.palette')}
-            </span>
-            {MUSIC_HEATMAP_PALETTES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-label={musicText(`music.heatmap.palette.${value}`)}
-                aria-pressed={palette === value}
-                onClick={() => choosePalette(value)}
-                className={cn(
-                  'music-heatmap-swatch music-heatmap size-11 rounded-full border-2 transition-transform duration-[var(--dur-fast)]',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
-                  palette === value
-                    ? 'scale-110 border-[var(--text-primary)]'
-                    : 'border-transparent hover:scale-105',
-                  `music-heatmap--${value}`,
-                )}
-              />
-            ))}
-          </div>
-        </div>
-        {summaryQuery.status === 'error' && !summary ? (
-          <QueryError
-            title={musicText('music.history.error')}
-            detail={summaryQuery.error}
-            onRetry={summaryQuery.reload}
-          />
-        ) : summaryQuery.status === 'loading' && !summary ? (
-          <div className="h-[120px] w-full rounded-[var(--r-sm)] bg-[var(--bg-sunken)]" aria-hidden="true" />
-        ) : (
-          <>
-            <ListeningHeatmap days={summary?.days ?? []} weeks={53} palette={palette} fill />
-            {summary && summary.totalPlays === 0 && (
-              <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-                {musicText('music.heatmap.empty_hint')}
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
       <div className="flex flex-col gap-[var(--sp-3)]">
         <MusicTabs<HistoryTab>
           value={tab}
           label={musicText('music.history.tabs_label')}
           onChange={setTab}
           items={tabs}
+          idPrefix="music-history-tabs"
+          panelId="music-history-panel"
         />
 
         <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
@@ -417,7 +344,90 @@ export function HistoryPage(): ReactElement {
           )}
         </div>
 
-        <div role="tabpanel" aria-label={musicText(`music.history.tab.${tab}`)}>
+        <div role="tabpanel" id="music-history-panel" aria-labelledby={`music-history-tabs-tab-${tab}`} aria-label={musicText(`music.history.tab.${tab}`)}>
+          {tab === 'overview' && (
+            <>
+              {summaryQuery.status === 'loading' && !summary ? (
+                <div className="grid gap-[var(--sp-3)] [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]" role="status" aria-busy="true" aria-label={musicText('common.loading')}>
+                  {Array.from({ length: 4 }, (_, index) => (
+                    <div key={index} className="h-[84px] rounded-[var(--r-lg)] bg-[var(--bg-sunken)]" />
+                  ))}
+                </div>
+              ) : summary ? (
+                <Stats summary={summary} />
+              ) : null}
+
+              <HistoryReportPanel />
+
+              <section
+                aria-label={musicText('music.history.heatmap')}
+                className="flex flex-col gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-[var(--sp-3)]">
+                  <div>
+                    <h2 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
+                      {musicText('music.history.heatmap')}
+                    </h2>
+                    <p className="mt-[var(--sp-1)] text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                      {summary
+                        ? musicText('music.history.heatmap_summary', { count: summary.totalPlays })
+                        : musicText('common.loading')}
+                      {' · '}
+                      {musicText('music.heatmap.description')}
+                    </p>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label={musicText('music.heatmap.palette')}
+                    className="flex items-center gap-[var(--sp-2)]"
+                  >
+                    <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                      {musicText('music.heatmap.palette')}
+                    </span>
+                    {MUSIC_HEATMAP_PALETTES.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-label={musicText(`music.heatmap.palette.${value}`)}
+                        aria-pressed={palette === value}
+                        onClick={() => choosePalette(value)}
+                        className="grid size-11 place-items-center rounded-full border-0 bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'music-heatmap-swatch music-heatmap size-6 rounded-full border-2 transition-transform duration-[var(--dur-fast)]',
+                            palette === value
+                              ? 'scale-110 border-[var(--text-primary)]'
+                              : 'border-transparent hover:scale-105',
+                            `music-heatmap--${value}`,
+                          )}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {summaryQuery.status === 'error' && !summary ? (
+                  <QueryError
+                    title={musicText('music.history.error')}
+                    detail={summaryQuery.error}
+                    onRetry={summaryQuery.reload}
+                  />
+                ) : summaryQuery.status === 'loading' && !summary ? (
+                  <div className="h-[120px] w-full rounded-[var(--r-sm)] bg-[var(--bg-sunken)]" aria-hidden="true" />
+                ) : (
+                  <>
+                    <ListeningHeatmap days={summary?.days ?? []} weeks={53} palette={palette} fill />
+                    {summary && summary.totalPlays === 0 && (
+                      <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
+                        {musicText('music.heatmap.empty_hint')}
+                      </p>
+                    )}
+                  </>
+                )}
+              </section>
+            </>
+          )}
           {tab === 'songs' && (
             <HistoryList
               items={songs}
@@ -508,7 +518,7 @@ export function HistoryPage(): ReactElement {
           </Button>
         )}
       </div>
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -680,13 +690,6 @@ function HistoryList({
               {formatDuration(track.durationMs)}
             </span>
           </button>
-          <IconButton
-            label={musicText('music.history.play_track', { title: track.title })}
-            size="sm"
-            onClick={() => play(track)}
-          >
-            <Play size={14} />
-          </IconButton>
           <IconButton
             label={musicText('music.history.delete_track', { title: track.title })}
             size="sm"

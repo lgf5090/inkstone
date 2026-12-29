@@ -312,8 +312,24 @@ export const musicApi = {
   playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot', source?: string) =>
     request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order, ...(source ? { source } : {}) })}`),
   playlistCategories: (source?: string) => request<{ items: Array<{ name: string; hot: boolean }> }>(`/api/music/playlists/categories${source ? query({ source }) : ''}`),
-  playlist: (id: string, provider: 'netease' | 'local' | 'qq' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
-    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, ...(provider === 'local' ? {} : { source: provider }), page, limit })}`, { signal }),
+  playlist: (
+    id: string,
+    provider: 'netease' | 'local' | 'qq' = 'netease',
+    page = 1,
+    limit = 100,
+    signal?: AbortSignal,
+    q?: string,
+  ) =>
+    request<MusicPlaylistDetail>(
+      `/api/music/playlists/${encodeURIComponent(id)}${query({
+        provider,
+        ...(provider === 'local' ? {} : { source: provider }),
+        page,
+        limit,
+        ...(provider === 'local' && q ? { q } : {}),
+      })}`,
+      { signal },
+    ),
   playlistAll: async (
     id: string,
     provider: 'netease' | 'local' | 'qq' = 'netease',

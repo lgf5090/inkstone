@@ -41,10 +41,10 @@ import type { UploadConflictStrategy } from '../upload-preflight'
 import { musicText } from '../components/labels'
 import { Pager } from '../components/Pager'
 import {
-  PAGE_STACK,
   QueryError,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 import {
   FolderRescanPreviewDialog,
   MetadataDialog,
@@ -168,7 +168,7 @@ export function UploadsPage(): ReactElement {
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" width="narrow" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -435,6 +435,6 @@ export function UploadsPage(): ReactElement {
           {musicText('music.upload.uploading_status')}
         </p>
       )}
-    </section>
+    </MusicPageBody>
   )
 }

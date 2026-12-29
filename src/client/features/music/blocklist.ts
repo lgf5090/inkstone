@@ -16,8 +16,9 @@ function readList(): string[] {
     const raw = localStorage.getItem(STORAGE_KEY)
     const parsed: unknown = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === 'string') : []
-  } catch {
+  } catch (error) {
     // Corrupt JSON or denied storage reads as an empty blocklist rather than failing playback.
+    logger.debug('music/blocklist', '[inkstone] Local blocklist could not be read:', error)
     return []
   }
 }
@@ -26,8 +27,9 @@ function writeList(list: string[]): void {
   try {
     if (typeof localStorage === 'undefined') return
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...new Set(list)]))
-  } catch {
+  } catch (error) {
     // Storage can be denied or full; the in-memory list is reloaded on the next call.
+    logger.debug('music/blocklist', '[inkstone] Local blocklist could not be written:', error)
   }
 }
 

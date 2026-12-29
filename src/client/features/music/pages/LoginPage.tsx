@@ -28,13 +28,13 @@ import { MusicTabs } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { RemoteAvatar } from './parts/P2MediaCard'
 import {
-  PAGE_STACK,
   QueryError,
   describeError,
   formatDateTime,
   shouldRetryQrPoll,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 import { NON_CREDENTIAL_AUTOCOMPLETE } from '../../../lib/autocomplete'
 
 type LoginTab = 'qr' | 'cookie'
@@ -230,7 +230,7 @@ export function LoginPage(): ReactElement {
   const expired = account?.status === 'expired'
 
   return (
-    <section aria-label={musicText('music.page.login')} className={PAGE_STACK}>
+    <MusicPageBody as="section" width="narrow" aria-label={musicText('music.page.login')}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 className="music-section-header__title">{musicText('music.page.login')}</h1>
@@ -293,9 +293,11 @@ export function LoginPage(): ReactElement {
             { value: 'qr', label: musicText('music.login.tab.qr') },
             { value: 'cookie', label: musicText('music.login.tab.cookie') },
           ]}
+          idPrefix="music-login-tabs"
+          panelId="music-login-panel"
         />
 
-        <div role="tabpanel" aria-label={musicText(`music.login.tab.${tab}`)}>
+        <div role="tabpanel" id="music-login-panel" aria-labelledby={`music-login-tabs-tab-${tab}`} aria-label={musicText(`music.login.tab.${tab}`)}>
           {tab === 'qr' && (
             <div className="flex flex-col items-center gap-[var(--sp-3)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-5)] text-center">
               {qrPhase === 'creating' && (
@@ -413,6 +415,6 @@ export function LoginPage(): ReactElement {
           )}
         </div>
       </div>
-    </section>
+    </MusicPageBody>
   )
 }

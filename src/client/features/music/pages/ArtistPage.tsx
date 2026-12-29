@@ -223,8 +223,11 @@ export function ArtistPage({ id, source }: ArtistPageProps): ReactElement {
           setAlbumPage(1)
         }}
         label={musicText('music.artist.tabs.label')}
+        idPrefix="music-artist-tabs"
+        panelId="music-artist-panel"
       />
 
+      <div role="tabpanel" id="music-artist-panel" aria-labelledby={`music-artist-tabs-tab-${tab}`}>
       {tab === 'songs' ? (
         <section aria-label={musicText('music.artist.tab.songs')}>
           {hotTracks.length === 0 ? (
@@ -311,6 +314,7 @@ export function ArtistPage({ id, source }: ArtistPageProps): ReactElement {
           )}
         </section>
       )}
+      </div>
 
       {similarArtistResults.length > 0 && (
         <section aria-label={musicText('music.similar.artists.title')} className="flex flex-col gap-[var(--sp-3)]">
