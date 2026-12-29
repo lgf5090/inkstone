@@ -2,9 +2,9 @@
  * The music app's own keys, registered only while the music container is mounted.
  *
  * They go through the shared hotkey registry rather than a second window listener, so the shortcut
- * reference lists them and the registry's input/IME guards apply. `allowInOverlay` is on because the
- * full-screen lyric is a dialog by design and a reader there still expects the transport keys; a text
- * field inside any overlay is still excluded by the registry's editable-target check.
+ * reference lists them and the registry's input/IME guards apply. Transport keys keep `allowInOverlay`
+ * on so a reader in the full-screen lyric dialog still has playback control; non-transport actions
+ * (favorite, lyrics panel, queue panel) set `allowInOverlay: false` so open dialogs never trigger them.
  *
  * Play/pause is `k` rather than a bare space: the registry formats a chord as named key parts, and a
  * space would render as an empty key cap in the reference. A focused button already answers Space.
@@ -112,7 +112,7 @@ export function musicHotkeys(): Hotkey[] {
       combo: bindings.favorite,
       description: () => musicText('music.song.favorite'),
       group,
-      allowInOverlay: true,
+      allowInOverlay: false,
       enabled: hasTrack,
       handler: () => {
         const track = selectCurrentTrack(useMusicPlayer.getState())
@@ -124,7 +124,7 @@ export function musicHotkeys(): Hotkey[] {
       combo: bindings.lyrics,
       description: () => musicText('music.playbar.lyrics'),
       group,
-      allowInOverlay: true,
+      allowInOverlay: false,
       enabled: hasTrack,
       handler: () => useMusicUi.getState().toggleLyrics(),
     },
@@ -133,7 +133,7 @@ export function musicHotkeys(): Hotkey[] {
       combo: bindings.queue,
       description: () => musicText('music.playbar.queue'),
       group,
-      allowInOverlay: true,
+      allowInOverlay: false,
       handler: () => useMusicUi.getState().toggleQueue(),
     },
   ]

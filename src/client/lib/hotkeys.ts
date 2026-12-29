@@ -11,6 +11,8 @@ export interface Hotkey {
 
   allowInInput?: boolean
   allowInOverlay?: boolean
+  /** Opt-in for genuine browser/system chords only; Tab and Escape stay protected by default. */
+  allowSystemKeys?: boolean
   enabled?: () => boolean
 
   hidden?: boolean
@@ -39,6 +41,11 @@ export function listHotkeys(): Hotkey[] {
   return [...registry.values()].filter((h) => !h.hidden)
 }
 
+/** Read-only snapshot of every registered hotkey (including hidden ones) for conflict checks. */
+export function listRegisteredHotkeys(): Array<{ id: string; combo: string }> {
+  return [...registry.values()].map((h) => ({ id: h.id, combo: h.combo }))
+}
+
 export function hotkeyText(value: string | (() => string)): string {
   return typeof value === 'function' ? value() : value
 }
@@ -65,6 +72,9 @@ export function handleKeyDown(event: Event): void {
 
   for (const hotkey of registry.values()) {
     if (!matches(keyboard, hotkey.combo)) continue
+    // Tab focus traversal and Escape dialog dismissal are browser and accessibility invariants:
+    // ordinary hotkeys never swallow them, even inside an overlay with allowInOverlay enabled.
+    if ((keyboard.key === 'Escape' || keyboard.key === 'Tab') && !hotkey.allowSystemKeys) continue
     if (inInput && !hotkey.allowInInput) continue
     if (inOverlay && !hotkey.allowInOverlay) continue
     if (hotkey.enabled && !hotkey.enabled()) continue

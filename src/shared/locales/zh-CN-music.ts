@@ -1630,4 +1630,6 @@ export const ZH_CN_MUSIC = {
   'music.privacy.offset_full': '偏移记录已满（{count}/{limit} 条）：新增或更新偏移会自动替换最久未使用的旧记录，也可在此清理全部偏移。',
   'music.privacy.offset_confirm_title': '清空全部歌词偏移？',
   'music.privacy.offset_confirm_desc': '将从本机与账号同步设置中移除全部已保存的歌词时间偏移。',
+  'music.settings.shortcuts.reserved': 'Escape、Tab、Enter、Backspace、Delete 为系统保留键，不能绑定为音乐快捷键。',
+  'music.settings.shortcuts.global_conflict': '该组合已被全局快捷键占用，请换一个组合。',
 }

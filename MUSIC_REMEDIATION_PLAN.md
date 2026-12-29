@@ -76,7 +76,7 @@
 | P1-17 | [x] | 离线缓存同事务 LRU 淘汰且尊重 `pinned`；覆盖重存撤销旧 Blob URL；流式 `@noble/hashes` sha256 避免二次 arrayBuffer 与预留配额 | tests/music-audit-offline-lru.test.ts |
 | P1-18 | [x] | 移除 `pagehide` 撤销全部离线 URL 破坏 BFCache（pageshow 校验恢复）；播放进度 5–10s 节流落盘并在 seeked 立即持久化 | tests/music-audit-bfcache-progress.test.ts |
 | P1-19 | [x] | `BroadcastChannel`（退化 storage leader）同浏览器播放互斥；区分 `deviceId` 与每标签 `instanceId`，peer 查询排除同实例而非全浏览器 | tests/music-audit-tab-playback-mutex.test.ts |
-| P1-20 | [ ] | 快捷键禁止绑定 `escape/tab/enter/backspace/delete`；冲突检测纳入全局热键；默认后退前进不用 `alt+arrowleft`；dialog 内非豁免动作 `allowInOverlay=false` | 待填 |
+| P1-20 | [x] | 快捷键禁止绑定 `escape/tab/enter/backspace/delete`；冲突检测纳入全局热键；默认后退前进不用 `alt+arrowleft`；dialog 内非豁免动作 `allowInOverlay=false` | tests/music-audit-shortcut-safety.test.tsx |
 | P1-21 | [ ] | 单一导航配置源；移动端底部主 Tab 或横滑激活自动居中；`<main>` 去重复导航 aria-label | 待填 |
 | P1-22 | [ ] | 一级页面统一 `MusicPageBody` 宽度变体；卡片网格密度限制；Hero 封面与骨架共用 CSS 尺寸变量消除 CLS | 待填 |
 | P1-23 | [ ] | 合并 `MusicCard`/`MediaCard` 为 `<a href>` 导航（支持 Ctrl/中键），悬停播放按钮做兄弟节点不嵌套 | 待填 |

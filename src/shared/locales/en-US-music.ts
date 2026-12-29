@@ -1630,4 +1630,6 @@ export const EN_US_MUSIC = {
   'music.privacy.offset_full': 'Lyric offset records are full ({count}/{limit}). Adding or updating an offset replaces the least recently used record, or clear them all here.',
   'music.privacy.offset_confirm_title': 'Clear all lyric offsets?',
   'music.privacy.offset_confirm_desc': 'Removes all saved lyric timing offsets from this device and from account settings.',
+  'music.settings.shortcuts.reserved': 'Escape, Tab, Enter, Backspace and Delete are reserved keys and cannot be bound to music shortcuts.',
+  'music.settings.shortcuts.global_conflict': 'This combination is already used by a global shortcut. Choose another one.',
 }
