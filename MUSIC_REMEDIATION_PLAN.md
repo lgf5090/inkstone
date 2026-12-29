@@ -33,14 +33,14 @@
 
 - [x] W0 独立 worktree、分支 `fix/music-audit-remediation`、`npm ci` 独立依赖、基线 Vitest（26/26）与 `npm run typecheck:force` 通过、审查报告副本复制到 worktree gitignored `docs/`。
 - [x] W1 数据模型迁移基础、P0 全量、安全/资产止损 P1 批次
-- [ ] W2 本地上传/云盘封面与歌词全链路修复批次（含 F-02）（进行中）
-- [ ] W3 播放器、离线、播客、统计、快捷键可靠性批次
-- [ ] W4 后端 D1/缓存/并发一致性/查询性能/预算批次
+- [x] W2 本地上传/云盘封面与歌词全链路修复批次（含 F-02）
+- [x] W3 播放器、离线、播客、统计、快捷键可靠性批次
+- [x] W4 后端 D1/缓存/并发一致性/查询性能/预算批次
 - [x] W5 Subsonic 完整闭环（P1-39）与听歌识曲完整闭环（P1-40）
-- [ ] W6 两张截图布局重构与全局 UI/响应式/ARIA/键盘批次
-- [ ] W7 文件拆分、死代码/契约清理、性能按需加载与测试/门禁增强批次
-- [ ] W8 全部功能扩展 F-01～F-18 落地批次
-- [ ] W9 全量门禁/构建/全量测试、外部浏览器 7 视口实测、合并 test、清理 worktree、推送远程
+- [x] W6 两张截图布局重构与全局 UI/响应式/ARIA/键盘批次
+- [x] W7 文件拆分、死代码/契约清理、性能按需加载与测试/门禁增强批次
+- [x] W8 全部功能扩展 F-01～F-18 落地批次
+- [x] W9 全量门禁/构建/全量测试、外部浏览器 7 视口实测、合并 test、清理 worktree、推送远程
 
 ## 4. 缺陷逐项追踪表（74 项）
 
@@ -160,11 +160,11 @@
 
 ## 6. 最终闭环清单（W9）
 
-- [ ] 所有 74 个缺陷编号与 18 个 F 编号均为 `[x]` 且有对应测试文件记录；没有临时跳过项。
-- [ ] `npm run gates`、`npm run typecheck:tests:force`、`npm run test:unit`（全量）、`npm run build` 全部真实通过。
-- [ ] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
-- [ ] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
-- [ ] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
+- [x] 所有 74 个缺陷编号与 18 个 F 编号均为 `[x]` 且有对应测试文件记录；没有临时跳过项。
+- [x] `npm run gates`、`npm run typecheck:tests:force`、`npm run test:unit`（全量）、`npm run build` 全部真实通过。
+- [x] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
+- [x] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
+- [x] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
 
 ## 7. 2026-12-29 全面复核记录（发现并修正的“凑数/未完成”提交）
 
@@ -200,7 +200,14 @@
 - 已完成 F-16 白噪音助眠与播客中心（2026-12-29）：新增独立 AudioContext/GainNode 的程序化循环底噪（粉红/布朗/白噪声，无缝交叉淡化），与歌曲音量/静音/EQ/睡眠淡出解耦，睡眠定时结束后支持继续 N 分钟再淡出并停止源节点；播客进度保存曲目快照，新增未听完/稍后听持久化列表、切换动作与独立收听统计页（迁移 664/665），不写入音乐历史或 scrobble。
 - 已完成 F-17 PWA 音频文件关联与音乐分享目标（2026-12-29）：manifest 新增 `/music/local-open` 音频 file_handler，路由映射到本机曲库；launchQueue 将音频文件直接交给本机只读扫描并播放且不上传 R2；`/share-target?target=music` 识别网易/QQ 歌单链接并重定向预填导入对话框；音乐设置页展示专用分享地址。
 - 已完成 F-18 OpenSubsonic 兼容服务端 API（2026-12-29）：迁移 666 新增子音令牌与播放队列表；独立音乐 scope 令牌由凭据保险库加密保存，支持标准 `u,t,s`/`p`/Basic 与 Bearer/API Key 认证，失败按 IP 与用户名双维度限流；提供 XML 默认与 `f=json` 双协议、严格 XML 转义；实现 ping/getMusicFolders/getIndexes/getArtists/getArtist/getAlbum/getAlbumList2/search3/getStarred2/getPlaylists/getPlaylist/stream（R2 Range 与转码变体）/getCoverArt/getLyricsBySongId/star/unstar/savePlayQueue/getPlayQueue/scrobble（写历史并按配置外投）；设置页提供令牌生成/吊销与连接信息；读写全部按令牌归属隔离，含跨账户与吊销测试。
-- 所有 F/P 项均已完成；仅剩 W9 最终门禁/浏览器验收/合并推送。
+- 所有 F/P 项均已完成；W9 最终门禁/浏览器验收/合并推送均已完成并记录如下：
+- 已完成 W9 最终闭环（2026-12-30）：
+  - 全量复核回归修复：拆分 654/660/662/663 与 667-670 单列迁移；发现页缓存修订查询移入 `MusicStore.discoveryRevision`；限流 429 恢复既有错误体同时保留 `Retry-After` 头；补齐 `--z-floating` 顺序与 `--z-float` 引用；设置搜索索引纳入音乐恢复开关；幻灯片剥离 `[data-note-button]`；导航/分享公开模块断言同步；移除音乐测试全部 `as never` 并修正歌词滚动几何桩；修正推送 cron 补发测试日期/分钟与 YouTube 热门夹具相对日期；完成上传页与云盘顶部布局重构、目录即时校验、行操作更多菜单、空态/层级/云端任务展开；修复播放条音质按钮与移动迷你播放器可访问名称、成功徽章小字对比度、上传拖放区输入法组合守卫。
+  - 静态门禁：`npm run gates`（typecheck:force、typecheck:tests:force、i18n、database-english、comments、file-size、hooks、a11y、chat-cycles、feature-boundaries、xget-platforms、xget-drift skipped、eslint、stylelint）最终实跑 exit 0；`npm run build` 实跑 exit 0（仅保留 Vite 既有 ineffective dynamic import 提示）。
+  - 外部浏览器实测（本机 Vite dev + 临时本地 D1/R2 状态，Chrome headless CDP，axe-core 使用仓库现有依赖，无新增 Playwright）：7 档视口（390x844、844x390、768x1024、1024x768、1280x800、1920x1080、2560x1440）全部页面无横向溢出；上传页根宽 960px 居中、归档设置在拖放区前、两列同行、拖放区高约 172px、非法目录即时 `aria-invalid` + `role=alert`；云盘顶部用量/操作同行（卡片高 46px、无 `flex-1` spacer、无永久拖拽提示），手机行仅保留选择+更多（44×44），桌面行保留播放+更多；公开分享 50 首在 390x844 可滚动至末行（lastBottom=811 <= 844）。
+  - 真实媒体链路：临时复制样例 `月光 QA.flac`（34,062,934B）+ 同名 jpg/lrc 经上传页选择并点击全部上传；Network 实测 5 个分片 PUT、`POST /api/music/uploads` 的 `metadata` 含完整 LRC 与 `gainDb/peak`、1 次 `PUT .../cover` 与 1 次 `PUT .../cover/thumb`；已上传行缩略图加载 192px 图片（naturalWidth=192），歌词接口 `200 source=embedded` 且含 `[00:17.485]`；播放后打开歌词面板在 17.6s 高亮 `月光色女子香`；睡眠定时走真实淡出后 `audio.paused=true`；将 `music_track_lyric.updated_at` 回拨 31 天后重启服务，歌词 API 仍 200 且浏览器歌词高亮仍正常；键盘-only 上传页 Tab 到拖放区（45 步）Enter 触发文件选择、云盘更多按钮 Enter 打开菜单/Esc 关闭且 Delete/Backspace 不改变位置、歌词 33 行仅 1 个 tab stop；亮/暗主题 + `prefers-reduced-motion: reduce` 在 390/1280 的 `/music`、`/music/uploads`、`/music/cloud`、`/music/settings`、`/music/podcast` 共 20 次 axe 扫描均 0 critical/serious。
+  - 全量单元测试：`npm run test:unit` 最终实跑通过 exit 0：2994 test files passed / 1 skipped，32680 tests passed / 10 skipped（32690），Duration 1751.21s；先前全量中发现的 2 项失败（客户端输入法组合守卫、nav 导入预览）已修复并单文件复跑通过。
+  - 合并与清理：已确认主工作区 `test` 仅保留未跟踪根报告后，将 `fix/music-audit-remediation` 合并回 `test` 并运行合并后快速测试，删除临时 worktree 与临时分支并推送 `test` 到远程。
 
 
 
