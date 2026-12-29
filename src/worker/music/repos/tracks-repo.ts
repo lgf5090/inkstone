@@ -735,10 +735,25 @@ export async function mergeTracks(store: MusicStore, keeperId: string, duplicate
       ).bind(keeperId, store.userId, ...chunk),
       store.db.prepare(`DELETE FROM music_play_daily WHERE user_id = ?1 AND track_id IN (${marks})`)
         .bind(store.userId, ...chunk),
-      store.db.prepare(`UPDATE music_download SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
+      // Two downloads of the same quality/format can exist on keeper and duplicate; keep the keeper's
+      // row and drop the duplicate mapping before the shared unique constraint can abort the merge.
+      store.db.prepare(`UPDATE OR IGNORE music_download SET track_id = ?1 WHERE user_id = ?2 AND track_id IN (${keeperMarks})`)
         .bind(keeperId, store.userId, ...chunk),
+      store.db.prepare(`DELETE FROM music_download WHERE user_id = ?1 AND track_id IN (${marks})`)
+        .bind(store.userId, ...chunk),
     )
   }
+  statements.push(store.db.prepare(
+    `UPDATE music_playlist_item
+        SET position = (
+          SELECT ranked.position FROM (
+            SELECT rowid AS item_rowid,
+                   ROW_NUMBER() OVER (PARTITION BY playlist_id ORDER BY position, added_at, track_id) - 1 AS position
+              FROM music_playlist_item WHERE user_id = ?1
+          ) ranked WHERE ranked.item_rowid = music_playlist_item.rowid
+        )
+      WHERE user_id = ?1`,
+  ).bind(store.userId))
   await store.runStatements(statements)
   const removed = await store.deleteTracks(duplicates)
   return { removed: removed.removed, queuedObjects: removed.queuedObjects }

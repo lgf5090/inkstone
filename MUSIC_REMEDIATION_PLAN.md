@@ -117,7 +117,7 @@
 | P2-09 | [x] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | tests/music-audit-session-json-cas.test.ts |
 | P2-10 | [x] | 歌词 match/apply/manual 与 `/recognize` 改用 `readJson` 限长（流式上限），字节数按 UTF-8 计算 | tests/music-audit-body-limits.test.ts |
 | P2-11 | [ ] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | 待填 |
-| P2-12 | [ ] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | 待填 |
+| P2-12 | [x] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | tests/music-audit-merge-tracks-conflicts.test.ts |
 | P2-13 | [ ] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | 待填 |
 | P2-14 | [x] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
 | P2-15 | [x] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | tests/music-audit-history-day.test.ts |
