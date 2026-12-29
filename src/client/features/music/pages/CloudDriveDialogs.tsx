@@ -36,7 +36,7 @@ export function CloudDriveDialogs({
   existingNames: string[]
   capacityRemainingBytes: number | null
   onCancelPreflight: () => void
-  onConfirmPreflight: (files: File[], targetDir: string, strategy: UploadConflictStrategy) => void
+  onConfirmPreflight: (files: File[], targetDir: string, strategy: UploadConflictStrategy, sidecars: readonly File[]) => void
   playlistKeys: string[] | null
   onClosePlaylist: () => void
   onConfirmPlaylist: (playlistId: string) => void | Promise<void>

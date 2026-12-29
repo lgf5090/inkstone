@@ -24,6 +24,7 @@ import { downloadR2EntryBatch, playR2EntryBatch, playR2EntryOrThrow, purgeConfir
 import { toastFailure } from './parts/P2QueryState'
 import { MusicPageBody } from './parts/PageState'
 import { CloudDriveHeader, CloudDriveSearch, type CloudSource } from './parts/CloudDriveToolbar'
+import { CloudMetadataScrapeBar } from '../components/CloudMetadataScrapeBar'
 import { CloudDriveQueryState } from './parts/CloudDriveQueryState'
 import { R2DrivePane, type R2SortField, type R2SortOrder } from './parts/CloudDriveR2Pane'
 import type { BatchReport, BatchReportItem } from '../components/CloudBatchDialogs'
@@ -141,7 +142,9 @@ export function CloudDrivePage(): ReactElement {
         : undefined
     if (!tracks || tracks.length === 0) return
     // The reload callbacks belong to the app-level query hook, so finishing after navigation is safe.
-    void enrichImportedTracks(tracks).then((enriched) => {
+    void enrichImportedTracks(tracks, {
+      ...(source === 'webdav' && webdavData ? { listing: webdavData.listing.entries } : {}),
+    }).then((enriched) => {
       if (enriched === 0) return
       if (source === 'webdav') webdavQuery.reload()
       else alistQuery.reload()
@@ -170,7 +173,10 @@ export function CloudDrivePage(): ReactElement {
       if (imported > 0) {
         toastImported(imported)
         webdavQuery.reload()
-        void enrichImportedTracks(importedTracks, { limit: 100 }).then((enriched) => {
+        void enrichImportedTracks(importedTracks, {
+          limit: 100,
+          listing: webdavData?.listing.entries ?? [],
+        }).then((enriched) => {
           if (enriched === 0) return
           webdavQuery.reload()
           void useMusicLibrary.getState().load()
@@ -572,6 +578,17 @@ export function CloudDrivePage(): ReactElement {
       />
       <CloudDriveSearch filter={filter} searchCount={searchCount} onChange={setFilter} />
 
+      {source === 'webdav' && webdavData && (
+        <CloudMetadataScrapeBar
+          tracks={webdavData.tracks}
+          listing={webdavData.listing.entries}
+          onDone={() => {
+            webdavQuery.reload()
+            void useMusicLibrary.getState().load()
+          }}
+        />
+      )}
+
       <div role="tabpanel" id="music-cloud-panel" aria-labelledby={`music-cloud-tabs-tab-${source}`} className="min-h-0 flex-1">
         <CloudDriveQueryState active={source === 'r2'} status={r2Query.status} error={r2Query.error} hasData={r2Data !== null} onRetry={r2Query.reload} />
 
@@ -721,14 +738,14 @@ export function CloudDrivePage(): ReactElement {
           : (webdavData?.listing.entries ?? []).filter((entry) => !entry.isDirectory).map((entry) => entry.name)}
         capacityRemainingBytes={preflight?.kind === 'r2' ? r2CapacityRemaining : null}
         onCancelPreflight={() => setPreflight(null)}
-        onConfirmPreflight={(files, targetDir, strategy) => {
+        onConfirmPreflight={(files, targetDir, strategy, sidecars) => {
           const pending = preflight
           setPreflight(null)
           if (!pending) return
           if (pending.kind === 'r2') {
-            useMusicCloudUploads.getState().addFiles(files, { kind: 'r2', dir: targetDir || undefined }, { preserveRelativePath: true, conflictStrategy: strategy })
+            useMusicCloudUploads.getState().addFiles(files, { kind: 'r2', dir: targetDir || undefined }, { preserveRelativePath: true, conflictStrategy: strategy, sidecars })
           } else {
-            useMusicCloudUploads.getState().addFiles(files, { kind: 'webdav', dir: targetDir }, { preserveRelativePath: true, conflictStrategy: strategy })
+            useMusicCloudUploads.getState().addFiles(files, { kind: 'webdav', dir: targetDir }, { preserveRelativePath: true, conflictStrategy: strategy, sidecars })
           }
         }}
         playlistKeys={playlistKeys}

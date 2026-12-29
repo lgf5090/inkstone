@@ -11,6 +11,10 @@ import { musicApi } from './api'
 import { useMusicLibrary } from './store/library'
 import { useMusicPlayer } from './store/player'
 import { logger } from './logger'
+import { decodeLyricBytes } from './lyrics/lyric-import'
+import { hasLyricTimestamps, mergeSidecarLyrics } from './upload-sidecars'
+import { remoteSidecarPathsForTrack, type RemoteSidecarEntry } from './remote-sidecars'
+import type { UploadMetadata } from './upload-metadata'
 
 /**
  * Only concurrent in-tab parses are tracked in memory. The authority for "already scanned" is the
@@ -26,6 +30,10 @@ export interface EnrichImportedOptions {
   limit?: number
   /** User-triggered tag rescan: re-reads already-scanned tracks without clobbering manual edits. */
   force?: boolean
+  /** Current remote directory listing, used to pair same-folder `.lrc` and cover sidecars. */
+  listing?: readonly RemoteSidecarEntry[]
+  /** Reports scrape progress for the manual batch action. */
+  onProgress?: (done: number, total: number) => void
 }
 
 function imported(track: MusicTrack): boolean {
@@ -64,6 +72,38 @@ async function markScanFailed(
   }
 }
 
+async function applyRemoteSidecars(
+  track: MusicTrack,
+  embedded: UploadMetadata,
+  listing: readonly RemoteSidecarEntry[],
+): Promise<{ data: UploadMetadata; lyricSource: 'embedded' | 'sidecar' }> {
+  const paths = remoteSidecarPathsForTrack(track, listing)
+  let data = embedded
+  let lyricSource: 'embedded' | 'sidecar' = 'embedded'
+  if (paths.lrcPath) {
+    try {
+      const blob = await musicApi.importedSidecar(track.id, 'lrc', paths.lrcPath)
+      const sidecarLyric = decodeLyricBytes(new Uint8Array(await blob.arrayBuffer())).trim()
+      const merged = mergeSidecarLyrics(embedded.lyrics, sidecarLyric)
+      if (merged !== embedded.lyrics) {
+        data = { ...data, lyrics: merged }
+        if (hasLyricTimestamps(sidecarLyric)) lyricSource = 'sidecar'
+      }
+    } catch (error) {
+      logger.warn('music/cloud-metadata', '[inkstone] Remote lyric sidecar could not be read:', error)
+    }
+  }
+  if (paths.coverPath && !data.cover) {
+    try {
+      const cover = await musicApi.importedSidecar(track.id, 'cover', paths.coverPath)
+      if (cover.size > 0) data = { ...data, cover }
+    } catch (error) {
+      logger.warn('music/cloud-metadata', '[inkstone] Remote cover sidecar could not be read:', error)
+    }
+  }
+  return { data, lyricSource }
+}
+
 async function enrichOne(track: MusicTrack, options: EnrichImportedOptions): Promise<boolean> {
   const { parseRemoteTrackMetadata } = await import('./upload-metadata')
   const flags = options.force ? { force: true } : { background: true }
@@ -80,14 +120,20 @@ async function enrichOne(track: MusicTrack, options: EnrichImportedOptions): Pro
     await markScanFailed(track, 'metadata_unreadable', options)
     return true
   }
+  const sidecarResult = options.listing && options.listing.length > 0
+    ? await applyRemoteSidecars(track, parsed.data, options.listing)
+    : { data: parsed.data, lyricSource: 'embedded' as const }
+  const attachFlags = sidecarResult.lyricSource === 'sidecar'
+    ? { ...flags, lyricSource: 'sidecar' as const }
+    : flags
   let answer
   try {
-    answer = await musicApi.attachImportedMetadata(track.id, parsed.data, flags)
+    answer = await musicApi.attachImportedMetadata(track.id, sidecarResult.data, attachFlags)
   } catch (error) {
-    // A malformed embedded image should not cost the row its duration and lyrics.
-    if (!(error instanceof ApiError) || error.status !== 415 || !parsed.data.cover) throw error
+    // A malformed embedded or sidecar image should not cost the row its duration and lyrics.
+    if (!(error instanceof ApiError) || error.status !== 415 || !sidecarResult.data.cover) throw error
     logger.warn('music/cloud-metadata', '[inkstone] Imported music cover was refused; saving the other tags:', error)
-    answer = await musicApi.attachImportedMetadata(track.id, { ...parsed.data, cover: null }, flags)
+    answer = await musicApi.attachImportedMetadata(track.id, { ...sidecarResult.data, cover: null }, attachFlags)
   }
   // A restored or already-playing queue holds the old snapshot; refresh it so the bar and queue
   // show the duration and cover the row now has.
@@ -108,8 +154,10 @@ export async function enrichImportedTracks(
   // Reserved synchronously before the first await so concurrent callers in this tab never overlap;
   // released in finally so a failed in-tab attempt can still be retried if the user asks for it.
   for (const track of batch) inFlight.add(track.id)
+  options.onProgress?.(0, batch.length)
 
   let completed = 0
+  let processed = 0
   let cursor = 0
   const worker = async (): Promise<void> => {
     while (cursor < batch.length) {
@@ -122,6 +170,8 @@ export async function enrichImportedTracks(
         logger.warn('music/cloud-metadata', '[inkstone] Imported music metadata could not be saved:', error)
       } finally {
         inFlight.delete(track.id)
+        processed += 1
+        options.onProgress?.(processed, batch.length)
       }
     }
   }

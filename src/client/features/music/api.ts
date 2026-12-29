@@ -251,7 +251,7 @@ export const musicApi = {
       loudnessSource?: 'replaygain' | 'r128' | null
       albumArtist?: string
     },
-    options?: { background?: boolean; force?: boolean; scanError?: string },
+    options?: { background?: boolean; force?: boolean; scanError?: string; lyricSource?: 'embedded' | 'sidecar' },
   ) => {
     const form = new FormData()
     form.append('metadata', JSON.stringify(buildUploadInitMetadata(metadata)))
@@ -260,11 +260,27 @@ export const musicApi = {
     if (options?.background) params.set('background', '1')
     if (options?.force) params.set('force', '1')
     if (options?.scanError) params.set('scanError', options.scanError)
+    if (options?.lyricSource === 'sidecar') params.set('lyricSource', 'sidecar')
     const suffix = params.size > 0 ? `?${params.toString()}` : ''
     return request<{ track: MusicTrack }>(
       `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata${suffix}`,
       { method: 'POST', formData: form },
     )
+  },
+  importedSidecar: async (trackId: string, kind: 'lrc' | 'cover', path: string, signal?: AbortSignal): Promise<Blob> => {
+    const response = await fetch(
+      `/api/music/drive/imported/${encodeURIComponent(trackId)}/sidecar${query({ kind, path })}`,
+      { credentials: 'same-origin', signal },
+    )
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null
+      throw new ApiError(
+        response.status,
+        body?.error?.code ?? 'music_sidecar_failed',
+        body?.error?.message ?? `The remote sidecar could not be loaded (${response.status})`,
+      )
+    }
+    return response.blob()
   },
   transferTrack: (trackId: string, target: 'webdav' | 'alist') =>
     request<{ track: MusicTrack; target: 'webdav' | 'alist'; path: string; mountName?: string }>(

@@ -3,20 +3,126 @@
  */
 import { Hono } from 'hono'
 import { MUSIC_DRIVE_UPLOAD_MAX_BYTES, type MusicDriveBatchResult, type MusicDriveDeleteResult, type MusicDriveImportResult, type MusicDriveSkip, type MusicDriveUploadResult } from '@shared/music/api'
-import { MUSIC_LIMITS, MUSIC_MIME_BY_FORMAT, formatFromFilename } from '@shared/music/constants'
-import { MUSIC_PROVIDER_ID_MAX, musicTrackKey, musicWebdavProviderId, type MusicTrack } from '@shared/music/model'
+import { MUSIC_COVER_MIME_BY_EXTENSION, MUSIC_LIMITS, MUSIC_MIME_BY_FORMAT, formatFromFilename } from '@shared/music/constants'
+import { MUSIC_PROVIDER_ID_MAX, musicTrackKey, musicWebdavProviderId, parseMusicAlistProviderId, parseMusicWebdavProviderId, type MusicTrack } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { readFormDataWithinLimit, readJson } from '../lib/request'
+import { readFormDataWithinLimit, readJson, readStreamWithinLimit } from '../lib/request'
 import { MusicStore } from '../music/store'
 import { inspectMusicCover, sanitizeUploadMetadata } from '../music/metadata'
 import { MUSIC_COVER_CACHE_CONTROL, discardMusicObjects, hasMusicStorage, musicCoverKeyFor, putMusicObject as putR2Object } from '../music/storage'
 import { resolveMusicWebdav } from '../music/cloud/config'
-import { deleteMusicObject, joinCloudPath, listMusicDirectory, moveMusicObject, normalizeCloudPath, putMusicObject, statMusicObject } from '../music/cloud/webdav'
+import { fetchAlistStream, normalizeAlistPath, resolveAlistMount } from '../music/cloud/alist'
+import { deleteMusicObject, fetchMusicObject, joinCloudPath, listMusicDirectory, moveMusicObject, normalizeCloudPath, putMusicObject, statMusicObject } from '../music/cloud/webdav'
 import { logger } from '../lib/logger'
 import { IMPORT_BODY_LIMIT, METADATA_FORM_LIMIT, boundedBody, importPaths, targetPlaylist, uploadFilename, trackTitle } from './music-drive-shared'
 
 export const musicDriveWebdavRoutes = new Hono<AppBindings>()
+
+const SIDECAR_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'])
+const SIDECAR_FOLDER_STEMS = new Set(['cover', 'folder', 'front'])
+
+function sidecarPathParts(path: string): { dir: string; stem: string; ext: string } {
+  const normalized = path.replace(/\\/g, '/')
+  const slash = normalized.lastIndexOf('/')
+  const dir = slash >= 0 ? normalized.slice(0, slash).normalize('NFC').toLowerCase() : ''
+  const base = slash >= 0 ? normalized.slice(slash + 1) : normalized
+  const dot = base.lastIndexOf('.')
+  const stem = dot > 0 ? base.slice(0, dot) : base
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
+  return { dir, stem: stem.normalize('NFC').trim().replace(/[ .]+$/u, '').toLowerCase(), ext }
+}
+
+function isAllowedSidecarPath(audioPath: string, sidecarPath: string, kind: 'lrc' | 'cover'): boolean {
+  const audio = sidecarPathParts(audioPath)
+  const sidecar = sidecarPathParts(sidecarPath)
+  if (!sidecar.stem || audio.dir !== sidecar.dir) return false
+  if (kind === 'lrc') return sidecar.ext === 'lrc' && sidecar.stem === audio.stem
+  return SIDECAR_IMAGE_EXTENSIONS.has(sidecar.ext)
+    && (sidecar.stem === audio.stem || SIDECAR_FOLDER_STEMS.has(sidecar.stem))
+}
+
+/**
+ * Download one same-folder remote sidecar for an imported WebDAV/Alist reference.
+ *
+ * The client pairs candidates from its existing directory listing; this route enforces the same
+ * directory and stem rules again, bounds the body, and resolves the owner's cloud credentials.
+ */
+musicDriveWebdavRoutes.get('/imported/:trackId/sidecar', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const trackId = c.req.param('trackId')
+  if (!trackId || trackId.length > 128) throw ApiError.notFound('That track does not exist')
+  const track = await store.getTrack(trackId)
+  if (!track) throw ApiError.notFound('That track does not exist')
+  if (track.provider !== 'webdav' && track.provider !== 'alist') {
+    throw ApiError.badRequest('Only WebDAV and Alist imports have remote sidecars')
+  }
+  const kind = c.req.query('kind')
+  if (kind !== 'lrc' && kind !== 'cover') throw ApiError.badRequest('The sidecar kind must be lrc or cover')
+  const rawPath = c.req.query('path') ?? ''
+  if (!rawPath || rawPath.length > 1024) throw ApiError.badRequest('A valid sidecar path is required')
+  const audioPath = track.provider === 'webdav'
+    ? parseMusicWebdavProviderId(track.providerId)?.path
+    : parseMusicAlistProviderId(track.providerId)?.path
+  if (!audioPath) throw ApiError.badRequest('This track no longer has a cloud path')
+  const path = track.provider === 'webdav'
+    ? normalizeCloudPath(rawPath, { allowEmpty: false })
+    : normalizeAlistPath(rawPath)
+  if (!path || !isAllowedSidecarPath(audioPath, path, kind)) {
+    throw ApiError.badRequest('That sidecar is not in the track folder')
+  }
+  const maxBytes = kind === 'lrc' ? MUSIC_LIMITS.lyricMaxBytes : MUSIC_LIMITS.coverMaxBytes
+  let upstream: Response
+  if (track.provider === 'webdav') {
+    const reference = parseMusicWebdavProviderId(track.providerId)
+    if (!reference) throw ApiError.badRequest('This track no longer has a WebDAV path')
+    const ctx = await resolveMusicWebdav(c.env, store, c.get('userId'))
+    if (reference.targetId !== ctx.targetId) {
+      throw ApiError.badRequest('This track was imported from a different WebDAV target')
+    }
+    upstream = await fetchMusicObject(ctx, path, `bytes=0-${maxBytes - 1}`, c.req.raw.signal)
+  } else {
+    const reference = parseMusicAlistProviderId(track.providerId)
+    if (!reference) throw ApiError.badRequest('This track no longer has an Alist path')
+    const ctx = await resolveAlistMount(c.env, store, reference.mountId)
+    upstream = await fetchAlistStream(ctx, path, `bytes=0-${maxBytes - 1}`, c.req.raw.signal)
+  }
+  if (upstream.status >= 400) {
+    await upstream.body?.cancel().catch(() => undefined)
+    throw new ApiError(502, 'music_source_unavailable', 'The remote sidecar file could not be read')
+  }
+  const contentRange = upstream.headers.get('content-range')
+  const totalBytes = contentRange ? Number(/\/(\d+)$/.exec(contentRange)?.[1] ?? '') : null
+  if (totalBytes !== null && Number.isFinite(totalBytes) && totalBytes > maxBytes) {
+    await upstream.body?.cancel().catch(() => undefined)
+    throw ApiError.tooLarge('The remote sidecar exceeds the allowed size')
+  }
+  const bytes = await readStreamWithinLimit(upstream.body, maxBytes)
+  if (bytes === null) throw ApiError.tooLarge('The remote sidecar exceeds the allowed size')
+  if (bytes.byteLength === 0) throw ApiError.badRequest('The remote sidecar file is empty')
+  if (kind === 'lrc') {
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'private, max-age=0',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  }
+  const declaredMime = MUSIC_COVER_MIME_BY_EXTENSION[sidecarPathParts(path).ext]
+    ?? upstream.headers.get('content-type')
+    ?? ''
+  const info = inspectMusicCover(bytes, declaredMime)
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': info.mime,
+      'Cache-Control': 'private, max-age=0',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
+})
 
 musicDriveWebdavRoutes.get('/webdav', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
@@ -239,18 +345,20 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
 
   if (metadata.lyrics) {
     const trackKey = musicTrackKey(track.provider, track.providerId)
-    // In fill-only mode embedded lyrics go only into a track with no stored lyric at all; saveLyric
-    // with source 'embedded' additionally honours P0-01's locked=1 manual lyric guard.
+    const lyricSource = c.req.query('lyricSource') === 'sidecar' ? 'sidecar' : 'embedded'
+    // In fill-only mode lyrics do not replace manual edits; an explicit force rescan may refresh an
+    // automatic lyric but still leaves a manual lyric untouched.
     const existingLyric = onlyMissing ? await store.getLyric(trackKey) : null
-    if (!onlyMissing || !existingLyric) {
+    const canWriteLyric = !onlyMissing || !existingLyric || (force && existingLyric.source !== 'manual')
+    if (canWriteLyric) {
       await store.saveLyric({
         trackKey,
-        source: 'embedded',
+        source: lyricSource,
         lrc: metadata.lyrics,
         tlyric: '',
         yrc: '',
       }).catch((error: unknown) => {
-        logger.warn('routes/music-drive', '[inkstone] Embedded cloud music lyrics could not be cached:', error)
+        logger.warn('routes/music-drive', '[inkstone] Cloud music lyrics could not be cached:', error)
       })
     }
   }

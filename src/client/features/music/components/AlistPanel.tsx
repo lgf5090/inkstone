@@ -25,6 +25,7 @@ import { enrichImportedTracks } from '../cloud-metadata'
 import { moveCloudTrack } from '../cloud-drive-moves'
 import { CloudTrackMoveDialog } from './CloudTrackMoveDialog'
 import { BatchReportDialog, UploadPreflightDialog, type BatchReport } from './CloudBatchDialogs'
+import { CloudMetadataScrapeBar } from './CloudMetadataScrapeBar'
 import type { UploadConflictStrategy } from '../upload-preflight'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
@@ -167,7 +168,10 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
           tone: skipped > 0 ? 'warning' : 'success',
         })
         onChanged()
-        void enrichImportedTracks(importedTracks, { limit: 100 }).then((enriched) => {
+        void enrichImportedTracks(importedTracks, {
+          limit: 100,
+          listing: search ?? query.data?.listing.entries ?? [],
+        }).then((enriched) => {
           if (enriched === 0) return
           onChanged()
           void useMusicLibrary.getState().load()
@@ -372,6 +376,15 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        <CloudMetadataScrapeBar
+          tracks={tracks}
+          listing={search ?? query.data?.listing.entries ?? []}
+          onDone={() => {
+            query.reload()
+            onChanged()
+            void useMusicLibrary.getState().load()
+          }}
+        />
         {mounts.length > 0 && (
           <Select
             aria-label={musicText('music.cloud.alist.mount')}
@@ -615,12 +628,13 @@ export function AlistPanel({ mounts, tracks, onChanged, onMovedTrack, filter = '
         initialTargetDir={path}
         allowTargetDir
         onCancel={() => setPreflightFiles(null)}
-        onConfirm={(files: File[], targetDir: string, strategy: UploadConflictStrategy) => {
+        onConfirm={(files: File[], targetDir: string, strategy: UploadConflictStrategy, sidecars) => {
           setPreflightFiles(null)
           if (!active || files.length === 0) return
           useMusicCloudUploads.getState().addFiles(files, { kind: 'alist', mountId: active.id, dir: targetDir || path }, {
             preserveRelativePath: true,
             conflictStrategy: strategy,
+            sidecars,
           })
         }}
       />
