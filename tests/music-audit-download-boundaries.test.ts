@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  BODY_IDLE_TIMEOUT_MS,
   WHOLE_BODY_ALARM_BUDGET_BYTES,
   advanceSlice,
   consumeWholeBody,
-  forEachBodySlice,
 } from '../src/worker/music/download-engine'
+import { BODY_IDLE_TIMEOUT_MS, forEachBodySlice } from '../src/worker/music/download-body'
 import { musicObjectKeyFor } from '../src/worker/music/storage'
 import type { MusicDownloadCursor } from '../src/worker/music/download-engine'
 import type { MusicProvider } from '../src/worker/music/providers/types'
