@@ -56,4 +56,18 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_track", column: "metadata_scan_error" },
   },
+  {
+    version: 651,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN genre TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "genre" },
+  },
+  {
+    version: 652,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN year INTEGER",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "year" },
+  },
 ]

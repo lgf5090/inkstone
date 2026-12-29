@@ -205,6 +205,33 @@ export interface MusicPlaylist {
   updatedAt: number
 }
 
+export type SmartPlaylistRuleField =
+  | 'title' | 'artist' | 'album' | 'genre' | 'format'
+  | 'durationMs' | 'bitrate' | 'size' | 'year'
+  | 'playCount' | 'lastPlayedAt' | 'createdAt' | 'favorite'
+
+export type SmartPlaylistRuleOp =
+  | 'eq' | 'neq' | 'contains' | 'notContains'
+  | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
+  | 'isTrue' | 'isFalse'
+
+export interface SmartPlaylistCondition {
+  field: SmartPlaylistRuleField
+  op: SmartPlaylistRuleOp
+  value: string | number | boolean | [number, number]
+}
+
+export interface SmartPlaylistRulesV2 {
+  version: 2
+  match: 'all' | 'any'
+  query: string
+  source: string
+  favoritesOnly: boolean
+  conditions: SmartPlaylistCondition[]
+  sort: 'manual' | 'recent' | 'title' | 'duration' | 'random' | 'playCount' | 'lastPlayed'
+  limit: number
+}
+
 export interface MusicSmartPlaylistRules {
   query: string
   source: 'all' | 'upload' | 'download' | 'webdav' | 'alist'
@@ -215,7 +242,7 @@ export interface MusicSmartPlaylistRules {
 export interface MusicSmartPlaylist {
   id: string
   name: string
-  rules: MusicSmartPlaylistRules
+  rules: SmartPlaylistRulesV2
   createdAt: number
   updatedAt: number
 }

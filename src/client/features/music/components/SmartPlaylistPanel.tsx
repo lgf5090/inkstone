@@ -1,6 +1,5 @@
 import { useId, useState, type FormEvent, type ReactElement } from 'react'
 import { ListFilter, Plus, Trash2 } from 'lucide-react'
-import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicSmartPlaylist, MusicSmartPlaylistRules } from '@shared/music/model'
 import { Button, IconButton } from '../../../components/primitives'
 import { Checkbox, Input, Segmented } from '../../../components/form'
@@ -9,8 +8,6 @@ import { Modal, confirm } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
-import { evaluateSmartPlaylist } from '../smart-playlists'
-import { useMusicLibrary } from '../store/library'
 import { musicText } from './labels'
 import { SongList } from './SongList'
 import { playTracks } from '../pages/parts/playback'
@@ -25,20 +22,13 @@ export function SmartPlaylistPanel(): ReactElement {
   const [name, setName] = useState('')
   const [rules, setRules] = useState<MusicSmartPlaylistRules>(EMPTY_RULES)
   const [saving, setSaving] = useState(false)
-  const favorites = useMusicLibrary((state) => state.favorites)
-  const favoriteIds = new Set(favorites.map((entry) => entry.id))
   const query = useMusicQuery(() => musicApi.smartPlaylists(), [])
   const tracksQuery = useMusicQuery(async () => {
-    const answers = await Promise.all([
-      musicApi.tracks('upload', 1, MUSIC_LIMITS.trackListMax),
-      musicApi.tracks('download', 1, MUSIC_LIMITS.trackListMax),
-      musicApi.tracks('webdav', 1, MUSIC_LIMITS.trackListMax),
-      musicApi.tracks('alist', 1, MUSIC_LIMITS.trackListMax),
-    ])
-    return answers.flatMap((answer) => answer.items)
-  }, [], { enabled: selectedId !== null })
+    if (!selectedId) return { items: [] }
+    return musicApi.evaluateSmartPlaylist(selectedId)
+  }, [selectedId], { enabled: selectedId !== null })
   const selected = query.data?.items.find((item) => item.id === selectedId) ?? null
-  const tracks = selected && tracksQuery.data ? evaluateSmartPlaylist(tracksQuery.data, selected.rules, favoriteIds) : []
+  const tracks = tracksQuery.data?.items ?? []
 
   const create = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()

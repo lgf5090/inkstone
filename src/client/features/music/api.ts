@@ -73,6 +73,7 @@ import type {
   MusicSettings,
   CustomResolverProfile,
   MusicSmartPlaylist,
+  MusicSmartPlaylistRules,
   MusicSourceOverride,
   MusicSubscription,
   MusicTrack,
@@ -455,8 +456,10 @@ export const musicApi = {
   deletePlaylistFolder: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlist-folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   smartPlaylists: () => request<{ items: MusicSmartPlaylist[] }>('/api/music/library/smart-playlists'),
-  createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules']) =>
+  createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules'] | MusicSmartPlaylistRules) =>
     request<MusicSmartPlaylist>('/api/music/library/smart-playlists', { method: 'POST', body: { name, rules } }),
+  evaluateSmartPlaylist: (id: string) =>
+    request<{ items: MusicTrack[] }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}/evaluate`, { method: 'POST', body: {} }),
   deleteSmartPlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   createPlaylist: (name: string, folderId?: string | null) =>

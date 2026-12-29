@@ -45,6 +45,7 @@ import { createMusicDiscoveryRoutes } from './music-discovery'
 import { createMusicCommentsRoutes } from './music-comments'
 import { musicDriveRoutes } from './music-drive'
 import { musicLibraryRoutes } from './music-library'
+import { musicSmartPlaylistEvaluateRoutes } from './music-smart-playlists'
 import { musicFavoritesRoutes } from './music-favorites'
 import { musicHistoryRoutes } from './music-history'
 import { musicSyncRoutes } from './music-sync'
@@ -577,6 +578,7 @@ musicRoutes.post('/recognize', async (c) => {
 })
 
 musicRoutes.route('/library', musicLibraryRoutes)
+musicRoutes.route('/library', musicSmartPlaylistEvaluateRoutes)
 musicRoutes.route('/library', musicFavoritesRoutes)
 musicRoutes.route('/library', musicHistoryRoutes)
 musicRoutes.route('/library', musicPlaylistRoutes)
