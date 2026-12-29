@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { clearMusicSessionStorage, onSessionCleared } from "@/features/music/session-storage"
+import { MusicRuntimeGate } from "@/features/music/MusicRuntimeGate"
 import { clearNavSessionStorage } from "@/features/nav/session-storage"
 import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { ConfirmHost, PromptHost } from './components/overlay'
@@ -92,9 +93,7 @@ const AttachmentHub = lazy(() =>
 const TemplateSlotProgress = lazy(() =>
   import("@/features/chat/template-progress").then((module) => ({ default: module.TemplateSlotProgress })),
 )
-const FloatingMusicPlayer = lazy(() =>
-  import("@/features/music/components/FloatingMusicPlayer").then((module) => ({ default: module.FloatingMusicPlayer })),
-)
+
 
 /**
  * How long the boot screen is allowed to stay up before the app gives up waiting and shows itself.
@@ -396,11 +395,7 @@ export function App() {
       {status === 'authed' && <SlotFillLayer />}
       {status === 'authed' && <DecorationLayer />}
       {/* The floating transport follows every authed app; the music frame keeps its own bar instead. */}
-      {status === 'authed' && !isPresenter && (
-        <Suspense fallback={null}>
-          <FloatingMusicPlayer />
-        </Suspense>
-      )}
+      {status === 'authed' && !isPresenter && <MusicRuntimeGate />}
       <Toaster />
       <UpdateCard />
       <ConfirmHost />
