@@ -9,6 +9,7 @@ import { musicApi } from '../api'
 import { useMusicSettings } from '../store/settings'
 import { logger } from '../logger'
 import { buildLyricExportText, type LyricExportFormat, type LyricLineEnding, type LyricExportMode } from '../lyrics/export'
+import { useLyricOffset } from '../lyrics/offset'
 import { buildAudioSidecarZip, downloadBlobFile } from '../download-bundle'
 import { sniffCoverMime } from '../player/mp3-tags'
 import { musicText } from './labels'
@@ -30,6 +31,9 @@ export function LyricExportDialog({ track, open, onClose }: { track: MusicTrack;
   const [bom, setBom] = useState(false)
   const [zipBusy, setZipBusy] = useState(false)
   const settings = useMusicSettings((state) => state.server)
+  const scriptVariant = useMusicSettings((state) => state.local.lyrics.scriptVariant)
+  const [lyricOffset] = useLyricOffset(track)
+  const [applyOffset, setApplyOffset] = useState(true)
 
   const loadLyric = (): void => {
     setLoading(true)
@@ -50,8 +54,12 @@ export function LyricExportDialog({ track, open, onClose }: { track: MusicTrack;
   }, [open, track.id])
 
   const text = useMemo(() => lyric
-    ? buildLyricExportText({ lrc: lyric.lrc, tlyric: lyric.tlyric, yrc: lyric.yrc, roma: lyric.roma }, { mode, format, lineEnding, bom })
-    : '', [lyric, mode, format, lineEnding, bom])
+    ? buildLyricExportText(
+        { lrc: lyric.lrc, tlyric: lyric.tlyric, yrc: lyric.yrc, roma: lyric.roma },
+        // Player lookup uses position + lyricOffset, so the baked timestamp shift is -lyricOffset.
+        { mode, format, lineEnding, bom, offsetMs: applyOffset ? -lyricOffset : 0, scriptVariant },
+      )
+    : '', [lyric, mode, format, lineEnding, bom, applyOffset, lyricOffset, scriptVariant])
 
   const downloadText = (): void => {
     if (!lyric) return
@@ -70,7 +78,7 @@ export function LyricExportDialog({ track, open, onClose }: { track: MusicTrack;
     try {
       const lrcText = buildLyricExportText(
         { lrc: lyric.lrc, tlyric: lyric.tlyric, yrc: lyric.yrc, roma: lyric.roma },
-        { mode, format: 'lrc', lineEnding: 'lf', bom: false },
+        { mode, format: 'lrc', lineEnding: 'lf', bom: false, offsetMs: applyOffset ? -lyricOffset : 0, scriptVariant },
       )
       if (!lrcText.trim()) {
         setError(musicText('music.song.lyrics_unavailable'))
@@ -144,9 +152,11 @@ export function LyricExportDialog({ track, open, onClose }: { track: MusicTrack;
             label={musicText('music.lyric_export.line_ending')}
           />
         </div>
-        <div className="flex items-center gap-[var(--sp-2)]">
+        <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
           <Switch checked={bom} onChange={setBom} label={musicText('music.lyric_export.bom')} />
           <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{musicText('music.lyric_export.bom')}</span>
+          <Switch checked={applyOffset} onChange={setApplyOffset} label={musicText('music.lyric_export.apply_offset')} />
+          <span className="text-[length:var(--text-12)] text-[var(--text-primary)]">{musicText('music.lyric_export.apply_offset')}</span>
         </div>
 
         {loading && <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.lyric_export.loading')}</p>}

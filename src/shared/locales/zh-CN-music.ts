@@ -1626,4 +1626,5 @@ export const ZH_CN_MUSIC = {
   'music.lyrics.back_to_current': '回到当前行',
   'music.toolbox.rate_slider': '播放速度',
   'music.toolbox.rate_reset': '重置 1×',
+  'music.lyric_export.apply_offset': '应用当前歌词偏移',
 }

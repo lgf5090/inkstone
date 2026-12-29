@@ -106,7 +106,7 @@
 
 | 编号 | 状态 | 任务要点 | 验收测试 |
 | --- | --- | --- | --- |
-| P2-01 | [ ] | `mergeLyricTranslation` 单调最近邻 ±500ms；YRC fallback token 用行起点时间与时长括号；未同步歌词 TXT/LRC 纯文本导出；导出可带 offset；`[offset:]` 作用于 words | 待填 |
+| P2-01 | [x] | `mergeLyricTranslation` 单调最近邻 ±500ms；YRC fallback token 用行起点时间与时长括号；未同步歌词 TXT/LRC 纯文本导出；导出可带 offset；`[offset:]` 作用于 words | tests/music-audit-lyric-merge-export.test.ts |
 | P2-02 | [x] | `.lrc` 解码支持 UTF-16LE/BE BOM、无 BOM NUL 分布识别与 U+FFFD 比例错误；客户端与服务端统一剔除 NUL/C0 控制字符 | tests/music-audit-lyric-encoding.test.ts |
 | P2-03 | [x] | `isInstrumentalLyrics` 支持无时间戳纯文本「纯音乐」≤2 行识别，界面统一纯音乐态 | tests/music-audit-instrumental-plain.test.ts |
 | P2-04 | [x] | 工具箱倍速改为 0.25–4 连续 Slider（步进 0.05）+ 常用档 + 重置 1× | tests/music-audit-rate-slider.test.tsx |

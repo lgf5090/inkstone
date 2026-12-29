@@ -1626,4 +1626,5 @@ export const EN_US_MUSIC = {
   'music.lyrics.back_to_current': 'Back to current line',
   'music.toolbox.rate_slider': 'Playback speed',
   'music.toolbox.rate_reset': 'Reset 1×',
+  'music.lyric_export.apply_offset': 'Apply current lyric offset',
 }

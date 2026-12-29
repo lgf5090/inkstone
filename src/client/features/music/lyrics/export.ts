@@ -1,14 +1,20 @@
 import { mergeLyricTranslation, parseLyrics, type LyricLine } from '@shared/music/lyrics'
+import { convertScript } from '@shared/music/chinese-variant'
 
 export type LyricExportMode = 'original' | 'translation' | 'bilingual'
 export type LyricExportFormat = 'lrc' | 'yrc' | 'txt'
 export type LyricLineEnding = 'lf' | 'crlf'
+export type LyricExportScriptVariant = 'original' | 'simplified' | 'traditional'
 
 export interface LyricExportOptions {
   mode: LyricExportMode
   format: LyricExportFormat
   lineEnding: LyricLineEnding
   bom: boolean
+  /** Additive timestamp shift in ms, baked into line and word times (never also written as [offset:]). */
+  offsetMs?: number
+  /** Optional simplified/traditional conversion applied to exported text. */
+  scriptVariant?: LyricExportScriptVariant
 }
 
 export interface LyricExportInput {
@@ -18,13 +24,16 @@ export interface LyricExportInput {
   roma?: string
 }
 
-/** Merge original/YRC lines with aligned translation lines (shared mergeLyricTranslation rules). */
+const DEFAULT_YRC_LINE_DURATION_MS = 1_000
+const MIN_YRC_LINE_DURATION_MS = 100
+const MIN_YRC_WORD_DURATION_MS = 10
+
+/** Keep untimed lines (startTime -1) so TXT and plain-text LRC exports never drop them. */
 export function mergedLyricLines(input: LyricExportInput): LyricLine[] {
   const mainText = input.yrc?.trim() ? input.yrc : input.lrc
   const parsed = parseLyrics(mainText)
   if (!parsed.ok) return []
-  const merged = input.tlyric?.trim() ? mergeLyricTranslation(parsed.data.lines, input.tlyric) : parsed.data.lines
-  return merged.filter((line) => line.startTime >= 0)
+  return input.tlyric?.trim() ? mergeLyricTranslation(parsed.data.lines, input.tlyric) : parsed.data.lines
 }
 
 function timestampLrc(ms: number): string {
@@ -48,38 +57,51 @@ function formatLineText(line: LyricLine, mode: LyricExportMode): string[] {
 
 /** Format merged lyric lines into LRC, Inkstone YRC word tokens, or plain TXT with BOM/EOL options. */
 export function serializeLyricLines(lines: readonly LyricLine[], options: LyricExportOptions): string {
+  const offsetMs = options.offsetMs !== undefined && Number.isFinite(options.offsetMs)
+    ? Math.round(options.offsetMs)
+    : 0
+  const variant = options.scriptVariant ?? 'original'
+  const shift = (ms: number): number => Math.max(0, Math.round(ms + offsetMs))
   const rows: Array<{ startTime: number; text: string; line: LyricLine; translated: boolean }> = []
   for (const line of lines) {
-    const original = line.fullText.trim()
-    const translation = (line.translation ?? '').trim()
+    const original = convertScript(line.fullText.trim(), variant)
+    const translation = convertScript((line.translation ?? '').trim(), variant)
+    const startTime = line.startTime >= 0 ? shift(line.startTime) : -1
     if (options.mode === 'original' && original) {
-      rows.push({ startTime: line.startTime, text: original, line, translated: false })
+      rows.push({ startTime, text: original, line, translated: false })
     } else if (options.mode === 'translation' && translation) {
-      rows.push({ startTime: line.startTime, text: translation, line, translated: true })
+      rows.push({ startTime, text: translation, line, translated: true })
     } else if (options.mode === 'bilingual') {
-      if (original) rows.push({ startTime: line.startTime, text: original, line, translated: false })
-      if (translation && translation !== original) rows.push({ startTime: line.startTime, text: translation, line, translated: true })
+      if (original) rows.push({ startTime, text: original, line, translated: false })
+      if (translation && translation !== original) rows.push({ startTime, text: translation, line, translated: true })
     }
   }
   rows.sort((left, right) => left.startTime - right.startTime || Number(left.translated) - Number(right.translated))
 
   const out: string[] = []
   for (const row of rows) {
-    if (options.format === 'txt') {
+    // Untimed lines stay plain text in every format so no fake [00:00.00] or negative YRC box appears.
+    if (options.format === 'txt' || row.startTime < 0) {
       out.push(row.text)
     } else if (options.format === 'lrc') {
       out.push(`[${timestampLrc(row.startTime)}]${row.text}`)
     } else {
-      const duration = row.translated
-        ? 0
-        : Math.max(100, Math.round(row.line.duration || 1000))
-      // For word-timed original lines keep the exact token boxes; translated lines without word boxes
-      // fall back to one whole-line token with the line duration from the next lyric entry.
+      const nextStart = rows.find((entry) => entry.startTime > row.startTime)?.startTime
+      const rawDuration = row.line.duration > 0
+        ? row.line.duration
+        : (nextStart !== undefined ? nextStart - row.startTime : DEFAULT_YRC_LINE_DURATION_MS)
+      const lineDuration = Math.max(MIN_YRC_LINE_DURATION_MS, Math.round(rawDuration))
+      const lineStart = Math.round(row.startTime)
+      // Keep real word boxes when present; fallback whole-line tokens use absolute line time and duration.
       const body = !row.translated && row.line.words.length > 0
-        ? row.line.words.map((word) => `(${Math.max(0, Math.round(word.startTime))},${Math.max(10, Math.round(word.duration))},0)${word.text}${word.space ? ' ' : ''}`).join('').trimEnd()
-        : `(0,${duration},0)${row.text}`
-      const lineDuration = duration || (rows.find((entry) => entry.startTime > row.startTime)?.startTime ?? row.startTime + 1000) - row.startTime
-      out.push(`[${Math.round(row.startTime)},${Math.max(100, Math.round(lineDuration))}]${body}`)
+        ? row.line.words.map((word) => {
+            const wordStart = shift(word.startTime)
+            const wordDuration = Math.max(MIN_YRC_WORD_DURATION_MS, Math.round(word.duration))
+            const wordText = convertScript(word.text, variant)
+            return `(${wordStart},${wordDuration},0)${wordText}${word.space ? ' ' : ''}`
+          }).join('').trimEnd()
+        : `(${lineStart},${lineDuration},0)${row.text}`
+      out.push(`[${lineStart},${lineDuration}]${body}`)
     }
   }
   const eol = options.lineEnding === 'crlf' ? '\r\n' : '\n'
