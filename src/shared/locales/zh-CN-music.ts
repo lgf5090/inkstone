@@ -1532,7 +1532,6 @@ export const ZH_CN_MUSIC = {
   'music.custom.test_ok': "连接成功 · {host} · {format} · {ms} ms",
   'music.custom.test_fail': "测试失败 · {code} {message}",
   'music.custom.add': "添加解析器",
-  'music.custom.import_legacy': "从旧版单一解析器迁移",
   'music.custom.error_limit': "最多只能配置 20 个解析器",
   'music.custom.error_name': "每个解析器都必须填写名称",
   'music.custom.error_id': "ID 只能包含 1–64 位字母、数字、下划线或连字符",

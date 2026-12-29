@@ -1532,7 +1532,6 @@ export const EN_US_MUSIC = {
   'music.custom.test_ok': "Connected · {host} · {format} · {ms} ms",
   'music.custom.test_fail': "Test failed · {code} {message}",
   'music.custom.add': "Add resolver",
-  'music.custom.import_legacy': "Import legacy single resolver",
   'music.custom.error_limit': "At most 20 resolvers are allowed",
   'music.custom.error_name': "Every resolver needs a name",
   'music.custom.error_id': "IDs must be 1-64 letters, digits, underscores or hyphens",

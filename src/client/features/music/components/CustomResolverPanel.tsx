@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ArrowDown, ArrowUp, Plus, Save, Trash2, Zap } from 'lucide-react'
 import type { CustomResolverProfile } from '@shared/music/model'
 import { Button, IconButton } from '../../../components/primitives'
@@ -85,6 +85,23 @@ export function CustomResolverPanel(): ReactElement {
   useEffect(() => {
     if (!dirty) setDrafts(JSON.parse(profilesKey) as CustomResolverProfile[])
   }, [profilesKey, dirty])
+
+  // A legacy single-resolver configuration is folded into the profile list once after load.
+  const legacyNormalized = useRef(false)
+  useEffect(() => {
+    if (!serverLoaded || legacyNormalized.current) return
+    legacyNormalized.current = true
+    if (profiles.length > 0 || !legacyUrl.trim()) return
+    setDirty(true)
+    setDrafts([{
+      ...blankProfile(0),
+      id: 'legacy',
+      name: 'Legacy',
+      urlTemplate: legacyUrl,
+      method: legacyMethod === 'POST' ? 'POST' : 'GET',
+      urlPath: legacyPath,
+    }])
+  }, [serverLoaded, profiles.length, legacyUrl, legacyMethod, legacyPath])
 
   const update = (index: number, patch: Partial<CustomResolverProfile>): void => {
     setDirty(true)
@@ -222,21 +239,6 @@ export function CustomResolverPanel(): ReactElement {
             }}>
               {musicText('music.custom.add')}
             </Button>
-            {legacyUrl && drafts.length === 0 && (
-              <Button size="sm" variant="ghost" onClick={() => {
-                setDirty(true)
-                setDrafts([{
-                  ...blankProfile(0),
-                  id: 'legacy',
-                  name: 'Legacy',
-                  urlTemplate: legacyUrl,
-                  method: legacyMethod === 'POST' ? 'POST' : 'GET',
-                  urlPath: legacyPath,
-                }])
-              }}>
-                {musicText('music.custom.import_legacy')}
-              </Button>
-            )}
             <Button size="sm" icon={<Save size={14} />} disabled={!serverLoaded} onClick={() => void save()}>
               {musicText('music.custom.save')}
             </Button>

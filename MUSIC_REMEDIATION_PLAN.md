@@ -125,7 +125,7 @@
 | P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
 | P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |
 | P2-19 | [ ] | 拆 `SongRow.tsx`（≤450 行，抽 Dialogs 与 actions hook）及 `CloudDrivePage`、`upload-store`、`download-engine`、`HistoryPage`、`AlistPanel` 等超预算职责；`file-size` 脚本打印超 800 清单；拆 `music-shell.css` 播放器样式 | 待填 |
-| P2-20 | [ ] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize。复核：死 CSS/3 导出/download-engine 与 alist 内部 export 回收/heatmap 重复重定向已清理；**CustomResolverPanel legacy 草稿 UI 兜底仍未删除** | 待填 |
+| P2-20 | [x] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize | tests/music-audit-cache-headers.test.ts |
 | P2-21 | [x] | 清理自指 successor 与第一方仍在调的假 Deprecation（Alist PATCH/test、source-overrides DELETE、health 别名）：私有 API 直接迁移并删旧路由，或给真实 successor | tests/music-route.test.ts |
 | P2-22 | [ ] | `AssistantDock` 全局唯一挂载、音乐只通过 store action 带 surface/context 打开，删除 `../chat/*` 深路径；扩展 `check-feature-boundaries.mjs` 覆盖全部 features 跨目录深路径 | 待填 |
 | P2-23 | [ ] | 浮窗播放器按持久队列/播放意图按需挂载完整运行时（纯笔记用户不立即下载重链）；`music-metadata` 解析/封面规范化/哈希移入 Web Worker，限制 duration 扫描上限 | 待填 |
@@ -180,9 +180,9 @@
   - P1-30 底栏六页仍遗留假修复（MV 底部常驻重载、历史统计/热力图仍在默认记录上方、下载配额仍用 h3/88px 骨架、播客已订阅仍用 BellOff）；已逐项修复，并删除违规的源码字符串测试 `tests/music-audit-pages-polish.test.ts`，换成真实组件行为测试 `tests/music-audit-pages-behavior.test.tsx`。
   - P2-11 的 `JOIN music_track` 改动直接弄坏 `tests/music-audit-query-performance.test.ts`（共享歌单夹具未建属主曲目），已修复夹具并补全 `INSERT...SELECT WHERE EXISTS`、软删过滤与 CAS。
   - P2-14 只做了错误脱敏与模板校验，缺 runtime 日志、localStorage 低级别日志、Subsonic 上游原文透传、联想失败内联提示、批量加歌失败明细；已补齐并新增失败报告。
-  - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收；均已补齐；P1-04 已补齐 192px 缩略图生成/上传/存储/读取链路；P2-20 剩余 CustomResolverPanel legacy 草稿 UI 兜底未删，故仍保持 `[ ]` 并注明缺口。
+  - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收与 legacy 草稿兜底；均已补齐；P1-04 已补齐 192px 缩略图生成/上传/存储/读取链路，P2-20 已移除旧版迁移按钮并改为服务端加载后一次性折叠为 profile。
 - 现有测试遗留失败 7 项（music-search 锚点卡片、music-playlists-page-source 参数、music-drive 转存魔数/R2 键校验、music-edit-track 文件输入选择器、music-player-store 倍速上限 4、music-smart-playlist-ui 改为服务端求值）均已按新契约修正并真实通过；全量 `tests/music-*` 196 个文件全部通过。
-- 仍未完成的原始清单：P2-17/18/19/20（legacy 草稿）/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 仍未完成的原始清单：P2-17/18/19/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 
