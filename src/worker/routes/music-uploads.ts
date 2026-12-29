@@ -25,11 +25,10 @@ import {
   musicPartLength,
   readMusicUpload,
   startMusicUpload,
-  storeMusicCover,
-  storeMusicCoverThumb,
   uploadMusicPart,
   MusicUploadStore,
 } from '../music/upload-store'
+import { storeMusicCover, storeMusicCoverThumb } from '../music/upload-cover-store'
 import { normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 
 const UPLOAD_INIT_LIMIT = 30
