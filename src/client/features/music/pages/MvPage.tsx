@@ -6,6 +6,7 @@ import type { MusicMvDetail, MusicMvSummary } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { navigateToAddress } from '../../../lib/app-history'
+import { cn } from '../../../lib/cn'
 import { Button, buttonClass } from '../../../components/primitives'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
@@ -150,11 +151,12 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
     if (playerStatus === 'playing' || playerStatus === 'loading') videoRef.current?.pause()
   }, [playerStatus, trackId, videoKey])
 
+  const titleId = useId()
   const backHref = musicPathFor({ kind: 'mv' })
   const detail: MusicMvDetail | null = query.data?.detail ?? null
 
   return (
-    <section aria-label={musicText('music.page.mv_detail')} className={PAGE_STACK}>
+    <section aria-labelledby={titleId} className={cn(PAGE_STACK, 'mx-auto w-full max-w-[1200px]')}>
       <div>
         <a
           href={backHref}
@@ -214,11 +216,28 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
           )}
 
           <header className="flex flex-col gap-[var(--sp-2)]">
-            <h1 className="font-[family-name:var(--font-display)] text-[length:var(--text-26)] font-semibold leading-tight tracking-[var(--tracking-title)] text-[var(--text-primary)]">
+            <h1 id={titleId} className="font-[family-name:var(--font-display)] text-[length:var(--text-26)] font-semibold leading-tight tracking-[var(--tracking-title)] text-[var(--text-primary)]">
               {detail.mv.name}
             </h1>
             <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">
-              {detail.mv.artist || musicText('music.mv.unknown_artist')}
+              {query.data.track.artists.length > 0
+                ? query.data.track.artists.map((artistEntry, index) => (
+                  <span key={`${artistEntry.id}-${index}`}>
+                    {artistEntry.id
+                      ? (
+                        <a
+                          href={musicPathFor({ kind: 'artist', id: artistEntry.id, source: query.data!.track.provider })}
+                          onClick={(event) => onMusicLink(event, musicPathFor({ kind: 'artist', id: artistEntry.id, source: query.data!.track.provider }))}
+                          className="hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        >
+                          {artistEntry.name}
+                        </a>
+                      )
+                      : artistEntry.name}
+                    {index < query.data.track.artists.length - 1 ? ' / ' : ''}
+                  </span>
+                ))
+                : detail.mv.artist || musicText('music.mv.unknown_artist')}
             </p>
             <p className="flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
               <span>{formatDuration(detail.mv.durationMs)}</span>

@@ -350,7 +350,7 @@ export function HistoryPage(): ReactElement {
                 aria-pressed={palette === value}
                 onClick={() => choosePalette(value)}
                 className={cn(
-                  'music-heatmap-swatch music-heatmap size-6 rounded-full border-2 transition-transform duration-[var(--dur-fast)]',
+                  'music-heatmap-swatch music-heatmap size-11 rounded-full border-2 transition-transform duration-[var(--dur-fast)]',
                   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
                   palette === value
                     ? 'scale-110 border-[var(--text-primary)]'

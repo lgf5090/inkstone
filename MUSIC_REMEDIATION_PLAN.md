@@ -86,7 +86,7 @@
 | P1-27 | [x] | PlayBar 右列收敛高频控件+真实更多菜单；平板音量/静音可达；音量图标只切静音不弹窗；左列封面/歌名打开 NowPlaying、艺人链接、音质按钮热区 | 待填 |
 | P1-28 | [x] | NowPlaying 跳艺人先 `onClose` 再带 `source` 导航；移动端歌词优先单层滚动+横屏媒体查询；歌词 roving tabindex 减少 Tab 停靠与对比度达标 | 待填 |
 | P1-29 | [x] | `tokens.css` 新增低于 modal 的浮层令牌给上传面板；X 拆折叠与最小化（不清任务）；清除已完成独立按钮；手搓 32px 按钮换共享 `IconButton` | 待填 |
-| P1-30 | [ ] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | 待填 |
+| P1-30 | [x] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | 待填 |
 | P1-31 | [x] | 解绑全部用 overlay `confirm` 二次确认 + `allSettled` 如实报成功/失败平台与失败重试 | tests/music-audit-unbind-all.test.tsx |
 | P1-32 | [x] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | tests/music-audit-backup-resolver-auth.test.ts |
 | P1-33 | [x] | 按决策 `/export/track/:id` 仅本人属主可导出（403/404）；流播放用调用者 ID 配调用者密文解密；`role` 白名单未知拒绝 | tests/music-audit-collab-permissions.test.ts |
@@ -165,6 +165,7 @@
 - [ ] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
 - [ ] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
 - [ ] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
+
 
 
 

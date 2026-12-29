@@ -13,13 +13,13 @@ import { useMusicQuery, type MusicQueryState } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { useUi } from '../../../store/ui'
-import { Cover } from '../components/Cover'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
 import { SongList } from '../components/SongList'
 import { MusicTabs, type MusicTabItem } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton } from './parts/P2MediaCard'
+import { DetailHero } from './parts/Hero'
 import {
   PAGE_STACK,
   QueryError,
@@ -328,54 +328,48 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
             <QueryError title={musicText('music.podcast.detail_error')} detail={query.error} onRetry={query.reload} />
           )}
 
-          <header className="music-hero">
-            <Cover src={radio.coverUrl || undefined} size="lg" radius="lg" />
-            <div className="music-hero__text">
-              <h1 className="music-hero__title">{radio.name}</h1>
-              {radio.description && (
-                <p className="music-hero__description line-clamp-4">{radio.description}</p>
-              )}
-              <p className="flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
+          <DetailHero
+            coverSrc={radio.coverUrl}
+            coverShape="round"
+            eyebrow={musicText('music.page.podcast')}
+            title={radio.name}
+            description={radio.description}
+            meta={(
+              <>
                 <span>{musicText('music.podcast.program_count', { count: total || radio.programCount })}</span>
                 <span aria-hidden="true">·</span>
-                <span>
-                  {musicText('music.podcast.subscriber_count', {
-                    count: formatPlayCount(radio.subscriberCount),
-                  })}
+                <span>{musicText('music.podcast.subscriber_count', { count: formatPlayCount(radio.subscriberCount) })}</span>
+              </>
+            )}
+            actions={(
+              <Button
+                variant={isSubscribed ? 'secondary' : 'primary'}
+                loading={saving}
+                icon={isSubscribed ? <BellOff size={14} /> : <Bell size={14} />}
+                onClick={() => { void toggleSubscription() }}
+              >
+                {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
+              </Button>
+            )}
+          />
+          {isSubscribed && subscription && (
+            <section aria-label={musicText('music.podcast.notify_updates')} className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]">
+              <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                <span className="min-w-0">
+                  <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.notify_updates')}</span>
+                  <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.notify_updates_hint')}</span>
                 </span>
-              </p>
-              <div>
-                <Button
-                  variant={isSubscribed ? 'secondary' : 'primary'}
-                  loading={saving}
-                  icon={isSubscribed ? <BellOff size={14} /> : <Bell size={14} />}
-                  onClick={() => {
-                    void toggleSubscription()
-                  }}
-                >
-                  {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
-                </Button>
+                <Switch checked={notifyEnabled} disabled={watchSaving} label={musicText('music.podcast.notify_updates')} onChange={(next) => { void toggleWatch({ notifyEnabled: next }) }} />
               </div>
-              {isSubscribed && subscription && (
-                <div className="flex flex-col gap-[var(--sp-2)]">
-                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
-                    <span className="min-w-0">
-                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.notify_updates')}</span>
-                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.notify_updates_hint')}</span>
-                    </span>
-                    <Switch checked={notifyEnabled} disabled={watchSaving} label={musicText('music.podcast.notify_updates')} onChange={(next) => { void toggleWatch({ notifyEnabled: next }) }} />
-                  </div>
-                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
-                    <span className="min-w-0">
-                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.auto_cache')}</span>
-                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.auto_cache_hint')}</span>
-                    </span>
-                    <Switch checked={autoCache} disabled={watchSaving} label={musicText('music.podcast.auto_cache')} onChange={(next) => { void toggleWatch({ autoCache: next }) }} />
-                  </div>
-                </div>
-              )}
-            </div>
-          </header>
+              <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                <span className="min-w-0">
+                  <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.auto_cache')}</span>
+                  <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.auto_cache_hint')}</span>
+                </span>
+                <Switch checked={autoCache} disabled={watchSaving} label={musicText('music.podcast.auto_cache')} onChange={(next) => { void toggleWatch({ autoCache: next }) }} />
+              </div>
+            </section>
+          )}
 
           <section aria-label={musicText('music.podcast.programs')} className="flex flex-col gap-[var(--sp-3)]">
             <SectionHeader

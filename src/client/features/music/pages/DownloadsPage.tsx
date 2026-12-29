@@ -145,6 +145,21 @@ export function DownloadsPage(): ReactElement {
   }
 
   const discoverHref = musicPathFor({ kind: 'home' })
+  const clearCompleted = async (): Promise<void> => {
+    const done = items.filter((item) => item.status === 'done')
+    if (done.length === 0) return
+    const approved = await confirm({
+      title: musicText('music.downloads.clear_completed'),
+      description: musicText('music.downloads.remove_confirm_body', { title: done[0]?.track?.title ?? done[0]?.trackId ?? '' }),
+      confirmLabel: musicText('music.downloads.clear_completed'),
+      tone: 'danger',
+    })
+    if (!approved) return
+    const results = await Promise.allSettled(done.map((item) => musicApi.removeDownload(item.id)))
+    const removedIds = new Set(done.filter((_, index) => results[index]?.status === 'fulfilled').map((item) => item.id))
+    setItems((current) => current.filter((entry) => !removedIds.has(entry.id)))
+    if (removedIds.size < done.length) toastFailure(musicText('music.downloads.remove_failed'), new Error('partial'))
+  }
 
   return (
     <section aria-labelledby={headingId} className={PAGE_STACK}>
@@ -163,6 +178,11 @@ export function DownloadsPage(): ReactElement {
         <IconButton label={musicText('common.refresh')} size="sm" onClick={query.reload}>
           <RotateCcw size={14} />
         </IconButton>
+        {items.some((item) => item.status === 'done') && (
+          <Button size="sm" variant="secondary" icon={<Trash2 size={13} />} onClick={() => { void clearCompleted() }}>
+            {musicText('music.downloads.clear_completed')}
+          </Button>
+        )}
       </header>
 
       <section
@@ -288,19 +308,21 @@ function DownloadRow({
         </Badge>
       </div>
 
-      <div className="flex flex-col gap-[var(--sp-1)]">
-        <progress
-          className="h-2 w-full accent-[var(--accent)]"
-          max={100}
-          value={percent}
-          aria-label={musicText('music.downloads.progress_label', {
-            title: track?.title ?? item.trackId,
-          })}
-        />
-        <div className="flex items-center justify-between gap-[var(--sp-2)] text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
-          <span>{musicText('music.downloads.progress', { percent })}</span>
+      {(item.status === 'queued' || item.status === 'running' || item.status === 'paused') && (
+        <div className="flex flex-col gap-[var(--sp-1)]">
+          <progress
+            className="h-2 w-full accent-[var(--accent)]"
+            max={100}
+            value={percent}
+            aria-label={musicText('music.downloads.progress_label', {
+              title: track?.title ?? item.trackId,
+            })}
+          />
+          <div className="flex items-center justify-between gap-[var(--sp-2)] text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
+            <span>{musicText('music.downloads.progress', { percent })}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {item.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-[var(--sp-2)] rounded-[var(--r-sm)] bg-[var(--danger)]/6 px-2 py-1.5">

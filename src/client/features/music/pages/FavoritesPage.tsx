@@ -232,26 +232,6 @@ export function FavoritesPage(): ReactElement {
           </p>
         </div>
         <div className="music-favorites__toolbar">
-          <M3UActions tracks={sorted} />
-          <Button
-            variant="secondary"
-            icon={<Download size={14} />}
-            loading={downloading}
-            disabled={downloadable.length === 0}
-            onClick={() => {
-              void downloadAll()
-            }}
-          >
-            {musicText('music.favorites.download_all')}
-          </Button>
-          <Button
-            variant="secondary"
-            icon={<Shuffle size={14} />}
-            disabled={sorted.length === 0}
-            onClick={shuffleAll}
-          >
-            {musicText('music.mode.shuffle')}
-          </Button>
           <Button
             variant="primary"
             icon={<Play size={14} />}
@@ -259,6 +239,28 @@ export function FavoritesPage(): ReactElement {
             onClick={playAll}
           >
             {musicText('music.common.play_all')}
+          </Button>
+          <div className="flex flex-wrap items-center gap-[var(--sp-2)]" role="group" aria-label={musicText('music.favorites.export_group')}>
+            <M3UActions tracks={sorted} />
+            <Button
+              variant="secondary"
+              icon={<Download size={14} />}
+              loading={downloading}
+              disabled={downloadable.length === 0}
+              onClick={() => {
+                void downloadAll()
+              }}
+            >
+              {musicText('music.favorites.download_all')}
+            </Button>
+          </div>
+          <Button
+            variant="secondary"
+            icon={<Shuffle size={14} />}
+            disabled={sorted.length === 0}
+            onClick={shuffleAll}
+          >
+            {musicText('music.mode.shuffle')}
           </Button>
         </div>
       </header>
