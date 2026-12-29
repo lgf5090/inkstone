@@ -120,6 +120,31 @@ export interface MusicHistoryDay {
   count: number
 }
 
+export interface MusicPodcastProgressItem {
+  programId: string
+  positionMs: number
+  durationMs: number
+  listened: boolean
+  updatedAt: number
+  track: MusicTrack
+}
+
+export interface MusicPodcastLaterItem {
+  programId: string
+  addedAt: number
+  track: MusicTrack
+}
+
+export interface MusicPodcastStats {
+  tracked: number
+  finished: number
+  inProgress: number
+  totalListenedMs: number
+  completionRate: number
+  laterCount: number
+  recent: MusicPodcastProgressItem[]
+}
+
 export interface MusicHistorySummary {
   /** Every day that holds a play, oldest first; the grid decides which of them it shows. */
   days: MusicHistoryDay[]

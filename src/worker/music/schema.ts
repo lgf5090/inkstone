@@ -492,9 +492,19 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     program_id TEXT NOT NULL,
     position_ms INTEGER NOT NULL DEFAULT 0,
     duration_ms INTEGER NOT NULL DEFAULT 0,
+    track_snapshot TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, program_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS music_podcast_later (
+    user_id TEXT NOT NULL,
+    program_id TEXT NOT NULL,
+    track_snapshot TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, program_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_music_podcast_later_added
+    ON music_podcast_later(user_id, added_at DESC)`,
   `CREATE TABLE IF NOT EXISTS music_smart_playlist (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -566,6 +576,7 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_podcast_watch',
   'music_podcast_episode',
   'music_podcast_progress',
+  'music_podcast_later',
   'music_smart_playlist',
   'music_cleanup',
 ]
@@ -618,6 +629,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_track_variant_user',
   'idx_music_podcast_watch_due',
   'idx_music_podcast_episode_program',
+  'idx_music_podcast_later_added',
 ]
 
 export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
@@ -702,7 +714,8 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_setting: ['user_id', 'settings', 'updated_at'],
   music_source_override: ['user_id', 'track_key', 'source', 'config', 'updated_at'],
   music_subscription: ['user_id', 'id', 'kind', 'provider_id', 'name', 'cover_url', 'created_at'],
-  music_podcast_progress: ['user_id', 'program_id', 'position_ms', 'duration_ms', 'updated_at'],
+  music_podcast_progress: ['user_id', 'program_id', 'position_ms', 'duration_ms', 'track_snapshot', 'updated_at'],
+  music_podcast_later: ['user_id', 'program_id', 'track_snapshot', 'added_at'],
   music_smart_playlist: ['user_id', 'id', 'name', 'rules_json', 'created_at', 'updated_at'],
   music_cleanup: ['object_key', 'user_id', 'created_at'],
 }

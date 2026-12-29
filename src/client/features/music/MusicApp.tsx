@@ -125,6 +125,7 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
       return <MvPage page={page} />
     case 'podcast':
     case 'podcastDetail':
+    case 'podcastStats':
       return <PodcastPage page={page} />
     case 'favorites':
       return <FavoritesPage />

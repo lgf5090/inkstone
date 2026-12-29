@@ -603,17 +603,29 @@ export const musicApi = {
   historySummary: () => request<MusicHistorySummary>(
     `/api/music/library/history/summary${query({ tzOffset: -new Date().getTimezoneOffset() })}`,
   ),
-  podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number; track?: MusicTrack } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  podcastUnfinished: () =>
+    request<{ items: import('@shared/music/api').MusicPodcastProgressItem[] }>('/api/music/library/podcasts/unfinished'),
+  podcastLater: () =>
+    request<{ items: import('@shared/music/api').MusicPodcastLaterItem[] }>('/api/music/library/podcasts/later'),
+  addPodcastLater: (programId: string, track: MusicTrack) =>
+    request<{ item: import('@shared/music/api').MusicPodcastLaterItem }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/later`, {
+      method: 'PUT',
+      body: { track },
+    }),
+  removePodcastLater: (programId: string) =>
+    request<{ removed: boolean }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/later`, { method: 'DELETE' }),
+  podcastStats: () => request<import('@shared/music/api').MusicPodcastStats>('/api/music/library/podcasts/stats'),
   playbackState: () => request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } | null }>('/api/music/library/playback-state'),
   savePlaybackState: (trackId: string, positionMs: number, durationMs: number) =>
     request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } }>('/api/music/library/playback-state', {
       method: 'PUT',
       body: { trackId, positionMs, durationMs },
     }),
-  savePodcastProgress: (programId: string, positionMs: number, durationMs: number) =>
-    request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
+  savePodcastProgress: (programId: string, positionMs: number, durationMs: number, track?: MusicTrack) =>
+    request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number; track?: MusicTrack } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
       method: 'PUT',
-      body: { positionMs, durationMs },
+      body: { positionMs, durationMs, ...(track ? { track } : {}) },
     }),
   deleteHistory: (id: string) =>
     request<{ ok: true }>(`/api/music/library/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),

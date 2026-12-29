@@ -42,6 +42,12 @@ import {
   sanitizeEffectsSettings,
   type EffectsSettings,
 } from '../player/effects'
+import {
+  defaultNoiseSettings,
+  musicAmbientNoise,
+  sanitizeNoiseSettings,
+  type MusicNoiseSettings,
+} from '../player/ambient-noise'
 import { musicApi } from '../api'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.music.settings'
@@ -93,6 +99,7 @@ export interface MusicLocalPreferences {
   offlineLimitMb: number
   eq: EqSettings
   effects: EffectsSettings
+  noise: MusicNoiseSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
   stageSparks: boolean
@@ -116,6 +123,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     effects: defaultEffectsSettings(),
+    noise: defaultNoiseSettings(),
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
     stageSparks: false,
@@ -147,6 +155,7 @@ export interface MusicSettingsState {
   setRate: (rate: number) => void
   setEq: (patch: Partial<EqSettings>) => void
   setEffects: (patch: Partial<EffectsSettings>) => void
+  setNoise: (patch: Partial<MusicNoiseSettings>) => void
   setLyrics: (patch: Partial<MusicLyricPreferences>) => void
   resetLocal: () => void
   loadServer: () => Promise<void>
@@ -173,6 +182,7 @@ function cloneDefaults(): MusicLocalPreferences {
     ...defaults,
     eq: { ...defaults.eq, gains: [...defaults.eq.gains] },
     effects: sanitizeEffectsSettings(defaults.effects),
+    noise: sanitizeNoiseSettings(defaults.noise),
     lyrics: { ...defaults.lyrics },
   }
 }
@@ -228,6 +238,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
     offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
     effects: sanitizeEffectsSettings(value.effects),
+    noise: sanitizeNoiseSettings(value.noise),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
     stageSparks: booleanOr(value.stageSparks, defaults.stageSparks),
@@ -268,11 +279,16 @@ function applyEffects(effects: EffectsSettings): void {
   musicEqualizer.refreshEffects()
 }
 
+function applyNoise(noise: MusicNoiseSettings): void {
+  musicAmbientNoise.setSettings(noise)
+}
+
 function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPreferences>): MusicLocalPreferences {
   const next: MusicLocalPreferences = {
     ...current,
     ...patch,
     eq: patch.eq ? sanitizeEqSettings({ ...current.eq, ...patch.eq }) : current.eq,
+    noise: patch.noise ? sanitizeNoiseSettings({ ...current.noise, ...patch.noise }) : current.noise,
     lyrics: patch.lyrics ? readLyrics({ ...current.lyrics, ...patch.lyrics }) : current.lyrics,
   }
   next.volume = clamp(next.volume, MUSIC_VOLUME_RANGE.min, MUSIC_VOLUME_RANGE.max)
@@ -482,6 +498,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   const local = loadLocal()
   applyEq(local.eq)
   applyEffects(local.effects)
+  applyNoise(local.noise)
 
   return {
     local,
@@ -497,6 +514,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       set({ local: next })
       if (next.eq !== previous.eq) applyEq(next.eq)
       if (next.effects !== previous.effects) applyEffects(next.effects)
+      if (next.noise !== previous.noise) applyNoise(next.noise)
       writeLocal(next)
     },
 
@@ -537,6 +555,13 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       writeLocal(get().local)
     },
 
+    setNoise(patch) {
+      const noise = sanitizeNoiseSettings({ ...get().local.noise, ...patch })
+      set({ local: { ...get().local, noise } })
+      applyNoise(noise)
+      writeLocal(get().local)
+    },
+
     setLyrics(patch) {
       const lyrics = readLyrics({ ...get().local.lyrics, ...patch })
       set({ local: { ...get().local, lyrics } })
@@ -548,6 +573,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       set({ local: next })
       applyEq(next.eq)
       applyEffects(next.effects)
+      applyNoise(next.noise)
       writeLocal(next)
     },
 

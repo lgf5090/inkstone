@@ -23,7 +23,7 @@ export interface PodcastSnapshot {
 
 export interface PodcastProgressSyncDeps {
   subscribe: (listener: (next: PodcastSnapshot, prev: PodcastSnapshot) => void) => () => void
-  save: (programId: string, positionMs: number, durationMs: number) => Promise<unknown>
+  save: (programId: string, positionMs: number, durationMs: number, track?: MusicTrack) => Promise<unknown>
   now?: () => number
 }
 
@@ -58,7 +58,7 @@ function snapshotFromState(state: {
 }
 
 export function createPodcastProgressSync(deps: PodcastProgressSyncDeps): { flush: () => void; dispose: () => void } {
-  let current: { trackId: string; programId: string; positionMs: number; durationMs: number } | null = null
+  let current: { trackId: string; programId: string; positionMs: number; durationMs: number; track: MusicTrack } | null = null
   let lastSavedPositionMs = -1
   let lastSaveAtMs = 0
   const now = (): number => (deps.now ? deps.now() : Date.now())
@@ -73,7 +73,7 @@ export function createPodcastProgressSync(deps: PodcastProgressSyncDeps): { flus
     lastSavedPositionMs = positionMs
     lastSaveAtMs = now()
     // Best-effort background persistence: a refused save must never interrupt playback, only warn.
-    void deps.save(target.programId, positionMs, durationMs).catch((error: unknown) => {
+    void deps.save(target.programId, positionMs, durationMs, target.track).catch((error: unknown) => {
       logger.warn('music/player/podcast-progress-sync', '[inkstone] Podcast progress could not be saved:', error)
     })
   }
@@ -92,6 +92,7 @@ export function createPodcastProgressSync(deps: PodcastProgressSyncDeps): { flus
         programId,
         positionMs: next.positionMs,
         durationMs: next.durationMs || next.track.durationMs,
+        track: next.track,
       }
       lastSavedPositionMs = current.positionMs
       lastSaveAtMs = now()
@@ -100,6 +101,7 @@ export function createPodcastProgressSync(deps: PodcastProgressSyncDeps): { flus
     const jumpedMs = next.positionMs - current.positionMs
     current.positionMs = next.positionMs
     current.durationMs = next.durationMs || next.track.durationMs || current.durationMs
+    current.track = next.track
     const pausedNow = (prev.status === 'playing' || prev.status === 'loading') && next.status === 'paused'
     if (pausedNow || Math.abs(jumpedMs) > PODCAST_SEEK_FLUSH_MS) {
       persistCurrent(false)
@@ -127,6 +129,6 @@ export function bindPodcastProgressSync(store: {
 }): { flush: () => void; dispose: () => void } {
   return createPodcastProgressSync({
     subscribe: (listener) => store.subscribe((state, prev) => { listener(snapshotFromState(state), snapshotFromState(prev)) }),
-    save: (programId, positionMs, durationMs) => musicApi.savePodcastProgress(programId, positionMs, durationMs),
+    save: (programId, positionMs, durationMs, track) => musicApi.savePodcastProgress(programId, positionMs, durationMs, track),
   })
 }

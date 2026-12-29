@@ -12,11 +12,19 @@ import { useEffect, useId, useState, useSyncExternalStore, type FormEvent, type 
 import { ListEnd, Timer } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import { Button } from '../../../components/primitives'
-import { Input } from '../../../components/form'
+import { Input, Select, SettingRow, Slider, Switch } from '../../../components/form'
 import { cn } from '../../../lib/cn'
 import { musicAudioEngine } from '../player/engine'
+import {
+  MUSIC_NOISE_CONTINUE_MAX_MINUTES,
+  MUSIC_NOISE_CONTINUE_MIN_MINUTES,
+  MUSIC_NOISE_TYPES,
+  musicAmbientNoise,
+  type MusicNoiseType,
+} from '../player/ambient-noise'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
-import { musicText } from './labels'
+import { useMusicSettings } from '../store/settings'
+import { musicText, type MusicMessageKey } from './labels'
 
 export const MUSIC_SLEEP_PRESETS_MINUTES = [15, 30, 60, 90] as const
 export const MUSIC_SLEEP_MIN_MINUTES = 1
@@ -24,6 +32,12 @@ export const MUSIC_SLEEP_MAX_MINUTES = 720
 
 const SLEEP_FADE_MS = 1_200
 const END_OF_QUEUE_POLL_MS = 1_000
+
+const NOISE_TYPE_KEYS: Record<MusicNoiseType, MusicMessageKey> = {
+  pink: 'music.noise.type.pink',
+  brown: 'music.noise.type.brown',
+  white: 'music.noise.type.white',
+}
 
 export interface MusicSleepTimerState {
   /** Epoch milliseconds, or null when no deadline is set. */
@@ -116,12 +130,16 @@ class MusicSleepTimer {
     const status = useMusicPlayer.getState().status
     this.clearTimers()
     this.publish({ endsAt: null, untilQueueEnd: false, untilCurrentTrack: false })
-    if (status !== 'playing' && status !== 'loading') return
+    if (status !== 'playing' && status !== 'loading') {
+      musicAmbientNoise.continueAfterMusic()
+      return
+    }
 
     const generation = this.fadeGeneration
     void musicAudioEngine.fadeOutAndPause(SLEEP_FADE_MS).then((paused) => {
       if (generation !== this.fadeGeneration || !paused) return
       useMusicPlayer.getState().pause({ immediate: true })
+      musicAmbientNoise.continueAfterMusic()
     })
   }
 }
@@ -142,9 +160,17 @@ export interface SleepTimerProps {
 
 export function SleepTimer({ className }: SleepTimerProps): ReactElement {
   const state = useSleepTimerState()
+  const noise = useMusicSettings((settings) => settings.local.noise)
+  const setNoise = useMusicSettings((settings) => settings.setNoise)
+  const noiseState = useSyncExternalStore(
+    musicAmbientNoise.subscribe,
+    musicAmbientNoise.getSnapshot,
+    musicAmbientNoise.getSnapshot,
+  )
   const current = useMusicPlayer(selectCurrentTrack)
   const customId = useId()
   const hintId = useId()
+  const noiseTypeId = useId()
   const [minutes, setMinutes] = useState('45')
   const [error, setError] = useState<'invalid' | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -156,7 +182,18 @@ export function SleepTimer({ className }: SleepTimerProps): ReactElement {
     return () => window.clearInterval(tick)
   }, [state.endsAt])
 
+  useEffect(() => {
+    if (noiseState.continueEndsAt === null) return
+    setNow(Date.now())
+    const tick = window.setInterval(() => setNow(Date.now()), 1_000)
+    return () => window.clearInterval(tick)
+  }, [noiseState.continueEndsAt])
+
   const remaining = sleepTimerRemainingMs(state, now)
+  const noiseRemaining = noiseState.continueEndsAt === null
+    ? null
+    : Math.max(0, noiseState.continueEndsAt - now)
+  const noiseSupported = musicAmbientNoise.isSupported()
 
   const startCustom = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
@@ -276,6 +313,76 @@ export function SleepTimer({ className }: SleepTimerProps): ReactElement {
       >
         {musicText('music.sleep.end_of_track')}
       </Button>
+
+      <section
+        aria-label={musicText('music.noise.title')}
+        className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-3"
+      >
+        <header className="flex flex-col gap-1">
+          <h3 className="m-0 text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
+            {musicText('music.noise.title')}
+          </h3>
+          <p className="m-0 text-[length:var(--text-11)] leading-relaxed text-[var(--text-tertiary)]">
+            {musicText('music.noise.description')}
+          </p>
+        </header>
+
+        {!noiseSupported && (
+          <p role="status" className="m-0 text-[length:var(--text-11)] text-[var(--warning)]">
+            {musicText('music.noise.unsupported')}
+          </p>
+        )}
+
+        <SettingRow title={musicText('music.noise.enabled')}>
+          <Switch
+            checked={noise.enabled}
+            disabled={!noiseSupported}
+            label={musicText('music.noise.enabled')}
+            onChange={(enabled) => setNoise({ enabled })}
+          />
+        </SettingRow>
+
+        {noiseRemaining !== null && (
+          <div role="status" className="rounded-[var(--r-md)] bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            {musicText('music.noise.continuing', { remaining: formatDuration(noiseRemaining) })}
+          </div>
+        )}
+
+        <SettingRow title={musicText('music.noise.type')} controlId={noiseTypeId}>
+          <Select
+            id={noiseTypeId}
+            value={noise.type}
+            onChange={(event) => setNoise({ type: event.target.value as MusicNoiseType })}
+          >
+            {MUSIC_NOISE_TYPES.map((type) => (
+              <option key={type} value={type}>{musicText(NOISE_TYPE_KEYS[type])}</option>
+            ))}
+          </Select>
+        </SettingRow>
+
+        <Slider
+          label={musicText('music.noise.volume')}
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(noise.volume * 100)}
+          suffix="%"
+          onChange={(value) => setNoise({ volume: value / 100 })}
+        />
+
+        <Slider
+          label={musicText('music.noise.continue_minutes')}
+          min={MUSIC_NOISE_CONTINUE_MIN_MINUTES}
+          max={MUSIC_NOISE_CONTINUE_MAX_MINUTES}
+          step={5}
+          value={noise.continueMinutes}
+          suffix={musicText('music.noise.minutes_unit')}
+          onChange={(value) => setNoise({ continueMinutes: Math.round(value) })}
+        />
+        <p className="m-0 text-[length:var(--text-11)] leading-relaxed text-[var(--text-quaternary)]">
+          {musicText('music.noise.continue_hint')}
+        </p>
+      </section>
     </section>
   )
 }

@@ -34,13 +34,52 @@ import { MusicStore, normalizeMusicLimit, normalizeMusicPage } from '../music/st
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
+import type { MusicTrack } from '@shared/music/model'
 import { MusicPlaybackStateStore } from '../music/playback-state-store'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import { logger } from '../lib/logger'
-import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, ALBUM_ARTIST_MAX, GENRE_MAX, COMPOSER_MAX, DISPLAY_INDEX_MAX, YEAR_MAX, RATING_MAX, text, integer, optionalPositiveInteger, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
+import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, FAVORITE_BODY_LIMIT, ALBUM_ARTIST_MAX, GENRE_MAX, COMPOSER_MAX, DISPLAY_INDEX_MAX, YEAR_MAX, RATING_MAX, text, integer, optionalPositiveInteger, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
+
+function podcastTrackSnapshot(value: unknown, programId: string): MusicTrack {
+  const input = trackInputOf(value)
+  const now = Date.now()
+  return {
+    id: input.providerId || programId,
+    provider: input.provider,
+    providerId: input.providerId,
+    kind: 'podcast',
+    title: input.title,
+    artists: input.artists ?? [],
+    album: input.album ?? '',
+    albumId: input.albumId ?? '',
+    coverUrl: input.coverUrl ?? '',
+    coverKey: '',
+    durationMs: input.durationMs ?? 0,
+    format: input.format ?? '',
+    bitrate: input.bitrate ?? null,
+    size: input.size ?? null,
+    sha256: '',
+    r2Key: null,
+    source: input.provider,
+    sourceQuality: '',
+    ...(input.fee !== undefined && input.fee !== null ? { fee: input.fee } : {}),
+    ...(input.providerMeta ? { providerMeta: input.providerMeta } : {}),
+    programId: input.programId || programId,
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.albumArtist ? { albumArtist: input.albumArtist } : {}),
+    ...(input.genre ? { genre: input.genre } : {}),
+    ...(input.year && input.year > 0 ? { year: input.year } : {}),
+    ...(input.discNo && input.discNo > 0 ? { discNo: input.discNo } : {}),
+    ...(input.trackNo && input.trackNo > 0 ? { trackNo: input.trackNo } : {}),
+    ...(input.composer ? { composer: input.composer } : {}),
+    ...(input.rating && input.rating > 0 ? { rating: input.rating } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+}
 
 musicLibraryRoutes.post('/tracks', async (c) => {
   const body = await readJson<{ tracks?: unknown }>(c, TRACK_BODY_LIMIT)
@@ -340,11 +379,46 @@ musicLibraryRoutes.get('/podcasts/:programId/progress', async (c) => {
 musicLibraryRoutes.put('/podcasts/:programId/progress', async (c) => {
   const programId = c.req.param('programId') ?? ''
   if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
-  const body = await readJson<{ positionMs?: unknown; durationMs?: unknown }>(c, SMALL_BODY_LIMIT)
+  const body = await readJson<{ positionMs?: unknown; durationMs?: unknown; track?: unknown }>(c, FAVORITE_BODY_LIMIT)
   const positionMs = integer(body.positionMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Playback position')
   const durationMs = integer(body.durationMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Episode duration')
+  const track = body.track === undefined || body.track === null
+    ? undefined
+    : podcastTrackSnapshot(body.track, programId)
   const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
-  return c.json({ progress: await store.save(programId, positionMs, durationMs) })
+  return c.json({ progress: await store.save(programId, positionMs, durationMs, track) })
+})
+
+musicLibraryRoutes.get('/podcasts/unfinished', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.listUnfinished() })
+})
+
+musicLibraryRoutes.get('/podcasts/later', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.listLater() })
+})
+
+musicLibraryRoutes.put('/podcasts/:programId/later', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const body = await readJson<{ track?: unknown }>(c, FAVORITE_BODY_LIMIT)
+  if (body.track === undefined || body.track === null) throw ApiError.badRequest('A podcast track is required')
+  const track = podcastTrackSnapshot(body.track, programId)
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ item: await store.addLater(programId, track) })
+})
+
+musicLibraryRoutes.delete('/podcasts/:programId/later', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ removed: await store.removeLater(programId) })
+})
+
+musicLibraryRoutes.get('/podcasts/stats', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json(await store.stats())
 })
 
 musicLibraryRoutes.get('/smart-playlists', async (c) => {

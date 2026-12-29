@@ -24,6 +24,7 @@ const PAGE_KIND: Record<MusicPage['kind'], MusicAssistantPage> = {
   mvDetail: 'mvDetail',
   podcast: 'podcast',
   podcastDetail: 'podcastDetail',
+  podcastStats: 'podcast',
   favorites: 'favorites',
   history: 'history',
   uploads: 'uploads',

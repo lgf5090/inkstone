@@ -154,4 +154,18 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_track", column: "search_pinyin" },
   },
+  {
+    version: 664,
+    statements: [
+      "ALTER TABLE music_podcast_progress ADD COLUMN track_snapshot TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_podcast_progress", column: "track_snapshot" },
+  },
+  {
+    version: 665,
+    statements: [
+      "CREATE TABLE IF NOT EXISTS music_podcast_later (user_id TEXT NOT NULL, program_id TEXT NOT NULL, track_snapshot TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (user_id, program_id))",
+      "CREATE INDEX IF NOT EXISTS idx_music_podcast_later_added ON music_podcast_later(user_id, added_at DESC)",
+    ],
+  },
 ]
