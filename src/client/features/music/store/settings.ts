@@ -36,6 +36,12 @@ import {
   type EqSettings,
 } from '../player/eq'
 import { musicAudioEngine } from '../player/engine'
+import {
+  defaultEffectsSettings,
+  musicEffects,
+  sanitizeEffectsSettings,
+  type EffectsSettings,
+} from '../player/effects'
 import { musicApi } from '../api'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.music.settings'
@@ -82,6 +88,7 @@ export interface MusicLocalPreferences {
   crossfadeSeconds: number
   offlineLimitMb: number
   eq: EqSettings
+  effects: EffectsSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
   stageSparks: boolean
@@ -102,6 +109,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     crossfadeSeconds: 6,
     offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
+    effects: defaultEffectsSettings(),
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
     stageSparks: false,
@@ -132,6 +140,7 @@ export interface MusicSettingsState {
   setMode: (mode: MusicPlayMode) => void
   setRate: (rate: number) => void
   setEq: (patch: Partial<EqSettings>) => void
+  setEffects: (patch: Partial<EffectsSettings>) => void
   setLyrics: (patch: Partial<MusicLyricPreferences>) => void
   resetLocal: () => void
   loadServer: () => Promise<void>
@@ -154,7 +163,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function cloneDefaults(): MusicLocalPreferences {
   const defaults = defaultLocalPreferences()
-  return { ...defaults, eq: { ...defaults.eq, gains: [...defaults.eq.gains] }, lyrics: { ...defaults.lyrics } }
+  return {
+    ...defaults,
+    eq: { ...defaults.eq, gains: [...defaults.eq.gains] },
+    effects: sanitizeEffectsSettings(defaults.effects),
+    lyrics: { ...defaults.lyrics },
+  }
 }
 
 function readLyrics(value: unknown): MusicLyricPreferences {
@@ -205,6 +219,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
     )),
     offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
+    effects: sanitizeEffectsSettings(value.effects),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
     stageSparks: booleanOr(value.stageSparks, defaults.stageSparks),
@@ -238,6 +253,11 @@ function applyEq(eq: EqSettings): void {
   musicEqualizer.setEnabled(eq.enabled)
   musicEqualizer.setLeveling(eq.leveling)
   musicEqualizer.setGains(eq.gains)
+}
+
+function applyEffects(effects: EffectsSettings): void {
+  musicEffects.setSettings(effects)
+  musicEqualizer.refreshEffects()
 }
 
 function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPreferences>): MusicLocalPreferences {
@@ -452,6 +472,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
 
   const local = loadLocal()
   applyEq(local.eq)
+  applyEffects(local.effects)
 
   return {
     local,
@@ -466,6 +487,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       const next = mergeLocal(previous, patch)
       set({ local: next })
       if (next.eq !== previous.eq) applyEq(next.eq)
+      if (next.effects !== previous.effects) applyEffects(next.effects)
       writeLocal(next)
     },
 
@@ -494,7 +516,15 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       const eq = sanitizeEqSettings({ ...get().local.eq, ...patch })
       set({ local: { ...get().local, eq } })
       applyEq(eq)
-      if (eq.enabled || eq.leveling) musicAudioEngine.enableEqualizer()
+      if (eq.enabled || eq.leveling || get().local.effects.enabled) musicAudioEngine.enableEqualizer()
+      writeLocal(get().local)
+    },
+
+    setEffects(patch) {
+      const effects = sanitizeEffectsSettings({ ...get().local.effects, ...patch })
+      set({ local: { ...get().local, effects } })
+      applyEffects(effects)
+      if (effects.enabled) musicAudioEngine.enableEqualizer()
       writeLocal(get().local)
     },
 
@@ -508,6 +538,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       const next = cloneDefaults()
       set({ local: next })
       applyEq(next.eq)
+      applyEffects(next.effects)
       writeLocal(next)
     },
 

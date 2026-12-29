@@ -31,6 +31,7 @@ import {
   type QueueReason,
 } from '../player/queue'
 import { musicAudioEngine } from '../player/engine'
+import { effectsAreActive } from '../player/effects'
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
 import { notifyMusicPlayer as notify } from '../player/notices'
@@ -146,7 +147,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     offline = false,
   ): Promise<ResolvedTrackLoad | null> => {
     const prefs = useMusicSettings.getState().local
-    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize || effectsAreActive(prefs.effects)
     if (graphWanted) musicAudioEngine.prepareEqualizer()
     if (!offline && track.updatedAt === 0) {
       try {
@@ -344,7 +345,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     const resolved = await resolveTrackLoad(track, sourceUrl, request, source.offline)
     if (!resolved || request !== generation) return false
     const prefs = useMusicSettings.getState().local
-    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize || effectsAreActive(prefs.effects)
     if (graphWanted) musicAudioEngine.prepareEqualizer()
     set({ streamQuality: resolved.quality, streamGain: resolved.gainDb, streamPeak: resolved.peak, preview: resolved.preview })
     try {

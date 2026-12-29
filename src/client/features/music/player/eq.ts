@@ -9,6 +9,14 @@
  * unity: the audio element owns the volume, and keeping one place responsible for loudness means the
  * equalizer can be bypassed without a jump in level.
  */
+import {
+  applyEffectsChain,
+  createEffectsChain,
+  disposeEffectsChain,
+  musicEffects,
+  type EffectsChainNodes,
+} from './effects'
+
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const
 
 export const EQ_GAIN_RANGE = { min: -12, max: 12 } as const
@@ -81,6 +89,7 @@ interface EqChain {
   compressor: DynamicsCompressorNode | null
   filters: BiquadFilterNode[]
   analyser: AnalyserNode | null
+  effects: EffectsChainNodes | null
   normalizationGain: number
 }
 
@@ -269,7 +278,8 @@ export class MusicEqualizer {
       const analyser = context.createAnalyser()
       analyser.fftSize = 256
       analyser.smoothingTimeConstant = 0.82
-      const chain: EqChain = { source, gain, compressor, filters, analyser, normalizationGain: 1 }
+      const effects = createEffectsChain(context)
+      const chain: EqChain = { source, gain, compressor, filters, analyser, effects, normalizationGain: 1 }
       this.context = context
       this.chains.set(element, chain)
       this.activeElement = element
@@ -281,7 +291,7 @@ export class MusicEqualizer {
       if (context && source) {
         try {
           source.connect(context.destination)
-          this.chains.set(element, { source, gain, compressor: null, filters: [], analyser: null, normalizationGain: 1 })
+          this.chains.set(element, { source, gain, compressor: null, filters: [], analyser: null, effects: null, normalizationGain: 1 })
           this.context = context
         } catch {
           this.context = null
@@ -302,6 +312,7 @@ export class MusicEqualizer {
       chain.compressor?.disconnect()
       chain.analyser?.disconnect()
       chain.gain?.disconnect()
+      if (chain.effects) disposeEffectsChain(chain.effects)
     } catch {
       this.reason = 'failed'
     }
@@ -316,6 +327,10 @@ export class MusicEqualizer {
 
   setLeveling(leveling: boolean): void {
     this.leveling = leveling
+    for (const chain of this.chains.values()) this.applyChain(chain)
+  }
+
+  refreshEffects(): void {
     for (const chain of this.chains.values()) this.applyChain(chain)
   }
 
@@ -389,7 +404,7 @@ export class MusicEqualizer {
   }
 
   private applyChain(chain: EqChain): void {
-    const { source, gain, filters, compressor, analyser } = chain
+    const { source, gain, filters, compressor, analyser, effects } = chain
     const context = this.context
     if (!gain || !context) return
     try {
@@ -398,12 +413,15 @@ export class MusicEqualizer {
       compressor?.disconnect()
       analyser?.disconnect()
       gain.disconnect()
+      effects?.output.disconnect()
     } catch {
       // Disconnecting a node that was never connected is legal in some engines and throws in
       // others; the rewire below is what matters.
     }
     try {
-      const tail = this.leveling && compressor ? compressor : gain
+      if (effects) applyEffectsChain(context, effects, musicEffects.current)
+      const effectsInput = effects ? effects.input : gain
+      const tail = this.leveling && compressor ? compressor : effectsInput
       if (this.enabled && filters.length > 0) {
         source.connect(filters[0]!)
         filters.forEach((filter, index) => {
@@ -414,7 +432,8 @@ export class MusicEqualizer {
       } else {
         source.connect(tail)
       }
-      if (this.leveling && compressor) compressor.connect(gain)
+      if (this.leveling && compressor) compressor.connect(effectsInput)
+      if (effects) effects.output.connect(gain)
       gain.gain.setValueAtTime(chain.normalizationGain, context.currentTime)
       if (analyser) {
         gain.connect(analyser)
