@@ -110,7 +110,7 @@
 | P2-02 | [x] | `.lrc` 解码支持 UTF-16LE/BE BOM、无 BOM NUL 分布识别与 U+FFFD 比例错误；客户端与服务端统一剔除 NUL/C0 控制字符 | tests/music-audit-lyric-encoding.test.ts |
 | P2-03 | [x] | `isInstrumentalLyrics` 支持无时间戳纯文本「纯音乐」≤2 行识别，界面统一纯音乐态 | tests/music-audit-instrumental-plain.test.ts |
 | P2-04 | [ ] | 工具箱倍速改为 0.25–4 连续 Slider（步进 0.05）+ 常用档 + 重置 1× | 待填 |
-| P2-05 | [ ] | MediaSession artwork 统一同源封面/代理 URL；不硬写 512 sizes；position 微夹避免等于 duration；保存并调用 handler 解绑函数 | 待填 |
+| P2-05 | [x] | MediaSession artwork 统一同源封面/代理 URL；不硬写 512 sizes；position 微夹避免等于 duration；保存并调用 handler 解绑函数 | tests/music-audit-media-session.test.ts |
 | P2-06 | [ ] | `lyricOffsets` 改 LRU 保留最近使用项；满 500 项给明确管理/清理提示，不静默丢刚修改项 | 待填 |
 | P2-07 | [ ] | 随 P0-01 持久化分离删除无业务调用的 `pruneLyrics/clearLyrics` 门面死代码（或严格只清在线源白名单且接线使用，优先删除） | 待填 |
 | P2-08 | [ ] | 下载引擎 206 强制 `Content-Range` 起点精确匹配；整包回退改 body 空闲超时与跨 alarm 有界推进不 60s 从头死循环；R2 物理 key 加 `downloadId` 或任务键归一真实格式防并发写同 key | 待填 |

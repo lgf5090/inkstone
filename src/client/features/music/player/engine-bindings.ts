@@ -31,7 +31,10 @@ export interface EngineBindingsDeps {
   bumpGeneration: () => void
 }
 
-export function bindPlayerEngine(deps: EngineBindingsDeps): void {
+let activeBindingCleanup: (() => void) | null = null
+
+export function bindPlayerEngine(deps: EngineBindingsDeps): () => void {
+  activeBindingCleanup?.()
   const { get, set, listen } = deps
   const { scrobble } = listen
   let lastMediaPositionUpdate = 0
@@ -136,7 +139,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
     window.addEventListener('pagehide', finishListenOnPageHide)
   }
 
-  bindMediaSessionHandlers({
+  const unbindMediaSession = bindMediaSessionHandlers({
     play: () => {
       const status = get().status
       if (status !== 'playing' && status !== 'loading') void get().toggle()
@@ -157,4 +160,16 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
     seek: (positionMs) => get().seek(positionMs),
     seekBy: (deltaMs) => get().seek(get().positionMs + deltaMs),
   })
+
+  const cleanup = (): void => {
+    unbindMediaSession()
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', finishListenOnPageHide)
+    if (activeBindingCleanup === cleanup) activeBindingCleanup = null
+  }
+  activeBindingCleanup = cleanup
+  return cleanup
+}
+
+export function disposePlayerEngineBindings(): void {
+  activeBindingCleanup?.()
 }

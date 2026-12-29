@@ -19,6 +19,7 @@ import {
 } from './media-session'
 import { currentTrack, type MusicQueue } from './queue'
 import { musicSourceOverride } from './source-overrides'
+import { musicApi } from '../api'
 import { MUSIC_PLAYER_ERROR_KEYS, type MusicPlaybackStatus, type MusicPlayerState } from './types'
 
 /** A probe that hangs longer than this is treated as an unavailable stream characteristic. */
@@ -35,8 +36,12 @@ export function streamUrlFor(track: MusicTrack): string {
 }
 
 export function coverUrlFor(track: MusicTrack): string {
-  if (track.coverUrl && /^(?:https?:|\/|data:)/i.test(track.coverUrl)) return track.coverUrl
-  return `/api/music/media/cover/${encodeURIComponent(track.id)}`
+  if (track.coverKey) {
+    return `/api/music/media/cover/${encodeURIComponent(track.id)}?v=${encodeURIComponent(String(track.updatedAt))}`
+  }
+  if (track.coverUrl && /^https?:/i.test(track.coverUrl)) return musicApi.providerCoverUrl(track.coverUrl)
+  if (track.coverUrl && track.coverUrl.startsWith('/')) return track.coverUrl
+  return ''
 }
 
 export function clamp(value: number, min: number, max: number): number {
