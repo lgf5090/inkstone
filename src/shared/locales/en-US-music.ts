@@ -1663,5 +1663,11 @@ export const EN_US_MUSIC = {
   'music.recognize.error.no_features': 'The clip is too short or lacks enough features. Record a longer clip.',
   'music.recognize.error.invalid_fingerprint': 'The generated audio fingerprint is invalid. Please try again.',
   'music.recognize.error.request_failed': 'The recognition request failed. Please try again later.',
+  'music.settings.cloud.subsonic_description': 'Connect a self-hosted Navidrome, Gonic or Airsonic library. Credentials stay on the server.',
+  'music.settings.cloud.subsonic_username': 'Username',
+  'music.settings.cloud.subsonic_password': 'Password',
+  'music.settings.cloud.subsonic_add': 'Add Subsonic server',
+  'music.settings.cloud.subsonic_delete_title': 'Delete Subsonic server?',
+  'music.settings.cloud.subsonic_delete_desc': 'Removes the connection for {name}; saved track references need to be matched again.',
+  'music.settings.cloud.no_subsonic': 'No Subsonic server has been added yet.',
 }
-

@@ -18,12 +18,13 @@ import { Input, SettingRow } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { SectionHeader } from './SectionHeader'
 import { MusicTabs } from './Tabs'
+import { SubsonicPanel } from './SubsonicPanel'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { useMusicSettings } from '../store/settings'
 import { t } from '../../../lib/i18n'
 
-type CloudSource = 'r2' | 'webdav' | 'alist'
+type CloudSource = 'r2' | 'webdav' | 'alist' | 'subsonic'
 
 type TestState =
   | { status: 'idle' }
@@ -131,6 +132,7 @@ export function CloudSourceSettings(): ReactElement {
           { value: 'r2', label: t(key('music.cloud.source.r2')) },
           { value: 'webdav', label: t(key('music.cloud.source.webdav')) },
           { value: 'alist', label: t(key('music.cloud.source.alist')) },
+          { value: 'subsonic', label: t(key('music.provider.subsonic')) },
         ]}
       />
 
@@ -307,6 +309,11 @@ export function CloudSourceSettings(): ReactElement {
               {t(key('music.settings.cloud.manage_alist'))}
             </Button>
           </div>
+        </div>
+      )}
+      {tab === 'subsonic' && (
+        <div role="tabpanel" aria-label={t(key('music.provider.subsonic'))} className="pb-4 pt-3">
+          <SubsonicPanel />
         </div>
       )}
     </section>

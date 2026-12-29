@@ -13,6 +13,7 @@ import type { AppBindings } from '../env'
 import { MusicStore } from '../music/store'
 import { musicDriveAlistRoutes } from './music-drive-alist'
 import { musicDriveR2Routes } from './music-drive-r2'
+import { musicDriveSubsonicRoutes } from './music-drive-subsonic'
 import { musicDriveTransferRoutes } from './music-drive-transfer'
 import { musicDriveWebdavRoutes } from './music-drive-webdav'
 
@@ -37,3 +38,4 @@ musicDriveRoutes.route('/', musicDriveR2Routes)
 musicDriveRoutes.route('/', musicDriveWebdavRoutes)
 musicDriveRoutes.route('/', musicDriveTransferRoutes)
 musicDriveRoutes.route('/', musicDriveAlistRoutes)
+musicDriveRoutes.route('/subsonic', musicDriveSubsonicRoutes)

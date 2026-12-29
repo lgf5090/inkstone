@@ -83,6 +83,29 @@ export async function fetchAllowedMusicUrl(rawUrl: string, init: RequestInit = {
   return await fetchWithPolicy(rawUrl, init, allowedMusicUrl)
 }
 
+/** A Subsonic mount stream: same exact mount origin on every redirect hop, public HTTPS only. */
+export async function fetchSubsonicStreamUrl(rawUrl: string, init: RequestInit = {}): Promise<Response> {
+  let origin: string
+  try {
+    const initial = new URL(rawUrl)
+    if (initial.protocol !== 'https:' || initial.username || initial.password) throw new Error('blocked')
+    origin = initial.origin
+  } catch {
+    throw sourceUnavailable('The Subsonic stream address is not allowed')
+  }
+  const policy: UrlPolicy = (raw) => {
+    try {
+      const url = new URL(raw)
+      if (url.protocol !== 'https:' || url.origin !== origin) return null
+      if (url.username || url.password) return null
+      return url
+    } catch {
+      return null
+    }
+  }
+  return await fetchWithPolicy(rawUrl, init, policy)
+}
+
 /** A URL returned by the account's resolver: public HTTPS only, and no open-proxy redirects. */
 export async function fetchRelayableMusicSource(rawUrl: string, init: RequestInit = {}): Promise<Response> {
   return await fetchWithPolicy(rawUrl, init, allowedRelayableUrl)
@@ -257,7 +280,8 @@ async function serveOnlineTrack(
       return new Response(null, { status: 304, headers })
     }
   }
-  const fetchSource = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
+  const isSubsonic = track.provider === 'subsonic'
+  const fetchSource = isSubsonic ? fetchSubsonicStreamUrl : custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
   const requestHeaders = { ...upstreamHeaders, ...source.headers }
 
   let upstream: Response
@@ -270,9 +294,10 @@ async function serveOnlineTrack(
   } catch (error) {
     // Workerd egress can be slower than the browser's own path to a CDN; a checked redirect keeps
     // the track playable without turning the Worker into the only network hop that must work. A
-    // resolver URL is not on the media CSP allowlist, so it can only be proxied.
+    // resolver URL is not on the media CSP allowlist, so it can only be proxied, and a Subsonic URL
+    // carries private u/t/s credentials that must never be exposed to the browser.
     logger.warn('music/stream', '[inkstone] Music stream proxy could not reach the CDN; redirecting:', error instanceof Error ? error.message : error)
-    if (custom) throw sourceUnavailable('The custom music source could not be reached')
+    if (custom || isSubsonic) throw sourceUnavailable('The music source could not be reached')
     return directSourceRedirect(source)
   }
 
@@ -283,21 +308,21 @@ async function serveOnlineTrack(
     if (cacheKey) forgetSources(cacheKey)
     source = await nextSource()
     try {
-      const retry = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
+      const retry = isSubsonic ? fetchSubsonicStreamUrl : custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
       upstream = await retry(source.url, {
         method,
         headers: { ...upstreamHeaders, ...source.headers },
         signal: request.signal,
       })
     } catch {
-      if (custom) throw sourceUnavailable('The custom music source could not be reached')
+      if (custom || isSubsonic) throw sourceUnavailable('The music source could not be reached')
       return directSourceRedirect(source)
     }
   }
 
   if (upstream.status === 403) {
     await cancelBody(upstream)
-    if (custom) throw sourceUnavailable('The custom music source refused this track')
+    if (custom || isSubsonic) throw sourceUnavailable('The music source refused this track')
     return directSourceRedirect(source)
   }
 

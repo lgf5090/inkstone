@@ -1663,5 +1663,11 @@ export const ZH_CN_MUSIC = {
   'music.recognize.error.no_features': '音频片段过短或缺少足够特征，请录制更长的片段。',
   'music.recognize.error.invalid_fingerprint': '生成的音频指纹无效，请重试。',
   'music.recognize.error.request_failed': '识别请求失败，请稍后重试。',
+  'music.settings.cloud.subsonic_description': '连接自建 Navidrome、Gonic 或 Airsonic 曲库，凭据仅保存在服务端。',
+  'music.settings.cloud.subsonic_username': '用户名',
+  'music.settings.cloud.subsonic_password': '密码',
+  'music.settings.cloud.subsonic_add': '添加 Subsonic 服务器',
+  'music.settings.cloud.subsonic_delete_title': '删除 Subsonic 服务器？',
+  'music.settings.cloud.subsonic_delete_desc': '将移除 {name} 的连接配置，已保存的曲目引用需要重新匹配。',
+  'music.settings.cloud.no_subsonic': '尚未添加 Subsonic 服务器。',
 }
-

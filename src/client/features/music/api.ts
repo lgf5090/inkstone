@@ -193,6 +193,15 @@ export const musicApi = {
     }),
   testAlistMount: (id: string) =>
     request<{ ok: true }>(`/api/music/drive/alist/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  subsonicMounts: () => request<{ mounts: MusicMount[] }>('/api/music/drive/subsonic'),
+  createSubsonicMount: (input: { name?: string; baseUrl: string; rootPath?: string; username: string; password: string }) =>
+    request<{ mount: MusicMount }>('/api/music/drive/subsonic', { method: 'POST', body: input }),
+  updateSubsonicMount: (id: string, patch: { name?: string; baseUrl?: string; rootPath?: string; username?: string; password?: string }) =>
+    request<{ mount: MusicMount }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  deleteSubsonicMount: (id: string) =>
+    request<{ removed: true }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testSubsonicMount: (id: string) =>
+    request<{ ok: true; mount?: MusicMount }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}/test`, { method: 'POST' }),
 
   driveWebdav: (path = '') => request<MusicWebdavListing>(`/api/music/drive/webdav${query({ path })}`),
   driveWebdavImport: (paths: string[], targetPlaylistId?: string) =>

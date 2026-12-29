@@ -19,6 +19,7 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
+import { MusicProviderError } from '../music/providers/types'
 import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
@@ -246,6 +247,12 @@ musicFileRoutes.get('/mount-cover', async (c) => {
     throw ApiError.badRequest('A valid mount and cover id are required')
   }
   providerCoverBudget(c.get('userId'))
+  await spendCrossIsolateBudget(
+    c.env,
+    `music:mount-cover:${c.get('userId')}`,
+    PROVIDER_COVER_LIMIT,
+    PROVIDER_COVER_MESSAGE,
+  )
   let provider
   try {
     provider = await musicProviderFor(c.env, c.get('userId'), { source: 'subsonic', mountId })
@@ -257,7 +264,14 @@ musicFileRoutes.get('/mount-cover', async (c) => {
     throw error
   }
   if (!provider.fetchCoverArt) throw ApiError.notFound('This mount cannot serve covers')
-  return await provider.fetchCoverArt(coverId)
+  try {
+    return await provider.fetchCoverArt(coverId)
+  } catch (error) {
+    if (error instanceof MusicProviderError) {
+      throw new ApiError(error.status >= 400 && error.status < 500 ? error.status : 502, error.code, error.message)
+    }
+    throw error
+  }
 })
 
 musicFileRoutes.get('/cover/:trackId', async (c) => {

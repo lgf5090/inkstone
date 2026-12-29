@@ -73,6 +73,28 @@ export async function decryptMusicMountToken(env: Env, mountId: string, stored: 
   return typeof token === 'string' && token.length > 0 && token.length <= 4 * 1024 ? token : null
 }
 
+const MUSIC_MOUNT_SECRET_MAX_LENGTH = 8 * 1024
+
+/**
+ * An opaque multi-field mount credential (such as Subsonic's JSON username/password) sealed to the
+ * owning Inkstone user id. The vault record field stays `token` so it reuses the existing music-mount
+ * vault policy, but callers pass and receive the exact secret string itself, never a `{ token }` object.
+ */
+export async function encryptMusicMountSecret(env: Env, userId: string, secret: string): Promise<string> {
+  if (!isValidId(userId) || !secret.trim() || secret.length > MUSIC_MOUNT_SECRET_MAX_LENGTH) {
+    throw new Error('invalid_music_credential')
+  }
+  return encryptCredential(env, `music-mount:${userId}`, { token: secret })
+}
+
+export async function decryptMusicMountSecret(env: Env, userId: string, stored: string): Promise<string | null> {
+  if (!isValidId(userId) || !stored || stored.length > 24 * 1024) return null
+  const value = await decryptCredential(env, `music-mount:${userId}`, stored)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const secret = (value as Record<string, unknown>).token
+  return typeof secret === 'string' && secret.length > 0 && secret.length <= MUSIC_MOUNT_SECRET_MAX_LENGTH ? secret : null
+}
+
 /** A Last.fm session key or ListenBrainz token, sealed to the owning Inkstone account. */
 export async function encryptMusicScrobbleToken(env: Env, userId: string, token: string): Promise<string> {
   if (!isValidId(userId)) throw new Error('invalid_music_scrobble_credential')
