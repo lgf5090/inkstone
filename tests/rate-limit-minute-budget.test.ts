@@ -16,7 +16,7 @@ describe('createMinuteBudget sliding window with injectable clock', () => {
       expect(error).toBeInstanceOf(ApiError)
       const apiError = error as ApiError
       expect(apiError.status).toBe(429)
-      expect(apiError.details).toMatchObject({ retryAfterSec: 60 })
+      expect(apiError.retryAfterSeconds).toBe(60)
     }
     expect(() => spend('u2')).not.toThrow()
 

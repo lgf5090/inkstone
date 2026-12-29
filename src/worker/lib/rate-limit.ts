@@ -79,7 +79,7 @@ export function createMinuteBudget(
       const oldest = recent[0] ?? now
       const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000))
       buckets.set(userId, recent)
-      throw new ApiError(429, 'too_many_attempts', message, { retryAfterSec })
+      throw new ApiError(429, 'too_many_attempts', message, undefined, retryAfterSec)
     }
     recent.push(now)
     buckets.set(userId, recent)
