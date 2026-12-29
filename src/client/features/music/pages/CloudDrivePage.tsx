@@ -568,7 +568,7 @@ export function CloudDrivePage(): ReactElement {
       : alistTracks.length + alistFileMatches
 
   return (
-    <MusicPageBody className="h-full min-h-0 overflow-hidden">
+    <MusicPageBody>
       <CloudDriveHeader
         source={source}
         onChange={(next) => {

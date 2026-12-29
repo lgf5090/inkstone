@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
-import { Cloud, Download, Folder, FolderMinus, FolderPlus, HardDrive, Image as ImageIcon, ListPlus, Music, Pencil, PencilLine, Play, RotateCcw, Trash2 } from 'lucide-react'
+import { Cloud, Download, Folder, FolderMinus, FolderPlus, HardDrive, Image as ImageIcon, ListPlus, MoreHorizontal, Music, Pencil, PencilLine, Play, RotateCcw, Trash2 } from 'lucide-react'
 import type { MusicDriveR2Entry, MusicDriveR2QuotaBreakdown } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { formatBytes } from '@shared/music/format'
 import { Button, IconButton } from '../../../../components/primitives'
 import { Checkbox, Select } from '../../../../components/form'
+import { Menu, type MenuItem } from '../../../../components/overlay'
 import { Empty } from '../../../../components/feedback'
 import { musicText } from '../../components/labels'
 import { CloudPane, DropOverlay, ImportedTracks, SelectionBar } from './CloudDriveParts'
@@ -136,6 +137,7 @@ export function R2DrivePane({
   const [dialog, setDialog] = useState<R2DialogState>(null)
   const [importedOpen, setImportedOpen] = useState(false)
   const [activeKey, setActiveKey] = useState<string | null>(null)
+  const [rowMenu, setRowMenu] = useState<{ entry: MusicDriveR2Entry; x: number; y: number } | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const keyboardHintId = useId()
   const rowRefs = useRef(new Map<string, HTMLLIElement>())
@@ -158,6 +160,31 @@ export function R2DrivePane({
   const focusRow = (key: string): void => {
     setActiveKey(key)
     rowRefs.current.get(key)?.focus()
+  }
+
+  const rowMenuItems = (entry: MusicDriveR2Entry): MenuItem[] => {
+    const editable = Boolean(entry.trackId) && entry.format !== 'cover'
+    const items: MenuItem[] = []
+    if (editable) {
+      items.push(
+        { id: 'play', label: musicText('music.common.play'), icon: <Play size={14} />, onSelect: () => onPlayEntry(entry) },
+        { id: 'download', label: musicText('music.cloud.download_file'), icon: <Download size={14} />, onSelect: () => onDownloadEntry(entry) },
+        { id: 'playlist', label: musicText('music.cloud.add_to_playlist'), icon: <ListPlus size={14} />, onSelect: () => onAddToPlaylist([entry.key]) },
+        { id: 'edit', label: musicText('music.cloud.edit_track'), icon: <Pencil size={14} />, onSelect: () => onEdit(entry) },
+      )
+    }
+    items.push(
+      { id: 'rename', label: musicText('music.cloud.rename_file'), icon: <PencilLine size={14} />, onSelect: () => setDialog({ kind: 'rename', entry }) },
+      {
+        id: 'trash',
+        label: musicText('music.cloud.trash'),
+        icon: <Trash2 size={14} />,
+        tone: 'danger',
+        separatorBefore: true,
+        onSelect: () => onTrashEntry(entry),
+      },
+    )
+    return items
   }
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLUListElement>): void => {
@@ -233,46 +260,49 @@ export function R2DrivePane({
   return (
     <section {...dropProps} className="relative flex h-full min-h-0 flex-col gap-3" aria-label={musicText('music.cloud.source.r2')}>
       {dragging && <DropOverlay />}
-      <div className="flex shrink-0 flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <HardDrive size={15} className="text-[var(--text-tertiary)]" />
-          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_usage')}</span>
-          <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{formatBytes(data.drive.r2.bytes)}</span>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex items-center gap-1.5">
+            <HardDrive size={15} className="text-[var(--text-tertiary)]" />
+            <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_usage')}</span>
+            <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{formatBytes(data.drive.r2.bytes)}</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Cloud size={15} className="text-[var(--text-tertiary)]" />
+            <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_objects')}</span>
+            <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{data.drive.r2.objects}</span>
+          </span>
+          {breakdown && (
+            <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+              {musicText('music.cloud.r2_breakdown', {
+                audio: formatBytes(breakdown.activeAudioBytes),
+                cover: formatBytes(breakdown.coverBytes),
+                trash: formatBytes(breakdown.trashBytes),
+              })}
+              {nearQuota && breakdown.trashBytes > 0 && (
+                <span className="ml-2 text-[var(--warning)]">
+                  {musicText('music.cloud.r2_breakdown_free', { bytes: formatBytes(breakdown.trashBytes) })}
+                </span>
+              )}
+            </p>
+          )}
         </div>
-        <div className="flex items-center gap-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2">
-          <Cloud size={15} className="text-[var(--text-tertiary)]" />
-          <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.cloud.r2_objects')}</span>
-          <span className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">{data.drive.r2.objects}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" icon={<Folder size={14} />} onClick={() => setImportedOpen((open) => !open)} aria-expanded={importedOpen}>
+            {musicText(importedOpen ? 'music.cloud.hide_imported' : 'music.cloud.show_imported')}
+          </Button>
+          <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
+            {musicText('music.cloud.trash_open')}
+          </Button>
+          <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
+            {musicText('music.cloud.upload_files')}
+          </UploadButton>
+          <Button size="sm" variant="secondary" disabled={uploading} icon={<Folder size={14} />} onClick={() => folderInputRef.current?.click()}>
+            {musicText('music.cloud.upload_folder')}
+          </Button>
+          <UploadInput inputRef={inputRef} onUpload={onUpload} />
+          <UploadInput inputRef={folderInputRef} onUpload={onUploadFolder} directory label={musicText('music.cloud.upload_folder')} />
         </div>
-        {breakdown && (
-          <p className="w-full text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-            {musicText('music.cloud.r2_breakdown', {
-              audio: formatBytes(breakdown.activeAudioBytes),
-              cover: formatBytes(breakdown.coverBytes),
-              trash: formatBytes(breakdown.trashBytes),
-            })}
-            {nearQuota && breakdown.trashBytes > 0 && (
-              <span className="ml-2 text-[var(--warning)]">
-                {musicText('music.cloud.r2_breakdown_free', { bytes: formatBytes(breakdown.trashBytes) })}
-              </span>
-            )}
-          </p>
-        )}
-        <span className="flex-1" />
-        <Button size="sm" variant="ghost" icon={<Folder size={14} />} onClick={() => setImportedOpen((open) => !open)} aria-expanded={importedOpen}>
-          {musicText(importedOpen ? 'music.cloud.hide_imported' : 'music.cloud.show_imported')}
-        </Button>
-        <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={onOpenTrash}>
-          {musicText('music.cloud.trash_open')}
-        </Button>
-        <UploadButton uploading={uploading} onClick={() => inputRef.current?.click()}>
-          {musicText('music.cloud.upload_files')}
-        </UploadButton>
-        <Button size="sm" variant="secondary" disabled={uploading} icon={<Folder size={14} />} onClick={() => folderInputRef.current?.click()}>
-          {musicText('music.cloud.upload_folder')}
-        </Button>
-        <UploadInput inputRef={inputRef} onUpload={onUpload} />
-        <UploadInput inputRef={folderInputRef} onUpload={onUploadFolder} directory label={musicText('music.cloud.upload_folder')} />
       </div>
       <p id={keyboardHintId} className="sr-only">{musicText('music.cloud.keyboard_hint')}</p>
       <div aria-live="polite" className="sr-only">{announcement}</div>
@@ -310,55 +340,55 @@ export function R2DrivePane({
               )}
             </>
           )}
-        >
-          <div className="flex flex-col gap-3">
-            <nav aria-label={musicText('music.cloud.folder_path')} className="flex flex-wrap items-center gap-1 text-[length:var(--text-12)]">
-              <Button size="sm" variant="ghost" onClick={() => onNavigate('')}>
-                {musicText('music.cloud.r2_root')}
-              </Button>
-              {crumbs.map((crumb, index) => {
-                const target = crumbs.slice(0, index + 1).join('/')
-                return (
-                  <span key={target} className="flex items-center gap-1">
-                    <span aria-hidden="true" className="text-[var(--text-tertiary)]">/</span>
-                    <Button size="sm" variant="ghost" onClick={() => onNavigate(target)}>
-                      {crumb}
-                    </Button>
-                  </span>
-                )
-              })}
-            </nav>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
-                {musicText('music.cloud.sort_label')}
-                <Select aria-label={musicText('music.cloud.sort_label')} value={sort} className="w-auto" onChange={(event) => onSortChange(event.target.value as R2SortField, sortOrder)}>
-                  <option value="created">{musicText('music.cloud.sort_created')}</option>
-                  <option value="name">{musicText('music.cloud.sort_name')}</option>
-                  <option value="size">{musicText('music.cloud.sort_size')}</option>
-                </Select>
-              </label>
-              <Button size="sm" variant="ghost" onClick={() => onSortChange(sort, sortOrder === 'asc' ? 'desc' : 'asc')}>
-                {musicText(sortOrder === 'asc' ? 'music.cloud.sort_order_asc' : 'music.cloud.sort_order_desc')}
-              </Button>
-              {filtered && <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.cloud.search_matches', { count: entries.length })}</span>}
-            </div>
-            <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{musicText('music.cloud.drag_hint')}</p>
-            {childFolders.length > 0 && (
-              <ul aria-label={musicText('music.cloud.folders')} className="flex flex-wrap gap-2">
-                {childFolders.map((folder) => (
-                  <li key={folder.path} className="flex items-center gap-1">
-                    <Button size="sm" variant="secondary" icon={<Folder size={14} />} onClick={() => onNavigate(folder.path)}>
-                      {folder.name}
-                    </Button>
-                    <IconButton label={`${musicText('music.cloud.delete_folder')} ${folder.name}`} size="sm" variant="ghost" onClick={() => onDeleteFolder(folder.path)}>
-                      <FolderMinus size={14} />
-                    </IconButton>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {selectedCount > 0 && (
+          toolbar={(
+            <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
+                <nav aria-label={musicText('music.cloud.folder_path')} className="flex flex-wrap items-center gap-1 text-[length:var(--text-12)]">
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate('')}>
+                    {musicText('music.cloud.r2_root')}
+                  </Button>
+                  {crumbs.map((crumb, index) => {
+                    const target = crumbs.slice(0, index + 1).join('/')
+                    return (
+                      <span key={target} className="flex items-center gap-1">
+                        <span aria-hidden="true" className="text-[var(--text-tertiary)]">/</span>
+                        <Button size="sm" variant="ghost" onClick={() => onNavigate(target)}>
+                          {crumb}
+                        </Button>
+                      </span>
+                    )
+                  })}
+                </nav>
+                <div className="ms-auto flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                    {musicText('music.cloud.sort_label')}
+                    <Select aria-label={musicText('music.cloud.sort_label')} value={sort} className="w-auto" onChange={(event) => onSortChange(event.target.value as R2SortField, sortOrder)}>
+                      <option value="created">{musicText('music.cloud.sort_created')}</option>
+                      <option value="name">{musicText('music.cloud.sort_name')}</option>
+                      <option value="size">{musicText('music.cloud.sort_size')}</option>
+                    </Select>
+                  </label>
+                  <Button size="sm" variant="ghost" onClick={() => onSortChange(sort, sortOrder === 'asc' ? 'desc' : 'asc')}>
+                    {musicText(sortOrder === 'asc' ? 'music.cloud.sort_order_asc' : 'music.cloud.sort_order_desc')}
+                  </Button>
+                  {filtered && <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.cloud.search_matches', { count: entries.length })}</span>}
+                </div>
+              </div>
+              {childFolders.length > 0 && (
+                <ul aria-label={musicText('music.cloud.folders')} className="flex flex-wrap gap-2">
+                  {childFolders.map((folder) => (
+                    <li key={folder.path} className="flex items-center gap-1">
+                      <Button size="sm" variant="secondary" icon={<Folder size={14} />} onClick={() => onNavigate(folder.path)}>
+                        {folder.name}
+                      </Button>
+                      <IconButton label={`${musicText('music.cloud.delete_folder')} ${folder.name}`} size="sm" variant="ghost" onClick={() => onDeleteFolder(folder.path)}>
+                        <FolderMinus size={14} />
+                      </IconButton>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {selectedCount > 0 && (
                 <SelectionBar
                   count={selectedCount}
                   importable={0}
@@ -384,11 +414,11 @@ export function R2DrivePane({
                     </>
                   )}
                 />
-                <span className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
-                  {musicText('music.cloud.r2_page_info', { page: data.page, count: entries.length })}
-                </span>
-              </div>
-            )}
+              )}
+            </div>
+          )}
+        >
+          <div className="flex flex-col gap-2" aria-busy={loading}>
             {entries.length > 0
               ? (
                 <>
@@ -396,6 +426,7 @@ export function R2DrivePane({
                     tabIndex={0}
                     aria-label={musicText('music.cloud.r2_files')}
                     aria-describedby={keyboardHintId}
+                    aria-busy={loading}
                     onKeyDown={handleListKeyDown}
                     className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                   >
@@ -403,6 +434,7 @@ export function R2DrivePane({
                       const isCover = entry.format === 'cover'
                       const label = entry.displayName || entry.title
                       const editable = Boolean(entry.trackId) && !isCover
+                      const moreLabel = `${musicText('music.cloud.row_actions')}: ${label}`
                       return (
                         <li
                           key={entry.key}
@@ -426,28 +458,24 @@ export function R2DrivePane({
                               {[entry.artists.join(' / '), entry.format.toUpperCase(), formatBytes(entry.size)].filter(Boolean).join(' · ')}
                             </span>
                           </span>
-                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                          <div className="flex shrink-0 items-center justify-end gap-1">
                             {editable && (
-                              <>
-                                <IconButton label={musicText('music.common.play')} size="sm" variant="ghost" onClick={() => onPlayEntry(entry)}>
-                                  <Play size={14} />
-                                </IconButton>
-                                <IconButton label={musicText('music.cloud.download_file')} size="sm" variant="ghost" onClick={() => onDownloadEntry(entry)}>
-                                  <Download size={14} />
-                                </IconButton>
-                                <IconButton label={musicText('music.cloud.add_to_playlist')} size="sm" variant="ghost" onClick={() => onAddToPlaylist([entry.key])}>
-                                  <ListPlus size={14} />
-                                </IconButton>
-                                <IconButton label={musicText('music.cloud.edit_track')} size="sm" variant="ghost" onClick={() => onEdit(entry)}>
-                                  <Pencil size={14} />
-                                </IconButton>
-                              </>
+                              <IconButton className="hidden sm:inline-flex" label={musicText('music.common.play')} size="sm" variant="ghost" onClick={() => onPlayEntry(entry)}>
+                                <Play size={14} />
+                              </IconButton>
                             )}
-                            <IconButton label={musicText('music.cloud.rename_file')} size="sm" variant="ghost" onClick={() => setDialog({ kind: 'rename', entry })}>
-                              <PencilLine size={14} />
-                            </IconButton>
-                            <IconButton label={musicText('music.cloud.trash')} size="sm" variant="ghost" onClick={() => onTrashEntry(entry)}>
-                              <Trash2 size={14} />
+                            <IconButton
+                              label={moreLabel}
+                              size="sm"
+                              variant="ghost"
+                              aria-haspopup="menu"
+                              aria-expanded={rowMenu?.entry.key === entry.key}
+                              onClick={(event) => {
+                                const rect = event.currentTarget.getBoundingClientRect()
+                                setRowMenu({ entry, x: rect.right, y: rect.bottom })
+                              }}
+                            >
+                              <MoreHorizontal size={14} />
                             </IconButton>
                           </div>
                         </li>
@@ -509,6 +537,16 @@ export function R2DrivePane({
         onClose={() => setDialog(null)}
         onSubmit={onMoveSelected}
       />
+      {rowMenu && (
+        <Menu
+          anchor={{ x: rowMenu.x, y: rowMenu.y }}
+          open
+          onClose={() => setRowMenu(null)}
+          items={rowMenuItems(rowMenu.entry)}
+          align="end"
+          label={`${musicText('music.cloud.row_actions')}: ${rowMenu.entry.displayName || rowMenu.entry.title}`}
+        />
+      )}
     </section>
   )
 }

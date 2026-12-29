@@ -114,16 +114,18 @@ afterEach(() => {
 })
 
 describe('R2DrivePane keyboard isolation and focus hint', () => {
-  it('leaves Enter on a row download button to the button instead of container play/rename', async () => {
+  it('activates the row download action from the More menu without container play or rename', async () => {
     const props = r2Props()
     rendered = renderElement(createElement(R2DrivePane, props))
 
-    const downloadButton = rendered.container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${musicText('music.cloud.download_file')}"]`,
+    const moreButton = rendered.container.querySelector<HTMLButtonElement>(
+      `button[aria-label^="${musicText('music.cloud.row_actions')}"]`,
     )!
-    expect(downloadButton).not.toBeNull()
-    act(() => { downloadButton.focus() })
-    pressEnterOnButton(downloadButton)
+    act(() => { moreButton.click() })
+    const downloadButton = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.trim() === musicText('music.cloud.download_file'))!
+    expect(downloadButton).toBeDefined()
+    act(() => { downloadButton.click() })
 
     expect(props.onDownloadEntry).toHaveBeenCalledTimes(1)
     expect(props.onPlayEntry).not.toHaveBeenCalled()
@@ -135,7 +137,7 @@ describe('R2DrivePane keyboard isolation and focus hint', () => {
     rendered = renderElement(createElement(R2DrivePane, props))
 
     const trashButton = rendered.container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${musicText('music.cloud.trash')}"]`,
+      `button[aria-label^="${musicText('music.cloud.row_actions')}"]`,
     )!
     act(() => { trashButton.focus() })
     expect(pressKey(trashButton, 'Delete').defaultPrevented).toBe(false)
