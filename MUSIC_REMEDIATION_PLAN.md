@@ -114,7 +114,7 @@
 | P2-06 | [ ] | `lyricOffsets` 改 LRU 保留最近使用项；满 500 项给明确管理/清理提示，不静默丢刚修改项 | 待填 |
 | P2-07 | [x] | 随 P0-01 持久化分离删除无业务调用的 `pruneLyrics/clearLyrics` 门面死代码（或严格只清在线源白名单且接线使用，优先删除） | tests/music-audit-persistent-lyrics.test.ts, tests/music-store.test.ts |
 | P2-08 | [ ] | 下载引擎 206 强制 `Content-Range` 起点精确匹配；整包回退改 body 空闲超时与跨 alarm 有界推进不 60s 从头死循环；R2 物理 key 加 `downloadId` 或任务键归一真实格式防并发写同 key | 待填 |
-| P2-09 | [ ] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | 待填 |
+| P2-09 | [x] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | tests/music-audit-session-json-cas.test.ts |
 | P2-10 | [x] | 歌词 match/apply/manual 与 `/recognize` 改用 `readJson` 限长（流式上限），字节数按 UTF-8 计算 | tests/music-audit-body-limits.test.ts |
 | P2-11 | [ ] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | 待填 |
 | P2-12 | [ ] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | 待填 |

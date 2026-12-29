@@ -3,6 +3,7 @@
  * monotonically increasing on every write so readers never apply an older snapshot over a newer one.
  */
 import type { MusicTrack } from '@shared/music/model'
+import { ApiError } from '../../lib/errors'
 import type { MusicStoreContract as MusicStore } from '../store-contract'
 
 export interface PlaybackSessionRow {
@@ -38,9 +39,56 @@ export interface PlaybackSessionUpsert {
   queue: MusicTrack[]
   positionMs: number
   playing: boolean
+  expectedVersion?: number
 }
 
 const MAX_QUEUE_TRACKS = 200
+export const PLAYBACK_TRACK_JSON_MAX_BYTES = 64 * 1024
+export const PLAYBACK_QUEUE_JSON_MAX_BYTES = 512 * 1024
+const textEncoder = new TextEncoder()
+
+function utf8Bytes(value: string): number {
+  return textEncoder.encode(value).byteLength
+}
+
+/**
+ * Pick the largest queue window around the current track whose serialized JSON fits `maxBytes`.
+ * Indices are prioritized by distance from the current index so candidate subsets are nested and
+ * binary search is strictly monotonic; the JSON string is only ever serialized whole, never sliced.
+ */
+export function fitPlaybackQueueToBudget(
+  queue: readonly MusicTrack[],
+  currentTrack: MusicTrack | null,
+  maxBytes = PLAYBACK_QUEUE_JSON_MAX_BYTES,
+  maxItems = MAX_QUEUE_TRACKS,
+): MusicTrack[] {
+  const source = currentTrack && !queue.some((item) => item.id === currentTrack.id)
+    ? [currentTrack, ...queue]
+    : [...queue]
+  if (source.length === 0) return []
+  const anchor = currentTrack ? Math.max(0, source.findIndex((item) => item.id === currentTrack.id)) : 0
+  const priority: number[] = [anchor]
+  for (let offset = 1; priority.length < source.length; offset++) {
+    if (anchor + offset < source.length) priority.push(anchor + offset)
+    if (anchor - offset >= 0) priority.push(anchor - offset)
+  }
+  const maxCount = Math.max(1, Math.min(source.length, maxItems))
+  const windowFor = (count: number): MusicTrack[] => {
+    if (count <= 0) return []
+    const chosen = new Set(priority.slice(0, count))
+    return source.filter((_, index) => chosen.has(index))
+  }
+  const fits = (count: number): boolean => utf8Bytes(JSON.stringify(windowFor(count))) <= maxBytes
+
+  let low = 0
+  let high = maxCount
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (fits(mid)) low = mid
+    else high = mid - 1
+  }
+  return windowFor(low)
+}
 
 function toView(row: PlaybackSessionRow): PlaybackSessionView {
   let track: MusicTrack | null = null
@@ -101,35 +149,77 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
   // Row key is per-tab instanceId so sibling tabs on one physical device never overwrite each other.
   const rowKey = instanceId
   const positionMs = Math.max(0, Math.min(86_400_000, Math.round(Number.isFinite(input.positionMs) ? input.positionMs : 0)))
-  const queue = input.queue.slice(0, MAX_QUEUE_TRACKS)
-  const trackJson = JSON.stringify(input.track ?? queue[0] ?? null).slice(0, 65536)
+  const queue = fitPlaybackQueueToBudget(input.queue, input.track)
+  // Never slice serialized JSON strings: truncating mid-token writes unparseable JSON to D1.
+  const trackJson = JSON.stringify(input.track ?? queue[0] ?? null)
   const queueJson = JSON.stringify(queue)
-  if (trackJson.length > 65536 || queueJson.length > 524288) throw new Error('Session payload is too large')
+  if (utf8Bytes(trackJson) > PLAYBACK_TRACK_JSON_MAX_BYTES || utf8Bytes(queueJson) > PLAYBACK_QUEUE_JSON_MAX_BYTES) {
+    throw ApiError.tooLarge('Playback session snapshot exceeds the byte size limit')
+  }
+  const label = input.deviceLabel.slice(0, 120)
   const now = Date.now()
-  await store.db.prepare(
-    `INSERT INTO music_playback_session
-       (user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)
-     ON CONFLICT(user_id, device_id) DO UPDATE SET
-       instance_id = excluded.instance_id,
-       device_label = excluded.device_label,
-       track_json = excluded.track_json,
-       queue_json = excluded.queue_json,
-       position_ms = excluded.position_ms,
-       playing = excluded.playing,
-       version = music_playback_session.version + 1,
-       updated_at = excluded.updated_at`,
-  ).bind(
-    store.userId,
-    rowKey,
-    instanceId,
-    input.deviceLabel.slice(0, 120),
-    trackJson,
-    queueJson,
-    positionMs,
-    input.playing ? 1 : 0,
-    now,
-  ).run()
+  const expectedVersion = input.expectedVersion
+
+  if (expectedVersion !== undefined) {
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      throw ApiError.badRequest('expectedVersion must be a positive integer')
+    }
+    // Single conditional UPDATE: concurrent writers on the same version serialize on the DB lock
+    // and only one can increment version, so a stale writer never overwrites a newer snapshot.
+    const updated = await store.db.prepare(
+      `UPDATE music_playback_session
+          SET instance_id = ?3, device_label = ?4, track_json = ?5, queue_json = ?6,
+              position_ms = ?7, playing = ?8, version = version + 1, updated_at = ?9
+        WHERE user_id = ?1 AND device_id = ?2 AND version = ?10`,
+    ).bind(
+      store.userId,
+      rowKey,
+      instanceId,
+      label,
+      trackJson,
+      queueJson,
+      positionMs,
+      input.playing ? 1 : 0,
+      now,
+      expectedVersion,
+    ).run()
+    if (Number(updated.meta?.changes ?? 0) === 0) {
+      const current = await store.db.prepare(
+        `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+           FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,
+      ).bind(store.userId, rowKey).first<PlaybackSessionRow>()
+      throw ApiError.conflict('Playback session version conflict', {
+        reason: 'music_session_version_conflict',
+        version: current?.version ?? 0,
+        session: current ? toView(current) : null,
+      })
+    }
+  } else {
+    await store.db.prepare(
+      `INSERT INTO music_playback_session
+         (user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)
+       ON CONFLICT(user_id, device_id) DO UPDATE SET
+         instance_id = excluded.instance_id,
+         device_label = excluded.device_label,
+         track_json = excluded.track_json,
+         queue_json = excluded.queue_json,
+         position_ms = excluded.position_ms,
+         playing = excluded.playing,
+         version = music_playback_session.version + 1,
+         updated_at = excluded.updated_at`,
+    ).bind(
+      store.userId,
+      rowKey,
+      instanceId,
+      label,
+      trackJson,
+      queueJson,
+      positionMs,
+      input.playing ? 1 : 0,
+      now,
+    ).run()
+  }
   const row = await store.db.prepare(
     `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
        FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,

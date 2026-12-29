@@ -605,7 +605,7 @@ export const musicApi = {
   clearServerBlocklist: () => request<{ removed: number }>('/api/music/blocklist/all', { method: 'DELETE' }),
   playbackSessions: (excludeDevice?: string, excludeInstance?: string) =>
     request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${query({ excludeDevice, excludeInstance })}`),
-  savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean; instanceId?: string; deviceId?: string }) =>
+  savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean; instanceId?: string; deviceId?: string; expectedVersion?: number }) =>
     request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(deviceId)}`, { method: 'PUT', body }),
   saveSourceOverride: (trackKey: string, source: 'official' | 'custom') =>
     request<{ override: MusicSourceOverride }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, {

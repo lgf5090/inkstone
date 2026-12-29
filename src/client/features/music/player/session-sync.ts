@@ -8,6 +8,7 @@
  */
 import { create } from 'zustand'
 import type { MusicTrack } from '@shared/music/model'
+import { ApiError as ClientApiError } from '../../../lib/api'
 import { musicApi, type MusicPlaybackSessionInfo } from '../api'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { logger } from '../logger'
@@ -19,6 +20,9 @@ const DEVICE_STORAGE_KEY = 'inkstone.music.deviceId'
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{4,128}$/
 const REPORT_INTERVAL_MS = 15_000
 const POSITION_DELTA_MS = 5_000
+export const SESSION_QUEUE_JSON_MAX_BYTES = 512 * 1024
+export const SESSION_QUEUE_MAX_ITEMS = 200
+const utf8Encoder = new TextEncoder()
 
 export interface PlaybackSnapshot {
   trackId: string | null
@@ -123,11 +127,57 @@ export const useMusicSessionSync = create<MusicSessionSyncState>((set, get) => (
   },
 }))
 
+/**
+ * Trim the outgoing queue around the current track so its JSON fits the server's byte budget.
+ * Binary search over distance-prioritized subsets keeps current track and guarantees valid JSON.
+ */
+export function fitSessionQueueToBudget(
+  queue: readonly MusicTrack[],
+  currentTrack: MusicTrack | null,
+  maxBytes = SESSION_QUEUE_JSON_MAX_BYTES,
+  maxItems = SESSION_QUEUE_MAX_ITEMS,
+): MusicTrack[] {
+  const source = currentTrack && !queue.some((item) => item.id === currentTrack.id)
+    ? [currentTrack, ...queue]
+    : [...queue]
+  if (source.length === 0) return []
+  const anchor = currentTrack ? Math.max(0, source.findIndex((item) => item.id === currentTrack.id)) : 0
+  const priority: number[] = [anchor]
+  for (let offset = 1; priority.length < source.length; offset++) {
+    if (anchor + offset < source.length) priority.push(anchor + offset)
+    if (anchor - offset >= 0) priority.push(anchor - offset)
+  }
+  const maxCount = Math.max(1, Math.min(source.length, maxItems))
+  const windowFor = (count: number): MusicTrack[] => {
+    if (count <= 0) return []
+    const chosen = new Set(priority.slice(0, count))
+    return source.filter((_, index) => chosen.has(index))
+  }
+  const fits = (count: number): boolean =>
+    utf8Encoder.encode(JSON.stringify(windowFor(count))).byteLength <= maxBytes
+
+  let low = 0
+  let high = maxCount
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (fits(mid)) low = mid
+    else high = mid - 1
+  }
+  return windowFor(low)
+}
+
+function conflictVersionFromDetails(details: unknown): number | null {
+  if (typeof details !== 'object' || details === null) return null
+  const version = (details as { version?: unknown }).version
+  return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0 ? version : null
+}
+
 /** Start the reporting/polling loop; returns an idempotent teardown for React effect cleanup. */
 export function startPlaybackSessionSync(): () => void {
   const deviceId = getMusicDeviceId()
   const instanceId = getMusicTabInstanceId()
   let lastReport = snapshotNow()
+  let knownVersion: number | null = null
   let inFlight = false
   let stopped = false
   let dismissedKey = ''
@@ -142,15 +192,33 @@ export function startPlaybackSessionSync(): () => void {
       instanceId,
       deviceLabel: deviceLabel(),
       track,
-      queue: state.queue.tracks,
+      queue: fitSessionQueueToBudget(state.queue.tracks, track),
       positionMs: state.positionMs,
       playing: state.status === 'playing',
     }
     inFlight = true
     try {
-      await musicApi.savePlaybackSession(instanceId, body)
-      lastReport = { trackId: track.id, positionMs: body.positionMs, playing: body.playing }
-      return true
+      let expectedVersion: number | undefined = knownVersion ?? undefined
+      // At most one immediate retry after a 409: refresh version from conflict details, never spin.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const payload = expectedVersion === undefined ? body : { ...body, expectedVersion }
+          const saved = await musicApi.savePlaybackSession(instanceId, payload)
+          knownVersion = saved.session.version
+          lastReport = { trackId: track.id, positionMs: body.positionMs, playing: body.playing }
+          return true
+        } catch (error) {
+          const conflictVersion = attempt === 0 && error instanceof ClientApiError && error.status === 409
+            ? conflictVersionFromDetails(error.details)
+            : null
+          if (conflictVersion === null) throw error
+          // Another writer advanced the row; adopt its version (or clear if row was deleted) and retry once.
+          knownVersion = conflictVersion > 0 ? conflictVersion : null
+          expectedVersion = knownVersion ?? undefined
+          logger.debug('music/session-sync', '[inkstone] Playback session version conflict; retrying once with refreshed version', { version: knownVersion })
+        }
+      }
+      return false
     } catch (error) {
       // Session reporting is best-effort telemetry and must never interrupt local playback.
       logger.warn('music/session-sync', '[inkstone] Failed to report music playback session:', error)
