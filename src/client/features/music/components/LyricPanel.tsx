@@ -31,6 +31,7 @@ import { useMusicUi } from '../store/ui'
 import { LyricSettings } from './LyricSettings'
 import { LyricMatchDialog } from './LyricMatchDialog'
 import { LyricLineContent, LyricOffsetControls, LyricTranslation } from './LyricLineParts'
+import { LyricLineActions } from './LyricLineActions'
 import { musicText } from './labels'
 
 export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
@@ -402,47 +403,64 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
           )
           if (line.startTime < 0) {
             return (
-              <p key={`label-${index}`} className={cn('music-lyrics__line px-1 py-1.5', opacity)} style={lineStyle}>
-                {content}
-              </p>
+              <div key={`label-${index}`} className="group flex items-start gap-1">
+                <p className={cn('music-lyrics__line min-w-0 flex-1 px-1 py-1.5', opacity)} style={lineStyle}>
+                  {content}
+                </p>
+                {resolved && (
+                  <LyricLineActions
+                    track={resolved}
+                    line={line}
+                    className="mt-1.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                  />
+                )}
+              </div>
             )
           }
           return (
-            <button
-              key={`${line.startTime}-${index}`}
-              type="button"
-              data-lyric-line
-              tabIndex={active || (activeIndex < 0 && index === firstTimedIndex) ? 0 : -1}
-              aria-current={active ? 'true' : undefined}
-              data-lyric-active={active || undefined}
-              onClick={() => seekToLine(line)}
-              onKeyDown={(event) => {
-                const key = event.key
-                if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
-                const buttons = Array.from(
-                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button[data-lyric-line]') ?? [],
-                )
-                const position = buttons.indexOf(event.currentTarget)
-                if (position < 0) return
-                const target = key === 'Home'
-                  ? 0
-                  : key === 'End'
-                    ? buttons.length - 1
-                    : Math.max(0, Math.min(buttons.length - 1, position + (key === 'ArrowDown' ? 1 : -1)))
-                event.preventDefault()
-                buttons[target]?.focus()
-              }}
-              className={cn(
-                'music-lyrics__line block w-full cursor-pointer rounded-[var(--r-sm)] px-1 py-1.5',
-                'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-                'hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2',
-                'focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-                active ? 'music-lyrics__line--current' : opacity,
+            <div key={`${line.startTime}-${index}`} className="group flex items-start gap-1">
+              <button
+                type="button"
+                data-lyric-line
+                tabIndex={active || (activeIndex < 0 && index === firstTimedIndex) ? 0 : -1}
+                aria-current={active ? 'true' : undefined}
+                data-lyric-active={active || undefined}
+                onClick={() => seekToLine(line)}
+                onKeyDown={(event) => {
+                  const key = event.key
+                  if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
+                  const buttons = Array.from(
+                    event.currentTarget.closest('[role="group"]')?.querySelectorAll<HTMLButtonElement>('button[data-lyric-line]') ?? [],
+                  )
+                  const position = buttons.indexOf(event.currentTarget)
+                  if (position < 0) return
+                  const target = key === 'Home'
+                    ? 0
+                    : key === 'End'
+                      ? buttons.length - 1
+                      : Math.max(0, Math.min(buttons.length - 1, position + (key === 'ArrowDown' ? 1 : -1)))
+                  event.preventDefault()
+                  buttons[target]?.focus()
+                }}
+                className={cn(
+                  'music-lyrics__line block min-w-0 flex-1 cursor-pointer rounded-[var(--r-sm)] px-1 py-1.5',
+                  'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+                  'hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2',
+                  'focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                  active ? 'music-lyrics__line--current' : opacity,
+                )}
+                style={lineStyle}
+              >
+                {content}
+              </button>
+              {resolved && (
+                <LyricLineActions
+                  track={resolved}
+                  line={line}
+                  className="mt-1.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                />
               )}
-              style={lineStyle}
-            >
-              {content}
-            </button>
+            </div>
           )
         })}
       </div>
