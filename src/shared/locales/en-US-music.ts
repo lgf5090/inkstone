@@ -734,6 +734,7 @@ export const EN_US_MUSIC = {
   'music.playlist.cover_invalid': 'Choose a JPEG, PNG, GIF or WebP image',
   'music.playlist.cover_too_large': 'Covers must be 5 MB or smaller',
   'music.playlist.updated': 'Playlist details saved',
+  'music.playlist.reorder_failed': 'The track order could not be saved',
   'music.playlist.update_failed': 'The playlist details could not be saved',
   'music.playlist.collaborators': 'Collaborators',
   'music.playlist.collaborators_title': 'Collaborators on “{name}”',

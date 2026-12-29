@@ -315,6 +315,29 @@ musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
   })
 })
 
+musicLibraryRoutes.put('/playlists/:id/items/order', async (c) => {
+  const body = await readJson<{ trackIds?: unknown }>(c, TRACK_BODY_LIMIT)
+  const { owner, role } = await accessiblePlaylist(c, c.req.param('id'))
+  if (role === 'viewer') throw new ApiError(403, 'forbidden', 'This playlist is read-only')
+  if (!Array.isArray(body.trackIds) || body.trackIds.some((id) => typeof id !== 'string' || !id)) {
+    throw ApiError.badRequest('trackIds must be a list of track ids')
+  }
+  const trackIds = [...new Set(body.trackIds as string[])]
+  const playlistId = c.req.param('id')
+  const items = await owner.listPlaylistItems(playlistId, { page: 1, limit: 5000 })
+  if (!items) throw ApiError.notFound('That playlist does not exist')
+  const existing = new Set(items.items.map((item) => item.track.id))
+  if (items.total > items.items.length) {
+    throw ApiError.badRequest('The playlist is too large to reorder in one request')
+  }
+  if (trackIds.length !== existing.size || trackIds.some((id) => !existing.has(id))) {
+    throw ApiError.badRequest('The order must contain every playlist item exactly once')
+  }
+  const changed = await owner.reorderPlaylistItems(playlistId, trackIds)
+  if (changed === null) throw ApiError.notFound('That playlist does not exist')
+  return c.json({ ok: true, updated: changed })
+})
+
 musicLibraryRoutes.delete('/playlists/:id/items/:trackId', async (c) => {
   const { owner } = await accessiblePlaylist(c, c.req.param('id'))
   if (!(await owner.removePlaylistItem(c.req.param('id'), c.req.param('trackId')))) {

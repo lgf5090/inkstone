@@ -154,6 +154,34 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
     row.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
   }
 
+  const canReorder = Boolean(localPlaylist && localPlaylist.role !== 'viewer' && !needle && tracks.length > 1)
+  const reorderTracks = (fromId: string, toId: string): void => {
+    if (!localPlaylist || !canReorder) return
+    const ids = tracks.map((track) => track.id)
+    const fromIndex = ids.indexOf(fromId)
+    const toIndex = ids.indexOf(toId)
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
+    const next = [...ids]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved!)
+    void musicApi.reorderPlaylist(localPlaylist.id, next).then(() => query.reload()).catch((error: unknown) => {
+      toastFailure(musicText('music.playlist.reorder_failed'), error)
+    })
+  }
+  const moveTrack = (trackId: string, direction: -1 | 1): void => {
+    if (!localPlaylist || !canReorder) return
+    const ids = tracks.map((track) => track.id)
+    const index = ids.indexOf(trackId)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= ids.length) return
+    const next = [...ids]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved!)
+    void musicApi.reorderPlaylist(localPlaylist.id, next).then(() => query.reload()).catch((error: unknown) => {
+      toastFailure(musicText('music.playlist.reorder_failed'), error)
+    })
+  }
+
   const playAll = async (): Promise<void> => {
     if (loadingAll) return
     const controller = new AbortController()
@@ -267,26 +295,6 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
         )}
       />
 
-      {similarLocalPlaylists.length > 0 && (
-        <section aria-label={musicText('music.similar.playlists.title')} className="flex flex-col gap-[var(--sp-3)]">
-          <SectionHeader
-            title={musicText('music.similar.playlists.title')}
-            description={musicText('music.similar.playlists.description')}
-          />
-          <div className="music-card-grid">
-            {similarLocalPlaylists.map(({ item, reason }) => (
-              <MusicCard
-                key={item.id}
-                coverSrc={item.coverUrl}
-                title={item.name}
-                meta={musicText(reason)}
-                onOpen={() => navigateToAddress(`/music/playlist/${encodeURIComponent(item.id)}`)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <div className="w-full md:max-w-[320px]">
           <Input
@@ -321,6 +329,9 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
           tracks={visibleTracks}
           loading={query.status === 'loading'}
           onPlay={(track, queue) => playTracks(queue, track)}
+          reorderable={canReorder}
+          onReorder={reorderTracks}
+          onMoveTrack={moveTrack ? (trackId, direction) => moveTrack(trackId, direction) : undefined}
           extraMenuItemsFor={localPlaylist?.role === 'editor' ? (track): MenuItem[] => [{
             id: 'remove-from-playlist',
             label: musicText('music.playlist.remove_track'),
@@ -353,7 +364,35 @@ export function PlaylistPage({ id, source }: PlaylistPageProps): ReactElement {
         />
       </div>
 
-      <Pager page={page} pageCount={pageCount} onChange={setPage} />
+      <Pager
+        page={page}
+        pageCount={pageCount}
+        onChange={(next) => {
+          setPage(next)
+          listRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' })
+        }}
+      />
+
+      {similarLocalPlaylists.length > 0 && (
+        <section aria-label={musicText('music.similar.playlists.title')} className="flex flex-col gap-[var(--sp-3)]">
+          <SectionHeader
+            title={musicText('music.similar.playlists.title')}
+            description={musicText('music.similar.playlists.description')}
+          />
+          <div className="music-card-grid">
+            {similarLocalPlaylists.map(({ item, reason }) => (
+              <MusicCard
+                key={item.id}
+                coverSrc={item.coverUrl}
+                title={item.name}
+                meta={musicText(reason)}
+                href={`/music/playlist/${encodeURIComponent(item.id)}`}
+                onOpen={() => navigateToAddress(`/music/playlist/${encodeURIComponent(item.id)}`)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </MusicPageBody>
   )
 }

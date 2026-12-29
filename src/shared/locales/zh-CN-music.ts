@@ -734,6 +734,7 @@ export const ZH_CN_MUSIC = {
   'music.playlist.cover_invalid': '请选择 JPEG、PNG、GIF 或 WebP 图片',
   'music.playlist.cover_too_large': '封面不能超过 5 MB',
   'music.playlist.updated': '歌单信息已更新',
+  'music.playlist.reorder_failed': '曲目排序保存失败',
   'music.playlist.update_failed': '歌单信息保存失败',
   'music.playlist.collaborators': '协作者',
   'music.playlist.collaborators_title': '「{name}」的协作者',

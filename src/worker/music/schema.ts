@@ -177,6 +177,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     completed INTEGER NOT NULL DEFAULT 0,
     context_type TEXT NOT NULL DEFAULT '',
     context_id TEXT NOT NULL DEFAULT '',
+    timezone_offset INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_history_recent
