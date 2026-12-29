@@ -39,6 +39,7 @@ const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
 import { CloudUploadPanel } from './components/CloudUploadPanel'
 import { SessionSyncBanner } from './components/SessionSyncBanner'
+import { DrivingMode } from './components/DrivingMode'
 import { MusicGlobalOverlays } from './components/MusicCommandPalette'
 import { startPlaybackSessionSync } from './player/session-sync'
 import { MiniPlayer } from './components/MiniPlayer'
@@ -279,6 +280,7 @@ export function MusicApp(): ReactElement {
       <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
       <QueueDrawer />
       <NowPlaying />
+      <DrivingMode />
       <FullLyrics />
     </section>
   )

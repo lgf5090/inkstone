@@ -339,6 +339,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     position_ms INTEGER NOT NULL DEFAULT 0,
     playing INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
+    takeover_by_instance_id TEXT NOT NULL DEFAULT '',
+    takeover_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, device_id)
   )`,
@@ -638,7 +640,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'embedded_backup_json', 'locked', 'revision', 'updated_at',
   ],
   music_blocklist: ['user_id', 'scope', 'provider', 'provider_id', 'artist_key', 'created_at'],
-  music_playback_session: ['user_id', 'device_id', 'instance_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'updated_at'],
+  music_playback_session: ['user_id', 'device_id', 'instance_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'takeover_by_instance_id', 'takeover_at', 'updated_at'],
   music_lyric_ai: [
     'user_id', 'track_key', 'kind', 'lang', 'source_hash', 'payload', 'model', 'created_at',
     'updated_at',

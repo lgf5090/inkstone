@@ -97,16 +97,28 @@ function snapshotNow(): PlaybackSnapshot {
   }
 }
 
+export interface MusicTakeoverNotice {
+  byInstanceId: string
+  at: number
+}
+
 interface MusicSessionSyncState {
   peer: MusicPlaybackSessionInfo | null
+  /** Set on the original device after another instance takes playback over and we pause locally. */
+  takenOver: MusicTakeoverNotice | null
   dismiss: () => void
+  dismissTakenOver: () => void
   takeOver: () => void
 }
 
 export const useMusicSessionSync = create<MusicSessionSyncState>((set, get) => ({
   peer: null,
+  takenOver: null,
   dismiss() {
     set({ peer: null })
+  },
+  dismissTakenOver() {
+    set({ takenOver: null })
   },
   takeOver() {
     const peer = get().peer
@@ -118,11 +130,17 @@ export const useMusicSessionSync = create<MusicSessionSyncState>((set, get) => (
     }
     const foundIndex = peer.track ? tracks.findIndex((entry) => entry.id === peer.track?.id) : 0
     const startIndex = foundIndex >= 0 ? foundIndex : 0
-    set({ peer: null })
+    set({ peer: null, takenOver: null })
     useMusicPlayer.getState().setQueue(tracks, {
       startIndex,
       startAtMs: peer.positionMs,
       autoplay: true,
+    })
+    const target = peer.instanceId ?? peer.deviceId
+    const byInstanceId = getMusicTabInstanceId()
+    void musicApi.claimPlaybackTakeover(target, byInstanceId).catch((error: unknown) => {
+      // Local playback already switched; the lease call is best-effort so the peer may keep playing.
+      logger.warn('music/session-sync', '[inkstone] Failed to publish playback take-over lease:', error)
     })
   },
 }))
@@ -181,6 +199,7 @@ export function startPlaybackSessionSync(): () => void {
   let inFlight = false
   let stopped = false
   let dismissedKey = ''
+  let lastHandledTakeoverAt = 0
 
   const report = async (): Promise<boolean> => {
     if (stopped || inFlight) return false
@@ -233,6 +252,19 @@ export function startPlaybackSessionSync(): () => void {
     try {
       const answer = await musicApi.playbackSessions(deviceId, instanceId)
       if (stopped) return
+      const own = answer.sessions.find((entry) => (
+        entry.instanceId ? entry.instanceId === instanceId : entry.deviceId === instanceId
+      ))
+      if (own?.takeoverByInstanceId && own.takeoverAt && own.takeoverAt > lastHandledTakeoverAt) {
+        lastHandledTakeoverAt = own.takeoverAt
+        // Persist the exact position before pausing so the new device can resume without a jump.
+        await report()
+        useMusicPlayer.getState().pause()
+        useMusicSessionSync.setState({
+          takenOver: { byInstanceId: own.takeoverByInstanceId, at: own.takeoverAt },
+        })
+        return
+      }
       const local = snapshotNow()
       const visible = filterPeerSessionsForInstance(answer.sessions, deviceId, instanceId)
       const peer = selectPeerSession(local.trackId, local.positionMs, visible)

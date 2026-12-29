@@ -27,6 +27,7 @@ export const MUSIC_UI_DEFAULTS = {
   lyricsOpen: false,
   nowPlayingOpen: false,
   nowPlayingTab: 'lyrics' as MusicNowPlayingTab,
+  drivingModeOpen: false,
   quality: DEFAULT_MUSIC_SETTINGS.quality as MusicQuality,
 } as const
 
@@ -39,6 +40,8 @@ export interface MusicUiState {
   /** The full-screen Now Playing layer. */
   nowPlayingOpen: boolean
   nowPlayingTab: MusicNowPlayingTab
+  /** Optional simplified high-contrast driving controls (web UI, not native CarPlay). */
+  drivingModeOpen: boolean
   searchHistory: string[]
   /** The quality the next play request asks for; the account setting remains the fallback. */
   quality: MusicQuality
@@ -49,6 +52,7 @@ export interface MusicUiState {
   toggleLyrics: () => void
   setNowPlayingOpen: (open: boolean, tab?: MusicNowPlayingTab) => void
   setNowPlayingTab: (tab: MusicNowPlayingTab) => void
+  setDrivingModeOpen: (open: boolean) => void
   pushSearchHistory: (term: string) => void
   removeSearchHistory: (term: string) => void
   clearSearchHistory: () => void
@@ -96,6 +100,7 @@ export const useMusicUi = create<MusicUiState>((set, get) => ({
   lyricsOpen: MUSIC_UI_DEFAULTS.lyricsOpen,
   nowPlayingOpen: MUSIC_UI_DEFAULTS.nowPlayingOpen,
   nowPlayingTab: MUSIC_UI_DEFAULTS.nowPlayingTab,
+  drivingModeOpen: MUSIC_UI_DEFAULTS.drivingModeOpen,
   searchHistory: readHistory(),
   quality: MUSIC_UI_DEFAULTS.quality,
 
@@ -133,6 +138,13 @@ export const useMusicUi = create<MusicUiState>((set, get) => ({
 
   setNowPlayingTab(tab) {
     set({ nowPlayingTab: tab })
+  },
+
+  setDrivingModeOpen(open) {
+    set({
+      drivingModeOpen: open,
+      ...(open ? { queueOpen: false, lyricsOpen: false, nowPlayingOpen: false } : {}),
+    })
   },
 
   pushSearchHistory(term) {

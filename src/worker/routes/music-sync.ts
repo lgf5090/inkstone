@@ -13,7 +13,7 @@ import {
   parseBlocklistKey,
   removeBlocklistKey,
 } from '../music/repos/blocklist-repo'
-import { listPlaybackSessions, PLAYBACK_TRACK_JSON_MAX_BYTES, upsertPlaybackSession } from '../music/repos/playback-session-repo'
+import { claimPlaybackTakeover, listPlaybackSessions, PLAYBACK_TRACK_JSON_MAX_BYTES, upsertPlaybackSession } from '../music/repos/playback-session-repo'
 import { integer, record, text, trackInputOf } from './music-library-shared'
 
 export const musicSyncRoutes = new Hono<AppBindings>()
@@ -132,8 +132,20 @@ musicSyncRoutes.get('/playback-sessions', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const excludeDevice = (c.req.query('excludeDevice') ?? '').trim()
   const excludeInstance = (c.req.query('excludeInstance') ?? '').trim()
-  const items = await listPlaybackSessions(store, excludeDevice || undefined, excludeInstance || undefined)
+  const includeSelf = c.req.query('includeSelf') === '1'
+  const items = await listPlaybackSessions(store, excludeDevice || undefined, excludeInstance || undefined, 10, includeSelf)
   return c.json({ sessions: items })
+})
+
+musicSyncRoutes.post('/playback-sessions/:deviceId/takeover', async (c) => {
+  const target = validDeviceId(c.req.param('deviceId') ?? '')
+  const body = await readJson<{ byInstanceId?: unknown }>(c, 4 * 1024)
+  if (typeof body.byInstanceId !== 'string') throw ApiError.badRequest('byInstanceId is required')
+  const byInstanceId = validDeviceId(body.byInstanceId)
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const session = await claimPlaybackTakeover(store, target, byInstanceId)
+  if (!session) throw ApiError.notFound('That playback session does not exist')
+  return c.json({ session })
 })
 
 musicSyncRoutes.put('/playback-sessions/:deviceId', async (c) => {

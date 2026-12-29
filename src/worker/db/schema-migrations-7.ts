@@ -121,4 +121,12 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_playlist", column: "tags" },
   },
+  {
+    version: 660,
+    statements: [
+      "ALTER TABLE music_playback_session ADD COLUMN takeover_by_instance_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE music_playback_session ADD COLUMN takeover_at INTEGER NOT NULL DEFAULT 0",
+    ],
+    skipIfColumnExists: { table: "music_playback_session", column: "takeover_by_instance_id" },
+  },
 ]

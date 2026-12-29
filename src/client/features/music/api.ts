@@ -126,6 +126,8 @@ export interface MusicPlaybackSessionInfo {
   positionMs: number
   playing: boolean
   version: number
+  takeoverByInstanceId?: string
+  takeoverAt?: number
   updatedAt: number
 }
 
@@ -712,7 +714,12 @@ export const musicApi = {
   removeBlocklistKey: (key: string) => request<{ removed: boolean }>(`/api/music/blocklist?key=${encodeURIComponent(key)}`, { method: 'DELETE' }),
   clearServerBlocklist: () => request<{ removed: number }>('/api/music/blocklist/all', { method: 'DELETE' }),
   playbackSessions: (excludeDevice?: string, excludeInstance?: string) =>
-    request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${query({ excludeDevice, excludeInstance })}`),
+    request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${query({ excludeDevice, excludeInstance, includeSelf: '1' })}`),
+  claimPlaybackTakeover: (targetDeviceId: string, byInstanceId: string) =>
+    request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(targetDeviceId)}/takeover`, {
+      method: 'POST',
+      body: { byInstanceId },
+    }),
   savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean; instanceId?: string; deviceId?: string; expectedVersion?: number }) =>
     request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(deviceId)}`, { method: 'PUT', body }),
   saveSourceOverride: (trackKey: string, source: 'official' | 'custom') =>

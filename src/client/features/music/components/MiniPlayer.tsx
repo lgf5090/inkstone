@@ -7,10 +7,11 @@
  * neither gesture swallows the other.
  */
 import type { ReactElement } from 'react'
-import { ChevronUp, Pause, PictureInPicture2, Play, SkipForward } from 'lucide-react'
+import { Car, ChevronUp, Pause, PictureInPicture2, Play, SkipForward } from 'lucide-react'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { IconButton } from '../../../components/primitives'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { useMusicUi } from '../store/ui'
 import { Cover } from './Cover'
 import { musicText } from './labels'
 import { openMusicPip, supportsDocumentPip } from '../player/pip'
@@ -72,6 +73,13 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps): ReactElement 
         }}
       >
         {playing ? <Pause size={16} /> : <Play size={16} />}
+      </IconButton>
+      <IconButton
+        label={musicText('music.driving.open')}
+        size="lg"
+        onClick={() => useMusicUi.getState().setDrivingModeOpen(true)}
+      >
+        <Car size={16} />
       </IconButton>
       {supportsDocumentPip() && (
         <IconButton

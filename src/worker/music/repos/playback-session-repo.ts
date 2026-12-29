@@ -16,6 +16,8 @@ export interface PlaybackSessionRow {
   position_ms: number
   playing: number
   version: number
+  takeover_by_instance_id: string
+  takeover_at: number
   updated_at: number
 }
 
@@ -28,6 +30,8 @@ export interface PlaybackSessionView {
   positionMs: number
   playing: boolean
   version: number
+  takeoverByInstanceId?: string
+  takeoverAt?: number
   updatedAt: number
 }
 
@@ -116,6 +120,9 @@ function toView(row: PlaybackSessionRow): PlaybackSessionView {
     positionMs: row.position_ms,
     playing: row.playing === 1,
     version: row.version,
+    ...(row.takeover_by_instance_id
+      ? { takeoverByInstanceId: row.takeover_by_instance_id, takeoverAt: row.takeover_at }
+      : {}),
     updatedAt: row.updated_at,
   }
 }
@@ -125,12 +132,14 @@ export async function listPlaybackSessions(
   excludeDeviceId?: string,
   excludeInstanceId?: string,
   limit = 10,
+  includeSelf = false,
 ): Promise<PlaybackSessionView[]> {
   const { results } = await store.db.prepare(
-    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version,
+            takeover_by_instance_id, takeover_at, updated_at
        FROM music_playback_session
       WHERE user_id = ?1
-        AND ((?3 != '' AND instance_id != ?3) OR (?3 = '' AND device_id != ?2))
+        AND (?5 = 1 OR (?3 != '' AND instance_id != ?3) OR (?3 = '' AND device_id != ?2))
       ORDER BY updated_at DESC
       LIMIT ?4`,
   ).bind(
@@ -138,6 +147,7 @@ export async function listPlaybackSessions(
     excludeDeviceId ?? '',
     excludeInstanceId ?? '',
     Math.min(50, Math.max(1, limit)),
+    includeSelf ? 1 : 0,
   ).all<PlaybackSessionRow>()
   return (results ?? []).map(toView)
 }
@@ -169,7 +179,8 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
     const updated = await store.db.prepare(
       `UPDATE music_playback_session
           SET instance_id = ?3, device_label = ?4, track_json = ?5, queue_json = ?6,
-              position_ms = ?7, playing = ?8, version = version + 1, updated_at = ?9
+              position_ms = ?7, playing = ?8, version = version + 1,
+              takeover_by_instance_id = '', takeover_at = 0, updated_at = ?9
         WHERE user_id = ?1 AND device_id = ?2 AND version = ?10`,
     ).bind(
       store.userId,
@@ -185,7 +196,8 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
     ).run()
     if (Number(updated.meta?.changes ?? 0) === 0) {
       const current = await store.db.prepare(
-        `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+        `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version,
+                takeover_by_instance_id, takeover_at, updated_at
            FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,
       ).bind(store.userId, rowKey).first<PlaybackSessionRow>()
       throw ApiError.conflict('Playback session version conflict', {
@@ -207,6 +219,7 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
          position_ms = excluded.position_ms,
          playing = excluded.playing,
          version = music_playback_session.version + 1,
+         takeover_by_instance_id = '', takeover_at = 0,
          updated_at = excluded.updated_at`,
     ).bind(
       store.userId,
@@ -221,9 +234,33 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
     ).run()
   }
   const row = await store.db.prepare(
-    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version,
+            takeover_by_instance_id, takeover_at, updated_at
        FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,
   ).bind(store.userId, rowKey).first<PlaybackSessionRow>()
   if (!row) throw new Error('Playback session could not be read back')
   return toView(row)
+}
+
+export async function claimPlaybackTakeover(
+  store: MusicStore,
+  targetDeviceId: string,
+  byInstanceId: string,
+  at = Date.now(),
+): Promise<PlaybackSessionView | null> {
+  const target = targetDeviceId.trim().slice(0, 128)
+  const by = byInstanceId.trim().slice(0, 128)
+  if (!target || !by) throw new Error('A target and takeover instance id are required')
+  const result = await store.db.prepare(
+    `UPDATE music_playback_session
+        SET takeover_by_instance_id = ?3, takeover_at = ?4
+      WHERE user_id = ?1 AND device_id = ?2`,
+  ).bind(store.userId, target, by, Math.max(1, Math.round(at))).run()
+  if (Number(result.meta?.changes ?? 0) === 0) return null
+  const row = await store.db.prepare(
+    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version,
+            takeover_by_instance_id, takeover_at, updated_at
+       FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,
+  ).bind(store.userId, target).first<PlaybackSessionRow>()
+  return row ? toView(row) : null
 }

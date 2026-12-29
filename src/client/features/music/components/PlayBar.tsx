@@ -15,6 +15,7 @@
  */
 import { useRef, useState, type ReactElement } from 'react'
 import {
+  Car,
   Heart,
   ListMusic,
   Mic2,
@@ -425,6 +426,12 @@ export function PlayBar(): ReactElement {
               label: musicText('music.toolbox.title'),
               icon: <Wrench size={14} />,
               onSelect: () => { setMoreOpen(false); setToolboxOpen(true) },
+            },
+            {
+              id: 'more-driving',
+              label: musicText('music.driving.open'),
+              icon: <Car size={14} />,
+              onSelect: () => { setMoreOpen(false); useMusicUi.getState().setDrivingModeOpen(true) },
             },
           ]}
           align="end"
