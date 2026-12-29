@@ -394,16 +394,8 @@ export class MusicStore implements MusicStoreContract {
   }
 
   /** Persistent track lyrics never expire; only online cache entries follow the TTL. */
-    async getLyric(trackKey: string, options: { now?: number; maxAgeMs?: number } = {}): Promise<MusicLyric | null> {
+  async getLyric(trackKey: string, options: { now?: number; maxAgeMs?: number } = {}): Promise<MusicLyric | null> {
     return lyricsRepo.getLyric(this, trackKey, options)
-  }
-
-    async pruneLyrics(now = Date.now()): Promise<number> {
-    return lyricsRepo.pruneLyrics(this, now)
-  }
-
-    async clearLyrics(): Promise<number> {
-    return lyricsRepo.clearLyrics(this)
   }
 
   async deleteLyric(trackKey: string): Promise<boolean> {

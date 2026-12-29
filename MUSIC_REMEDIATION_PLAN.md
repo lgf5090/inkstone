@@ -112,7 +112,7 @@
 | P2-04 | [ ] | 工具箱倍速改为 0.25–4 连续 Slider（步进 0.05）+ 常用档 + 重置 1× | 待填 |
 | P2-05 | [x] | MediaSession artwork 统一同源封面/代理 URL；不硬写 512 sizes；position 微夹避免等于 duration；保存并调用 handler 解绑函数 | tests/music-audit-media-session.test.ts |
 | P2-06 | [ ] | `lyricOffsets` 改 LRU 保留最近使用项；满 500 项给明确管理/清理提示，不静默丢刚修改项 | 待填 |
-| P2-07 | [ ] | 随 P0-01 持久化分离删除无业务调用的 `pruneLyrics/clearLyrics` 门面死代码（或严格只清在线源白名单且接线使用，优先删除） | 待填 |
+| P2-07 | [x] | 随 P0-01 持久化分离删除无业务调用的 `pruneLyrics/clearLyrics` 门面死代码（或严格只清在线源白名单且接线使用，优先删除） | tests/music-audit-persistent-lyrics.test.ts, tests/music-store.test.ts |
 | P2-08 | [ ] | 下载引擎 206 强制 `Content-Range` 起点精确匹配；整包回退改 body 空闲超时与跨 alarm 有界推进不 60s 从头死循环；R2 物理 key 加 `downloadId` 或任务键归一真实格式防并发写同 key | 待填 |
 | P2-09 | [ ] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | 待填 |
 | P2-10 | [x] | 歌词 match/apply/manual 与 `/recognize` 改用 `readJson` 限长（流式上限），字节数按 UTF-8 计算 | tests/music-audit-body-limits.test.ts |

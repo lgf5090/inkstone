@@ -308,21 +308,6 @@ export async function assertTrackLyricRelocationAllowed(
   if (conflict) throw new Error('music_relocation_lyric_conflict')
 }
 
-export async function pruneLyrics(store: MusicStore, now = Date.now()): Promise<number> {
-  const result = await store.db.prepare(
-    `DELETE FROM music_lyric
-     WHERE user_id = ?1 AND fetched_at < ?2 AND source NOT IN ('manual', 'embedded', 'sidecar')`,
-  ).bind(store.userId, now - MUSIC_LYRIC_TTL_MS).run()
-  return result.meta.changes ?? 0
-}
-
-export async function clearLyrics(store: MusicStore): Promise<number> {
-  const result = await store.db.prepare(
-    `DELETE FROM music_lyric WHERE user_id = ?1 AND source NOT IN ('manual', 'embedded', 'sidecar')`,
-  ).bind(store.userId).run()
-  return result.meta.changes ?? 0
-}
-
 export async function getAiLyric(store: MusicStore, 
   trackKey: string,
   kind: MusicAiLyricKind,

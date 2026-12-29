@@ -178,7 +178,7 @@ describe('persistent track lyrics', () => {
     expect(await store.getLyric(manualOnlyKey)).toBeNull()
   })
 
-  it('never prunes persistent or manual/embedded lyrics with the online cache TTL', async () => {
+  it('keeps persistent and manual/embedded lyrics past 31 days while online cache expires', async () => {
     const embeddedTrack = await createTrack({ providerId: 'upload-prune-embedded' })
     const manualTrack = await createTrack({ providerId: 'upload-prune-manual' })
     const embeddedKey = musicTrackKey(embeddedTrack.provider, embeddedTrack.providerId)
@@ -188,8 +188,7 @@ describe('persistent track lyrics', () => {
     await store.saveLyric({ trackKey: 'netease:99', source: 'netease', lrc: '[00:01]cached' })
     sqlite.prepare(`UPDATE music_lyric SET fetched_at = ?`).run(Date.now() - 31 * DAY_MS)
 
-    expect(await store.pruneLyrics()).toBe(1)
-    expect(countRows('music_lyric')).toBe(0)
+    expect(await store.getLyric('netease:99')).toBeNull()
     expect(await store.getLyric(embeddedKey, { now: Date.now() + 31 * DAY_MS })).toMatchObject({ lrc: EMBEDDED_LRC })
     expect(await store.getLyric(manualKey, { now: Date.now() + 31 * DAY_MS })).toMatchObject({ lrc: 'manual survives' })
   })

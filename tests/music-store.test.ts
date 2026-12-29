@@ -484,13 +484,13 @@ describe('music lyrics', () => {
     expect(await store.getLyric(key)).toBeNull()
   })
 
-  it('prunes only the calling account and enforces the size ceiling', async () => {
+  it('scopes lyric cache to the calling account and enforces the size ceiling', async () => {
     await store.saveLyric({ trackKey: 'netease:1', lrc: 'one' })
     await other.saveLyric({ trackKey: 'netease:1', lrc: 'one' })
     sqlite.prepare(`UPDATE music_lyric SET fetched_at = 1`).run()
 
-    expect(await store.pruneLyrics()).toBe(1)
-    expect(count('music_lyric')).toBe(1)
+    expect(await store.getLyric('netease:1')).toBeNull()
+    expect(await store.deleteLyric('netease:1')).toBe(true)
     expect(await other.getLyric('netease:1', { maxAgeMs: Number.MAX_SAFE_INTEGER })).not.toBeNull()
 
     await expect(store.saveLyric({
