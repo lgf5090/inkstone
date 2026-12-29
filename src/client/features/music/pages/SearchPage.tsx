@@ -9,7 +9,7 @@
  * The five result kinds share the page state but not a shape: songs are rows, everything else is a
  * card grid. Both keep the same Play and card semantics as the pages they open.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Mic, Search, X } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
@@ -35,6 +35,7 @@ import { CardGridSkeleton, MusicCard } from './parts/MediaCards'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
 import { createPagedQueueContinuation } from '../player/queue-continuation'
+import { nextTrackSort, sortTracks, type MusicTrackSort } from '../track-order'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
@@ -127,6 +128,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
   )
   const activeSources = sources.length > 0 ? sources : ['netease']
   const [onlyPlayable, setOnlyPlayable] = useState(false)
+  const [sort, setSort] = useState<MusicTrackSort | null>(null)
   const [recognizeOpen, setRecognizeOpen] = useState(false)
   const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
     const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
@@ -190,6 +192,11 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
     return () => window.clearTimeout(timer)
   }, [text, term, type, sources])
 
+  const sourcesKey = sources.join(',')
+  useEffect(() => {
+    setSort(null)
+  }, [term, type, page, sourcesKey])
+
   const applyTerm = useCallback((value: string, remember: boolean): void => {
     const next = value.trim()
     addressed.current = next
@@ -233,6 +240,13 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
   const searchingIdle = resultQuery.status === 'idle'
   const resultLabel = musicText(SEARCH_TYPE_KEYS[type])
   const failedSources = Object.keys(result?.sourceErrors ?? {})
+  const orderedResultTracks = useMemo(() => {
+    const tracks = result?.tracks ?? []
+    const visible = type === 'song' && onlyPlayable
+      ? tracks.filter((track) => !isTrackLikelyPreview(track))
+      : tracks
+    return sort ? sortTracks(visible, sort) : visible
+  }, [result, type, onlyPlayable, sort])
 
   const playSearchResult = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
     const continuation = result?.hasMore && queue[0]
@@ -270,9 +284,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
 
     if (type === 'song' || type === 'lyric') {
       if (result.tracks.length === 0) return noResults
-      const visibleTracks = type === 'song' && onlyPlayable
-        ? result.tracks.filter((track) => !isTrackLikelyPreview(track))
-        : result.tracks
+      const visibleTracks = orderedResultTracks
       const hiddenCount = result.tracks.length - visibleTracks.length
       return (
         <>
@@ -290,6 +302,8 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
             <SongList
               tracks={visibleTracks}
               columns={type === 'song' ? { source: true, size: true, format: true } : undefined}
+              sort={sort}
+              onSort={(key) => setSort((current) => nextTrackSort(current, key))}
               onPlay={(track, queue) => playSearchResult(track, queue)}
             />
           )}

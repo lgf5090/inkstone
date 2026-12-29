@@ -145,6 +145,7 @@ export function SongList({
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
   const library = Boolean(columns?.source || columns?.size || columns?.format)
+  const interactiveHeader = library || Boolean(onSort)
 
   if (loading) return <SongListSkeleton />
 
@@ -206,9 +207,9 @@ export function SongList({
             {variant === 'list' && (
               <div
                 className={cn('music-songlist__head', library && 'music-songlist__head--library')}
-                role={library ? 'group' : undefined}
-                aria-label={library ? musicText('music.songlist.columns') : undefined}
-                aria-hidden={library ? undefined : true}
+                role={interactiveHeader ? 'group' : undefined}
+                aria-label={interactiveHeader ? musicText('music.songlist.columns') : undefined}
+                aria-hidden={interactiveHeader ? undefined : true}
               >
                 {library && <span className="music-songlist__head-grip" aria-hidden="true" />}
                 <span className="music-songlist__head-state">{musicText('music.songlist.number')}</span>

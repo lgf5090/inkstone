@@ -178,6 +178,35 @@ describe('SearchPage', () => {
     expect(rendered.container.textContent).toContain('Page two result')
   })
 
+  it('cycles song result headers through ascending, descending and the original order', async () => {
+    vi.spyOn(musicApi, 'search').mockResolvedValue({
+      ...emptyResult('song'),
+      tracks: [track('b', 'Bravo'), track('a', 'Alpha'), track('c', 'Charlie')],
+      total: 3,
+    })
+    rendered = renderElement(createElement(SearchPage, { query: 'sort' }))
+    await act(async () => { await Promise.resolve() })
+
+    const titles = (): string[] => [...rendered!.container.querySelectorAll('.music-row__title')]
+      .map((node) => (node.textContent ?? '').trim())
+    const titleHeader = (): HTMLButtonElement => [...rendered!.container.querySelectorAll<HTMLButtonElement>('button.music-songlist__sort')]
+      .find((button) => (button.textContent ?? '').includes(musicText('music.songlist.title')))!
+    expect(titles()).toEqual(['Bravo', 'Alpha', 'Charlie'])
+    expect(titleHeader().getAttribute('aria-label')).toBe(musicText('music.songlist.sort_none', { label: musicText('music.songlist.title') }))
+
+    act(() => titleHeader().click())
+    expect(titles()).toEqual(['Alpha', 'Bravo', 'Charlie'])
+    expect(titleHeader().getAttribute('aria-label')).toBe(musicText('music.songlist.sort_asc', { label: musicText('music.songlist.title') }))
+
+    act(() => titleHeader().click())
+    expect(titles()).toEqual(['Charlie', 'Bravo', 'Alpha'])
+    expect(titleHeader().getAttribute('aria-label')).toBe(musicText('music.songlist.sort_desc', { label: musicText('music.songlist.title') }))
+
+    act(() => titleHeader().click())
+    expect(titles()).toEqual(['Bravo', 'Alpha', 'Charlie'])
+    expect(titleHeader().getAttribute('aria-label')).toBe(musicText('music.songlist.sort_none', { label: musicText('music.songlist.title') }))
+  })
+
   it('hides the previous term while a new term/page key is loading', async () => {
     let resolveNext!: (value: MusicSearchResult) => void
     const search = vi.spyOn(musicApi, 'search')
