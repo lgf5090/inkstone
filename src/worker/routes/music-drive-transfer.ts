@@ -195,7 +195,13 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
     })
     throw new ApiError(502, 'music_source_unavailable', 'The music source returned an empty file')
   }
-  const writtenBytes = Number.isFinite(declared) && declared > 0 ? declared : bounded.bytes()
+  if (Number.isFinite(declared) && declared > 0 && bounded.bytes() < declared) {
+    if (cleanup) await cleanup().catch((cleanupError: unknown) => {
+      logger.warn('routes/music-drive', '[inkstone] An incomplete transferred music file could not be removed:', cleanupError)
+    })
+    throw new ApiError(502, 'music_source_unavailable', 'The music source ended before the declared transfer size')
+  }
+  const writtenBytes = bounded.bytes()
 
   let saved: MusicTrack
   try {
