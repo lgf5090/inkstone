@@ -5,7 +5,7 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicTrack } from '@shared/music/model'
 import { Clock3, Download, HardDrive, ListChecks, Music, Pencil, Search, Trash2, WifiOff } from 'lucide-react'
 import { Button } from '../../../components/primitives'
-import { Checkbox, Input, Segmented } from '../../../components/form'
+import { Checkbox, Input, Segmented, Select } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { Modal, confirm, type MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
@@ -41,7 +41,7 @@ import { LocalDevicePanel } from '../components/LocalDevicePanel'
 import { SectionHeader } from '../components/SectionHeader'
 import { useLocalDeviceStore, isLocalDeviceTrackId } from '../local-device/store'
 import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
-import { musicText } from '../components/labels'
+import { musicText, type MusicMessageKey } from '../components/labels'
 import { MusicPageBody, PageError } from './parts/PageState'
 import { toastFailure } from './parts/P2QueryState'
 
@@ -59,12 +59,27 @@ const SOURCE_OPTIONS: ReadonlyArray<{
   { value: 'alist', key: 'music.song.source_alist' },
 ]
 
+const SORT_PRESETS: ReadonlyArray<{ value: string; labelKey: MusicMessageKey; sort: MusicTrackSort | null }> = [
+  { value: 'default', labelKey: 'music.local.sort_default', sort: null },
+  { value: 'title', labelKey: 'music.local.sort_title', sort: { key: 'title', direction: 'asc' } },
+  { value: 'album', labelKey: 'music.local.sort_album', sort: { key: 'album', direction: 'asc' } },
+  { value: 'genre', labelKey: 'music.local.sort_genre', sort: { key: 'genre', direction: 'asc' } },
+  { value: 'year', labelKey: 'music.local.sort_year', sort: { key: 'year', direction: 'desc' } },
+  { value: 'rating', labelKey: 'music.local.sort_rating', sort: { key: 'rating', direction: 'desc' } },
+  { value: 'duration', labelKey: 'music.local.sort_duration', sort: { key: 'duration', direction: 'asc' } },
+  { value: 'size', labelKey: 'music.local.sort_size', sort: { key: 'size', direction: 'asc' } },
+  { value: 'source', labelKey: 'music.local.sort_source', sort: { key: 'source', direction: 'asc' } },
+]
+
 export function LocalMusicPage(): ReactElement {
   const headingId = useId()
   const [editing, setEditing] = useState<MusicTrack | null>(null)
   const [filter, setFilter] = useState('')
   const pinyinVersion = usePinyinVersion()
   const [source, setSource] = useState<SourceFilter>('all')
+  const [genreFilter, setGenreFilter] = useState('')
+  const [yearFilter, setYearFilter] = useState('')
+  const [ratingFilter, setRatingFilter] = useState('')
   const [offlineOnly, setOfflineOnly] = useState(false)
   const [offlineRevision, setOfflineRevision] = useState(0)
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set())
@@ -128,11 +143,31 @@ export function LocalMusicPage(): ReactElement {
   }, [query.data])
   const totalDuration = tracks.reduce((sum, track) => sum + track.durationMs, 0)
   const totalSize = tracks.reduce((sum, track) => sum + (track.size ?? 0), 0)
+  const genreOptions = useMemo(
+    () => [...new Set(tracks.map((track) => track.genre?.trim()).filter((value): value is string => Boolean(value)))]
+      .sort((left, right) => left.localeCompare(right)),
+    [tracks],
+  )
+  const yearOptions = useMemo(
+    () => [...new Set(tracks.map((track) => track.year).filter((value): value is number => typeof value === 'number'))]
+      .sort((left, right) => right - left),
+    [tracks],
+  )
+  const sortSelectValue = useMemo(() => {
+    if (!sort) return 'default'
+    return SORT_PRESETS.find((preset) => preset.sort?.key === sort.key && preset.sort.direction === sort.direction)?.value ?? 'custom'
+  }, [sort])
 
   const visible = useMemo(() => {
     const keyword = filter.trim().toLowerCase()
     const compactKeyword = keyword.replace(/\s+/g, '')
     let list = source === 'all' ? tracks : tracks.filter((track) => trackSource(track) === source)
+    if (genreFilter) list = list.filter((track) => (track.genre ?? '') === genreFilter)
+    if (yearFilter) list = list.filter((track) => String(track.year ?? '') === yearFilter)
+    if (ratingFilter) {
+      const minimum = Number(ratingFilter)
+      list = list.filter((track) => (track.rating ?? 0) >= minimum)
+    }
     if (offlineOnly) list = list.filter((track) => offlineIds.has(track.id))
     if (keyword) {
       list = list.filter((track) => {
@@ -148,7 +183,7 @@ export function LocalMusicPage(): ReactElement {
     if (sort) return sortTracks(list, sort)
     if (manualOrder.length > 0) return orderByManualIds(list, manualOrder)
     return list
-  }, [tracks, filter, source, offlineOnly, offlineIds, sort, manualOrder, pinyinVersion])
+  }, [tracks, filter, source, genreFilter, yearFilter, ratingFilter, offlineOnly, offlineIds, sort, manualOrder, pinyinVersion])
 
   const m3uTracks = useMemo(
     () => visible.filter((track) => track.source !== LOCAL_DEVICE_SOURCE),
@@ -170,7 +205,7 @@ export function LocalMusicPage(): ReactElement {
   useEffect(() => {
     setSelectedIds(new Set())
     setRenderLimit(200)
-  }, [filter, source, offlineOnly, sort])
+  }, [filter, source, genreFilter, yearFilter, ratingFilter, offlineOnly, sort])
 
   // Deleting, filtering or changing pages must not leave invisible ids in the selection count.
   useEffect(() => {
@@ -408,6 +443,9 @@ export function LocalMusicPage(): ReactElement {
   const clearFilters = (): void => {
     setFilter('')
     setSource('all')
+    setGenreFilter('')
+    setYearFilter('')
+    setRatingFilter('')
     setOfflineOnly(false)
   }
 
@@ -451,6 +489,55 @@ export function LocalMusicPage(): ReactElement {
         >
           {musicText('music.offline.filter')}
         </Button>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.filter_genre')}
+          value={genreFilter}
+          wrapperClassName="w-auto min-w-[110px]"
+          onChange={(event) => setGenreFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.local.all_genres')}</option>
+          {genreOptions.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.filter_year')}
+          value={yearFilter}
+          wrapperClassName="w-auto min-w-[100px]"
+          onChange={(event) => setYearFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.local.all_years')}</option>
+          {yearOptions.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.filter_rating')}
+          value={ratingFilter}
+          wrapperClassName="w-auto min-w-[110px]"
+          onChange={(event) => setRatingFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.local.all_ratings')}</option>
+          {[1, 2, 3, 4, 5].map((rating) => (
+            <option key={rating} value={String(rating)}>
+              {musicText('music.local.rating_at_least', { count: rating })}
+            </option>
+          ))}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.sort_by')}
+          value={sortSelectValue}
+          wrapperClassName="w-auto min-w-[120px]"
+          onChange={(event) => {
+            const preset = SORT_PRESETS.find((entry) => entry.value === event.target.value)
+            if (preset) setSort(preset.sort)
+          }}
+        >
+          {sortSelectValue === 'custom' && <option value="custom">{musicText('music.local.sort_custom')}</option>}
+          {SORT_PRESETS.map((preset) => (
+            <option key={preset.value} value={preset.value}>{musicText(preset.labelKey)}</option>
+          ))}
+        </Select>
         <span className="text-[length:var(--text-11)] tabular-nums text-[var(--text-tertiary)]">
           {musicText('music.local.filter_count', { shown: visible.length, total: totalCount })}
         </span>

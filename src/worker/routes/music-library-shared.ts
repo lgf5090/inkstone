@@ -21,6 +21,12 @@ export const PROVIDER_ID_MAX = 128
 export const ARTISTS_MAX = 20
 export const ARTIST_NAME_MAX = 200
 export const FORMAT_MAX = 16
+export const ALBUM_ARTIST_MAX = 300
+export const GENRE_MAX = 120
+export const COMPOSER_MAX = 300
+export const DISPLAY_INDEX_MAX = 999
+export const YEAR_MAX = 9999
+export const RATING_MAX = 5
 export const TRACK_BATCH_MAX = MUSIC_LIMITS.trackBatchMax
 export const TRACK_BODY_LIMIT = 512 * 1024
 export const SMALL_BODY_LIMIT = 16 * 1024
@@ -53,6 +59,19 @@ export function integer(value: unknown, min: number, max: number, fallback: numb
   const parsed = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(parsed)) throw ApiError.badRequest(`${field} must be a number`)
   return Math.min(max, Math.max(min, Math.trunc(parsed)))
+}
+
+/** Optional positive metadata number; null, empty and zero clear the stored value. */
+export function optionalPositiveInteger(value: unknown, max: number, field: string): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    throw ApiError.badRequest(`${field} must be a number`)
+  }
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) throw ApiError.badRequest(`${field} must be a number`)
+  const next = Math.trunc(parsed)
+  if (next < 0 || next > max) throw ApiError.badRequest(`${field} is out of range`)
+  return next === 0 ? null : next
 }
 
 export function historyPlayedAt(value: unknown): number | undefined {
@@ -125,6 +144,14 @@ export function trackInputOf(value: unknown): MusicTrackInput {
     ? undefined
     : integer(sizeRaw, 0, Number.MAX_SAFE_INTEGER, 0, 'Size')
 
+  const albumArtist = raw.albumArtist === undefined ? undefined : text(raw.albumArtist, ALBUM_ARTIST_MAX, 'Album artist')
+  const genre = raw.genre === undefined ? undefined : text(raw.genre, GENRE_MAX, 'Genre')
+  const composer = raw.composer === undefined ? undefined : text(raw.composer, COMPOSER_MAX, 'Composer')
+  const year = raw.year === undefined ? undefined : optionalPositiveInteger(raw.year, YEAR_MAX, 'Year')
+  const discNo = raw.discNo === undefined ? undefined : optionalPositiveInteger(raw.discNo, DISPLAY_INDEX_MAX, 'Disc number')
+  const trackNo = raw.trackNo === undefined ? undefined : optionalPositiveInteger(raw.trackNo, DISPLAY_INDEX_MAX, 'Track number')
+  const rating = raw.rating === undefined ? undefined : optionalPositiveInteger(raw.rating, RATING_MAX, 'Rating')
+
   return {
     ...(typeof raw.id === 'string' && raw.id === raw.provider + ':' + providerId ? { id: raw.id } : {}),
     provider: raw.provider,
@@ -134,6 +161,13 @@ export function trackInputOf(value: unknown): MusicTrackInput {
     artists: artistsOf(raw.artists),
     album: text(raw.album, TITLE_MAX, 'Album'),
     albumId: text(raw.albumId, PROVIDER_ID_MAX, 'Album id'),
+    ...(albumArtist === undefined ? {} : { albumArtist }),
+    ...(discNo === undefined ? {} : { discNo }),
+    ...(trackNo === undefined ? {} : { trackNo }),
+    ...(genre === undefined ? {} : { genre }),
+    ...(year === undefined ? {} : { year }),
+    ...(composer === undefined ? {} : { composer }),
+    ...(rating === undefined ? {} : { rating }),
     coverUrl: coverUrl(raw.coverUrl),
     durationMs: integer(raw.durationMs, 0, DURATION_MAX_MS, 0, 'Duration'),
     format: text(raw.format, FORMAT_MAX, 'Format'),

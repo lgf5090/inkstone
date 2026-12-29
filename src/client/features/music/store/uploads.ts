@@ -41,6 +41,12 @@ export interface QueueItem {
   peak?: number
   loudnessSource?: 'replaygain' | 'r128' | null
   albumArtist?: string
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
   status: QueueStatus
   progress: number
   loadedBytes: number
@@ -331,6 +337,12 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           peak: parsed.data.peak,
           loudnessSource: parsed.data.loudnessSource,
           albumArtist: parsed.data.albumArtist ?? '',
+          genre: parsed.data.genre ?? '',
+          year: parsed.data.year ?? null,
+          discNo: parsed.data.discNo ?? null,
+          trackNo: parsed.data.trackNo ?? null,
+          composer: parsed.data.composer ?? '',
+          rating: parsed.data.rating ?? null,
           note: coverNote ?? sidecarCover.note ?? formatNote,
         })
       } catch (error) {

@@ -123,6 +123,18 @@ export interface MusicTrack {
   albumId: string
   /** Optional album-level artist tag (classical / compilation albums); distinct from track artists. */
   albumArtist?: string
+  /** Disc number inside a multi-disc album, 1-based; absent or null when unspecified. */
+  discNo?: number | null
+  /** Track number inside its disc, 1-based; absent or null when unspecified. */
+  trackNo?: number | null
+  /** Genre tag; absent when unknown. */
+  genre?: string
+  /** Release year; absent or null when unknown. */
+  year?: number | null
+  /** Composer tag; absent when unknown. */
+  composer?: string
+  /** Personal rating from 0 to 5 stars; absent or null when unrated. */
+  rating?: number | null
   coverUrl: string
   coverKey: string
   durationMs: number

@@ -22,6 +22,7 @@ import { DetailHero, DetailHeroSkeleton } from './parts/Hero'
 import { MusicPageBody, PageError, TrackListSkeleton } from './parts/PageState'
 import { playTracks } from './parts/playback'
 import { createPagedQueueContinuation } from '../player/queue-continuation'
+import { groupAlbumTracksByDisc, orderAlbumTracks } from '../album-order'
 
 const PAGE_SIZE = 50
 
@@ -48,6 +49,8 @@ export function AlbumPage({ id, source }: AlbumPageProps): ReactElement {
   }, [id])
 
   const detail = query.data?.album.id === id ? query.data : null
+  const orderedTracks = useMemo(() => orderAlbumTracks(detail?.tracks ?? []), [detail?.tracks])
+  const discGroups = useMemo(() => groupAlbumTracksByDisc(detail?.tracks ?? []), [detail?.tracks])
 
   useEffect(() => {
     if (!detail || recentRecorded.current === detail.album.id) return
@@ -123,8 +126,8 @@ export function AlbumPage({ id, source }: AlbumPageProps): ReactElement {
           <Button
             variant="primary"
             icon={<Play size={14} />}
-            disabled={detail.tracks.length === 0}
-            onClick={() => playAlbum(detail.tracks)}
+            disabled={orderedTracks.length === 0}
+            onClick={() => playAlbum(orderedTracks)}
           >
             {musicText('music.common.play_all')}
           </Button>
@@ -132,7 +135,15 @@ export function AlbumPage({ id, source }: AlbumPageProps): ReactElement {
       />
 
       <SongList
-        tracks={detail.tracks}
+        {...(discGroups.length > 0
+          ? {
+              groups: discGroups.map((group) => ({
+                key: `disc-${group.disc}`,
+                title: musicText('music.album.disc', { number: group.disc }),
+                tracks: group.tracks,
+              })),
+            }
+          : { tracks: orderedTracks })}
         loading={query.status === 'loading'}
         onPlay={(track, queue) => playAlbum(queue, track)}
         emptyAction={(

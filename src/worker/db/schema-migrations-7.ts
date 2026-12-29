@@ -86,4 +86,32 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_upload", column: "sha256" },
   },
+  {
+    version: 655,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN disc_no INTEGER",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "disc_no" },
+  },
+  {
+    version: 656,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN track_no INTEGER",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "track_no" },
+  },
+  {
+    version: 657,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN composer TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "composer" },
+  },
+  {
+    version: 658,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN rating INTEGER",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "rating" },
+  },
 ]

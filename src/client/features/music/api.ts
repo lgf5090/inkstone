@@ -250,6 +250,12 @@ export const musicApi = {
       peak?: number
       loudnessSource?: 'replaygain' | 'r128' | null
       albumArtist?: string
+      genre?: string
+      year?: number | null
+      discNo?: number | null
+      trackNo?: number | null
+      composer?: string
+      rating?: number | null
     },
     options?: { background?: boolean; force?: boolean; scanError?: string; lyricSource?: 'embedded' | 'sidecar' },
   ) => {
@@ -458,7 +464,19 @@ export const musicApi = {
     request<{ items: MusicTrack[]; total?: number; hasMore?: boolean }>(
       `/api/music/library/tracks${query({ provider, page, limit })}`,
     ),
-  updateTrackMetadata: (trackId: string, patch: { title?: string; artists?: Array<{ id: string; name: string }>; album?: string; coverUrl?: string }) =>
+  updateTrackMetadata: (trackId: string, patch: {
+    title?: string
+    artists?: Array<{ id: string; name: string }>
+    album?: string
+    coverUrl?: string
+    albumArtist?: string
+    discNo?: number | null
+    trackNo?: number | null
+    genre?: string
+    year?: number | null
+    composer?: string
+    rating?: number | null
+  }) =>
     request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: patch }),
   uploadTrackCover: (trackId: string, cover: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
     uploadWithProgress<{ track: MusicTrack }>(

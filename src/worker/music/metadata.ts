@@ -30,6 +30,8 @@ const MAX_TITLE_CHARS = 300
 const MAX_ARTIST_CHARS = 120
 const MAX_ARTISTS = 20
 const MAX_ALBUM_CHARS = 300
+const MAX_GENRE_CHARS = 120
+const MAX_COMPOSER_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
 const MAX_GAIN_DB = 60
@@ -50,6 +52,12 @@ export interface MusicUploadMetadata {
   lyrics: string
   /** Embedded translation lyrics; empty means none. */
   tlyric: string
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
 }
 
 export interface MusicCoverInfo {
@@ -118,6 +126,17 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
   const loudnessSource = record.loudnessSource === 'replaygain' || record.loudnessSource === 'r128'
     ? record.loudnessSource
     : null
+  const genre = typeof record.genre === 'string' ? truncateText(record.genre.trim(), MAX_GENRE_CHARS) : ''
+  const composer = typeof record.composer === 'string' ? truncateText(record.composer.trim(), MAX_COMPOSER_CHARS) : ''
+  const bounded = (value: unknown, min: number, max: number): number | null => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null
+    const parsed = Math.trunc(value)
+    return parsed >= min && parsed <= max ? parsed : null
+  }
+  const year = bounded(record.year, 1, 9999)
+  const discNo = bounded(record.discNo, 1, 999)
+  const trackNo = bounded(record.trackNo, 1, 999)
+  const rating = bounded(record.rating, 1, 5)
 
   return {
     title: truncateText(rawTitle || fallbackTitle, MAX_TITLE_CHARS) || 'Untitled',
@@ -133,6 +152,12 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     loudnessSource,
     lyrics,
     tlyric,
+    ...(genre ? { genre } : {}),
+    ...(year !== null ? { year } : {}),
+    ...(discNo !== null ? { discNo } : {}),
+    ...(trackNo !== null ? { trackNo } : {}),
+    ...(composer ? { composer } : {}),
+    ...(rating !== null ? { rating } : {}),
   }
 }
 

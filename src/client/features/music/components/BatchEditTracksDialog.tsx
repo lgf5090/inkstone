@@ -6,6 +6,12 @@ import { Modal } from '../../../components/overlay'
 import { musicApi } from '../api'
 import { useMusicPlayer } from '../store/player'
 import { musicText } from './labels'
+import { TrackMetadataFields } from './TrackMetadataFields'
+import {
+  EMPTY_STRUCTURED_METADATA,
+  buildStructuredMetadataPatch,
+  type StructuredMetadataValues,
+} from '../metadata-fields'
 
 export interface BatchEditResult {
   updated: number
@@ -31,6 +37,7 @@ export function BatchEditTracksDialog({
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
   const [album, setAlbum] = useState('')
+  const [metadata, setMetadata] = useState<StructuredMetadataValues>(EMPTY_STRUCTURED_METADATA)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<BatchEditResult | null>(null)
@@ -40,6 +47,7 @@ export function BatchEditTracksDialog({
     setTitle('')
     setArtist('')
     setAlbum('')
+    setMetadata(EMPTY_STRUCTURED_METADATA)
     setError(null)
     setResult(null)
   }, [open])
@@ -55,7 +63,12 @@ export function BatchEditTracksDialog({
     const nextTitle = title.trim()
     const names = artist.split(/[/,]/).map((value) => value.trim()).filter(Boolean)
     const nextAlbum = album.trim()
-    if (!nextTitle && names.length === 0 && !nextAlbum) {
+    const structured = buildStructuredMetadataPatch(metadata, { clearEmpty: false })
+    if (!structured.ok) {
+      setError(musicText('music.edit.invalid_number'))
+      return
+    }
+    if (!nextTitle && names.length === 0 && !nextAlbum && Object.keys(structured.patch).length === 0) {
       setError(musicText('music.batch_edit.field_required'))
       return
     }
@@ -67,7 +80,7 @@ export function BatchEditTracksDialog({
     let updated = 0
     try {
       for (const track of tracks) {
-        const patch: { title?: string; artists?: Array<{ id: string; name: string }>; album?: string } = {}
+        const patch: Parameters<typeof musicApi.updateTrackMetadata>[1] = { ...structured.patch }
         if (nextTitle) patch.title = nextTitle
         if (names.length > 0) {
           patch.artists = names.map((name) => track.artists.find((entry) => entry.name === name) ?? { id: '', name })
@@ -143,6 +156,13 @@ export function BatchEditTracksDialog({
             onChange={(event) => setAlbum(event.target.value)}
           />
         </div>
+        <TrackMetadataFields
+          idPrefix={`${prefix}-meta`}
+          values={metadata}
+          onChange={setMetadata}
+          disabled={busy || result !== null}
+          keepExisting
+        />
         {error && (
           <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
             {error}

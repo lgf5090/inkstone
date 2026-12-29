@@ -44,7 +44,19 @@ export class MusicStore implements MusicStoreContract {
   }
 
   /** Edit the display snapshot only; provider identity and storage columns stay untouched. */
-    async updateTrackMetadata(id: string, patch: { title?: string; artists?: MusicArtist[]; album?: string; coverUrl?: string }): Promise<MusicTrack | null> {
+    async updateTrackMetadata(id: string, patch: {
+      title?: string
+      artists?: MusicArtist[]
+      album?: string
+      coverUrl?: string
+      albumArtist?: string
+      discNo?: number | null
+      trackNo?: number | null
+      genre?: string
+      year?: number | null
+      composer?: string
+      rating?: number | null
+    }): Promise<MusicTrack | null> {
     return tracksRepo.updateTrackMetadata(this, id, patch)
   }
 
@@ -68,6 +80,12 @@ export class MusicStore implements MusicStoreContract {
       peak?: number
       loudnessSource?: 'replaygain' | 'r128'
       albumArtist?: string
+      genre?: string
+      year?: number | null
+      discNo?: number | null
+      trackNo?: number | null
+      composer?: string
+      rating?: number | null
       onlyMissing?: boolean
       scanError?: string
     }): Promise<MusicTrack | null> {

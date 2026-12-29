@@ -22,6 +22,13 @@ export interface UploadMetadata {
   tlyric: string
   /** Album-level artist tag, kept separate from per-track artists. */
   albumArtist?: string
+  /** Embedded genre, year, disc/track order, composer and rating tags when present. */
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
   /** Format detected from magic bytes rather than the file extension. */
   detectedFormat?: string
   /** Set when the extension names a different container than the bytes do. */
@@ -169,6 +176,23 @@ export function metadataOf(
   const loudness = readMusicLoudnessTags(metadata)
   const audioFormat = detectedFormat || extensionFormat || metadata.format.container?.toLowerCase() || ''
   const albumArtist = metadata.common.albumartist?.trim() || ''
+  const genre = (metadata.common.genre ?? []).map((value) => value.trim()).filter(Boolean).slice(0, 3).join(' / ')
+  const composer = (metadata.common.composer ?? []).map((value) => value.trim()).filter(Boolean).slice(0, 5).join(' / ')
+  const year = typeof metadata.common.year === 'number' && Number.isFinite(metadata.common.year)
+    ? Math.trunc(metadata.common.year)
+    : null
+  const discNo = typeof metadata.common.disk?.no === 'number' && metadata.common.disk.no > 0
+    ? Math.trunc(metadata.common.disk.no)
+    : null
+  const trackNo = typeof metadata.common.track?.no === 'number' && metadata.common.track.no > 0
+    ? Math.trunc(metadata.common.track.no)
+    : null
+  const ratingValues = (metadata.common.rating ?? [])
+    .map((entry) => entry.rating)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const rating = ratingValues.length > 0
+    ? Math.min(5, Math.max(1, Math.round((ratingValues.reduce((sum, value) => sum + value, 0) / ratingValues.length) * 5)))
+    : null
   const lyrics = embeddedLyrics(metadata)
   return {
     title: metadata.common.title?.trim() || fallbackTitle,
@@ -190,6 +214,12 @@ export function metadataOf(
     lyrics: lyrics.lrc,
     tlyric: lyrics.tlyric,
     ...(albumArtist ? { albumArtist } : {}),
+    ...(genre ? { genre } : {}),
+    ...(year !== null ? { year } : {}),
+    ...(discNo !== null ? { discNo } : {}),
+    ...(trackNo !== null ? { trackNo } : {}),
+    ...(composer ? { composer } : {}),
+    ...(rating !== null ? { rating } : {}),
   }
 }
 

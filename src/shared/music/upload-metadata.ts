@@ -14,6 +14,8 @@ const MAX_ARTIST_CHARS = 120
 const MAX_ARTISTS = 20
 const MAX_ALBUM_CHARS = 300
 const MAX_ALBUM_ARTIST_CHARS = 300
+const MAX_GENRE_CHARS = 120
+const MAX_COMPOSER_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
 const MAX_GAIN_DB = 60
@@ -36,6 +38,12 @@ export type UploadInitMetadata = {
   loudnessSource: UploadLoudnessSource | null
   lyrics: string
   tlyric: string
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
 }
 
 /** Loose input shape accepted from queue items, parsed tags or remote-tag payloads. */
@@ -51,10 +59,22 @@ export interface UploadInitMetadataInput {
   loudnessSource?: unknown
   lyrics?: unknown
   tlyric?: unknown
+  genre?: unknown
+  year?: unknown
+  discNo?: unknown
+  trackNo?: unknown
+  composer?: unknown
+  rating?: unknown
 }
 
 function boundedText(value: unknown, maxChars: number): string {
   return typeof value === 'string' ? truncateText(value.trim(), maxChars) : ''
+}
+
+function boundedInteger(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  const parsed = Math.trunc(value)
+  return parsed >= min && parsed <= max ? parsed : null
 }
 
 function cleanArtists(value: unknown): string[] {
@@ -82,6 +102,12 @@ export function buildUploadInitMetadata(input: UploadInitMetadataInput): UploadI
     : null
   const gainDb = typeof input.gainDb === 'number' && Number.isFinite(input.gainDb) ? input.gainDb : 0
   const peak = typeof input.peak === 'number' && Number.isFinite(input.peak) ? input.peak : 0
+  const genre = boundedText(input.genre, MAX_GENRE_CHARS)
+  const composer = boundedText(input.composer, MAX_COMPOSER_CHARS)
+  const year = boundedInteger(input.year, 1, 9999)
+  const discNo = boundedInteger(input.discNo, 1, 999)
+  const trackNo = boundedInteger(input.trackNo, 1, 999)
+  const ratingValue = boundedInteger(input.rating, 1, 5)
   return {
     title: boundedText(input.title, MAX_TITLE_CHARS),
     artists: cleanArtists(input.artists),
@@ -96,6 +122,12 @@ export function buildUploadInitMetadata(input: UploadInitMetadataInput): UploadI
       : null,
     lyrics: boundedText(input.lyrics, MAX_LYRICS_CHARS),
     tlyric: boundedText(input.tlyric, MAX_LYRICS_CHARS),
+    ...(genre ? { genre } : {}),
+    ...(year !== null ? { year } : {}),
+    ...(discNo !== null ? { discNo } : {}),
+    ...(trackNo !== null ? { trackNo } : {}),
+    ...(composer ? { composer } : {}),
+    ...(ratingValue !== null ? { rating: ratingValue } : {}),
   }
 }
 

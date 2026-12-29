@@ -10,7 +10,14 @@ import { UPLOAD_COVER_ACCEPT, acceptableUploadCover } from '../store/uploads'
 import { prepareUploadCover } from '../upload-cover'
 import { logger } from '../logger'
 import { Cover } from './Cover'
+import { TrackMetadataFields } from './TrackMetadataFields'
 import { musicText } from './labels'
+import {
+  EMPTY_STRUCTURED_METADATA,
+  buildStructuredMetadataPatch,
+  structuredMetadataFromTrack,
+  type StructuredMetadataValues,
+} from '../metadata-fields'
 
 /** Edit the display snapshot of a saved library track; provider identity and bytes stay unchanged. */
 export function EditTrackDialog({
@@ -29,6 +36,7 @@ export function EditTrackDialog({
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
   const [album, setAlbum] = useState('')
+  const [metadata, setMetadata] = useState<StructuredMetadataValues>(EMPTY_STRUCTURED_METADATA)
   const [coverTrack, setCoverTrack] = useState<MusicTrack | null>(track)
   const [busy, setBusy] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
@@ -40,6 +48,7 @@ export function EditTrackDialog({
     setTitle(track.title)
     setArtist(track.artists.map((entry) => entry.name).join(' / '))
     setAlbum(track.album)
+    setMetadata(structuredMetadataFromTrack(track))
     setError(null)
     setCoverBusy(false)
   }, [track])
@@ -105,6 +114,11 @@ export function EditTrackDialog({
       setError(musicText('music.edit.title_required'))
       return
     }
+    const structured = buildStructuredMetadataPatch(metadata, { clearEmpty: true })
+    if (!structured.ok) {
+      setError(musicText('music.edit.invalid_number'))
+      return
+    }
     const names = artist.split(/[/,]/).map((value) => value.trim()).filter(Boolean)
     const artists = names.map((name) => track.artists.find((entry) => entry.name === name) ?? { id: '', name })
     setBusy(true)
@@ -114,6 +128,7 @@ export function EditTrackDialog({
         title: nextTitle,
         artists,
         album: album.trim(),
+        ...structured.patch,
       })
       useMusicPlayer.getState().updateTrackSnapshot(answer.track)
       onSaved(answer.track)
@@ -196,6 +211,12 @@ export function EditTrackDialog({
           </label>
           <Input id={`${prefix}-album`} value={album} maxLength={500} disabled={busy || coverBusy} onChange={(event) => setAlbum(event.target.value)} />
         </div>
+        <TrackMetadataFields
+          idPrefix={`${prefix}-meta`}
+          values={metadata}
+          onChange={setMetadata}
+          disabled={busy || coverBusy}
+        />
         {error && (
           <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
             {error}

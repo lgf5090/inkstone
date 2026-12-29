@@ -38,7 +38,7 @@ import { MusicPlaybackStateStore } from '../music/playback-state-store'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import { logger } from '../lib/logger'
-import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, text, integer, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
+import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, ALBUM_ARTIST_MAX, GENRE_MAX, COMPOSER_MAX, DISPLAY_INDEX_MAX, YEAR_MAX, RATING_MAX, text, integer, optionalPositiveInteger, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
 
@@ -113,11 +113,30 @@ musicLibraryRoutes.get('/tracks/:trackId', async (c) => {
 
 musicLibraryRoutes.patch('/tracks/:trackId', async (c) => {
   const body = await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
-  const patch: { title?: string; artists?: ReturnType<typeof artistsOf>; album?: string; coverUrl?: string } = {}
+  const patch: {
+    title?: string
+    artists?: ReturnType<typeof artistsOf>
+    album?: string
+    coverUrl?: string
+    albumArtist?: string
+    discNo?: number | null
+    trackNo?: number | null
+    genre?: string
+    year?: number | null
+    composer?: string
+    rating?: number | null
+  } = {}
   if (body.title !== undefined) patch.title = text(body.title, TITLE_MAX, 'Track title', true)
   if (body.artists !== undefined) patch.artists = artistsOf(body.artists)
   if (body.album !== undefined) patch.album = text(body.album, TITLE_MAX, 'Album')
   if (body.coverUrl !== undefined) patch.coverUrl = coverUrl(body.coverUrl)
+  if (body.albumArtist !== undefined) patch.albumArtist = text(body.albumArtist, ALBUM_ARTIST_MAX, 'Album artist')
+  if (body.discNo !== undefined) patch.discNo = optionalPositiveInteger(body.discNo, DISPLAY_INDEX_MAX, 'Disc number')
+  if (body.trackNo !== undefined) patch.trackNo = optionalPositiveInteger(body.trackNo, DISPLAY_INDEX_MAX, 'Track number')
+  if (body.genre !== undefined) patch.genre = text(body.genre, GENRE_MAX, 'Genre')
+  if (body.year !== undefined) patch.year = optionalPositiveInteger(body.year, YEAR_MAX, 'Year')
+  if (body.composer !== undefined) patch.composer = text(body.composer, COMPOSER_MAX, 'Composer')
+  if (body.rating !== undefined) patch.rating = optionalPositiveInteger(body.rating, RATING_MAX, 'Rating')
   if (Object.keys(patch).length === 0) throw ApiError.badRequest('Name at least one field to change')
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const track = await store.updateTrackMetadata(c.req.param('trackId') ?? '', patch)

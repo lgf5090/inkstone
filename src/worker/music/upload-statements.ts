@@ -34,6 +34,12 @@ export interface UploadTrackRowInput {
   gainDb: number
   peak: number
   loudnessSource: 'replaygain' | 'r128' | null
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
   sha256?: string
   now?: number
 }
@@ -143,6 +149,12 @@ export function uploadCompletionBatch(
     gainDb: metadata.gainDb,
     peak: metadata.peak,
     loudnessSource: metadata.loudnessSource,
+    genre: metadata.genre,
+    year: metadata.year,
+    discNo: metadata.discNo,
+    trackNo: metadata.trackNo,
+    composer: metadata.composer,
+    rating: metadata.rating,
     sha256: input.sha256 ?? '',
     now,
   })
@@ -200,10 +212,18 @@ export function uploadTrackStatement(
     created_at: now,
     updated_at: now,
     album_artist: input.albumArtist ?? '',
+    genre: input.genre ?? '',
+    year: input.year ?? null,
+    disc_no: input.discNo ?? null,
+    track_no: input.trackNo ?? null,
+    composer: input.composer ?? '',
+    rating: input.rating ?? null,
+    metadata_scanned_at: null,
+    metadata_scan_error: '',
   }
   const statement = db.prepare(
     `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '')
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '', ?30, ?31, ?32, ?33, ?34, ?35)
      ON CONFLICT(user_id, id) DO UPDATE SET
        kind = excluded.kind, title = excluded.title, artists = excluded.artists, album = excluded.album,
        album_id = excluded.album_id, cover_url = excluded.cover_url, cover_key = excluded.cover_key,
@@ -211,6 +231,8 @@ export function uploadTrackStatement(
        size = excluded.size, sha256 = excluded.sha256, r2_key = excluded.r2_key, source = excluded.source,
        source_quality = excluded.source_quality, gain_db = excluded.gain_db, peak = excluded.peak,
        loudness_source = excluded.loudness_source, album_artist = excluded.album_artist,
+       genre = excluded.genre, year = excluded.year, disc_no = excluded.disc_no,
+       track_no = excluded.track_no, composer = excluded.composer, rating = excluded.rating,
        updated_at = excluded.updated_at, deleted_at = NULL`,
   ).bind(
     row.user_id,
@@ -242,6 +264,12 @@ export function uploadTrackStatement(
     row.created_at,
     row.updated_at,
     row.album_artist ?? '',
+    row.genre ?? '',
+    row.year ?? null,
+    row.disc_no ?? null,
+    row.track_no ?? null,
+    row.composer ?? '',
+    row.rating ?? null,
   )
   return { row, statement }
 }

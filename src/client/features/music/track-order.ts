@@ -9,7 +9,7 @@
 import type { MusicTrack } from '@shared/music/model'
 import { LOCAL_DEVICE_SOURCE } from './local-device/types'
 
-export type MusicTrackSortKey = 'title' | 'album' | 'duration' | 'source' | 'size'
+export type MusicTrackSortKey = 'title' | 'album' | 'duration' | 'source' | 'size' | 'genre' | 'year' | 'rating'
 
 export interface MusicTrackSort {
   key: MusicTrackSortKey
@@ -37,6 +37,9 @@ export function compareTracks(
     case 'album': return left.album.localeCompare(right.album, locale)
     case 'duration': return left.durationMs - right.durationMs
     case 'size': return (left.size ?? 0) - (right.size ?? 0)
+    case 'genre': return (left.genre ?? '').localeCompare(right.genre ?? '', locale)
+    case 'year': return (left.year ?? 0) - (right.year ?? 0)
+    case 'rating': return (left.rating ?? 0) - (right.rating ?? 0)
     case 'source': {
       const rank: Record<MusicTrackSource, number> = { upload: 0, 'local-device': 1, webdav: 2, alist: 3, online: 4 }
       return rank[trackSource(left)] - rank[trackSource(right)]
