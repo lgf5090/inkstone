@@ -236,12 +236,18 @@ export const musicApi = {
       loudnessSource?: 'replaygain' | 'r128' | null
       albumArtist?: string
     },
+    options?: { background?: boolean; force?: boolean; scanError?: string },
   ) => {
     const form = new FormData()
     form.append('metadata', JSON.stringify(buildUploadInitMetadata(metadata)))
     if (metadata.cover) form.append('cover', metadata.cover, 'cover')
+    const params = new URLSearchParams()
+    if (options?.background) params.set('background', '1')
+    if (options?.force) params.set('force', '1')
+    if (options?.scanError) params.set('scanError', options.scanError)
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
     return request<{ track: MusicTrack }>(
-      `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata`,
+      `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata${suffix}`,
       { method: 'POST', formData: form },
     )
   },

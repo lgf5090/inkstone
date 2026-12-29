@@ -42,4 +42,18 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
       "CREATE INDEX IF NOT EXISTS idx_music_object_list_size ON music_object(user_id, deleted_at, size, r2_key)",
     ],
   },
+  {
+    version: 649,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN metadata_scanned_at INTEGER",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "metadata_scanned_at" },
+  },
+  {
+    version: 650,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN metadata_scan_error TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "metadata_scan_error" },
+  },
 ]

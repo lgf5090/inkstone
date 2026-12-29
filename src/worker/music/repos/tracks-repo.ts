@@ -45,7 +45,26 @@ export async function updateTrackMetadata(store: MusicStore,
   return store.getTrack(id)
 }
 
-export async function attachEmbeddedMetadata(store: MusicStore, 
+/** Filename stem an import falls back to as its title (same rule as music-drive-shared trackTitle). */
+function importedFilenameTitle(providerId: string): string {
+  const colon = providerId.indexOf(':')
+  const path = colon >= 0 ? providerId.slice(colon + 1) : providerId
+  const filename = path.split(/[\\/]/).pop() || path
+  const dot = filename.lastIndexOf('.')
+  const stem = dot > 0 ? filename.slice(0, dot).trim() : ''
+  return stem || filename
+}
+
+/**
+ * Record an embedded-tag scan.
+ *
+ * With `onlyMissing` (every background auto-fill and explicit force rescan) this only fills fields
+ * that are still empty: a user-edited non-fallback title, non-empty artists/album, a non-zero duration
+ * and an existing cover_key are never replaced. Both success and failure stamp `metadata_scanned_at`
+ * so a scanned row is never auto-scanned again; `metadata_scan_error` holds '' on success or a short
+ * error code on failure, and only a manual `force` rescan re-runs it.
+ */
+export async function attachEmbeddedMetadata(store: MusicStore,
   id: string,
   patch: {
     title: string
@@ -58,29 +77,53 @@ export async function attachEmbeddedMetadata(store: MusicStore,
     peak?: number
     loudnessSource?: 'replaygain' | 'r128'
     albumArtist?: string
+    onlyMissing?: boolean
+    scanError?: string
   },
 ): Promise<MusicTrack | null> {
   const current = await store.getTrack(id)
   if (!current) return null
+  const now = Date.now()
+  if (patch.scanError) {
+    await store.db.prepare(
+      `UPDATE music_track SET
+         metadata_scanned_at = ?3, metadata_scan_error = ?4, updated_at = ?5
+       WHERE user_id = ?1 AND id = ?2`,
+    ).bind(store.userId, id, now, patch.scanError, now).run()
+    return store.getTrack(id)
+  }
+  const onlyMissing = patch.onlyMissing === true
+  const titleStillFallback = current.title.trim() === '' || current.title.trim() === importedFilenameTitle(current.providerId)
+  const nextTitle = !onlyMissing || titleStillFallback
+    ? (patch.title.trim() ? patch.title : current.title)
+    : current.title
+  const nextArtists = onlyMissing && current.artists.length > 0 ? current.artists : patch.artists
+  const nextAlbum = onlyMissing && current.album.trim() !== '' ? current.album : (patch.album || current.album)
+  const nextDuration = onlyMissing && current.durationMs > 0 ? current.durationMs : patch.durationMs
+  const nextBitrate = onlyMissing && current.bitrate !== null ? current.bitrate : patch.bitrate
+  const nextCoverKey = onlyMissing && current.coverKey !== '' ? current.coverKey : patch.coverKey
   await store.db.prepare(
     `UPDATE music_track SET
        title = ?3, artists = ?4, album = ?5, duration_ms = ?6, bitrate = ?7, cover_key = ?8,
-       gain_db = ?9, peak = ?10, loudness_source = ?11, updated_at = ?12, album_artist = ?13
+       gain_db = ?9, peak = ?10, loudness_source = ?11, updated_at = ?12, album_artist = ?13,
+       metadata_scanned_at = ?14, metadata_scan_error = ?15
      WHERE user_id = ?1 AND id = ?2`,
   ).bind(
     store.userId,
     id,
-    patch.title,
-    JSON.stringify(patch.artists),
-    patch.album,
-    patch.durationMs,
-    patch.bitrate,
-    patch.coverKey,
+    nextTitle,
+    JSON.stringify(nextArtists),
+    nextAlbum,
+    nextDuration,
+    nextBitrate,
+    nextCoverKey,
     patch.gainDb ?? current.gainDb ?? 0,
     patch.peak ?? current.peak ?? 0,
     patch.loudnessSource ?? current.loudnessSource ?? '',
-    Date.now(),
+    now,
     patch.albumArtist ?? current.albumArtist ?? '',
+    now,
+    '',
   ).run()
   return store.getTrack(id)
 }
@@ -269,7 +312,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
   const id = input.id ?? newId()
   await store.db.prepare(
     `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '')`,
   ).bind(
     store.userId,
     id,
@@ -389,7 +432,7 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
     const now = Date.now()
     statements.push(store.db.prepare(
       `INSERT INTO music_track (${TRACK_COLUMNS})
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '')`,
     ).bind(
       store.userId,
       id,

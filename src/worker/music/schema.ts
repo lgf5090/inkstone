@@ -43,6 +43,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     deleted_at INTEGER,
+    metadata_scanned_at INTEGER,
+    metadata_scan_error TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, id),
     UNIQUE (user_id, provider, provider_id)
   )`,
@@ -573,7 +575,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_track: [
     'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id', 'album_artist',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
-    'source', 'source_quality', 'fee', 'provider_meta', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at',
+    'source', 'source_quality', 'fee', 'provider_meta', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at', 'metadata_scanned_at', 'metadata_scan_error',
   ],
   music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
   music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],

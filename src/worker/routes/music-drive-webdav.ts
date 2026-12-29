@@ -129,6 +129,14 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
     throw ApiError.badRequest('Only WebDAV and Alist imports can take embedded metadata')
   }
 
+  const background = c.req.query('background') === '1'
+  const force = c.req.query('force') === '1'
+  // Persistent metadata_scanned_at replaces the browser's in-memory Set: once a row has been scanned
+  // (successfully or not), background passes never touch it again. Only an explicit force rescan does.
+  if (background && !force && track.metadataScannedAt != null) {
+    return c.json({ track })
+  }
+
   const form = await readFormDataWithinLimit(c.req, METADATA_FORM_LIMIT)
   const raw = form.get('metadata')
   if (typeof raw !== 'string' || !raw) {
@@ -140,11 +148,35 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
   } catch {
     throw ApiError.badRequest('The metadata field must be JSON')
   }
+
+  const rawScanError = c.req.query('scanError') ?? ''
+  const scanError = /^[a-z0-9_]{1,64}$/.test(rawScanError)
+    ? rawScanError
+    : (rawScanError ? 'metadata_scan_failed' : '')
+  if (scanError) {
+    // A failed prefix read records only the scan stamp and safe code, leaving display fields alone.
+    const failed = await store.attachEmbeddedMetadata(track.id, {
+      title: track.title,
+      artists: track.artists,
+      album: track.album,
+      durationMs: track.durationMs,
+      bitrate: track.bitrate,
+      coverKey: track.coverKey,
+      onlyMissing: true,
+      scanError,
+    })
+    if (!failed) throw ApiError.notFound('That track does not exist')
+    return c.json({ track: failed })
+  }
+
   const metadata = sanitizeUploadMetadata(parsed, track.title)
+  const onlyMissing = background || force
+  // Never overwrite an existing cover in fill-only mode, and skip the R2 write entirely when one exists.
+  const keepExistingCover = onlyMissing && Boolean(track.coverKey)
 
   let coverKey = track.coverKey
   let previousCoverKey = ''
-  const cover = form.get('cover')
+  const cover = keepExistingCover ? null : form.get('cover')
   if (cover instanceof File) {
     if (cover.size === 0) throw ApiError.badRequest('The cover is empty')
     if (cover.size > MUSIC_LIMITS.coverMaxBytes) {
@@ -194,6 +226,8 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
       gainDb: metadata.gainDb,
       peak: metadata.peak,
       loudnessSource: metadata.loudnessSource ?? undefined,
+      onlyMissing,
+      scanError: '',
     })
   } catch (error) {
     if (coverKey !== previousCoverKey) {
@@ -204,15 +238,21 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
   if (!updated) throw ApiError.notFound('That track does not exist')
 
   if (metadata.lyrics) {
-    await store.saveLyric({
-      trackKey: musicTrackKey(track.provider, track.providerId),
-      source: 'embedded',
-      lrc: metadata.lyrics,
-      tlyric: '',
-      yrc: '',
-    }).catch((error: unknown) => {
-      logger.warn('routes/music-drive', '[inkstone] Embedded cloud music lyrics could not be cached:', error)
-    })
+    const trackKey = musicTrackKey(track.provider, track.providerId)
+    // In fill-only mode embedded lyrics go only into a track with no stored lyric at all; saveLyric
+    // with source 'embedded' additionally honours P0-01's locked=1 manual lyric guard.
+    const existingLyric = onlyMissing ? await store.getLyric(trackKey) : null
+    if (!onlyMissing || !existingLyric) {
+      await store.saveLyric({
+        trackKey,
+        source: 'embedded',
+        lrc: metadata.lyrics,
+        tlyric: '',
+        yrc: '',
+      }).catch((error: unknown) => {
+        logger.warn('routes/music-drive', '[inkstone] Embedded cloud music lyrics could not be cached:', error)
+      })
+    }
   }
   if (previousCoverKey && previousCoverKey !== coverKey) {
     if (await discardMusicObjects(c.env, store, [previousCoverKey])) {

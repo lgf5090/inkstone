@@ -200,7 +200,7 @@ export function uploadTrackStatement(
   }
   const statement = db.prepare(
     `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '')
      ON CONFLICT(user_id, id) DO UPDATE SET
        kind = excluded.kind, title = excluded.title, artists = excluded.artists, album = excluded.album,
        album_id = excluded.album_id, cover_url = excluded.cover_url, cover_key = excluded.cover_key,

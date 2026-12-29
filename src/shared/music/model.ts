@@ -143,6 +143,10 @@ export interface MusicTrack {
   programId?: string
   /** The provider's description of a podcast episode; absent for every other kind. */
   description?: string
+  /** Epoch ms when an import's tag scan last finished (success or failure); null/undefined = not scanned. */
+  metadataScannedAt?: number | null
+  /** Short error code from the last tag scan; empty or undefined when it succeeded. */
+  metadataScanError?: string
   /** Session-only cross-source marker: id of the original queue track this snapshot substitutes for. */
   fallbackOfId?: string
   createdAt: number
