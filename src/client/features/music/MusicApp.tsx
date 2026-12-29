@@ -38,7 +38,6 @@ const SearchPage = lazy(() => import('./pages/SearchPage').then((module) => ({ d
 const ToplistPage = lazy(() => import('./pages/ToplistPage').then((module) => ({ default: module.ToplistPage })))
 const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({ default: module.UploadsPage })))
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
-import { AssistantDock } from '../chat/AssistantDock'
 import { CloudUploadPanel } from './components/CloudUploadPanel'
 import { SessionSyncBanner } from './components/SessionSyncBanner'
 import { MusicGlobalOverlays } from './components/MusicCommandPalette'
@@ -55,7 +54,6 @@ import { currentTrack } from './player/queue'
 import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
-import { useMusicAssistantContext } from './assistant-surface'
 import { useMusicUi } from './store/ui'
 
 /**
@@ -172,7 +170,6 @@ export function MusicApp(): ReactElement {
   const search = useSearch()
   const mobileNavRef = useRef<HTMLElement>(null)
   const page = useMemo(() => parseMusicAddress(pathname, search), [pathname, search])
-  const musicContext = useMusicAssistantContext(page)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const normalize = useMusicSettings((state) => state.local.normalize)
 
@@ -289,7 +286,6 @@ export function MusicApp(): ReactElement {
             <MusicPageContent page={page} />
           </Suspense>
         </main>
-        {assistantDockOpen && <AssistantDock surface="music" music={musicContext} />}
       </div>
 
       <SessionSyncBanner />

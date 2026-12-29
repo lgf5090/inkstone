@@ -9,25 +9,27 @@ import { Suspense, lazy, type ComponentType } from 'react'
 import { useSyncEngine } from '../../lib/sync'
 import { usePathname } from '../../lib/app-history'
 import { tabIdForPath, type AppTabId } from './app-tabs'
-import { isTodoPath } from '../todos/todo-address'
+import { isTodoPath } from "@/features/todos/todo-address"
 import { AppRail } from './AppRail'
 import { AppTabPlaceholder } from './AppTabPlaceholder'
 import { AppShell } from './AppShell'
 import { LoadingBlock } from '../../components/feedback'
 import { useBreakpoint } from '../../lib/hooks'
+import { useUi } from '../../store/ui'
 
 /**
  * The reading app is lazy on purpose: it is the only container that pulls in a PDF engine, and a reader
  * who never opens the tab should not pay for it in the shell's own bytes.
  */
-const ReadingApp = lazy(() => import('../reading/ReadingApp').then((m) => ({ default: m.ReadingApp })))
+const ReadingApp = lazy(() => import("@/features/reading/ReadingApp").then((m) => ({ default: m.ReadingApp })))
 
 /**
  * The assistant is its own chunk too. It carries a 2.8k-line view and a 3.7k-line store that a reader
  * who lives in the notebook should never download; the Suspense frame below already answers for every
  * other lazy container, so the chat gets the same treatment without a second boundary.
  */
-const ChatApp = lazy(() => import('../chat/ChatApp').then((m) => ({ default: m.ChatApp })))
+const ChatApp = lazy(() => import("@/features/chat/ChatApp").then((m) => ({ default: m.ChatApp })))
+const MusicDockHost = lazy(() => import('./MusicDockHost').then((m) => ({ default: m.MusicDockHost })))
 
 /**
  * Which component answers for which tab. A tab the rail offers but this list does not name is a
@@ -39,27 +41,27 @@ const ChatApp = lazy(() => import('../chat/ChatApp').then((m) => ({ default: m.C
  */
 const CONTAINERS: Partial<Record<AppTabId, ComponentType>> = {
   notes: AppShell,
-  inknote: lazy(() => import('../inknote/InknoteApp').then((module) => ({ default: module.InknoteApp }))),
-  memos: lazy(() => import('../memos/MemosApp').then((module) => ({ default: module.MemosApp }))),
-  'blog-admin': lazy(() => import('../blog-admin/BlogAdminApp').then((module) => ({ default: module.BlogAdminApp }))),
-  nav: lazy(() => import('../nav/NavApp').then((module) => ({ default: module.NavApp }))),
-  clouddrive: lazy(() => import('../clouddrive').then((module) => ({ default: module.ClouddriveApp }))),
+  inknote: lazy(() => import("@/features/inknote/InknoteApp").then((module) => ({ default: module.InknoteApp }))),
+  memos: lazy(() => import("@/features/memos/MemosApp").then((module) => ({ default: module.MemosApp }))),
+  'blog-admin': lazy(() => import("@/features/blog-admin/BlogAdminApp").then((module) => ({ default: module.BlogAdminApp }))),
+  nav: lazy(() => import("@/features/nav/NavApp").then((module) => ({ default: module.NavApp }))),
+  clouddrive: lazy(() => import("@/features/clouddrive/index").then((module) => ({ default: module.ClouddriveApp }))),
   reading: ReadingApp,
-  subscriptions: lazy(() => import('../subscriptions/SubscriptionsApp').then((module) => ({ default: module.SubscriptionsApp }))),
-  todo: lazy(() => import('../todos/TodosApp').then((module) => ({ default: module.TodosApp }))),
-  project: lazy(() => import('../project/ProjectApp').then((module) => ({ default: module.ProjectApp }))),
-  email: lazy(() => import('../email/EmailApp').then((module) => ({ default: module.EmailApp }))),
-  rss: lazy(() => import('../rss/RssApp').then(module => ({ default: module.RssApp }))),
-  imgbed: lazy(() => import('../imgbed/ImgbedApp').then((module) => ({ default: module.ImgbedApp }))),
-  music: lazy(() => import('../music/MusicApp').then((module) => ({ default: module.MusicApp }))),
-  cloudflare: lazy(() => import('../cloudflare/CloudflareApp').then((module) => ({ default: module.CloudflareApp }))),
-  youtube: lazy(() => import('../youtube/YoutubeApp').then((module) => ({ default: module.YoutubeApp }))),
-  calendar: lazy(() => import('../calendar/CalendarApp').then((module) => ({ default: module.CalendarApp }))),
+  subscriptions: lazy(() => import("@/features/subscriptions/SubscriptionsApp").then((module) => ({ default: module.SubscriptionsApp }))),
+  todo: lazy(() => import("@/features/todos/TodosApp").then((module) => ({ default: module.TodosApp }))),
+  project: lazy(() => import("@/features/project/ProjectApp").then((module) => ({ default: module.ProjectApp }))),
+  email: lazy(() => import("@/features/email/EmailApp").then((module) => ({ default: module.EmailApp }))),
+  rss: lazy(() => import("@/features/rss/RssApp").then(module => ({ default: module.RssApp }))),
+  imgbed: lazy(() => import("@/features/imgbed/ImgbedApp").then((module) => ({ default: module.ImgbedApp }))),
+  music: lazy(() => import("@/features/music/MusicApp").then((module) => ({ default: module.MusicApp }))),
+  cloudflare: lazy(() => import("@/features/cloudflare/CloudflareApp").then((module) => ({ default: module.CloudflareApp }))),
+  youtube: lazy(() => import("@/features/youtube/YoutubeApp").then((module) => ({ default: module.YoutubeApp }))),
+  calendar: lazy(() => import("@/features/calendar/CalendarApp").then((module) => ({ default: module.CalendarApp }))),
   chat: ChatApp,
-  tools: lazy(() => import('../tools/ToolsApp').then((m) => ({ default: m.ToolsApp }))),
-  webssh: lazy(() => import('../webssh/WebsshApp').then((m) => ({ default: m.WebsshApp }))),
-  scriptshub: lazy(() => import('../scriptshub/ScriptsHubApp').then((m) => ({ default: m.ScriptsHubApp }))),
-  development: lazy(() => import('../development/DevelopmentApp').then((m) => ({ default: m.DevelopmentApp }))),
+  tools: lazy(() => import("@/features/tools/ToolsApp").then((m) => ({ default: m.ToolsApp }))),
+  webssh: lazy(() => import("@/features/webssh/WebsshApp").then((m) => ({ default: m.WebsshApp }))),
+  scriptshub: lazy(() => import("@/features/scriptshub/ScriptsHubApp").then((m) => ({ default: m.ScriptsHubApp }))),
+  development: lazy(() => import("@/features/development/DevelopmentApp").then((m) => ({ default: m.DevelopmentApp }))),
 }
 
 export function AppTabHost() {
@@ -71,6 +73,7 @@ export function AppTabHost() {
   // the shape of `/todo/<task id>` belongs to it and not to the table of tab paths.
   const tabId = isTodoPath(pathname) ? 'todo' : tabIdForPath(pathname)
   const Container = CONTAINERS[tabId]
+  const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-base)]">
       {showRail && <AppRail />}
@@ -87,6 +90,11 @@ export function AppTabHost() {
             )
           : <AppTabPlaceholder tabId={tabId} />}
       </div>
+      {tabId === 'music' && assistantDockOpen && (
+        <Suspense fallback={null}>
+          <MusicDockHost />
+        </Suspense>
+      )}
     </div>
   )
 }
