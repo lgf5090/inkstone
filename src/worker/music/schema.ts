@@ -94,6 +94,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     share_slug TEXT,
     share_expires_at INTEGER,
     share_version INTEGER NOT NULL DEFAULT 1,
+    tags TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, id)
@@ -608,7 +609,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   ],
   music_playlist: [
     'user_id', 'id', 'name', 'description', 'cover_url', 'cover_key', 'provider', 'provider_id',
-    'kind', 'folder_id', 'sort_order', 'pinned_at', 'share_slug', 'share_expires_at', 'share_version', 'created_at', 'updated_at',
+    'kind', 'folder_id', 'sort_order', 'pinned_at', 'share_slug', 'share_expires_at', 'share_version', 'tags', 'created_at', 'updated_at',
   ],
   music_playlist_item: ['user_id', 'playlist_id', 'track_id', 'position', 'added_at'],
   music_favorite: ['user_id', 'track_id', 'created_at', 'pinned_at'],

@@ -22,6 +22,7 @@ export function createMusicPlaylistActions(
         name: input.name,
         description: input.description ?? '',
         folderId: input.folderId ?? null,
+        ...(input.tags ? { tags: input.tags } : {}),
       }))
       const playlist = unwrapPlaylist(answer)
       if (!playlist) throw new MusicLibraryError(200, 'The created playlist was not returned')
@@ -45,6 +46,7 @@ export function createMusicPlaylistActions(
             ...(patch.coverUrl === undefined ? {} : { coverUrl: patch.coverUrl }),
             ...(patch.folderId === undefined ? {} : { folderId: patch.folderId }),
             ...(patch.pinned === undefined ? {} : { pinnedAt: patch.pinned ? Date.now() : null }),
+            ...(patch.tags === undefined ? {} : { tags: patch.tags }),
             updatedAt: Date.now(),
           }
         : playlist
@@ -73,6 +75,7 @@ export function createMusicPlaylistActions(
                 ...(patch.coverUrl === undefined ? {} : { coverUrl: previous.coverUrl }),
                 ...(patch.folderId === undefined ? {} : { folderId: previous.folderId }),
                 ...(patch.pinned === undefined ? {} : { pinnedAt: previous.pinnedAt }),
+                ...(patch.tags === undefined ? {} : { tags: previous.tags }),
               }
             : entry
         ))),

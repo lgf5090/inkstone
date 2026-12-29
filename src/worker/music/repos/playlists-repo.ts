@@ -10,7 +10,7 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicPage } from '@shared/music/api'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
-import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
+import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, playlistTagsJson, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
 import type { MusicListOptions, MusicPlaylistInput, MusicPlaylistPatch, MusicPlaylistItemEntry, PlaylistFolderRow, PlaylistRow, PlaylistItemTrackRow } from '../store-shared'
 
 export async function listPlaylistFolders(store: MusicStore): Promise<MusicPlaylistFolder[]> {
@@ -75,6 +75,7 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
             CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
             CASE WHEN p.user_id = ?1 THEN p.share_expires_at ELSE NULL END AS share_expires_at,
             CASE WHEN p.user_id = ?1 THEN p.share_version ELSE NULL END AS share_version,
+            p.tags,
             p.created_at,
             p.updated_at,
             CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
@@ -155,8 +156,8 @@ export async function createPlaylist(store: MusicStore, input: MusicPlaylistInpu
   const id = newId()
   await store.db.prepare(
     `INSERT INTO music_playlist
-       (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
+       (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, tags, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
   ).bind(
     store.userId,
     id,
@@ -168,6 +169,7 @@ export async function createPlaylist(store: MusicStore, input: MusicPlaylistInpu
     input.kind ?? 'manual',
     folderId,
     sortOrder,
+    playlistTagsJson(input.tags) ?? '[]',
     now,
   ).run()
   return (await store.getPlaylist(id))!
@@ -186,7 +188,8 @@ export async function updatePlaylist(
        cover_url = COALESCE(?5, cover_url),
        cover_key = COALESCE(?6, cover_key),
        sort_order = COALESCE(?7, sort_order),
-       updated_at = ?8
+       updated_at = ?8,
+       tags = COALESCE(?10, tags)
      WHERE user_id = ?1 AND id = ?2 AND (?9 IS NULL OR updated_at = ?9)`,
   ).bind(
     store.userId,
@@ -198,6 +201,7 @@ export async function updatePlaylist(
     patch.sortOrder ?? null,
     Date.now(),
     expectedUpdatedAt ?? null,
+    playlistTagsJson(patch.tags),
   ).run()
   if (!(result.meta.changes ?? 0)) {
     if (expectedUpdatedAt !== undefined && await store.playlistExists(id)) {

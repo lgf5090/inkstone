@@ -2,13 +2,14 @@
  * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay
  * visible even before a Netease account is connected, because the Inkstone library is still theirs.
  */
-import { useId, useState, type ReactElement } from 'react'
+import { useId, useMemo, useState, type ReactElement } from 'react'
 import { Clock3, Heart, ListMusic, ListPlus, Play, UserRound } from 'lucide-react'
 import { formatPlayCount, musicArtistNames } from '@shared/music/format'
 import type { MusicHistorySummary, MusicUserProfile } from '@shared/music/api'
 import type { MusicAccount, MusicPlaylist, MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
+import { Select } from '../../../components/form'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
@@ -258,6 +259,15 @@ function UserCentre({
 }): ReactElement {
   const top = summary?.topTracks ?? []
   const queue = top.map((row) => row.track)
+  const [playlistTag, setPlaylistTag] = useState('')
+  const playlistTags = useMemo(
+    () => [...new Set(playlists.flatMap((playlist) => playlist.tags ?? []))].sort((left, right) => left.localeCompare(right)),
+    [playlists],
+  )
+  const visiblePlaylists = useMemo(
+    () => playlistTag ? playlists.filter((playlist) => playlist.tags?.includes(playlistTag)) : playlists,
+    [playlists, playlistTag],
+  )
   return (
     <>
       <section aria-label={musicText('music.user.stats')} className="flex flex-col gap-[var(--sp-3)]">
@@ -312,9 +322,23 @@ function UserCentre({
               {musicText('music.user.count_playlists', { count: playlists.length })}
             </p>
           </div>
-          <Button variant="secondary" size="sm" icon={<ListPlus size={14} />} onClick={onImport}>
-            {musicText('music.user.import_playlist')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
+            {playlistTags.length > 0 && (
+              <Select
+                density="sm"
+                aria-label={musicText('music.playlist.filter_tag')}
+                value={playlistTag}
+                wrapperClassName="w-auto min-w-[120px]"
+                onChange={(event) => setPlaylistTag(event.target.value)}
+              >
+                <option value="">{musicText('music.playlist.all_tags')}</option>
+                {playlistTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </Select>
+            )}
+            <Button variant="secondary" size="sm" icon={<ListPlus size={14} />} onClick={onImport}>
+              {musicText('music.user.import_playlist')}
+            </Button>
+          </div>
         </header>
         {playlists.length === 0 ? (
           <Empty
@@ -330,12 +354,14 @@ function UserCentre({
           />
         ) : (
           <div className="music-card-grid">
-            {playlists.map((playlist) => (
+            {visiblePlaylists.map((playlist) => (
               <MediaCard
                 key={playlist.id}
                 href={musicPathFor({ kind: 'playlist', id: playlist.id })}
                 title={playlist.name}
-                meta={musicText('music.common.track_count', { count: playlist.trackCount })}
+                meta={playlist.tags && playlist.tags.length > 0
+                  ? `${musicText('music.common.track_count', { count: playlist.trackCount })} · ${playlist.tags.join(' / ')}`
+                  : musicText('music.common.track_count', { count: playlist.trackCount })}
                 coverUrl={playlist.coverUrl}
               />
             ))}

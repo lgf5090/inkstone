@@ -114,6 +114,7 @@ export interface MusicPlaylistInput {
   kind?: MusicPlaylist['kind']
   folderId?: string | null
   sortOrder?: number
+  tags?: string[]
 }
 
 export interface MusicPlaylistPatch {
@@ -122,6 +123,7 @@ export interface MusicPlaylistPatch {
   coverUrl?: string
   coverKey?: string
   sortOrder?: number
+  tags?: string[]
 }
 
 export interface MusicHistoryInput {
@@ -336,6 +338,7 @@ export interface PlaylistRow {
   share_slug: string | null
   share_expires_at?: number | null
   share_version?: number
+  tags?: string | null
   created_at: number
   updated_at: number
   track_count?: number
@@ -522,7 +525,32 @@ export function toTrack(row: TrackRow): MusicTrack {
   }
 }
 
+function parsePlaylistTags(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+      .map((value) => value.trim().slice(0, 40))
+      .filter((value, index, list) => list.indexOf(value) === index)
+      .slice(0, 20)
+  } catch (error) {
+    throw new Error('Stored playlist tags are not valid JSON', { cause: error })
+  }
+}
+
+export function playlistTagsJson(tags: readonly string[] | undefined): string | null {
+  if (tags === undefined) return null
+  const normalized = tags
+    .map((value) => value.trim().slice(0, 40))
+    .filter((value) => value !== '')
+    .filter((value, index, list) => list.indexOf(value) === index)
+    .slice(0, 20)
+  return JSON.stringify(normalized)
+}
+
 export function toPlaylist(row: PlaylistRow): MusicPlaylist {
+  const tags = parsePlaylistTags(row.tags)
   return {
     id: row.id,
     ownerId: row.owner_id ?? row.user_id,
@@ -539,6 +567,7 @@ export function toPlaylist(row: PlaylistRow): MusicPlaylist {
     shareSlug: row.share_slug,
     shareExpiresAt: row.share_expires_at ?? null,
     shareVersion: row.share_version ?? 1,
+    ...(tags.length > 0 ? { tags } : {}),
     trackCount: row.track_count ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -51,7 +51,7 @@ export interface MusicLibraryState {
   recordHistory: (input: MusicHistoryInput) => Promise<void>
   touchRecent: (input: MusicRecentInput) => Promise<void>
   createPlaylist: (input: MusicLibraryPlaylistInput) => Promise<MusicPlaylist>
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) => Promise<boolean>
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean; tags?: string[] }) => Promise<boolean>
   createPlaylistFolder: (name: string) => Promise<MusicPlaylistFolder>
   updatePlaylistFolder: (id: string, name: string) => Promise<boolean>
   deletePlaylistFolder: (id: string) => Promise<boolean>

@@ -1,9 +1,12 @@
 /** The account's favourites: one table, sorting, search and removal with an undo toast. */
 import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
-import { Download, Play, Shuffle } from 'lucide-react'
+import { Download, Play, Shuffle, WifiOff } from 'lucide-react'
 import type { MusicFavoriteTrack, MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
+import { Select } from '../../../components/form'
+import { useSession } from '../../../store/session'
+import { listOfflineTracks } from '../offline/store'
 import { getLocale } from '../../../lib/i18n'
 import { useDebounced } from '../../../lib/hooks'
 import { navigateToAddress } from '../../../lib/app-history'
@@ -24,14 +27,24 @@ import {
   readTrackOrder,
   saveTrackOrder,
   sortTracks,
+  trackSource,
   type MusicTrackSort,
   type MusicTrackSortKey,
+  type MusicTrackSource,
 } from '../track-order'
+import type { MusicMessageKey } from '../components/labels'
 import { runBatch, uniqueTracksByIdentity } from '../player/batch-run'
 import { QueryError } from './parts/P2QueryState'
 import { MusicPageBody } from './parts/PageState'
 
 const ORDER_KEY = 'inkstone.music.favoriteOrder'
+const SOURCE_LABEL_KEYS: Record<MusicTrackSource, MusicMessageKey> = {
+  upload: 'music.song.source_r2',
+  'local-device': 'music.song.source_local_device',
+  webdav: 'music.song.source_webdav',
+  alist: 'music.song.source_alist',
+  online: 'music.song.source_online',
+}
 
 /** One in-flight library load for this page; StrictMode mounts its effect twice. */
 let libraryLoad: Promise<void> | null = null
@@ -74,7 +87,19 @@ export function FavoritesPage(): ReactElement {
   const [manualOrder, setManualOrder] = useState<string[]>(() => readTrackOrder(ORDER_KEY))
   const [search, setSearch] = useState('')
   const settledSearch = useDebounced(search, 200)
+  const [artistFilter, setArtistFilter] = useState('')
+  const [sourceFilter, setSourceFilter] = useState('')
+  const [formatFilter, setFormatFilter] = useState('')
+  const [offlineOnly, setOfflineOnly] = useState(false)
+  const [genreFilter, setGenreFilter] = useState('')
+  const [yearFilter, setYearFilter] = useState('')
   const [downloading, setDownloading] = useState(false)
+  const userId = useSession((state) => state.user?.id ?? null)
+  const offlineQuery = useMusicQuery(() => listOfflineTracks(userId ?? ''), [userId])
+  const offlineIds = useMemo(
+    () => new Set((offlineQuery.data ?? []).map((item) => item.trackId)),
+    [offlineQuery.data],
+  )
   const [renderLimit, setRenderLimit] = useState(200)
   const headingId = useId()
   const favorites = useMusicLibrary((state) => state.favorites)
@@ -95,9 +120,52 @@ export function FavoritesPage(): ReactElement {
     return useMusicLibrary.getState().favorites
   }, [])
 
+  const artistOptions = useMemo(
+    () => [...new Set(favorites.flatMap((track) => track.artists.map((artist) => artist.name.trim())).filter(Boolean))]
+      .sort((left, right) => left.localeCompare(right)),
+    [favorites],
+  )
+  const sourceOptions = useMemo(
+    () => [...new Set(favorites.map((track) => trackSource(track)))].sort(),
+    [favorites],
+  )
+  const formatOptions = useMemo(
+    () => [...new Set(favorites.map((track) => track.format.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
+    [favorites],
+  )
+  const genreOptions = useMemo(
+    () => [...new Set(favorites.map((track) => track.genre?.trim()).filter((value): value is string => Boolean(value)))]
+      .sort((left, right) => left.localeCompare(right)),
+    [favorites],
+  )
+  const yearOptions = useMemo(
+    () => [...new Set(favorites.map((track) => track.year).filter((value): value is number => typeof value === 'number'))]
+      .sort((left, right) => right - left),
+    [favorites],
+  )
+  const hasFilters = Boolean(settledSearch.trim() || artistFilter || sourceFilter || formatFilter || offlineOnly || genreFilter || yearFilter)
+  const clearFilters = (): void => {
+    setSearch('')
+    setArtistFilter('')
+    setSourceFilter('')
+    setFormatFilter('')
+    setOfflineOnly(false)
+    setGenreFilter('')
+    setYearFilter('')
+  }
+
   const sorted = useMemo(() => {
     const keyword = settledSearch.trim().toLowerCase()
-    const filtered = keyword ? favorites.filter((track) => matchesKeyword(track, keyword)) : [...favorites]
+    const filtered = favorites.filter((track) => {
+      if (keyword && !matchesKeyword(track, keyword)) return false
+      if (artistFilter && !track.artists.some((artist) => artist.name.trim() === artistFilter)) return false
+      if (sourceFilter && trackSource(track) !== sourceFilter) return false
+      if (formatFilter && track.format.trim() !== formatFilter) return false
+      if (offlineOnly && !offlineIds.has(track.id)) return false
+      if (genreFilter && (track.genre ?? '').trim() !== genreFilter) return false
+      if (yearFilter && String(track.year ?? '') !== yearFilter) return false
+      return true
+    })
     const ordered = sort
       ? sortTracks(filtered, sort, getLocale())
       : manualOrder.length > 0
@@ -105,13 +173,13 @@ export function FavoritesPage(): ReactElement {
         : filtered
     // Pinning is a separate shelf rule: a header sort and a drag both stay inside the pinned block.
     return ordered.toSorted(pinnedFirst)
-  }, [favorites, settledSearch, sort, manualOrder])
+  }, [favorites, settledSearch, sort, manualOrder, artistFilter, sourceFilter, formatFilter, offlineOnly, offlineIds, genreFilter, yearFilter])
 
   const shown = useMemo(() => sorted.slice(0, renderLimit), [sorted, renderLimit])
 
   useEffect(() => {
     setRenderLimit(200)
-  }, [settledSearch, sort])
+  }, [settledSearch, sort, artistFilter, sourceFilter, formatFilter, offlineOnly, genreFilter, yearFilter])
 
   const shuffleAll = (): void => {
     if (sorted.length === 0) return
@@ -215,11 +283,9 @@ export function FavoritesPage(): ReactElement {
     saveTrackOrder(ORDER_KEY, [])
   }
 
-  const clearSearch = (): void => setSearch('')
-
   const discoverHref = musicPathFor({ kind: 'home' })
   const total = favoritesTotal || favorites.length
-  const searching = settledSearch.trim().length > 0
+  const searchingOrFiltering = hasFilters
 
   return (
     <MusicPageBody as="section" aria-labelledby={headingId}>
@@ -283,6 +349,75 @@ export function FavoritesPage(): ReactElement {
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
+        <Select
+          density="sm"
+          aria-label={musicText('music.favorites.filter_artist')}
+          value={artistFilter}
+          wrapperClassName="w-auto min-w-[120px]"
+          onChange={(event) => setArtistFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.favorites.all_artists')}</option>
+          {artistOptions.map((artist) => <option key={artist} value={artist}>{artist}</option>)}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.favorites.filter_source')}
+          value={sourceFilter}
+          wrapperClassName="w-auto min-w-[110px]"
+          onChange={(event) => setSourceFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.favorites.all_sources')}</option>
+          {sourceOptions.map((source) => (
+            <option key={source} value={source}>{musicText(SOURCE_LABEL_KEYS[source])}</option>
+          ))}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.favorites.filter_format')}
+          value={formatFilter}
+          wrapperClassName="w-auto min-w-[100px]"
+          onChange={(event) => setFormatFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.favorites.all_formats')}</option>
+          {formatOptions.map((format) => <option key={format} value={format}>{format.toUpperCase()}</option>)}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.filter_genre')}
+          value={genreFilter}
+          wrapperClassName="w-auto min-w-[110px]"
+          onChange={(event) => setGenreFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.local.all_genres')}</option>
+          {genreOptions.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+        </Select>
+        <Select
+          density="sm"
+          aria-label={musicText('music.local.filter_year')}
+          value={yearFilter}
+          wrapperClassName="w-auto min-w-[100px]"
+          onChange={(event) => setYearFilter(event.target.value)}
+        >
+          <option value="">{musicText('music.local.all_years')}</option>
+          {yearOptions.map((year) => <option key={year} value={String(year)}>{year}</option>)}
+        </Select>
+        <Button
+          size="sm"
+          variant={offlineOnly ? 'primary' : 'secondary'}
+          aria-pressed={offlineOnly}
+          icon={<WifiOff size={14} aria-hidden="true" />}
+          onClick={() => setOfflineOnly((current) => !current)}
+        >
+          {musicText('music.favorites.filter_offline')}
+        </Button>
+        {hasFilters && (
+          <Button size="sm" variant="ghost" onClick={clearFilters}>
+            {musicText('music.favorites.clear_filters')}
+          </Button>
+        )}
+      </div>
+
       {query.status === 'error' && favorites.length > 0 && (
         <QueryError
           title={musicText('music.favorites.error')}
@@ -323,8 +458,8 @@ export function FavoritesPage(): ReactElement {
           title={musicText('music.local.no_filter_match')}
           description={musicText('music.local.no_filter_hint')}
           action={(
-            <Button variant="secondary" onClick={searching ? clearSearch : resetOrder}>
-              {searching ? musicText('music.local.clear_filters') : musicText('music.local.reset_order')}
+            <Button variant="secondary" onClick={searchingOrFiltering ? clearFilters : resetOrder}>
+              {searchingOrFiltering ? musicText('music.local.clear_filters') : musicText('music.local.reset_order')}
             </Button>
           )}
         />

@@ -212,6 +212,8 @@ export interface MusicPlaylist {
   shareExpiresAt?: number | null
   /** Incremented on slug rotation and revocation; omitted rows predate share versioning. */
   shareVersion?: number
+  /** Optional classification tags; omitted when the playlist has no tags. */
+  tags?: string[]
   trackCount: number
   createdAt: number
   updatedAt: number

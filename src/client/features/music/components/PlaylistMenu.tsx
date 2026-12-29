@@ -287,6 +287,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description)
   const [folderId, setFolderId] = useState(playlist.folderId ?? '')
+  const [tags, setTags] = useState('')
   const [coverUrl, setCoverUrl] = useState('')
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverRemoved, setCoverRemoved] = useState(false)
@@ -303,11 +304,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setName(playlist.name)
     setDescription(playlist.description)
     setFolderId(playlist.folderId ?? '')
+    setTags((playlist.tags ?? []).join(', '))
     setCoverUrl(initialCoverUrl)
     setCoverFile(null)
     setCoverRemoved(false)
     setError(null)
-  }, [open, playlist.name, playlist.description, playlist.folderId, initialCoverUrl])
+  }, [open, playlist.name, playlist.description, playlist.folderId, playlist.tags, initialCoverUrl])
 
   useEffect(() => {
     if (!coverFile) {
@@ -349,10 +351,20 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setSaving(true)
     setError(null)
     try {
-      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null } = {
+      const splitTags = (raw: string): string[] => raw.split(/[,\uFF0C]/)
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+        .filter((tag, index, list) => list.indexOf(tag) === index)
+        .slice(0, 20)
+      const nextTags = splitTags(tags)
+      const initialTags = splitTags((playlist.tags ?? []).join(','))
+      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null; tags?: string[] } = {
         name: value,
         description: description.trim(),
         folderId: folderId || null,
+      }
+      if (nextTags.length !== initialTags.length || nextTags.some((tag, index) => tag !== initialTags[index])) {
+        patch.tags = nextTags
       }
       if (!coverFile && !coverRemoved && coverUrl.trim() !== initialCoverUrl) {
         patch.coverUrl = coverUrl.trim()
@@ -399,6 +411,14 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
             maxLength={2_000}
             placeholder={musicText('music.playlist.description_placeholder')}
             onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+        <Field label={musicText('music.playlist.tags')} hint={musicText('music.playlist.tags_hint')}>
+          <Input
+            value={tags}
+            maxLength={400}
+            placeholder={musicText('music.playlist.tags_placeholder')}
+            onChange={(event) => setTags(event.target.value)}
           />
         </Field>
         <Field label={musicText('music.playlist.cover')} hint={musicText('music.playlist.cover_hint')}>

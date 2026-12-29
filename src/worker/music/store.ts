@@ -629,7 +629,7 @@ export class MusicStore implements MusicStoreContract {
   async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.tags, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL

@@ -18,6 +18,21 @@ import { NAME_MAX, DESCRIPTION_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY
 
 const musicLibraryRoutes = new Hono<AppBindings>()
 
+function playlistTagsOf(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw ApiError.badRequest('Playlist tags must be a list')
+  if (value.length > 20) throw ApiError.badRequest('At most 20 playlist tags are allowed')
+  const tags: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') throw ApiError.badRequest('Playlist tags must be strings')
+    const tag = item.trim()
+    if (!tag) continue
+    if (tag.length > 40) throw ApiError.badRequest('A playlist tag is too long')
+    if (!tags.includes(tag)) tags.push(tag)
+  }
+  return tags
+}
+
 musicLibraryRoutes.get('/playlist-folders', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   return c.json({ items: await store.listPlaylistFolders() })
@@ -65,6 +80,7 @@ musicLibraryRoutes.post('/playlists', async (c) => {
     folderId: body.folderId === undefined || body.folderId === null || body.folderId === ''
       ? null
       : text(body.folderId, PROVIDER_ID_MAX, 'Folder id', true),
+    ...(body.tags === undefined ? {} : { tags: playlistTagsOf(body.tags) }),
   })
   return c.json(playlist, 201)
 })
@@ -77,6 +93,7 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
     coverUrl?: string
     coverKey?: string
     sortOrder?: number
+    tags?: string[]
   } = {}
   let folderId: string | null | undefined
   let pinned: boolean | undefined
@@ -91,6 +108,7 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
   if (body.sortOrder !== undefined) {
     patch.sortOrder = integer(body.sortOrder, 0, 1_000_000, 0, 'Sort order')
   }
+  if (body.tags !== undefined) patch.tags = playlistTagsOf(body.tags)
   if (body.pinned !== undefined) {
     if (typeof body.pinned !== 'boolean') throw ApiError.badRequest('Pinned must be true or false')
     pinned = body.pinned

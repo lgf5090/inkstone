@@ -546,9 +546,9 @@ export const musicApi = {
     ),
   deleteSmartPlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  createPlaylist: (name: string, folderId?: string | null) =>
-    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name, folderId } }),
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) =>
+  createPlaylist: (name: string, folderId?: string | null, tags?: string[]) =>
+    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name, folderId, ...(tags ? { tags } : {}) } }),
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean; tags?: string[] }) =>
     request<MusicPlaylist>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deletePlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),

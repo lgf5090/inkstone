@@ -114,4 +114,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_track", column: "rating" },
   },
+  {
+    version: 659,
+    statements: [
+      "ALTER TABLE music_playlist ADD COLUMN tags TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_playlist", column: "tags" },
+  },
 ]

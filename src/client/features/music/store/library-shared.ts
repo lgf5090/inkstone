@@ -17,6 +17,7 @@ export interface MusicLibraryPlaylistInput {
   name: string
   description?: string
   folderId?: string | null
+  tags?: string[]
 }
 
 export interface MusicHistoryInput {
