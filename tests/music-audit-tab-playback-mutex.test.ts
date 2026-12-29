@@ -197,7 +197,7 @@ describe('P1-19 device id vs tab instance identity', () => {
       queue: { tracks: [tA], index: 0, mode: 'order', original: null },
       positionMs: 12_000,
       status: 'playing',
-    } as never)
+    })
     const pollSpy = vi.spyOn(musicApi, 'playbackSessions').mockResolvedValue({ sessions: [sA, sB] })
     vi.spyOn(musicApi, 'savePlaybackSession').mockResolvedValue({ session: sA })
     useMusicSessionSyncReset()

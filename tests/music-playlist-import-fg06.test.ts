@@ -78,7 +78,7 @@ describe('FG-06 multi-source match thresholds and commit', () => {
       .mockResolvedValueOnce({ type: 'song', tracks: [], albums: [], artists: [], playlists: [], users: [], mvs: [], radios: [], total: 0, hasMore: false })
     const createSpy = vi.spyOn(musicApi, 'createPlaylist').mockResolvedValue(playlist)
     const addSpy = vi.spyOn(musicApi, 'addPlaylistItems').mockResolvedValue({ items: [autoTrack] })
-    const deleteSpy = vi.spyOn(musicApi, 'deletePlaylist').mockResolvedValue(undefined as never)
+    const deleteSpy = vi.spyOn(musicApi, 'deletePlaylist').mockResolvedValue({ ok: true })
 
     const items = await matchPlaylistTextEntries([
       { title: 'Alpha', artist: 'One' },

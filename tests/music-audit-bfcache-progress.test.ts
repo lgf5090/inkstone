@@ -178,7 +178,10 @@ describe('P1-18 BFCache offline URL preservation and throttled progress persiste
     revokeUrlSpy.mockReset()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createUrlSpy })
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeUrlSpy })
-    useSession.setState({ status: 'authed', user: { id: 'u1' } as never })
+    useSession.setState({
+      status: 'authed',
+      user: { id: 'u1', username: 'u1', login: 'u1', name: 'User', avatarUrl: '', role: 'member', createdAt: 0 },
+    })
     useMusicPlayer.getState().setQueue([])
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true)
   })

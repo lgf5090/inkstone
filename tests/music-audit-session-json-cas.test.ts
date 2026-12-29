@@ -198,7 +198,7 @@ describe('P2-09 playback session optimistic concurrency (CAS)', () => {
       queue: { tracks: [currentTrack], index: 0, mode: 'order', original: null },
       positionMs: 1_000,
       status: 'playing',
-    } as never)
+    })
     sessionSyncModule.useMusicSessionSync.setState({ peer: null })
     vi.spyOn(musicApi, 'playbackSessions').mockResolvedValue({ sessions: [] })
 

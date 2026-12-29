@@ -8,7 +8,10 @@ import {
 import { BODY_IDLE_TIMEOUT_MS, forEachBodySlice } from '../src/worker/music/download-body'
 import { musicObjectKeyFor } from '../src/worker/music/storage'
 import type { MusicDownloadCursor } from '../src/worker/music/download-engine'
+import type { MusicDownloadStore } from '../src/worker/music/download-store'
 import type { MusicProvider } from '../src/worker/music/providers/types'
+import type { MusicSourceResolver } from '../src/worker/music/providers/source'
+import type { MusicStore } from '../src/worker/music/store'
 import type { MusicTrack } from '../src/shared/music/model'
 import { testBindings, testR2Bucket } from './doubles/bindings'
 
@@ -55,7 +58,15 @@ describe('music download boundaries', () => {
     const musicStore = { quotaUsage: vi.fn(async () => ({ bytes: 0 })) }
     const track = { id: TRACK, provider: 'netease', providerId: '42' } as MusicTrack
     const provider = { id: 'netease' } as MusicProvider
-    await expect(advanceSlice(env, downloads as never, musicStore as never, provider, track, cursor(), {} as never))
+    await expect(advanceSlice(
+      env,
+      downloads as unknown as MusicDownloadStore,
+      musicStore as unknown as MusicStore,
+      provider,
+      track,
+      cursor(),
+      {} as unknown as MusicSourceResolver,
+    ))
       .rejects.toThrow('different byte range')
     expect(bucket.objects.size).toBe(0)
   })
@@ -67,7 +78,7 @@ describe('music download boundaries', () => {
     })))
     const { env, bucket } = envWithBucket()
     const downloads = { saveProgress: vi.fn(async () => true) }
-    await expect(consumeWholeBody(env, downloads as never, {} as never, cursor(), new Response(new Uint8Array(4), {
+    await expect(consumeWholeBody(env, downloads as unknown as MusicDownloadStore, {} as unknown as MusicStore, cursor(), new Response(new Uint8Array(4), {
       status: 200,
       headers: { 'content-length': String(WHOLE_BODY_ALARM_BUDGET_BYTES + 1) },
     }), WHOLE_BODY_ALARM_BUDGET_BYTES + 1)).rejects.toThrow('resumable large background downloads')

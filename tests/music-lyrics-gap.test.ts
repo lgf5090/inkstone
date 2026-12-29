@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { strToU8, zlibSync } from 'fflate'
 import { convertQrcText, decodeKrcBase64, extractQrcLyricText, parseKrcText } from '../src/shared/music/lyric-decode'
 import { rankLyricCandidates, scoreLyricCandidate } from '../src/shared/music/lyric-match'
+import type { MusicTrack } from '../src/shared/music/model'
 
 const KRC_KEY = new Uint8Array([64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105])
 
@@ -49,7 +50,7 @@ describe('lyric candidate scoring', () => {
     const exact = { ...track, providerId: '1', provider: 'netease' as const, kind: 'song' as const }
     const live = { ...exact, providerId: '2', title: '夜曲 (Live)' }
     const dj = { ...exact, providerId: '3', title: '夜曲 DJ' }
-    const ranked = rankLyricCandidates(track, [live, dj, exact] as never)
+    const ranked = rankLyricCandidates(track, [live, dj, exact] as unknown as MusicTrack[])
     expect(ranked[0]?.providerId).toBe('1')
     expect(scoreLyricCandidate(track, exact)).toBeGreaterThan(scoreLyricCandidate(track, live))
     expect(ranked.some((item) => item.providerId === '2')).toBe(true)

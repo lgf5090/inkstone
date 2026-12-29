@@ -72,7 +72,7 @@ describe('FG-08 lyric romanization, script variant, server offset sync and lyric
   })
 
   it('uses server lyricOffsets when localStorage has no record and writes both on manual change', async () => {
-    vi.spyOn(musicApi, 'saveSettings').mockResolvedValue({ settings: useMusicSettings.getState().server } as never)
+    vi.spyOn(musicApi, 'saveSettings').mockResolvedValue({ settings: useMusicSettings.getState().server })
     useMusicSettings.setState({
       serverLoaded: true,
       server: { ...useMusicSettings.getState().server, lyricOffsets: { 'netease:fg08': 1400 } },

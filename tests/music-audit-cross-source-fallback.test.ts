@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MusicSearchResult } from '../src/shared/music/api'
 import type { MusicTrack } from '../src/shared/music/model'
 import { clearStreamProbeCache } from '../src/client/features/music/player/source-resolve'
 import { findCrossSourceFallback } from '../src/client/features/music/player/cross-source-fallback'
@@ -82,6 +83,13 @@ import { selectCurrentTrack, useMusicPlayer } from '../src/client/features/music
 import { useMusicSettings } from '../src/client/features/music/store/settings'
 
 const PLAYER_STORAGE_KEY = 'inkstone.music.player'
+
+function searchResult(tracks: MusicTrack[]): MusicSearchResult {
+  return {
+    type: 'song', tracks, artists: [], albums: [], playlists: [], users: [], mvs: [], radios: [],
+    total: tracks.length, hasMore: false,
+  }
+}
 
 function makeTrack(id: string, overrides: Partial<MusicTrack> = {}): MusicTrack {
   return {
@@ -170,9 +178,7 @@ describe('P0-04 cross-source fallback guardrails and chain budget', () => {
       durationMs: 260_000,
     })
     const onlineCandidate = makeTrack('netease:alt-1', { durationMs: 260_000 })
-    const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song', tracks: [onlineCandidate], total: 1, page: 1, pageSize: 10, hasMore: false,
-    } as never)
+    const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([onlineCandidate]))
     engineMock.play.mockRejectedValue(new MusicPlaybackError('The audio source did not become playable in time', null))
 
     const played = await useMusicPlayer.getState().playTrack(localFlac, { autoplay: true })
@@ -188,9 +194,7 @@ describe('P0-04 cross-source fallback guardrails and chain budget', () => {
     for (const provider of ['webdav', 'alist'] as const) {
       engineMock.play.mockClear()
       const remoteLocal = makeTrack(`${provider}:ref-1`, { provider, providerId: 'ref-1', r2Key: null })
-      const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue({
-        type: 'song', tracks: [makeTrack('qq:other-1')], total: 1, page: 1, pageSize: 10, hasMore: false,
-      } as never)
+      const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([makeTrack('qq:other-1')]))
       engineMock.play.mockRejectedValue(new MusicPlaybackError('source forbidden', 5))
 
       await useMusicPlayer.getState().playTrack(remoteLocal, { autoplay: true })
@@ -204,9 +208,7 @@ describe('P0-04 cross-source fallback guardrails and chain budget', () => {
   it('keeps the persisted queue on the original track while playing a session fallback with fallbackOfId', async () => {
     const origin = makeTrack('netease:orig-1', { durationMs: 210_000 })
     const fallback = makeTrack('qq:alt-1', { provider: 'qq', providerId: 'alt-1', durationMs: 210_000 })
-    vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song', tracks: [fallback], total: 1, page: 1, pageSize: 10, hasMore: false,
-    } as never)
+    vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([fallback]))
     vi.spyOn(musicApi, 'mediaProbe').mockResolvedValue(new Response(null, { status: 200, headers: { 'x-music-free-trial': '0' } }))
     engineMock.play.mockImplementation(async (request: { url: string }) => {
       if (request.url.includes('netease')) throw new MusicPlaybackError('origin stream forbidden', 5)
@@ -236,9 +238,7 @@ describe('P0-04 cross-source fallback guardrails and chain budget', () => {
     const origin = makeTrack('netease:A', { durationMs: 210_000 })
     const b = makeTrack('qq:B', { provider: 'qq', providerId: 'B', durationMs: 210_000 })
     const c = makeTrack('kugou:C', { provider: 'kugou', providerId: 'C', durationMs: 210_000 })
-    const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song', tracks: [origin, b, c], total: 3, page: 1, pageSize: 10, hasMore: false,
-    } as never)
+    const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([origin, b, c]))
     vi.spyOn(musicApi, 'mediaProbe').mockResolvedValue(new Response(null, { status: 200, headers: { 'x-music-free-trial': '0' } }))
 
     const failureHistory: number[] = []
@@ -285,26 +285,14 @@ describe('P0-04 cross-source fallback guardrails and chain budget', () => {
     const unknownDuration = makeTrack('kugou:unknown', { provider: 'kugou', providerId: 'unknown', durationMs: 0 })
     const acceptable = makeTrack('bilibili:good', { provider: 'bilibili', providerId: 'good', durationMs: 214_000 })
 
-    vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song',
-      tracks: [previewCandidate, freeTrialCandidate, longCandidate, unknownDuration, acceptable],
-      total: 5,
-      page: 1,
-      pageSize: 10,
-      hasMore: false,
-    } as never)
+    vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([
+      previewCandidate, freeTrialCandidate, longCandidate, unknownDuration, acceptable,
+    ]))
 
     const found = await findCrossSourceFallback(origin, new Set())
     expect(found?.id).toBe('bilibili:good')
 
-    vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song',
-      tracks: [longCandidate],
-      total: 1,
-      page: 1,
-      pageSize: 10,
-      hasMore: false,
-    } as never)
+    vi.spyOn(musicApi, 'search').mockResolvedValue(searchResult([longCandidate]))
     expect(await findCrossSourceFallback(origin, new Set())).toBeNull()
   })
 })
