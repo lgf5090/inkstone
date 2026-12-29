@@ -71,7 +71,7 @@
 | P1-12 | [ ] | 三条 init 共享 `buildUploadInitMetadata` 带 `gainDb/peak/loudnessSource` 与 `albumArtist`（补列落库）；normalize 开关与加载共用同一 preamp 纯函数 | 待填 |
 | P1-13 | [x] | WebAudio 图跨源防护：在线源 HEAD 预检覆盖非网易源，运行时 `playing/currentSrc` 跨源检查并换未捕获 Audio 元素，避免 302 后静音 | tests/music-audit-webaudio-cross-origin.test.ts |
 | P1-14 | [ ] | 歌词滚动用相对滚动容器 rect 计算；切歌恢复定位活动行；手动滚动暂停跟随+回当前行；引擎时钟允许 `>=0` | 待填 |
-| P1-15 | [ ] | `listen-tracker` 与 `scrobble` 按相邻时间差累计真实收听时长（忽略 seek 跳变）；播客不进音乐历史/scrobble | 待填 |
+| P1-15 | [x] | `listen-tracker` 与 `scrobble` 按相邻时间差累计真实收听时长（忽略 seek 跳变）；播客不进音乐历史/scrobble | tests/music-audit-listen-duration.test.ts |
 | P1-16 | [ ] | 播客续播统一走 `playTrack`/`startAtMs` 首次出声前 seek；切歌前按 programId 保存最新进度不丢最后 tick | 待填 |
 | P1-17 | [ ] | 离线缓存同事务 LRU 淘汰且尊重 `pinned`；覆盖重存撤销旧 Blob URL；流式 `@noble/hashes` sha256 避免二次 arrayBuffer 与预留配额 | 待填 |
 | P1-18 | [ ] | 移除 `pagehide` 撤销全部离线 URL 破坏 BFCache（pageshow 校验恢复）；播放进度 5–10s 节流落盘并在 seeked 立即持久化 | 待填 |
@@ -97,7 +97,7 @@
 | P1-38 | [ ] | 服务端参数化智能歌单规则 schema 与 SQL 求值接口（字段/操作符白名单、limit、sort 含 random、覆盖在线已存曲目），替代客户端拉 1000 过滤 | 待填 |
 | P1-39 | [ ] | Subsonic 按决策 B 完整交付：独立凭据加密格式兼容 `{username,password}`（新加密函数，不破坏 Alist `{token}`）、CRUD/测试路由+UI、备份不泄 secret 恢复提示重输、专用受控流代理（按已验证 mount origin+DNS 每跳守卫，token 只在上游请求）、封面光栅 MIME+nosniff+跨 isolate 预算+错误 body cancel、不 mock 解密的端到端测试 | 待填 |
 | P1-40 | [ ] | 听歌识曲前端闭环：`api.recognizeAudio`、16kHz 重采样+`buildAfpFingerprint`（Worker 中计算）、麦克风/当前曲/文件片段三来源、结果多源候选播放收藏、权限释放与错误三态 | 待填 |
-| P1-41 | [ ] | 博客公开曲库所有 SQL 加 `deleted_at IS NULL`；HMAC token 绑定公开配置版本/范围哈希使移出歌单立即失效；补外部 `/_blog` 代理契约文档与可验证测试 | 待填 |
+| P1-41 | [x] | 博客公开曲库所有 SQL 加 `deleted_at IS NULL`；HMAC token 绑定公开配置版本/范围哈希使移出歌单立即失效；补外部 `/_blog` 代理契约文档与可验证测试 | tests/music-audit-blog-public-music.test.ts |
 | P1-42 | [x] | 分享支持 `share_expires_at`、`share_version` 与一键轮换 slug（密码保护可选，首期过期+轮换+现有 share_slug 到期检查）；限流改滑动窗/令牌桶+注入时钟消除抖动，DO 预算生产检查 | tests/music-audit-share-lifecycle.test.ts, tests/music-audit-share-controls.test.tsx, tests/rate-limit-minute-budget.test.ts |
 | P1-43 | [ ] | R2 对象查询去逐行相关子查询/维护 `sort_name`/游标分页；歌单列表预聚合 COUNT 去 JS seen；备份分片流式导出；共享歌单加曲目合并批量语句减少串行往返 | 待填 |
 | P1-44 | [x] | 云盘 R2 `onKeyDown` 排除 button/a/menu 或仅 currentTarget 处理；容器可聚焦且 `aria-describedby` 关联键盘 hint；Checkbox 去 32px 压缩，WebDAV 面包屑用共享 Button 保证触控高度 | tests/music-audit-cloud-keyboard.test.tsx |

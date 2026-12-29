@@ -270,11 +270,15 @@ describe('player scrobbling', () => {
       playedAt: expect.any(Number),
     })
 
-    engineMock.emit('timeupdate', { positionMs: 29_999, durationMs: first.durationMs, bufferedFraction: 1 })
+    for (let position = 500; position <= 29_500; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: first.durationMs, bufferedFraction: 1 })
+    }
     await useMusicPlayer.getState().next()
     expect(eventCalls('scrobble')).toHaveLength(0)
 
-    engineMock.emit('timeupdate', { positionMs: 30_000, durationMs: first.durationMs, bufferedFraction: 1 })
+    for (let position = 500; position <= 30_000; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: first.durationMs, bufferedFraction: 1 })
+    }
     await useMusicPlayer.getState().playTrack(first)
     await vi.waitFor(() => expect(useMusicPlayer.getState().queue.index).toBe(0))
     expect(eventCalls('scrobble')).toHaveLength(1)
@@ -301,7 +305,9 @@ describe('player scrobbling', () => {
   it('keeps the heard duration when a paused track is replaced', async () => {
     useMusicPlayer.getState().setQueue([first, second], { autoplay: true })
     await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
-    engineMock.emit('timeupdate', { positionMs: 30_000, durationMs: first.durationMs, bufferedFraction: 1 })
+    for (let position = 500; position <= 30_000; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: first.durationMs, bufferedFraction: 1 })
+    }
     engineMock.emit('pause', undefined)
 
     await useMusicPlayer.getState().next()
@@ -312,7 +318,9 @@ describe('player scrobbling', () => {
   it('submits a qualifying partial listen when paused and starts a new now-playing on resume', async () => {
     useMusicPlayer.getState().setQueue([first], { autoplay: true })
     await vi.waitFor(() => expect(useMusicPlayer.getState().status).toBe('playing'))
-    engineMock.emit('timeupdate', { positionMs: 30_000, durationMs: first.durationMs, bufferedFraction: 1 })
+    for (let position = 500; position <= 30_000; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: first.durationMs, bufferedFraction: 1 })
+    }
 
     await useMusicPlayer.getState().toggle()
     expect(eventCalls('scrobble')).toHaveLength(1)

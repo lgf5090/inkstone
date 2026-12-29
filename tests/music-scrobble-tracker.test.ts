@@ -21,11 +21,11 @@ describe('MusicScrobbleTracker', () => {
   it('reports now-playing and scrobbles once after the listening threshold', () => {
     const { instance, postEvent } = tracker()
     instance.begin(track)
-    instance.updatePosition(track.id, 29_999)
+    for (let position = 500; position <= 29_500; position += 500) instance.updatePosition(track.id, position)
     instance.finish()
     expect(postEvent).toHaveBeenCalledTimes(1)
     instance.begin(track)
-    instance.updatePosition(track.id, 30_000)
+    for (let position = 500; position <= 30_000; position += 500) instance.updatePosition(track.id, position)
     instance.finish()
     instance.finish()
     expect(postEvent).toHaveBeenCalledTimes(3)
