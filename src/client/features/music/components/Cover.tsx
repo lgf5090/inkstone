@@ -55,6 +55,17 @@ export function Cover({
     setAttempt(0)
   }, [resolved])
 
+  // After both inline attempts fail, allow a slow cooldown retry so a server-side cover that
+  // appears later (metadata scrape, manual upload) recovers without remounting the row.
+  useEffect(() => {
+    if (!failed) return
+    const timer = window.setTimeout(() => {
+      setFailed(false)
+      setAttempt(0)
+    }, 30_000)
+    return () => window.clearTimeout(timer)
+  }, [failed, resolved])
+
   const srcWithAttempt = attempt > 0
     ? `${resolved}${resolved.includes('?') ? '&' : '?'}_retry=${attempt}`
     : resolved

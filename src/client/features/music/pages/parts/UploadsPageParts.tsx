@@ -86,7 +86,11 @@ export function UploadQueueRow({
   return (
     <li className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-3)]">
       <div className="flex items-start gap-[var(--sp-3)]">
-        <BlobCover blob={item.cover} size="sm" />
+        {item.status === 'done' && item.track ? (
+          <Cover trackId={item.track.id} version={`${item.track.updatedAt}:${item.uploadId ?? ''}`} size="sm" />
+        ) : (
+          <BlobCover blob={item.cover} size="sm" />
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {item.title}
@@ -230,7 +234,12 @@ export function ServerUploadRow({
 
   return (
     <li className="flex flex-wrap items-center gap-[var(--sp-2)] rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-[var(--sp-3)] py-[var(--sp-2)]">
-      <Cover trackId={upload.trackId ?? undefined} size="sm" radius="sm" />
+      <Cover
+        trackId={upload.trackId ?? undefined}
+        version={`${upload.updatedAt}:${upload.coverKey ?? ''}`}
+        size="sm"
+        radius="sm"
+      />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
           {upload.filename}
