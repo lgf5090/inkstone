@@ -3,7 +3,7 @@ import type { DateRangeFilter } from '@shared/types'
 import { t } from '../../lib/i18n'
 import { dateKey, narrowWeekdayLabels, type WeekStartDay } from '../../lib/time'
 import { buildStripWeeks, buildYearHeatMeta, yearHeatLevel, type WeekCell } from './strip'
-import { latestEditOutsideWindow } from '../../features/list/gap-indicator'
+import { latestEditOutsideWindow } from "@/features/list/gap-indicator"
 import { YEAR_GRID_COLUMNS, buildMonthGridCells, yearGridColumns, type YearGridColumns } from '../calendar-grids'
 import type { ActivityCalendarProps } from './props'
 import { DEFAULT_DISPLAY_VIEW } from './props'

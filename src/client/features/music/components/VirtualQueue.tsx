@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import type { MusicTrack } from '@shared/music/model'
 import { cn } from '../../../lib/cn'
-import { useVirtualList } from '../../list/virtual-list'
+import { useVirtualList } from "@/features/list/virtual-list"
 import { Cover } from './Cover'
 import { musicText } from './labels'
 

@@ -26,7 +26,7 @@ import { displayImageUrl, readingMinutes } from './sanitize'
 import { articleBadge } from './media'
 import { appendToDailyNote, saveArticleAsNote } from './notes'
 import { useRss } from './store'
-import { useLongPress } from '../workspace/context-menu/use-long-press'
+import { useLongPress } from "@/features/workspace/context-menu/use-long-press"
 
 /**
  * How long the pointer has to rest on a row before its preview card opens.

@@ -15,7 +15,7 @@ import { TagPill } from '../../components/TagChip'
 import { Menu, Tooltip, confirm, prompt, useContextMenu, type MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
-import { TagColorMenu } from '../tags/TagAppearanceMenus'
+import { TagColorMenu } from "@/features/tags/TagAppearanceMenus"
 import { dragLeftTarget, hasEmailDrag, readEmailDrag } from './email-drag'
 import { createEmailTag, deleteEmailTag, reportEmailFailure, updateEmailTag } from './email-org'
 import type { EmailLoadStatus } from './store'

@@ -17,9 +17,9 @@ import type { ChatFolderNode, ConversationTag } from '@shared/assistant'
 import { t } from '../../lib/i18n'
 import { Menu, confirm, prompt, useContextMenu, type MenuItem } from '../../components/overlay'
 import { TagChip } from '../../components/TagChip'
-import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
-import { useTagMenuItems } from '../tags/useTagMenuItems'
-import { offlineGateMenuItem, useOfflineGate } from '../notes/offline-notes'
+import { FolderColorMenu, FolderIconMenu } from "@/features/folders/FolderAppearanceMenus"
+import { useTagMenuItems } from "@/features/tags/useTagMenuItems"
+import { offlineGateMenuItem, useOfflineGate } from "@/features/notes/offline-notes"
 import { useNotes } from '../../store/notes'
 import { useAssistant } from './assistant-store'
 
@@ -179,7 +179,7 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
     if (!current) return
     // Loaded on the press rather than with the panel: the tags module's own graph reaches the note
     // store and the drawing editors, and none of that is something a filter chip needs to draw.
-    const { renameTag } = await import('../tags/tagMutations')
+    const { renameTag } = await import("@/features/tags/tagMutations")
     await renameTag(current, name)
     refresh()
   }
@@ -188,7 +188,7 @@ export function ConversationTagChip({ tag, pressed, onPress }: {
     if (offline) return
     const name = await askForName(t('tags.new_child'), `${tag.name}/`)
     if (!name) return
-    const { createTag } = await import('../tags/tagMutations')
+    const { createTag } = await import("@/features/tags/tagMutations")
     createTag(name)
     refresh()
   }

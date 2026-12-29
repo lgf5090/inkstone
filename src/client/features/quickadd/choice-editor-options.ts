@@ -5,7 +5,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 
 import { t } from '../../lib/i18n'
 
-import { appCommands } from '../command/registry'
+import { appCommands } from "@/features/command/registry"
 
 export const STEP_KINDS: QuickAddStep['kind'][] = ['ask', 'set', 'insert', 'capture', 'create', 'copy', 'editor', 'open', 'command', 'notify', 'wait', 'script', 'if', 'choice']
 export const OPERATORS: QuickAddConditionOperator[] = ['eq', 'ne', 'has', 'empty', 'gt', 'lt']

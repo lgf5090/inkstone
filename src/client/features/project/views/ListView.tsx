@@ -27,7 +27,7 @@ import { useToday } from '../use-today'
 import { CardGrip, DropLine } from './card-face'
 import { QuickAdd, ViewHead, ViewShell } from './shell'
 import { useDragSort, type DragGeometry } from './use-drag-sort'
-import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from '../../list/virtual-list'
+import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from "@/features/list/virtual-list"
 
 export interface ListProps {
   cards: ProjectCard[]

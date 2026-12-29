@@ -211,5 +211,5 @@ export function conversationNodes(response: SceneResponse): SceneNode[] {
  * assistant's bundle until they actually press a thread.
  */
 export function openGraphConversation(threadId: string): void {
-  void import('../../chat/start-chat').then((module) => module.openConversationInChat(threadId))
+  void import("@/features/chat/start-chat").then((module) => module.openConversationInChat(threadId))
 }

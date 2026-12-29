@@ -11,29 +11,29 @@ import type { MessageKey } from '@shared/locales/en-US'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { APP_SHORTCUTS } from '../../lib/shortcuts'
-import { editorCombo } from '../../editor/shortcuts'
-import { getActiveEditorView } from '../../editor/commands'
-import { outlinerFoldItem, outlinerIndentItem, outlinerMoveItemDown, outlinerMoveItemUp, outlinerOutdentItem, outlinerUnfoldAll, outlinerUnfoldItem } from '../../editor/outliner'
-import { openLinkAtCursor } from '../links/use-link-editor'
-import { pasteAsLinkFromClipboard } from '../../editor/paste-link'
+import { editorCombo } from "@/editor/shortcuts"
+import { getActiveEditorView } from "@/editor/commands"
+import { outlinerFoldItem, outlinerIndentItem, outlinerMoveItemDown, outlinerMoveItemUp, outlinerOutdentItem, outlinerUnfoldAll, outlinerUnfoldItem } from "@/editor/outliner/index"
+import { openLinkAtCursor } from "@/features/links/use-link-editor"
+import { pasteAsLinkFromClipboard } from "@/editor/paste-link"
 import { requestPropertyDecoration } from '../../lib/property-commands'
-import { openTodayDiary } from '../sidebar/diary-note'
-import { buildOutlineTree, stringifyOutline } from '../preview/outline-tree'
-import { outlineHeadingsFor } from '../preview/outline-registry'
+import { openTodayDiary } from "@/features/sidebar/diary-note"
+import { buildOutlineTree, stringifyOutline } from "@/features/preview/outline-tree"
+import { outlineHeadingsFor } from "@/features/preview/outline-registry"
 import { openEmojiPicker } from '../../store/emoji-picker'
-import { openOmnisearch } from '../omnisearch/store'
-import { openRssSection } from '../rss/rss-commands'
-import { colorViewCommands, colorViewLabel, copySeedColor, openColorView, openSeedTokenScale, pickSeedFromScreen } from '../tools/color-commands'
+import { openOmnisearch } from "@/features/omnisearch/store"
+import { openRssSection } from "@/features/rss/rss-commands"
+import { colorViewCommands, colorViewLabel, copySeedColor, openColorView, openSeedTokenScale, pickSeedFromScreen } from "@/features/tools/color-commands"
 import { createContextualNote, useNotes } from '../../store/notes'
 import { useQuickAdd } from '../../store/quickadd'
 import { navigateToPath } from '../../lib/app-history'
-import { appTab } from '../shell/app-tabs'
-import { useTodos, quickAddDraft } from '../todos/store'
-import { saveSelectionAsTask } from '../chat/note-task-link'
+import { appTab } from "@/features/shell/app-tabs"
+import { useTodos, quickAddDraft } from "@/features/todos/store"
+import { saveSelectionAsTask } from "@/features/chat/note-task-link"
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { useEmailStore } from '../email/store'
-import { emailContactsPath, emailFolderPath, emailSettingsPath } from '../email/email-address'
+import { useEmailStore } from "@/features/email/store"
+import { emailContactsPath, emailFolderPath, emailSettingsPath } from "@/features/email/email-address"
 import { assistantCommands, chatCommands, passwordCommands, templaterCommands } from './registry-domains'
 import { runOnList } from './registry-support'
 import { prompt } from '../../components/overlay'
@@ -406,7 +406,7 @@ export function appCommands(random: () => number = Math.random): AppCommand[] {
                 icon: Presentation,
                 combo: APP_SHORTCUTS.present,
                 group: t("common.current_note"),
-                run: () => void import('../presentation').then((module) => module.startPresentationFromNote(activeNote.id)),
+                run: () => void import("@/features/presentation/index").then((module) => module.startPresentationFromNote(activeNote.id)),
             },
             {
                 id: 'cmd-star',
@@ -758,7 +758,7 @@ export function appCommands(random: () => number = Math.random): AppCommand[] {
                     id: `cmd-quickadd-${choice.id}:pick-day`,
                     label: t('quickadd.command_pick_day', { name: choice.name }),
                     combo: undefined,
-                    run: () => void import('../quickadd/pick-day')
+                    run: () => void import("@/features/quickadd/pick-day")
                         .then(({ runChoiceWithChosenDay }) => runChoiceWithChosenDay(choice, {
                             sourceNoteId: activeNoteId ?? undefined,
                         })),

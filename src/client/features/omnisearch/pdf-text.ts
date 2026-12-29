@@ -20,7 +20,7 @@ export async function attachPdfText(source: FileSource, options: { ocr?: boolean
     if (Number.isFinite(declared) && declared > PDF_BYTES_MAX) return source
     const bytes = new Uint8Array(await response.arrayBuffer())
     if (bytes.byteLength > PDF_BYTES_MAX) return source
-    const { openPdfDocument, readPdfPageText } = await import('../reading/engine/pdf')
+    const { openPdfDocument, readPdfPageText } = await import("@/features/reading/engine/pdf")
     const opened = await openPdfDocument(bytes)
     try {
       const pages = Math.min(opened.document.numPages, PDF_PAGES_MAX)

@@ -19,7 +19,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { t } from '../../lib/i18n'
-import { MarkdownBody } from '../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { CHAT_NOTE_LINKS } from './note-links'
 
 /**

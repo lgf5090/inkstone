@@ -14,7 +14,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { t } from '../../lib/i18n'
 import { formatBytes, formatDateKey, formatNumber } from '../../lib/time'
 import { Sparkline } from '../../components/Sparkline'
-import { Donut, type StatSlice } from '../todos/stats-charts'
+import { Donut, type StatSlice } from "@/features/todos/stats-charts"
 import { emailFolderPath } from './email-address'
 import { SYSTEM_FOLDER_LABEL_KEYS } from './format'
 import { useEmailStore } from './store'

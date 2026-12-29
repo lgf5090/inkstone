@@ -14,7 +14,7 @@ import { Button, IconButton } from '../../components/primitives';
 import { Field, Input } from '../../components/form';
 import { useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
-import { openOmnisearch } from '../omnisearch/store';
+import { openOmnisearch } from "@/features/omnisearch/store";
 import { useOfflineGate } from "@/features/notes/offline-notes";
 
 const CACHE_KEY = 'inkstone.bookmarks.cache.v1';

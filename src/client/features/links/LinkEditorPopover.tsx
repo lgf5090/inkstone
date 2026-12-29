@@ -11,8 +11,8 @@ import { placePanel } from '../../components/popover-placement'
 import { useFilterInput } from '../../components/FilterInput'
 import { IconButton } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
-import { isSafeExternalUrl } from '../workspace/context-menu/line-edits'
-import { peekNoteContent } from '../preview/card-content'
+import { isSafeExternalUrl } from "@/features/workspace/context-menu/line-edits"
+import { peekNoteContent } from "@/features/preview/card-content"
 import { useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'

@@ -12,15 +12,15 @@ import { exportNoteAsHtml, exportNoteAsMarkdown, exportNoteAsPdf } from '../../l
 import { IconButton } from '../../components/primitives';
 import { Menu, Tooltip, confirm, prompt, useContextMenu, type MenuItem } from '../../components/overlay';
 import { useUi } from '../../store/ui';
-import { startChatAboutNote } from '../chat/start-chat';
+import { startChatAboutNote } from "@/features/chat/start-chat";
 import { useNotes } from '../../store/notes';
 import { useNoteLocks } from '../../store/note-locks';
 import { useSession } from '../../store/session';
 import { writeNoteDrag } from '../../lib/note-drag';
 import { openNoteFloatingWindow } from './note-floating-window';
-import { FolderPicker } from '../folders/FolderPicker';
+import { FolderPicker } from "@/features/folders/FolderPicker";
 import { useLongPress } from "@/features/workspace/context-menu/use-long-press";
-import { useLintNoteMenuItems } from '../linter/useLintMenuItems';
+import { useLintNoteMenuItems } from "@/features/linter/useLintMenuItems";
 import { noteLockMenuItems } from "@/features/notes/note-lock-menu";
 import { offlineGateMenuItem, offlineNoteMenuItems, useOfflineGate } from "@/features/notes/offline-notes";
 import { trashRetentionCopy } from './trash-retention-copy';
@@ -68,7 +68,7 @@ export const NoteRow = memo(function NoteRow({ note, highlight, density, tagColo
             toast({ title: t('notelock.share_blocked'), tone: 'warning' });
             return;
         }
-        const { publishNoteToBlog } = await import('../blog/publish');
+        const { publishNoteToBlog } = await import("@/features/blog/publish");
         await publishNoteToBlog(note.id, publish);
     };
     const menu = useContextMenu();

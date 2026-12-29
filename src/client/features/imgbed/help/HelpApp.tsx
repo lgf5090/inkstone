@@ -4,7 +4,7 @@ import { Input } from '../../../components/form'
 import { Button, buttonClass } from '../../../components/primitives'
 import { useLocale } from '../../../lib/i18n'
 import { useSearch, usePathname } from '../../../lib/app-history'
-import { MarkdownBody } from '../../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { helpCopy } from './copy'
 import { HELP_ROOT, helpSlugFromPath } from './routes'
 import { getHelpTopic, searchHelpTopics, topicPath, type HelpTopic } from './topics'

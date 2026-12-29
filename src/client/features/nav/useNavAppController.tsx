@@ -5,7 +5,7 @@ import { copyText } from '../../lib/clipboard'
 import { confirm, hasOpenLayer, useContextMenu, type MenuItem } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
-import { useAssistantToolRefresh } from '../chat'
+import { useAssistantToolRefresh } from "@/features/chat/index"
 import { isHttpUrl, normalizeNavTags, type NavCategory, type NavLink, type NavBatchResult, type NavSettings } from '@shared/nav/model'
 import { navErrorToast } from './errors'
 import { useNavStore } from './nav-store'

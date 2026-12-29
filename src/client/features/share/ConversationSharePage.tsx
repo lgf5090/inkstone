@@ -22,7 +22,7 @@ import { Avatar, Button, Logo } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { LoadingBlock } from '../../components/feedback'
 import { Tooltip } from '../../components/overlay'
-import { MarkdownBody } from '../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { prepareShareMarkup, prepareShareSource } from './share-markdown'
 import { t } from '../../lib/i18n'
 

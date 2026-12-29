@@ -6,8 +6,8 @@ import { downloadTextFile, safeFileName } from '../../lib/export-note'
 import { Button, IconButton } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { Menu, Modal, type MenuItem } from '../../components/overlay'
-import { DeferredCodeEditor } from '../../editor/CodeEditor'
-import type { EditorSelectionInfo } from '../../editor/CodeEditor'
+import { DeferredCodeEditor } from "@/editor/CodeEditor"
+import type { EditorSelectionInfo } from "@/editor/CodeEditor"
 import { ArtifactBody } from './ArtifactBody'
 import { ArtifactHistory, HistoryButton } from './ArtifactHistory'
 import { CanvasAiPreview } from './CanvasAiPreview'

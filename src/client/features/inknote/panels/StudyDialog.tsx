@@ -6,7 +6,7 @@ import type { InknoteStudyCard, InknoteStudyRating } from '@shared/inknote/types
 import { Button, IconButton } from '../../../components/primitives'
 import { Textarea } from '../../../components/form'
 import { confirm, Modal, Tooltip } from '../../../components/overlay'
-import { MarkdownBody } from '../../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
 import { inknoteApi } from '../api'

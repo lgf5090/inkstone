@@ -210,7 +210,7 @@ async function replaceWithPlaceholders(template: NoteTemplate, note: Note, succe
   // `{{ai: …}}` is a request, and like the gallery's create path it is answered after the note holds the text
   // around it. The chat module arrives on demand, so a template with no slot never pays for it.
   if (rendered.aiSlots.length > 0) {
-    const { startTemplateSlotFill } = await import('../chat/template-fill')
+    const { startTemplateSlotFill } = await import("@/features/chat/template-fill")
     startTemplateSlotFill(note.id, rendered.aiSlots, rendered.ai.tools)
   }
   return true

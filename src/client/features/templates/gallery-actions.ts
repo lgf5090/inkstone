@@ -4,7 +4,7 @@ import type { MessageKey } from '@shared/locales/en-US'
 import { TEMPLATE_IMPORT_LIMITS } from '@shared/note-templates'
 import { parseTemplateProtocol } from '@shared/note-template-render'
 import { bodyHasAiSlots, bodyRunsCode, createNoteWithEngine, insertNoteWithEngine } from './template-engine'
-import { peekNoteContent } from '../preview/card-content'
+import { peekNoteContent } from "@/features/preview/card-content"
 import { useNotes } from '../../store/notes'
 import { templateOrderValue, useNoteTemplates } from '../../store/note-templates'
 import { useSession } from '../../store/session'

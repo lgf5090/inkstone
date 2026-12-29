@@ -9,7 +9,7 @@ import { IconButton } from '../../components/primitives'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { IS_DEMO_MODE } from '../../lib/runtime'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { UploadPage } from './upload/UploadPage'
 import { LibraryPage } from './library/LibraryPage'
 import { TrashPage } from './library/TrashPage'

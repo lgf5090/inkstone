@@ -6,7 +6,7 @@ import {
     type ExcalidrawBlockEntry,
 } from '../../lib/markdown/excalidraw';
 import { createExcalidrawWriter } from './excalidraw-sync';
-import { lockBodyScroll } from '../excalidraw/fullscreen';
+import { lockBodyScroll } from "@/features/excalidraw/fullscreen";
 
 interface UseExcalidrawBlocksOptions {
     scope: string;

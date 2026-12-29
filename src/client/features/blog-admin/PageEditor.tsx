@@ -12,8 +12,8 @@ import { navigateToPath } from '../../lib/app-history'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
 import { useActiveNote } from '../../store/notes-selectors'
-import { Workspace } from '../workspace/Workspace'
-import { VersionsPanel } from '../workspace/VersionsPanel'
+import { Workspace } from "@/features/workspace/Workspace"
+import { VersionsPanel } from "@/features/workspace/VersionsPanel"
 import { AdminError, formatDateTime, useAdminResource } from './shared'
 
 export function PageEditor({ identifier }: { identifier: string }) {
@@ -40,7 +40,7 @@ export function PageEditor({ identifier }: { identifier: string }) {
         } catch (cause) {
           if (!(cause instanceof ApiError && cause.status === 404)) throw cause
           if (initialize) {
-            const { updateNoteBlogMeta } = await import('../blog/publish')
+            const { updateNoteBlogMeta } = await import("@/features/blog/publish")
             await updateNoteBlogMeta(noteId, { blogType: 'page' })
           }
           await api.blog.syncNote(noteId)
@@ -209,7 +209,7 @@ function PageSettings({ page, onChanged }: { page: BlogPageItem; onChanged: () =
     setBusy(published ? 'publish' : 'unpublish')
     try {
       if (page.noteId) {
-        const { publishNoteToBlog } = await import('../blog/publish')
+        const { publishNoteToBlog } = await import("@/features/blog/publish")
         const ok = await publishNoteToBlog(page.noteId, published, {
           publishedAt: published ? (selectedAt === undefined ? null : new Date(selectedAt).toISOString()) : null,
         })

@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { AlignLeft, ArrowRight, Languages, ListTodo, ListTree, MessageCircleQuestion, PencilLine } from 'lucide-react'
-import type { EditorSelectionInfo } from '../../editor/CodeEditor'
+import type { EditorSelectionInfo } from "@/editor/CodeEditor"
 import { t } from '../../lib/i18n'
 import { Tooltip } from '../../components/overlay'
 import { EDITOR_AI_LABELS, type EditorAiAction } from './editor-ai'

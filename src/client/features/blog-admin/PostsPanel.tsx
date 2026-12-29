@@ -104,7 +104,7 @@ export function PostsPanel({ onReloadOverview }: { onReloadOverview: () => Promi
   }
 
   const publishOrRefresh = (post: BlogPostAdminItem) => run(post.noteId, async () => {
-    const blog = await import('../blog/publish')
+    const blog = await import("@/features/blog/publish")
     const ok = post.status === 'draft'
       ? await blog.publishNoteToBlog(post.noteId, true)
       : await blog.refreshBlogSnapshot(post.noteId)
@@ -119,7 +119,7 @@ export function PostsPanel({ onReloadOverview }: { onReloadOverview: () => Promi
       tone: 'danger',
     })
     if (!ok) return
-    const { publishNoteToBlog } = await import('../blog/publish')
+    const { publishNoteToBlog } = await import("@/features/blog/publish")
     if (await publishNoteToBlog(post.noteId, false)) await reloadAll()
   })
 
@@ -171,7 +171,7 @@ export function PostsPanel({ onReloadOverview }: { onReloadOverview: () => Promi
     setBulkBusy(true)
     try {
       if (action === 'unpublish') {
-        const { publishNoteToBlog } = await import('../blog/publish')
+        const { publishNoteToBlog } = await import("@/features/blog/publish")
         let updated = 0
         for (const noteId of selection) if (await publishNoteToBlog(noteId, false)) updated += 1
         toast({

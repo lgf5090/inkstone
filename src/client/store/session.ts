@@ -73,13 +73,13 @@ async function clearLocalAccountData(): Promise<void> {
   prepareLocalAccountClear(false)
   await localDb.clear()
   try {
-    const { clearCalendarSessionCaches } = await import('../features/calendar/session-cache')
+    const { clearCalendarSessionCaches } = await import("@/features/calendar/session-cache")
     clearCalendarSessionCaches()
   } catch (error) {
     console.warn('[inkstone] Calendar cache cleanup failed:', error instanceof Error ? error.message : error)
   }
   try {
-    const { clearCalculatorLocalCaches } = await import('../features/tools/calculator/lib/local-cache')
+    const { clearCalculatorLocalCaches } = await import("@/features/tools/calculator/lib/local-cache")
     clearCalculatorLocalCaches()
   } catch (error) {
     console.warn('[inkstone] Calculator cache cleanup failed:', error instanceof Error ? error.message : error)
@@ -341,13 +341,13 @@ export const useSession = create<SessionState>((set, get) => ({
       const registration = await navigator.serviceWorker?.ready
       registration?.active?.postMessage({ type: 'CLEAR_EMAIL_CACHE' })
       try {
-        const { clearEmailOfflineDrafts } = await import('../features/email/offline-outbox')
+        const { clearEmailOfflineDrafts } = await import("@/features/email/offline-outbox")
         clearEmailOfflineDrafts()
       } catch (error) {
         console.warn('[inkstone] Email offline draft cleanup failed:', error instanceof Error ? error.message : error)
       }
       try {
-        const { clearCalendarSessionCaches } = await import('../features/calendar/session-cache')
+        const { clearCalendarSessionCaches } = await import("@/features/calendar/session-cache")
         clearCalendarSessionCaches()
       } catch (error) {
         // Logout must still complete; the reload below would otherwise leave the reader signed in.
@@ -515,7 +515,7 @@ function adopt(info: SessionInfo, set: (partial: Partial<SessionState>) => void)
     clearBlogSettingsCache()
     resetSettingsPersistence(nextUserId)
     if (previousUserId !== null && nextUserId !== null) {
-      void import('../features/calendar/session-cache')
+      void import("@/features/calendar/session-cache")
         .then(({ clearCalendarLocalData }) => { clearCalendarLocalData(previousUserId) })
         .catch((error: unknown) => {
           console.warn('[inkstone] Previous account calendar cache cleanup failed:', error instanceof Error ? error.message : error)

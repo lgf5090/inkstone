@@ -16,7 +16,7 @@ import { restoreMarkdownBackupFolder } from '../../lib/backup-import';
 import { BACKUP_SHARD_INDEX_NAME, restoreShardedBackupFiles, saveBackupShardsToDirectory } from '../../lib/backup-shards';
 import { useSettingsResource } from './resource';
 import { statsResource } from './resources';
-import { htmlToMarkdown } from '../rss/markdown';
+import { htmlToMarkdown } from "@/features/rss/markdown";
 import { prepareNoteImport } from './note-importers';
 export function DataSettings() {
     const clipInputId = useId();

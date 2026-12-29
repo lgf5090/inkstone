@@ -5,7 +5,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { confirm, prompt, submenuFor, Tooltip, type MenuItem } from '../../components/overlay'
 import { TREE_INDENT_STEP, treeIndent, treeItemProps, useTreeKeyboard } from '../../lib/tree'
-import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
+import { FolderColorMenu, FolderIconMenu } from "@/features/folders/FolderAppearanceMenus"
 import { type FolderNode } from '../../store/notes'
 import { leftDropTarget } from '../../lib/note-drag'
 import { tagKey } from '@shared/markdown-utils'

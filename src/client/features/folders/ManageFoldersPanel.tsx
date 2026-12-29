@@ -15,7 +15,7 @@ import { useUi } from '../../store/ui';
 import { FolderColorMenu, FolderIconMenu } from './FolderAppearanceMenus';
 import { compileQuery, queryKeeps } from '../../lib/query-match'
 import { usePinyinVersion } from '../../lib/pinyin'
-import { useOfflineGate } from '../notes/offline-notes'
+import { useOfflineGate } from "@/features/notes/offline-notes"
 
 interface FolderChoice {
     folder: Folder;

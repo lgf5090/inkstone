@@ -78,7 +78,7 @@ export function DashboardPanel({ siteTitle, blogUrl }: { siteTitle: string; blog
     if (creating) return
     setCreating(true)
     try {
-      const { createBlogDraft } = await import('../blog/publish')
+      const { createBlogDraft } = await import("@/features/blog/publish")
       const id = await createBlogDraft('post', draftTitle.trim() || t('blog.admin.untitled_post'))
       if (id) {
         setDraftTitle('')

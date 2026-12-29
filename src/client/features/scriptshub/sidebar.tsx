@@ -15,7 +15,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { IconButton, Button, Spinner } from '../../components/primitives'
 
 import { Drawer, confirm } from '../../components/overlay'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import { useScriptsHub, folderPathOf } from './store'
 
 import { copyText } from '../../lib/clipboard'

@@ -9,7 +9,7 @@
  */
 import type { QuickAddChoice, QuickAddChoiceBase, QuickAddOnePageMode, QuickAddPeriod, QuickAddSettings } from '@shared/quickadd'
 import { formatDatePattern } from './date-pattern'
-import { askQuickAddPrompts, type PromptAnswers } from '../../features/quickadd/prompt-queue'
+import { askQuickAddPrompts, type PromptAnswers } from "@/features/quickadd/prompt-queue"
 import type { FormatRuntime, PromptAnswer, PromptRequest } from './format'
 import type { NotePort } from './context'
 import { localeTag } from '../../lib/i18n'

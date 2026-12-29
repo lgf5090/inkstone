@@ -7,7 +7,7 @@ import { useBreakpoint } from '../../lib/hooks'
 import { Drawer } from '../../components/overlay'
 import { IconButton } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { ToolsSidebar } from './ToolsSidebar'
 import { TOOLS_NAV_WIDTH, toolsSubmoduleFromPath, useToolsStore } from './store'
 

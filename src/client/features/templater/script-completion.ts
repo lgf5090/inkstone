@@ -9,7 +9,7 @@
  * `tests/templater-offline-footprint.test.ts` is what would notice if this indirection were removed, because
  * the sandbox's modules would then join the entry graph.
  */
-import type { TemplaterScriptSource } from '../../editor/templater-completion'
+import type { TemplaterScriptSource } from "@/editor/templater-completion"
 
 let loaded: Promise<TemplaterScriptSource> | null = null
 

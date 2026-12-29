@@ -11,11 +11,11 @@ import { Checkbox, Field, Input, Select, SettingRow, Switch, Textarea } from '..
 import { t } from '../../lib/i18n'
 
 import { useNoteTemplates } from '../../store/note-templates'
-import { isTemplaterTemplate } from '../templates/template-engine'
+import { isTemplaterTemplate } from "@/features/templates/template-engine"
 import { useQuickAdd } from '../../store/quickadd'
 import { NoteNameInput, useNoteCandidates } from './note-name-input'
 
-import { appCommands } from '../command/registry'
+import { appCommands } from "@/features/command/registry"
 
 export function GroupParentSelect({ value, selfId, choices, onChange }: {
   value: string | null

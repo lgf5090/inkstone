@@ -12,7 +12,7 @@ import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'
 import { useSettingsResource } from './resource'
 import { sharesResource } from './resources'
-import { SharePanel } from '../share/SharePanel'
+import { SharePanel } from "@/features/share/SharePanel"
 import { compileQuery, queryKeeps } from '../../lib/query-match'
 import { usePinyinVersion } from '../../lib/pinyin'
 

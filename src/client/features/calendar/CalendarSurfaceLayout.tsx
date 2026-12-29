@@ -7,7 +7,7 @@ import type { CalendarSurfaceProps } from './calendar-surface-support'
 import { t } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
 import { Drawer } from '../../components/overlay'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { CountdownStrip, type useCountdowns } from './CalendarCountdowns'
 import { toastFailure } from './calendar-notifications'
 

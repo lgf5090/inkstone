@@ -179,7 +179,7 @@ function renderTaskRow(task: Task, parsed: ParsedQuery): HTMLElement {
             // The row already holds the parsed task, so the menu is built from it rather than from a
             // re-read: the dates a reader picks are the dates the row was drawn with.
             const box = postpone.getBoundingClientRect()
-            void import('../../features/tasks/postpone-menu').then(({ openPostponeMenu }) => {
+            void import("@/features/tasks/postpone-menu").then(({ openPostponeMenu }) => {
                 openPostponeMenu(task, { x: box.left, y: box.bottom + 5 })
             })
         })
@@ -194,7 +194,7 @@ function renderTaskRow(task: Task, parsed: ParsedQuery): HTMLElement {
         // it opens, so a result that has gone stale is caught there rather than written over here.
         edit.addEventListener('click', (event) => {
             event.stopPropagation()
-            void import('../../features/tasks/store').then(({ openTaskEditor }) => {
+            void import("@/features/tasks/store").then(({ openTaskEditor }) => {
                 openTaskEditor({
                     noteId: task.location.noteId,
                     line: task.location.lineNumber,

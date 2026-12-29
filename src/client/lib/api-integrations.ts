@@ -6,7 +6,7 @@ import type { MarkdownBackupManifest } from '@shared/backup-format'
 import type { RssEntry, RssFetchResult } from '@shared/rss/model'
 import type { PublicSharePresence, SharePresencePosition, SharePresenceSession } from '@shared/share-presence'
 import type { ImportResult, McpAiSearchStatus, McpApiKey, McpSettingsInfo, PublicNote, ReaderUsage, ShareInfo, ShareListItem, UpdateCheckResponse } from '@shared/types'
-import type { LibraryData, TombstonePayload } from '../features/reading/sync-merge'
+import type { LibraryData, TombstonePayload } from "@/features/reading/sync-merge"
 
 export const integrationsApi = {
   rss: {

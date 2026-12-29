@@ -15,10 +15,10 @@
  */
 import type { EditorView } from '@codemirror/view'
 import { t } from '../../lib/i18n'
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
-import { noteIdForView } from '../links/store'
+import { noteIdForView } from "@/features/links/store"
 
 /** What the first selection of an editor holds, in the shape a run wants it. */
 export interface EditorSelectionSnapshot {

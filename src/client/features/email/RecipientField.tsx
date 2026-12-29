@@ -10,7 +10,7 @@ import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { isImeComposing } from '../../lib/ime'
 import { api } from '../../lib/api'
-import { detectTrigger } from '../chat/ComposerTriggers'
+import { detectTrigger } from "@/features/chat/ComposerTriggers"
 import { emailErrorText } from './errors'
 
 const CONTACT_DEBOUNCE_MS = 200

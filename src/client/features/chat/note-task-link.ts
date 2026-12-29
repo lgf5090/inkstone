@@ -23,8 +23,8 @@ import { parseNoteCheckbox } from '@shared/todos/note-parse'
 import type { MenuItem } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
-import { getActiveEditorView } from '../../editor/commands'
-import { useTodos } from '../todos/store'
+import { getActiveEditorView } from "@/editor/commands"
+import { useTodos } from "@/features/todos/store"
 
 export interface NoteTaskCheckbox {
   /** The checkbox's own words, with the marker and any inline date fields stripped. */

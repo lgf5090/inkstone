@@ -15,7 +15,7 @@ import { dateKey } from '../../lib/time'
 import { buildActivityProjectionCached } from '../../lib/calendar-activity'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
-import { askAboutNote } from '../chat/note-ai'
+import { askAboutNote } from "@/features/chat/note-ai"
 import { createDiaryNote, diaryTitlesFor } from './diary-note'
 
 /** How many of the day's notes are worth naming. Past this it is a reading list, not a prompt. */

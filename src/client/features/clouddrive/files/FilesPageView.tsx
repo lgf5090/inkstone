@@ -8,7 +8,7 @@ import { type CloudDriveEntry, type CloudDriveSortKey } from '@shared/clouddrive
 import { t } from '../../../lib/i18n'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
-import { AssistantDock } from '../../chat'
+import { AssistantDock } from "@/features/chat/index"
 import { Button, IconButton, Spinner } from '../../../components/primitives'
 import { Field, Input } from '../../../components/form'
 import { Menu, Modal, type MenuItem } from '../../../components/overlay'

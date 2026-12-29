@@ -11,7 +11,7 @@ import { TaskFinder } from './TaskFinder'
 import { dueValue } from './todo-ui'
 import { ColorPicker } from './OrganizerEditors'
 import { ListIconPicker } from './ListIconPicker'
-import { openConversationInChat, startChatAboutTask } from '../chat/start-chat'
+import { openConversationInChat, startChatAboutTask } from "@/features/chat/start-chat"
 import { parseLocalTime } from '@shared/assistant-time'
 import { MAX_REMINDERS_PER_TASK, normalizeReminderTimes, type RemindOffset, type TaskRef, type TaskStep } from '@shared/todos/model'
 import { isTaskDone } from '@shared/todos/status'

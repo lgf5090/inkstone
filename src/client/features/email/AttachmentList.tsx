@@ -5,7 +5,7 @@ import { Button } from '../../components/primitives'
 import { t } from '../../lib/i18n'
 import { formatBytes } from '../../lib/time'
 import { useUi } from '../../store/ui'
-import { FilePreviewModal, type FilePreviewTarget } from '../file-preview'
+import { FilePreviewModal, type FilePreviewTarget } from "@/features/file-preview/index"
 import { attachmentService } from './attachment-service'
 import { emailErrorText } from './errors'
 
@@ -62,8 +62,8 @@ export function AttachmentList({ attachments, label, accountId, messageId, archi
     setSaving(true)
     try {
       const [{ useCloudDriveStore }, { useTransferStore }] = await Promise.all([
-        import('../clouddrive/store'),
-        import('../clouddrive/transfers/useTransferStore'),
+        import("@/features/clouddrive/store"),
+        import("@/features/clouddrive/transfers/useTransferStore"),
       ])
       if (!useCloudDriveStore.getState().bootstrap) await useCloudDriveStore.getState().load()
       const mount = useCloudDriveStore.getState().bootstrap?.primaryMount

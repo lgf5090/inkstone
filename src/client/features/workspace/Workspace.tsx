@@ -11,7 +11,7 @@ import { LIMITS } from '@shared/constants';
 import type { EditorLayout } from '@shared/types';
 import { useBreakpoint, useRelativeTime } from '../../lib/hooks';
 
-import { templaterUserScripts } from '../templater/script-completion';
+import { templaterUserScripts } from "@/features/templater/script-completion";
 import { Drawer, Menu, confirm } from '../../components/overlay'
 import { Button } from '../../components/primitives'
 import { RotateCcw, Trash2 } from 'lucide-react'
@@ -30,13 +30,13 @@ import { saveUnlockedNoteEdit, updateUnlockedNoteDraft, useNoteLocks } from '../
 import { Outline } from "@/features/preview/Outline";
 import { FloatingOutline } from "@/features/preview/FloatingOutline";
 import { revealPreviewTarget } from "@/features/preview/markdown-tabs";
-import { SplitResizer } from '../shell/Resizer';
+import { SplitResizer } from "@/features/shell/Resizer";
 import { EditorToolbar } from './EditorToolbar';
 import { BacklinksPanel } from './BacklinksPanel';
-import { CanvasPanel } from '../chat/CanvasPanel';
-import { QuickAskPanel } from '../chat/QuickAskPanel';
-import { openQuickAskFromLocation, useQuickAsk } from '../chat/quick-ask-store';
-import { useAssistant } from '../chat/assistant-store';
+import { CanvasPanel } from "@/features/chat/CanvasPanel";
+import { QuickAskPanel } from "@/features/chat/QuickAskPanel";
+import { openQuickAskFromLocation, useQuickAsk } from "@/features/chat/quick-ask-store";
+import { useAssistant } from "@/features/chat/assistant-store";
 import type { Heading } from '../../lib/markdown/renderer';
 import { useUi, type WorkspacePane } from '../../store/ui';
 import { useSession } from '../../store/session';
@@ -51,7 +51,7 @@ import { standaloneNoteKind, WorkspaceStandaloneNote } from './workspace-standal
 import { exportWorkspaceNote, folderChainFor, outlineActiveSlug } from './workspace-helpers';
 import { buildWorkspaceMenus } from './workspace-menus';
 import { NoNoteSelected, WorkspaceEditorMenu, WorkspaceLoadingNote, WorkspaceNoteHeader, WorkspaceStatusBar } from './workspace-parts';
-const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
+const LocalGraphPanel = lazy(() => import("@/features/graph/LocalGraphPanel").then((m) => ({ default: m.LocalGraphPanel })));
 const SPLIT_HANDLE_WIDTH = 1;
 const PREVIEW_BORDER_WIDTH = 1;
 /** How long scrolling in a note must settle before its reading position is written. */
@@ -443,7 +443,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     const presentStable = useCallback(() => {
         const target = exportTarget.current;
         if (target)
-            void import('../presentation').then((module) => module.startPresentationFromNote(target.id));
+            void import("@/features/presentation/index").then((module) => module.startPresentationFromNote(target.id));
     }, []);
     const runEditorCommand = useCallback((command: (target: EditorView) => boolean) => {
         if (!view)
@@ -563,7 +563,7 @@ export function Workspace({ onMobileBack, pane = 'active', grouped = false, }: {
     // The row lists below are rebuilt every render anyway, so a stable identity bought nothing here.
     // The show lives in its own chunk, so this call is the first thing that asks for the deck splitter.
     const startPresentation = () => {
-        void import('../presentation').then((module) => module.startPresentationFromNote(note.id));
+        void import("@/features/presentation/index").then((module) => module.startPresentationFromNote(note.id));
     };
     const { exportMenuItems, mobileItems, groupedItems } = buildWorkspaceMenus({
         note, layout, paneActive, isMobile, unlocked: Boolean(unlockedNote), backlinksOpen, outlineOpen, localGraphOpen,

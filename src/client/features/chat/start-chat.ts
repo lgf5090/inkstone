@@ -11,7 +11,7 @@
  * here is sending anything — the question is the reader's, and a menu entry that asked it for them would be
  * guessing at it.
  */
-import { tabIdForPath } from '../shell/app-tabs'
+import { tabIdForPath } from "@/features/shell/app-tabs"
 import { currentPathname, currentSearch, navigateToAddress, navigateToPath } from '../../lib/app-history'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'

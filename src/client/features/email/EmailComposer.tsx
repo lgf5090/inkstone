@@ -3,7 +3,7 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
-import { editorTheme } from '../../editor/theme'
+import { editorTheme } from "@/editor/theme"
 
 export function EmailComposer({ value, onChange, onReady, placeholder, label, editable = true }: {
   value: string

@@ -8,8 +8,8 @@ import { t } from '../../lib/i18n'
 import { navigateToAddress, navigateToPath, usePathname } from '../../lib/app-history'
 import { useBreakpoint } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
-import { useAssistant } from '../chat/assistant-store'
-import { useAssistantToolRefresh } from '../chat/tool-refresh'
+import { useAssistant } from "@/features/chat/assistant-store"
+import { useAssistantToolRefresh } from "@/features/chat/tool-refresh"
 import type { EmailAddress } from './email-address'
 import { emailFolderPath } from './email-address'
 import { useEmailShortcuts } from './email-shortcuts'

@@ -22,7 +22,7 @@ import { formatInZone } from './time-format'
 import { copyText } from '../../lib/clipboard'
 import { IconButton } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
-import { MarkdownBody } from '../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { useAssistant } from './assistant-store'
 import { useUi } from '../../store/ui'
 import { MessageAttachments } from './ChatAttachments'

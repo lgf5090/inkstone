@@ -1,4 +1,4 @@
-export { useAssistant } from '../chat/assistant-store'
-export { AssistantDock } from '../chat/AssistantDock'
-export { useAssistantToolRefresh } from '../chat/tool-refresh'
-export { sendForAnswerDetailed } from '../chat/editor-ai'
+export { useAssistant } from "@/features/chat/assistant-store"
+export { AssistantDock } from "@/features/chat/AssistantDock"
+export { useAssistantToolRefresh } from "@/features/chat/tool-refresh"
+export { sendForAnswerDetailed } from "@/features/chat/editor-ai"

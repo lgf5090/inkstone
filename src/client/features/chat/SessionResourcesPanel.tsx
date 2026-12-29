@@ -24,9 +24,9 @@ import { formatBytes, relativeTime } from '../../lib/time'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Drawer } from '../../components/overlay'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { useNotes } from '../../store/notes'
-import { ConversationSharePanel } from '../share/ConversationSharePanel'
+import { ConversationSharePanel } from "@/features/share/ConversationSharePanel"
 import { useAssistant } from './assistant-store'
 import { conversationResources } from './conversation-resources'
 import { openNote } from './note-links'

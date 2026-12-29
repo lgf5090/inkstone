@@ -48,7 +48,7 @@ export function FileOpenHandler() {
             if (bytes > LIMITS.importUploadMaxBytes) throw new Error(t('settings.import_too_large'))
             files.push(file)
           }
-          const { prepareNoteImport } = await import('../settings/note-importers')
+          const { prepareNoteImport } = await import("@/features/settings/note-importers")
           const prepared = await prepareNoteImport(files)
           const result = await api.transfer.import(prepared.files)
           result.warnings.unshift(...prepared.warnings.map((warning) => t(warning)))

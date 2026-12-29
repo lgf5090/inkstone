@@ -2,7 +2,7 @@
 import type { ComponentType } from 'react'
 import { t } from '../../lib/i18n'
 import type { Command } from '@codemirror/view'
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { useUi } from '../../store/ui'
 export interface AppCommand {
   id: string

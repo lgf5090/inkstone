@@ -14,7 +14,7 @@ export const PDF_TEXT_CHAR_CAP = 48_000
 const MAX_PAGES = 400
 
 export async function extractPdfText(file: File): Promise<string> {
-  const { openPdfDocument, readPdfPageText } = await import('../reading/engine/pdf')
+  const { openPdfDocument, readPdfPageText } = await import("@/features/reading/engine/pdf")
   let opened: Awaited<ReturnType<typeof openPdfDocument>> | null = null
   try {
     opened = await openPdfDocument(new Uint8Array(await file.arrayBuffer()))

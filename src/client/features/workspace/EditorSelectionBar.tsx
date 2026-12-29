@@ -11,10 +11,10 @@ import type { EditorSelectionInfo } from "@/editor/CodeEditor"
 import { Button } from '../../components/primitives'
 import type { MessageKey } from '../../lib/i18n'
 import { t } from '../../lib/i18n'
-import { runEditorAi, composeQuoted, type EditorAiAction } from '../chat/editor-ai'
-import { useQuickAsk } from '../chat/quick-ask-store'
-import { useAssistant } from '../chat/assistant-store'
-import { runCursorCommand } from '../chat/cursor-commands'
+import { runEditorAi, composeQuoted, type EditorAiAction } from "@/features/chat/editor-ai"
+import { useQuickAsk } from "@/features/chat/quick-ask-store"
+import { useAssistant } from "@/features/chat/assistant-store"
+import { runCursorCommand } from "@/features/chat/cursor-commands"
 import { markQuotedRange } from "@/editor/quoted-highlight"
 import { getActiveEditorView } from "@/editor/commands"
 import { useNotes } from '../../store/notes'

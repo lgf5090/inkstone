@@ -4,7 +4,7 @@ import type { DatabaseConnectionView, SchemaModel } from '@shared/development/da
 import { useBreakpoint } from '../../../lib/hooks'
 import { t } from '../../../lib/i18n'
 import { useUi } from '../../../store/ui'
-import { useAssistant } from '../../chat/assistant-store'
+import { useAssistant } from "@/features/chat/assistant-store"
 import type { DatabaseAssistantContext } from '@shared/development/database/assistant-context'
 import { MAX_DATABASE_CONTEXT_COLUMNS, MAX_DATABASE_CONTEXT_SQL, MAX_DATABASE_CONTEXT_TABLES } from '@shared/development/database/assistant-context'
 import { ApiError } from '../../../lib/api'

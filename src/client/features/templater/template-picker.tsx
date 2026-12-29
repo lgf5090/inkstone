@@ -33,7 +33,7 @@ import { useNotes } from '../../store/notes'
 import { compareTemplates, useNoteTemplates } from '../../store/note-templates'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import {
   attachTemplaterPickerHost,
   closeTemplaterPicker,

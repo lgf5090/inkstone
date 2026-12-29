@@ -27,8 +27,8 @@ import { youtubeViewPath, type YouTubeTag, type YouTubeTagNode } from '@shared/y
 import { YOUTUBE_DEFAULT_TAG_COLOR } from '@shared/youtube/validate'
 import { IconButton } from '../../../components/primitives'
 import { Menu, Tooltip, useContextMenu, type MenuItem } from '../../../components/overlay'
-import { TagColorMenu } from '../../tags/TagAppearanceMenus'
-import { TagNameHighlight, TagRenameField } from '../../tags/tag-row-parts'
+import { TagColorMenu } from "@/features/tags/TagAppearanceMenus"
+import { TagNameHighlight, TagRenameField } from "@/features/tags/tag-row-parts"
 import { beginTagDrag, endTagDrag, isTagDrag, droppedTagId } from '../tags/tagDrag'
 
 export interface TagRowActions {

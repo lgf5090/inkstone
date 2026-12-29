@@ -23,7 +23,7 @@ import { useReadingPage } from './page-context'
 import { LibraryView } from './LibraryView'
 import { ReaderView } from './reader/ReaderView'
 import { clearEpubHandles } from './reader/useEpubHandle'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import type { AssistantPageContext } from '@shared/assistant'
 
 /** The book a path names, or null for the shelf itself. */

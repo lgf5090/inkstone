@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ORGANIZER_COLORS, ORGANIZER_COLOR_MIN_CONTRAST, isCustomOrganizerColor, organizerColorContrast } from '@shared/organizer-colors';
-import { HIGHLIGHT_ALPHA } from '../editor/text-format';
+import { HIGHLIGHT_ALPHA } from "@/editor/text-format";
 
 export const TEXT_COLORS = ORGANIZER_COLORS;
 

@@ -3,8 +3,8 @@ import { submenuFor, type MenuItem } from '../../../components/overlay'
 import { t } from '../../../lib/i18n'
 import { findNoteByTitle } from '../../../store/notes-selectors'
 import { formatMenuItems } from "@/editor/editorMenus"
-import { editLinkFromMenu } from '../../links/use-link-editor'
-import { buildNoteTaskMenuItem } from '../../chat/note-task-link'
+import { editLinkFromMenu } from "@/features/links/use-link-editor"
+import { buildNoteTaskMenuItem } from "@/features/chat/note-task-link"
 import { joinLines, splitLines } from '../../../lib/markdown/fence-edit'
 import { MEDIA_BLOCK_DEFAULTS, parseMediaRow } from '../../../lib/markdown/media-layout'
 import type { MediaBlockOptions } from '../../../lib/markdown/media-layout'
@@ -151,7 +151,7 @@ export function buildTaskItems(ctx: MenuCtx): MenuItem[] | null {
       label: t('contextmenu.task_edit'),
       icon: <Pencil size={14} />,
       onSelect: async () => {
-        const { openTaskEditor } = await import('../../tasks/store')
+        const { openTaskEditor } = await import("@/features/tasks/store")
         openTaskEditor({ noteId: ctx.noteId!, line: line!, text: null })
       },
     })

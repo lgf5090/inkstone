@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { createWorker, type Worker } from 'tesseract.js'
-import { renderPdfPage } from '../reading/engine/pdf'
+import { renderPdfPage } from "@/features/reading/engine/pdf"
 import { registerPdfOcrTerminator } from './pdf-ocr-state'
 
 const OCR_VENDOR_BASE = '/vendor/tesseract/'

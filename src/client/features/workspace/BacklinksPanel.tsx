@@ -8,9 +8,9 @@ import { Button } from '../../components/primitives';
 import { useNotes } from '../../store/notes';
 import { t } from "../../lib/i18n";
 import { relativeTime } from '../../lib/time';
-import { openConversationInChat } from '../chat/start-chat';
-import { noteMemories, openAssistantMemories } from '../chat/note-memories';
-import { conversationsStartedFrom, conversationsThatWrote } from '../chat/note-threads';
+import { openConversationInChat } from "@/features/chat/start-chat";
+import { noteMemories, openAssistantMemories } from "@/features/chat/note-memories";
+import { conversationsStartedFrom, conversationsThatWrote } from "@/features/chat/note-threads";
 import { fetchNoteProjectCards } from '../../lib/project-note-cards';
 import { navigateToAddress } from '../../lib/app-history';
 

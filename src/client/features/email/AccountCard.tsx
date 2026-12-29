@@ -9,7 +9,7 @@ import { switchThemeWithTransition, useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { emailContactsPath, emailFolderPath, emailRulesPath, emailSettingsPath, emailStatsPath, emailTemplatesPath } from './email-address'
 
-const AvatarPicker = lazy(() => import('../settings/AvatarPicker').then((module) => ({ default: module.AvatarPicker })))
+const AvatarPicker = lazy(() => import("@/features/settings/AvatarPicker").then((module) => ({ default: module.AvatarPicker })))
 
 export function EmailAccountCard({
   accounts,

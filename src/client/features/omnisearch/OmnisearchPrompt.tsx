@@ -15,7 +15,7 @@ import { Tooltip, useDialogFocus, useEscape, useLockScroll } from '../../compone
 import { createContextualNote, useNotes } from '../../store/notes';
 import { useUi } from '../../store/ui';
 import { useSession } from '../../store/session';
-import { useLongPress } from '../workspace/context-menu/use-long-press';
+import { useLongPress } from "@/features/workspace/context-menu/use-long-press";
 import { omnisearchIndexer, type IndexerStatus } from './indexer';
 import { closeOmnisearch, type OmnisearchMode } from './store';
 import { useConversationSearch } from './conversation-results';
@@ -390,14 +390,14 @@ export function OmnisearchPrompt({ mode, seed, noteId }: {
     const openConversation = useCallback((conversation: AssistantConversation) => {
         void pushHistory(query);
         closeOmnisearch();
-        void import('../chat/start-chat').then((module) => module.openConversationInChat(conversation.id, conversation.match?.messageId));
+        void import("@/features/chat/start-chat").then((module) => module.openConversationInChat(conversation.id, conversation.match?.messageId));
     }, [query]);
     // A plan lives in another app, so the module that knows how to land there is pulled only for the
     // results that need it — the same reason a conversation loads `start-chat` on demand.
     const openSubscription = useCallback((item: SubscriptionItem) => {
         void pushHistory(query);
         closeOmnisearch();
-        void import('../subscriptions/open-subscription').then((module) => module.openSubscriptionInApp(item));
+        void import("@/features/subscriptions/open-subscription").then((module) => module.openSubscriptionInApp(item));
     }, [query]);
     const invokeRow = useCallback((row: VaultRow | undefined, options: {
         pane?: boolean;

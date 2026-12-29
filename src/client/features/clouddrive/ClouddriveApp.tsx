@@ -40,7 +40,7 @@ import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
 import { Empty } from '../../components/feedback'
 import { Drawer } from '../../components/overlay'
-import { FilePreviewModal, type FilePreviewTarget } from '../file-preview'
+import { FilePreviewModal, type FilePreviewTarget } from "@/features/file-preview/index"
 import { formatBytes } from '@shared/byte-format'
 import { cloudDrivePath, useCloudDriveAddress, type CloudDrivePage } from './address'
 import { parsePreviewRules } from '@shared/clouddrive/settings'

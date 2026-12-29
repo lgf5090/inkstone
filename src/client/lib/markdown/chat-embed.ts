@@ -120,7 +120,7 @@ export async function renderChatEmbed(embed: HTMLElement, id: string, alias: str
     head.setAttribute('tabindex', '0')
     head.setAttribute('aria-label', t('markdown.chat_embed_open', { title: payload.conversation.title || t('markdown.chat_embed_label') }))
     const open = () => {
-      void import('../../features/chat/start-chat').then((module) => module.openConversationInChat(id))
+      void import("@/features/chat/start-chat").then((module) => module.openConversationInChat(id))
     }
     head.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -136,7 +136,7 @@ export async function renderChatEmbed(embed: HTMLElement, id: string, alias: str
   const list = document.createElement('ol')
   list.className = 'chat-embed'
   const openAt = (messageId: string) => {
-    void import('../../features/chat/start-chat').then((module) => module.openConversationInChat(id, messageId))
+    void import("@/features/chat/start-chat").then((module) => module.openConversationInChat(id, messageId))
   }
   // The window is what {@link embedExcerpt} picked: the last completed answer and the turns before it, so
   // a long thread is quoted from the end the note is arguing with rather than from its opening question.

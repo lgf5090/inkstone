@@ -24,8 +24,8 @@ import { isEditableTarget } from '../../lib/hotkeys'
 import { channelEntries, channelKey, findEntry, unreadCounts } from '@shared/rss/reading'
 import { RSS_LIMITS } from '@shared/rss/model'
 import type { AssistantPageContext } from '@shared/assistant'
-import { AssistantDock } from '../chat/AssistantDock'
-import { useAssistant } from '../chat/assistant-store'
+import { AssistantDock } from "@/features/chat/AssistantDock"
+import { useAssistant } from "@/features/chat/assistant-store"
 import { takeRssSection } from './rss-commands'
 import { useRss } from './store'
 import { RssChannelRail } from './RssChannelRail'
@@ -35,7 +35,7 @@ import { RssReader } from './RssReader'
 import { SubscriptionCenter } from './SubscriptionCenter'
 import { RssSearchPanel } from './RssSearchPanel'
 import { RssKeys } from './RssKeys'
-import { RssSettings } from '../settings/RssSettings'
+import { RssSettings } from "@/features/settings/RssSettings"
 
 type Pane = 'rail' | 'list' | 'reader'
 

@@ -7,7 +7,7 @@ import { LoadingBlock } from '../../components/feedback'
 import { Modal } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
-import { getEvents, getMeta } from '../calendar/api'
+import { getEvents, getMeta } from "@/features/calendar/api"
 import { fetchProjectCalendarLinks, linkProjectCalendar, unlinkProjectCalendar } from './api'
 
 export function CardCalendarLinksSection({ cardId, properties, canEdit }: {

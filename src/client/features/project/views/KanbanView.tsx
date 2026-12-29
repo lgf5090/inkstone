@@ -28,7 +28,7 @@ import { QuickAdd, ViewShell } from './shell'
 import { CardFace, CardGrip, DropLine, SubtaskProgress, SubtaskRows } from './card-face'
 import { useDragSort, type DragDropTarget, type DragGeometry, type DragOverStore } from './use-drag-sort'
 import { useBandDrag } from './use-band-drag'
-import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from '../../list/virtual-list'
+import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from "@/features/list/virtual-list"
 
 export interface KanbanProps {
   cards: ProjectCard[]

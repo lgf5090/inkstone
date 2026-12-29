@@ -13,7 +13,7 @@
 import { libraryVersion } from '../../lib/templater/host/note-index-cache'
 import { libraryRows, storeUserScriptPort } from '../../lib/templater/host/store-port'
 import { createUserScriptProvider, userScriptNameOf } from '../../lib/templater/host/user-scripts'
-import type { TemplaterScriptSource } from '../../editor/templater-completion'
+import type { TemplaterScriptSource } from "@/editor/templater-completion"
 import { useSession } from '../../store/session'
 
 let cached: {

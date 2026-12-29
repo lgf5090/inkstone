@@ -18,7 +18,7 @@ import { findNoteByTitle } from '../../store/notes-selectors'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
 import { navigateToPath } from '../../lib/app-history'
-import { appTab } from '../shell/app-tabs'
+import { appTab } from "@/features/shell/app-tabs"
 import { dateKey } from '../../lib/time'
 import { t } from '../../lib/i18n'
 import { htmlToMarkdown } from './markdown'

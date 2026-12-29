@@ -30,7 +30,7 @@ import { navigateToPath } from '../../lib/app-history'
 import { IconButton, Button, Spinner } from '../../components/primitives'
 import { Tooltip } from '../../components/overlay'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 
 import { useAssistant } from './assistant-store'
 import { AssistantBubble } from './MessageParts'

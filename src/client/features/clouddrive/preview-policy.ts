@@ -1,5 +1,5 @@
 import type { CloudDrivePreviewRule, CloudDrivePreviewType } from '@shared/clouddrive/settings'
-import type { FilePreviewPolicy } from '../file-preview'
+import type { FilePreviewPolicy } from "@/features/file-preview/index"
 
 type Choice = FilePreviewPolicy['byExtension'][string]
 

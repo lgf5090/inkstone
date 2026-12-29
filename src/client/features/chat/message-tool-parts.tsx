@@ -18,9 +18,9 @@ import { useNotes } from '../../store/notes'
 import { CHAT_NOTE_LINKS } from './note-links'
 import { noteRefsFromToolResult } from './note-refs'
 import { taskRefsFromToolResult } from './task-refs'
-import { openTaskInTodo } from '../todos/open-task'
+import { openTaskInTodo } from "@/features/todos/open-task"
 import { todoDraftFromToolResult, type TodoToolDraft } from './todo-drafts'
-import { useTodos } from '../todos/store'
+import { useTodos } from "@/features/todos/store"
 import { applyAcceptedHunks, buildWriteDiff, diffHunks, WriteDiffSummary, WriteDiffView } from './editor-ai-diff'
 import { api } from '../../lib/api'
 /**

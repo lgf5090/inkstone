@@ -19,7 +19,7 @@ import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useTodos, remindOffsetOf } from './store'
 import { dueValue } from './todo-ui'
-import { sendForAnswerDetailed, type AnswerResult } from '../chat/editor-ai'
+import { sendForAnswerDetailed, type AnswerResult } from "@/features/chat/editor-ai"
 import { parseLocalTime, localDate } from '@shared/assistant-time'
 import { getZonedParts } from '@shared/assistant-schedule'
 import { MAX_REPEAT_INTERVAL, MIN_REPEAT_INTERVAL, nextOccurrence, normalizeReminderTimes, remindAtFor, type RemindOffset, type RepeatFrequency, type RepeatMonthlyMode, type RepeatRule, type TaskRef, type TaskStep } from '@shared/todos/model'

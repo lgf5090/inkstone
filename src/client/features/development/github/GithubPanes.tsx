@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { cn } from '../../../lib/cn'
 import { useResizeObserver } from '../../../lib/hooks'
 import { Drawer } from '../../../components/overlay'
-import { Resizer, SplitResizer } from '../../shell/Resizer'
+import { Resizer, SplitResizer } from "@/features/shell/Resizer"
 import { loadLayoutPrefs, saveLayoutPrefs, type GithubLayoutPrefs } from './prefs'
 
 const WIDE_MIN_WIDTH = 1280

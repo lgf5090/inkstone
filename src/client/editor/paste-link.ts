@@ -4,7 +4,7 @@ import type { EditorSettings } from '@shared/types';
 import { formatNoteLink, type NoteLinkNote, type NoteLinkPrefs } from '@shared/note-link-format';
 import { t } from '../lib/i18n';
 import { noteVaultPath } from '../lib/folders';
-import { isImageTarget, isWikiSafeTarget, wikiLink } from '../features/links/link-syntax';
+import { isImageTarget, isWikiSafeTarget, wikiLink } from "@/features/links/link-syntax";
 import { useNotes } from '../store/notes';
 import { noteById } from '../store/notes-selectors';
 import { useSession } from '../store/session';

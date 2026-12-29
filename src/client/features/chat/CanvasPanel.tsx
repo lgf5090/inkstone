@@ -33,7 +33,7 @@ import { Drawer, confirm, type MenuItem } from '../../components/overlay'
 import { useNotes } from '../../store/notes'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import type { EditorSelectionInfo } from '../../editor/CodeEditor'
+import type { EditorSelectionInfo } from "@/editor/CodeEditor"
 import { runCanvasAi, runCanvasQuickAction, type CanvasAiRequest, type CanvasWriteRequest } from './canvas-ai'
 import { CANVAS_MAX_DOCK_WIDTH, CANVAS_MIN_DOCK_WIDTH, CANVAS_WIDTH_KEY, clampCanvasWidth, stepCanvasWidth } from './canvas-width'
 import { EDITOR_AI_LABELS, editorAiAnchor, quotePassage, type AnswerResult, type EditorAiAction } from './editor-ai'

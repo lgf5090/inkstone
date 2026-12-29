@@ -17,7 +17,7 @@ import { Button, IconButton } from '../../components/primitives'
 import { Checkbox, Input } from '../../components/form'
 import { Empty, NoteListSkeleton } from '../../components/feedback'
 import { Menu, Tooltip, confirm, useContextMenu } from '../../components/overlay'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import { SelectMenu } from '../../components/select-menu'
 import { useUi } from '../../store/ui'
 import { useScriptsHub, folderPathOf } from './store'

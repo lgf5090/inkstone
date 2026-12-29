@@ -10,7 +10,7 @@ import { renamedRule, withFormatRule, withName, withProgressRule, withSelectOpti
 import { useSession } from '../../store/session';
 import { Input, Select, SettingRow, Slider, Switch } from '../../components/form';
 import { ColorWellField } from '../../components/color-field';
-import { positionLabel, shapeLabel } from '../preview/PropertyDecorations';
+import { positionLabel, shapeLabel } from "@/features/preview/PropertyDecorations";
 
 const SHAPE_OPTIONS = COVER_SHAPES;
 

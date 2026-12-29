@@ -9,8 +9,8 @@ import { IconButton } from '../../components/primitives'
 import { Menu, useContextMenu, type MenuItem } from '../../components/overlay'
 import { treeIndent, treeItemProps, useTreeKeyboard, type MoveMenuFolder } from '../../lib/tree'
 import { useDropState } from '../../lib/drop-state'
-import { FolderColorMenu } from '../folders/FolderAppearanceMenus'
-import { FolderMoveMenu } from '../folders/FolderMoveMenu'
+import { FolderColorMenu } from "@/features/folders/FolderAppearanceMenus"
+import { FolderMoveMenu } from "@/features/folders/FolderMoveMenu"
 import {
   dragLeftTarget,
   emailDragBlocked,

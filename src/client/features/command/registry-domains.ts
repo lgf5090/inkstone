@@ -1,20 +1,20 @@
 /** Command registration for assistant, chat, templates, and passwords. */
 import { Globe, ListTree, Settings, Square, SquarePen, Sparkles, Tags, Telescope, WandSparkles, Search, ListChecks, BookMarked, Brain, FolderKanban, MessageSquare, CornerDownLeft, FilePlus2, Replace, ArrowRightToLine, KeyRound, Lock } from 'lucide-react'
 import { t } from '../../lib/i18n'
-import { getActiveEditorView } from '../../editor/commands'
-import { openTemplaterPicker } from '../templater/picker-request'
-import { requireOpenNote } from '../templater/editor-surface'
+import { getActiveEditorView } from "@/editor/commands"
+import { openTemplaterPicker } from "@/features/templater/picker-request"
+import { requireOpenNote } from "@/features/templater/editor-surface"
 import { useNotes } from '../../store/notes'
 import { navigateToPath } from '../../lib/app-history'
-import { appTab } from '../shell/app-tabs'
-import { useAssistant, type AssistantView } from '../chat/assistant-store'
-import { runCursorCommand } from '../chat/cursor-commands'
-import { CHAT_SHORTCUTS } from '../chat/chat-shortcuts'
-import { requestChatIntent } from '../chat/chat-intents'
-import { startChatAboutFolder, startChatAboutNote } from '../chat/start-chat'
-import { summarizeFolder } from '../chat/folder-summary'
-import { suggestNoteMeta } from '../chat/note-suggestions'
-import { startDeepResearch } from '../chat/deep-research'
+import { appTab } from "@/features/shell/app-tabs"
+import { useAssistant, type AssistantView } from "@/features/chat/assistant-store"
+import { runCursorCommand } from "@/features/chat/cursor-commands"
+import { CHAT_SHORTCUTS } from "@/features/chat/chat-shortcuts"
+import { requestChatIntent } from "@/features/chat/chat-intents"
+import { startChatAboutFolder, startChatAboutNote } from "@/features/chat/start-chat"
+import { summarizeFolder } from "@/features/chat/folder-summary"
+import { suggestNoteMeta } from "@/features/chat/note-suggestions"
+import { startDeepResearch } from "@/features/chat/deep-research"
 import { prompt } from '../../components/overlay'
 import { useUi } from '../../store/ui'
 import type { AppCommand } from './registry-support'
@@ -335,7 +335,7 @@ export function templaterCommands(): AppCommand[] {
             label: t("templater.cmd.jump"),
             icon: ArrowRightToLine,
             group,
-            run: () => void import('../templater/cursor-jump').then((module) => module.jumpToNextTemplaterCursor()),
+            run: () => void import("@/features/templater/cursor-jump").then((module) => module.jumpToNextTemplaterCursor()),
         },
     ];
 }
@@ -350,7 +350,7 @@ export function templaterCommands(): AppCommand[] {
 export function passwordCommands(): AppCommand[] {
   const openVault = (view: 'all' | 'generator') => () => {
     navigateToPath('/tools')
-    void import('../tools/store').then(({ useToolsStore }) => {
+    void import("@/features/tools/store").then(({ useToolsStore }) => {
       useToolsStore.getState().setActiveSubmodule('password')
       useToolsStore.getState().setActivePasswordView(view)
     })
@@ -383,7 +383,7 @@ export function passwordCommands(): AppCommand[] {
       group: t('common.navigation'),
       icon: Lock,
       run: () => {
-        void import('../tools/password/store').then(({ usePasswordVaultStore }) => {
+        void import("@/features/tools/password/store").then(({ usePasswordVaultStore }) => {
           usePasswordVaultStore.getState().lock()
           useUi.getState().toast({ title: t('command.password_locked'), tone: 'success' })
         })

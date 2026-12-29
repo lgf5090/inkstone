@@ -19,7 +19,7 @@ import { Badge, Button } from '../../components/primitives'
 import { Input } from '../../components/form'
 import { Empty } from '../../components/feedback'
 import { AssistantHeader } from './AssistantHeader'
-import { useTodos } from '../todos/store'
+import { useTodos } from "@/features/todos/store"
 
 /** How many rows the glance shows before it stops being a glance. */
 const MAX_ROWS = 8

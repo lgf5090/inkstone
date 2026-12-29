@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Menu } from '../../components/overlay'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
-import { TemplaterPickerHost } from '../templater/template-picker'
+import { TemplaterPickerHost } from "@/features/templater/template-picker"
 import { useGalleryController } from './gallery-controller'
 import { GalleryHeader } from './gallery-header'
 import { GalleryMain, GalleryModals, GalleryMobileChips, GallerySelectBar, GallerySidebar } from './gallery-jsx'
