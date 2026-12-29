@@ -131,7 +131,7 @@ describe('the surfaces that hand a stranger a document', () => {
     const app = fs.readFileSync(APP, 'utf8')
     for (const page of ['SharePage', 'ConversationSharePage', 'CollectionPage']) {
       expect(app, `${page} is no longer loaded from the share feature`)
-        .toMatch(new RegExp(`import\\('\\./features/share/[A-Za-z]*${page}'\\)`))
+        .toMatch(new RegExp(`import\\(['"](?:\\./|@/)features/share/[A-Za-z]*${page}['"]\\)`))
       expect(app, `${page} is loaded but no public address mounts it`)
         .toMatch(new RegExp(`<${page}\\b[^>]*slug=`))
     }
