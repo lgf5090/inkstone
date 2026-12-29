@@ -177,6 +177,12 @@ musicDriveAlistRoutes.put('/alist/:id/upload', async (c) => {
     await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
       logger.warn('routes/music-drive', '[inkstone] An incomplete Alist upload could not be removed:', cleanupError)
     })
+    throw new ApiError(502, 'music_source_unavailable', 'The upload ended before the declared content length.')
+  }
+  if (Number.isFinite(declared) && declared > 0 && bounded.bytes() < declared) {
+    await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
+      logger.warn('routes/music-drive', '[inkstone] An incomplete Alist upload could not be removed:', cleanupError)
+    })
     throw new ApiError(502, 'music_source_unavailable', 'The upload ended before the declared size.')
   }
   const result: MusicDriveUploadResult = {
