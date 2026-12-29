@@ -35,22 +35,20 @@ import type {
 } from '@shared/music/model'
 import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import {
-  musicBackupDocumentFromRows,
   musicBackupHistoryJson,
   musicBackupOverrideJson,
   musicBackupTrackJson,
   parseMusicBackup,
   planMusicBackupTracks,
   resolveMusicBackupTrackReferences,
-  serializeMusicBackup,
   type ExistingTrackIdentity,
   type MusicBackupMount,
   type MusicBackupObject,
   type MusicBackupPlaylist,
-  type MusicBackupReadRows,
   type MusicBackupSummary,
   type PlaylistItemInsert,
 } from './backup-codec'
+import { streamBackupMusic } from './backup-stream'
 import { MusicStore } from './store'
 import { mergeSettingsForRole, normalizeMusicSettings } from './settings'
 
@@ -87,89 +85,26 @@ const MOUNT_CHUNK = 100
 /**
  * The account's music library as JSON, or null when the account has none of the data a backup carries.
  *
- * Null rather than an empty document: a listener who never opened the music app should not grow a
- * `music.json` that a restore then treats as "this account has no library". The document is a snapshot
- * of the tables the app owns, in a stable order, so two exports of an unchanged library differ only in
- * `exportedAt`.
+ * Thin in-memory consumer of the cursor-batched stream in `backup-stream.ts` for callers that already
+ * materialize a string (tests and small internal snapshots); the HTTP archive export streams bytes.
  */
 export async function readBackupMusic(db: D1Database, userId: string): Promise<string | null> {
-  const [tracks, folders, playlists, playlistItems, favorites, history, recent, objects, sourceOverrides, subscriptions, mounts, settingRow] =
-    await Promise.all([
-      db.prepare(
-        `SELECT id, provider, provider_id, kind, title, artists, album, album_id, cover_url,
-                cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source,
-                source_quality, fee, provider_meta, gain_db, peak, loudness_source, program_id,
-                description, created_at, updated_at
-           FROM music_track WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY created_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['tracks'][number]>(),
-      db.prepare(
-        `SELECT id, name, sort_order, created_at, updated_at
-           FROM music_playlist_folder WHERE user_id = ?1 ORDER BY sort_order, created_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['folders'][number]>(),
-      db.prepare(
-        `SELECT id, name, description, cover_url, cover_key, provider, provider_id, kind, folder_id,
-                sort_order, pinned_at, created_at, updated_at
-           FROM music_playlist WHERE user_id = ?1 ORDER BY sort_order, created_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['playlists'][number]>(),
-      db.prepare(
-        `SELECT playlist_id, track_id, position, added_at
-           FROM music_playlist_item WHERE user_id = ?1
-          ORDER BY playlist_id, position, track_id`,
-      ).bind(userId).all<MusicBackupReadRows['playlistItems'][number]>(),
-      db.prepare(
-        `SELECT track_id, created_at, pinned_at FROM music_favorite
-          WHERE user_id = ?1 ORDER BY created_at, track_id`,
-      ).bind(userId).all<MusicBackupReadRows['favorites'][number]>(),
-      db.prepare(
-        `SELECT id, track_id, played_at, duration_played, completed, context_type, context_id
-           FROM music_history WHERE user_id = ?1 ORDER BY played_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['history'][number]>(),
-      db.prepare(
-        `SELECT id, kind, provider_id, name, cover_url, last_played_at, play_count
-           FROM music_recent WHERE user_id = ?1 ORDER BY last_played_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['recent'][number]>(),
-      db.prepare(
-        `SELECT r2_key, track_id, format, quality, size, sha256, created_at
-           FROM music_object WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY created_at, r2_key`,
-      ).bind(userId).all<MusicBackupReadRows['objects'][number]>(),
-      db.prepare(
-        `SELECT track_key, source, config, updated_at
-           FROM music_source_override WHERE user_id = ?1 ORDER BY updated_at, track_key`,
-      ).bind(userId).all<MusicBackupReadRows['sourceOverrides'][number]>(),
-      db.prepare(
-        `SELECT id, kind, provider_id, name, cover_url, created_at
-           FROM music_subscription WHERE user_id = ?1 ORDER BY created_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['subscriptions'][number]>(),
-      // The secret column is never selected: a mount travels as coordinates only.
-      db.prepare(
-        `SELECT id, kind, name, base_url, root_path, status, created_at, updated_at
-           FROM music_mount WHERE user_id = ?1 ORDER BY created_at, id`,
-      ).bind(userId).all<MusicBackupReadRows['mounts'][number]>(),
-      db.prepare('SELECT settings FROM music_setting WHERE user_id = ?1')
-        .bind(userId).first<{ settings: string }>(),
-    ])
-
-  const rows: MusicBackupReadRows = {
-    tracks: tracks.results,
-    folders: folders.results,
-    playlists: playlists.results,
-    playlistItems: playlistItems.results,
-    favorites: favorites.results,
-    history: history.results,
-    recent: recent.results,
-    objects: objects.results,
-    sourceOverrides: sourceOverrides.results,
-    subscriptions: subscriptions.results,
-    mounts: mounts.results,
-    settings: settingRow?.settings ?? null,
+  const stream = await streamBackupMusic(db, userId)
+  if (!stream) return null
+  const reader = stream.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let text = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+    text += decoder.decode()
+  } finally {
+    reader.releaseLock()
   }
-  const total = rows.tracks.length + rows.folders.length + rows.playlists.length + rows.playlistItems.length
-    + rows.favorites.length + rows.history.length + rows.recent.length
-    + rows.objects.length + rows.sourceOverrides.length + rows.subscriptions.length
-    + rows.mounts.length
-  if (total === 0 && rows.settings === null) return null
-
-  return serializeMusicBackup(musicBackupDocumentFromRows(rows, new Date().toISOString()))
+  return text
 }
 
 /**

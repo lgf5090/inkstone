@@ -35,4 +35,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_playback_session", column: "instance_id" },
   },
+  {
+    version: 648,
+    statements: [
+      "CREATE INDEX IF NOT EXISTS idx_music_object_list_created ON music_object(user_id, deleted_at, created_at, r2_key)",
+      "CREATE INDEX IF NOT EXISTS idx_music_object_list_size ON music_object(user_id, deleted_at, size, r2_key)",
+    ],
+  },
 ]

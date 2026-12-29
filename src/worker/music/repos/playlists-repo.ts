@@ -64,6 +64,8 @@ export async function deletePlaylistFolder(store: MusicStore, id: string): Promi
 }
 
 export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]> {
+  // `m` matches at most one accepted membership row per (user, playlist) by its primary key, and `ic`
+  // groups by the playlist owner's (user_id, playlist_id), so neither join multiplies playlist rows.
   const { results } = await store.db.prepare(
     `SELECT p.user_id AS owner_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind,
@@ -76,22 +78,24 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
             p.created_at,
             p.updated_at,
             CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
-            (SELECT COUNT(*) FROM music_playlist_item i
-              WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
+            COALESCE(ic.track_count, 0) AS track_count
        FROM music_playlist p
        LEFT JOIN music_playlist_member m
          ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
         AND m.user_id = ?1 AND m.status = 'accepted'
+       LEFT JOIN (
+         SELECT user_id, playlist_id, COUNT(*) AS track_count
+           FROM music_playlist_item
+          WHERE user_id = ?1 OR user_id IN (
+            SELECT owner_user_id FROM music_playlist_member WHERE user_id = ?1 AND status = 'accepted'
+          )
+          GROUP BY user_id, playlist_id
+       ) ic ON ic.user_id = p.user_id AND ic.playlist_id = p.id
       WHERE p.user_id = ?1 OR m.user_id IS NOT NULL
       ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END,
                (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
   ).bind(store.userId).all<PlaylistRow>()
-  const seen = new Set<string>()
-  return results.filter((row) => {
-    if (seen.has(row.id)) return false
-    seen.add(row.id)
-    return true
-  }).map(toPlaylist)
+  return results.map(toPlaylist)
 }
 
 export async function resolvePlaylistAccess(store: MusicStore, id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {

@@ -240,6 +240,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_object_sha ON music_object(user_id, sha256)`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_track ON music_object(user_id, track_id)`,
   `CREATE INDEX IF NOT EXISTS idx_music_object_trash ON music_object(user_id, deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_object_list_created ON music_object(user_id, deleted_at, created_at, r2_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_object_list_size ON music_object(user_id, deleted_at, size, r2_key)`,
 
   `CREATE TABLE IF NOT EXISTS music_upload (
     user_id TEXT NOT NULL,
@@ -552,6 +554,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_object_sha',
   'idx_music_object_track',
   'idx_music_object_trash',
+  'idx_music_object_list_created',
+  'idx_music_object_list_size',
   'idx_music_track_trash',
   'idx_music_upload_status',
   'idx_music_scrobble_due',

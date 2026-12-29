@@ -10,6 +10,7 @@ import { toObjectSummary } from '../store-shared'
 import type { MusicObjectInput, MusicCleanupEntry, MusicQuota, MusicObjectSummary, ObjectRow } from '../store-shared'
 import type { MusicDriveR2QuotaBreakdown } from '@shared/music/api'
 import { MUSIC_LIMITS } from '@shared/music/constants'
+import { ApiError } from '../../lib/errors'
 
 export async function registerObject(store: MusicStore, input: MusicObjectInput): Promise<void> {
   await store.db.prepare(
@@ -105,6 +106,27 @@ export interface MusicObjectQueryOptions {
   order?: 'asc' | 'desc'
 }
 
+/** Deepest OFFSET allowed for ledger pages; deeper callers must narrow with folder or search. */
+export const MUSIC_OBJECT_MAX_OFFSET = 20_000
+
+/**
+ * Cover owner lookup materialized once for the page instead of a correlated `c.id = (SELECT ...)`
+ * executed per object row. Ordering matches the legacy subquery: non-deleted first, then newest.
+ */
+const COVER_TRACK_JOIN_SQL = `LEFT JOIN (
+         SELECT id, user_id, cover_key, title, artists, duration_ms
+           FROM (
+             SELECT id, user_id, cover_key, title, artists, duration_ms,
+                    ROW_NUMBER() OVER (
+                      PARTITION BY user_id, cover_key
+                      ORDER BY (deleted_at IS NOT NULL), created_at DESC, id
+                    ) AS cover_rank
+               FROM music_track
+              WHERE cover_key <> ''
+           )
+          WHERE cover_rank = 1
+       ) c ON c.user_id = o.user_id AND c.cover_key = o.r2_key`
+
 async function queryObjectRows(
   store: MusicStore,
   limit: number,
@@ -115,6 +137,9 @@ async function queryObjectRows(
 ): Promise<MusicObjectSummary[]> {
   const capped = Math.max(1, Math.min(500, Math.trunc(limit)))
   const start = Math.max(0, Math.trunc(offset))
+  if (start > MUSIC_OBJECT_MAX_OFFSET) {
+    throw ApiError.badRequest('This page is too deep. Narrow the results with a folder or a search query.')
+  }
   const bindings: Array<string | number> = [store.userId, capped, start]
   const conditions = [
     'o.user_id = ?1',
@@ -146,11 +171,7 @@ async function queryObjectRows(
             COALESCE(t.duration_ms, c.duration_ms) AS duration_ms
        FROM music_object o
        LEFT JOIN music_track t ON t.user_id = o.user_id AND t.id = o.track_id
-       LEFT JOIN music_track c ON c.id = (
-         SELECT t2.id FROM music_track t2
-          WHERE t2.user_id = o.user_id AND t2.cover_key = o.r2_key
-          ORDER BY (t2.deleted_at IS NOT NULL), t2.created_at DESC LIMIT 1
-       )
+       ${COVER_TRACK_JOIN_SQL}
       WHERE ${conditions.join(' AND ')}
       ORDER BY ${sortColumn} ${direction}, o.r2_key ${direction} LIMIT ?2 OFFSET ?3`,
   ).bind(...bindings).all<ObjectRow>()
