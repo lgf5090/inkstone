@@ -238,9 +238,10 @@ function isInstrumentalText(text: string): boolean {
  * show its "pure music" state instead of treating the marker as the first sung line.
  */
 export function isInstrumentalLyrics(lines: readonly LyricLine[]): boolean {
-  const timed = lines.filter((line) => line.startTime >= 0 && !isCreditLine(line.fullText) && line.fullText.trim())
-  if (timed.length === 0) return false
-  return timed.every((line) => isInstrumentalText(line.fullText))
+  const meaningful = lines.filter((line) => !isCreditLine(line.fullText) && line.fullText.trim())
+  const timed = meaningful.filter((line) => line.startTime >= 0)
+  if (timed.length > 0) return timed.every((line) => isInstrumentalText(line.fullText))
+  return meaningful.length > 0 && meaningful.length <= 2 && meaningful.every((line) => isInstrumentalText(line.fullText))
 }
 
 export interface LyricQuiet {
