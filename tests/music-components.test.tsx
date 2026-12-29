@@ -150,23 +150,24 @@ describe('SongRow', () => {
     expect(labels).not.toContain(musicText('music.song.transfer_alist'))
   })
 
-  it('starts the track with Enter and marks a favourite row as pressed', () => {
+  it('starts the track from the native button click without re-handling keyboard activation', () => {
     const sample = track()
     const onPlay = vi.fn()
     rendered = renderElement(createElement(SongRow, { track: sample, active: true, onPlay }))
 
     const main = rendered.container.querySelector<HTMLButtonElement>('.music-row__main')
     expect(main, 'the row has no press target').toBeTruthy()
+    expect(main!.tagName).toBe('BUTTON')
+
+    // The browser turns Enter/Space into a native click; script must not run a second handler.
     act(() => {
       main!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     })
+    expect(onPlay).not.toHaveBeenCalled()
+
+    act(() => { main!.click() })
     expect(onPlay).toHaveBeenCalledTimes(1)
     expect(onPlay).toHaveBeenCalledWith(sample)
-
-    act(() => {
-      main!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
-    })
-    expect(onPlay).toHaveBeenCalledTimes(2)
 
     // The row is current: its state cell is the playing mark rather than a number.
     expect(rendered.container.querySelector('.music-row--active')).toBeTruthy()
@@ -174,7 +175,7 @@ describe('SongRow', () => {
 })
 
 describe('SongList', () => {
-  it('exposes library column headers and sort state inside a table row', () => {
+  it('renders a semantic list with an accessible sort toolbar and no incomplete table roles', () => {
     const onSort = vi.fn()
     rendered = renderElement(createElement(SongList, {
       tracks: [track()],
@@ -183,13 +184,21 @@ describe('SongList', () => {
       sort: { key: 'title', direction: 'asc' },
       onSort,
     }))
-    const table = rendered.container.querySelector('[role="table"]')
-    expect(table?.getAttribute('aria-label')).toBe(musicText('music.nav.library'))
-    const header = table?.querySelector('[role="row"]')
-    expect(header).toBeTruthy()
-    expect(header?.querySelector('[role="columnheader"][aria-sort="ascending"]')?.textContent)
-      .toContain(musicText('music.songlist.title'))
-    expect(table?.querySelector('[role="rowgroup"]')).toBeTruthy()
+    expect(rendered.container.querySelector('[role="table"]')).toBeNull()
+    expect(rendered.container.querySelector('[role="columnheader"]')).toBeNull()
+    const list = rendered.container.querySelector('ul[role="list"]')
+    expect(list).toBeTruthy()
+    expect(list?.querySelectorAll('li').length).toBe(1)
+
+    const toolbar = rendered.container.querySelector('[role="group"][aria-label="' + musicText('music.songlist.columns') + '"]')
+    expect(toolbar).toBeTruthy()
+    const titleSort = [...(toolbar?.querySelectorAll<HTMLButtonElement>('button[aria-pressed]') ?? [])]
+      .find((button) => button.textContent?.includes(musicText('music.songlist.title')))
+    expect(titleSort).toBeTruthy()
+    expect(titleSort?.getAttribute('aria-pressed')).toBe('true')
+    expect(titleSort?.getAttribute('aria-label')).toContain(musicText('music.songlist.title'))
+    act(() => { titleSort!.click() })
+    expect(onSort).toHaveBeenCalledWith('title')
   })
 
   it('marks each row as free or VIP only in its own column', () => {

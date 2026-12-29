@@ -175,7 +175,7 @@ describe('P1-20 overlay gating and global Escape/Tab hard protection', () => {
 
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')
-    document.body.append(dialog)
+    document.body.appendChild(dialog)
     expect(pressKey(dialog, 'q').defaultPrevented).toBe(false)
     expect(toggleQueueSpy).not.toHaveBeenCalled()
 
@@ -239,7 +239,7 @@ describe('P1-20 overlay gating and global Escape/Tab hard protection', () => {
     cleanups.push(registerMusicShortcuts())
 
     const input = document.createElement('input')
-    document.body.append(input)
+    document.body.appendChild(input)
     input.focus()
     const event = pressKey(input, MUSIC_SHORTCUT_DEFAULTS.seekBack)
     expect(event.defaultPrevented).toBe(false)

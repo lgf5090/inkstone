@@ -94,7 +94,7 @@ describe('EditTrackDialog player synchronization', () => {
       onClose,
       onSaved,
     }))
-    const title = document.body.querySelector<HTMLInputElement>('input')!
+    const title = document.body.querySelector<HTMLInputElement>('input:not([type="file"])')!
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
     act(() => {
       setValue.call(title, edited.title)

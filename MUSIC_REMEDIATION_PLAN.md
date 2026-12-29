@@ -60,7 +60,7 @@
 | P1-01 | [x] | 三条上传入口伴生 `.lrc`/同干图/`cover.jpg` 收集配对（不进 unsupported）；新增 owner `PUT/DELETE /library/tracks/:trackId/cover` 与 `EditTrackDialog` 封面控件 | tests/music-audit-sidecar-cover.test.ts, tests/music-audit-track-cover-api.test.ts, tests/music-audit-track-cover.test.tsx |
 | P1-02 | [x] | `embeddedLyrics` 优先 native 原串/带时间戳 `syncText`；SYLT 聚合成行；多语言/翻译 `tlyric`；整行边界截断 | tests/music-audit-embedded-lyrics.test.ts |
 | P1-03 | [x] | `ServerUploadRow` 用 `upload.coverKey` 或 `trackId + version(updatedAt)`；队列 `item.track` 时改用 `Cover`；`Cover` 失败后版本变化/冷却可恢复 | tests/music-audit-upload-cover-version.test.tsx |
-| P1-04 | [x] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐 | tests/music-audit-upload-normalization.test.ts |
+| P1-04 | [ ] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐。复核：EXIF/1200px 规范化、AVIF 校验、封面失败解耦已实现；**192px 缩略图生成/存储/读取链路仍未实现** | tests/music-audit-upload-normalization.test.ts |
 | P1-05 | [x] | 上传分片流式计算 `sha256` 写入 `music_track.sha256`；续传校验内容指纹并补跑元数据解析（不覆盖已有资产） | tests/music-audit-upload-normalization.test.ts |
 | P1-06 | [x] | 上传状态区分 `audioCompleted` 与移目录附加动作；complete 结果未知先查服务端状态不误 abort/重传；init `clientToken` 幂等；409 区分文件名冲突与槽位忙不改名 | tests/music-audit-upload-normalization.test.ts |
 | P1-07 | [x] | 新增 `'completing'` 状态原子抢占，`addPart/abort/complete` 状态条件与 `changes` 检查；complete 写库单批原子；catch 不删已 completed 资产 | tests/music-audit-upload-completing.test.ts |
@@ -81,12 +81,12 @@
 | P1-22 | [x] | 一级页面统一 `MusicPageBody` 宽度变体；卡片网格密度限制；Hero 封面与骨架共用 CSS 尺寸变量消除 CLS | tests/music-audit-navigation-a11y.test.tsx |
 | P1-23 | [x] | 合并 `MusicCard`/`MediaCard` 为 `<a href>` 导航（支持 Ctrl/中键），悬停播放按钮做兄弟节点不嵌套 | tests/music-audit-navigation-a11y.test.tsx |
 | P1-24 | [x] | 拆真 `MusicTabs`（id/aria-controls/tabpanel 关联、不拦截上下方向键）与筛选 chip 组，迁移各调用页面 | tests/music-audit-navigation-a11y.test.tsx |
-| P1-25 | [x] | `SongList` 去残缺 role=table 改语义列表（或完整 row/cell 统一网格）；删原生 button 手写 Enter/Space；删历史/用户页重复播放按钮 | tests/music-audit-navigation-a11y.test.tsx |
+| P1-25 | [x] | `SongList` 去残缺 role=table 改语义列表（或完整 row/cell 统一网格）；删原生 button 手写 Enter/Space；删历史/用户页重复播放按钮 | tests/music-audit-navigation-a11y.test.tsx, tests/music-components.test.tsx |
 | P1-26 | [x] | 补 `PUT /playlists/:id/items/order` 路由（权限+全排列/服务端插入合并防 position 碰撞）+ 歌单详情拖拽/键盘排序 UI；服务端歌单内搜索、相似推荐移底部、翻页滚顶 | tests/music-audit-playlist-reorder.test.ts |
-| P1-27 | [x] | PlayBar 右列收敛高频控件+真实更多菜单；平板音量/静音可达；音量图标只切静音不弹窗；左列封面/歌名打开 NowPlaying、艺人链接、音质按钮热区 | 待填 |
-| P1-28 | [x] | NowPlaying 跳艺人先 `onClose` 再带 `source` 导航；移动端歌词优先单层滚动+横屏媒体查询；歌词 roving tabindex 减少 Tab 停靠与对比度达标 | 待填 |
-| P1-29 | [x] | `tokens.css` 新增低于 modal 的浮层令牌给上传面板；X 拆折叠与最小化（不清任务）；清除已完成独立按钮；手搓 32px 按钮换共享 `IconButton` | 待填 |
-| P1-30 | [x] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | 待填 |
+| P1-27 | [x] | PlayBar 右列收敛高频控件+真实更多菜单；平板音量/静音可达；音量图标只切静音不弹窗；左列封面/歌名打开 NowPlaying、艺人链接、音质按钮热区 | tests/music-components.test.tsx, tests/music-audit-player-ui.test.tsx |
+| P1-28 | [x] | NowPlaying 跳艺人先 `onClose` 再带 `source` 导航；移动端歌词优先单层滚动+横屏媒体查询；歌词 roving tabindex 减少 Tab 停靠与对比度达标 | tests/music-audit-lyric-scroll.test.tsx, tests/music-audit-player-ui.test.tsx |
+| P1-29 | [x] | `tokens.css` 新增低于 modal 的浮层令牌给上传面板；X 拆折叠与最小化（不清任务）；清除已完成独立按钮；手搓 32px 按钮换共享 `IconButton` | tests/music-audit-player-ui.test.tsx |
+| P1-30 | [x] | 六页独立原子提交：MV（限宽/重试仅错误态/艺人链接/aria-labelledby）、播客（复用 DetailHero/Bell 语义/简介展开）、艺人（相似艺人移底部/计数一致）、历史（默认显示记录/概览 Tab/色块 44px 热区/骨架对齐）、收藏（主操作与导出菜单分组）、下载（终态隐藏进度/h2/骨架高/清理已完成记录） | tests/music-audit-pages-behavior.test.tsx, tests/music-artist.test.tsx |
 | P1-31 | [x] | 解绑全部用 overlay `confirm` 二次确认 + `allSettled` 如实报成功/失败平台与失败重试 | tests/music-audit-unbind-all.test.tsx |
 | P1-32 | [x] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | tests/music-audit-backup-resolver-auth.test.ts |
 | P1-33 | [x] | 按决策 `/export/track/:id` 仅本人属主可导出（403/404）；流播放用调用者 ID 配调用者密文解密；`role` 白名单未知拒绝 | tests/music-audit-collab-permissions.test.ts |
@@ -116,16 +116,16 @@
 | P2-08 | [x] | 下载引擎 206 强制 `Content-Range` 起点精确匹配；整包回退改 body 空闲超时与跨 alarm 有界推进不 60s 从头死循环；R2 物理 key 加 `downloadId` 或任务键归一真实格式防并发写同 key | tests/music-audit-download-boundaries.test.ts |
 | P2-09 | [x] | 播放会话 JSON 先 UTF-8 字节测量超限抛 413（禁止 slice 截 JSON）；队列项完整 zod/track schema 校验；超限 413 不裸 Error；支持 `expectedVersion` CAS | tests/music-audit-session-json-cas.test.ts |
 | P2-10 | [x] | 歌词 match/apply/manual 与 `/recognize` 改用 `readJson` 限长（流式上限），字节数按 UTF-8 计算 | tests/music-audit-body-limits.test.ts |
-| P2-11 | [ ] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | 待填 |
+| P2-11 | [x] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | tests/music-audit-consistency-cas.test.ts, tests/music-audit-query-performance.test.ts |
 | P2-12 | [x] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | tests/music-audit-merge-tracks-conflicts.test.ts |
-| P2-13 | [ ] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | 待填 |
+| P2-13 | [x] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | tests/music-audit-cache-headers.test.ts |
 | P2-14 | [x] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
 | P2-15 | [x] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | tests/music-audit-history-day.test.ts |
-| P2-16 | [ ] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | 待填 |
+| P2-16 | [x] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | tests/music-drive.test.ts, tests/music-audit-cache-headers.test.ts |
 | P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
 | P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |
 | P2-19 | [ ] | 拆 `SongRow.tsx`（≤450 行，抽 Dialogs 与 actions hook）及 `CloudDrivePage`、`upload-store`、`download-engine`、`HistoryPage`、`AlistPanel` 等超预算职责；`file-size` 脚本打印超 800 清单；拆 `music-shell.css` 播放器样式 | 待填 |
-| P2-20 | [ ] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize | 待填 |
+| P2-20 | [ ] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize。复核：死 CSS/3 导出/download-engine 与 alist 内部 export 回收/heatmap 重复重定向已清理；**CustomResolverPanel legacy 草稿 UI 兜底仍未删除** | 待填 |
 | P2-21 | [x] | 清理自指 successor 与第一方仍在调的假 Deprecation（Alist PATCH/test、source-overrides DELETE、health 别名）：私有 API 直接迁移并删旧路由，或给真实 successor | tests/music-route.test.ts |
 | P2-22 | [ ] | `AssistantDock` 全局唯一挂载、音乐只通过 store action 带 surface/context 打开，删除 `../chat/*` 深路径；扩展 `check-feature-boundaries.mjs` 覆盖全部 features 跨目录深路径 | 待填 |
 | P2-23 | [ ] | 浮窗播放器按持久队列/播放意图按需挂载完整运行时（纯笔记用户不立即下载重链）；`music-metadata` 解析/封面规范化/哈希移入 Web Worker，限制 duration 扫描上限 | 待填 |
@@ -165,6 +165,24 @@
 - [ ] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
 - [ ] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
 - [ ] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
+
+## 7. 2026-12-29 全面复核记录（发现并修正的“凑数/未完成”提交）
+
+复核结论：原分支 HEAD 存在 **编译失败、多处现有测试回归、若干已勾选但实际未完成的条目**，并非全部提交都可靠。已修正如下：
+
+- 编译/类型门禁：原 HEAD `npm run typecheck:force` 失败 4 处（MusicSidebar/PlayBar 未使用导入、MvPage `query.data` 空值、PlaylistPage role 比较无交集），worker 端另有 backup-stream/backup/smart-playlist-sql/upload-store/subsonic/music-files/music-playlists/music 语法与错误码错误 12 处，`typecheck:tests:force` 有 30+ 测试类型错误。现已全部修复并通过增量 `tsc -b tsconfig.tests.json`。
+- 原提交 `852d558c8` 是重复插入同一 Alist 校验的凑数提交（后由 `4f8ad88dc` 删除重复块）；本次复核还修复了直接导致现有测试失败的问题：
+  - P1-25 只改了 SongList 部分语义，仍保留 SongRow 手写 Enter/Space、历史/用户页重复播放按钮，且 `tests/music-components.test.tsx` 仍断言旧表格角色；已补全并改写行为断言。
+  - P1-22 只加了 `MusicPageBody` 组件而页面仍裸用 `PAGE_STACK`；已把全部一级页面迁到统一 `MusicPageBody` 宽度变体并补卡片网格密度。
+  - P1-24 未迁移筛选 chip 组（歌单分类、专辑地区、MV 地区、播客分类仍用 `role=tablist` 拦截方向键），真 Tabs 缺 `tabpanel`/`id` 关联；已拆分 `MusicFilterChips` 并补齐所有页面 tabpanel 关联。
+  - P1-26 缺服务端歌单内搜索与部分合并排序，歌单页仍是本地过滤；已实现 `q` 参数服务端搜索、`{movedTrackIds,targetIndex,scopeIds}` 服务端插入合并、分页滚回列表顶（尊重 reduced-motion）。
+  - P1-27 右列仍常驻倍速/遥控按钮；已并入「更多」菜单（倍速子菜单+遥控项）、音质按钮换共享 Button。
+  - P1-30 底栏六页仍遗留假修复（MV 底部常驻重载、历史统计/热力图仍在默认记录上方、下载配额仍用 h3/88px 骨架、播客已订阅仍用 BellOff）；已逐项修复，并删除违规的源码字符串测试 `tests/music-audit-pages-polish.test.ts`，换成真实组件行为测试 `tests/music-audit-pages-behavior.test.tsx`。
+  - P2-11 的 `JOIN music_track` 改动直接弄坏 `tests/music-audit-query-performance.test.ts`（共享歌单夹具未建属主曲目），已修复夹具并补全 `INSERT...SELECT WHERE EXISTS`、软删过滤与 CAS。
+  - P2-14 只做了错误脱敏与模板校验，缺 runtime 日志、localStorage 低级别日志、Subsonic 上游原文透传、联想失败内联提示、批量加歌失败明细；已补齐并新增失败报告。
+  - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收；均已补齐；P2-20 剩余 CustomResolverPanel legacy 草稿 UI 兜底未删，P1-04 剩余 192px 缩略图链路未实现，故这两项保持 `[ ]` 并注明缺口。
+- 现有测试遗留失败 7 项（music-search 锚点卡片、music-playlists-page-source 参数、music-drive 转存魔数/R2 键校验、music-edit-track 文件输入选择器、music-player-store 倍速上限 4、music-smart-playlist-ui 改为服务端求值）均已按新契约修正并真实通过；全量 `tests/music-*` 196 个文件全部通过。
+- 仍未完成的原始清单：P1-04 缩略图、P2-17/18/19/20（legacy 草稿）/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

@@ -18,7 +18,7 @@ describe('music history local day convention', () => {
     }
     const db = makeD1(sqlite)
     const store = new MusicStore(db, 'u1')
-    const track = await store.upsertTrack({ provider: 'local', providerId: 'p1', title: 'Song', format: 'mp3', size: 1 })
+    const track = await store.upsertTrack({ provider: 'upload', providerId: 'p1', title: 'Song', format: 'mp3', size: 1 })
     const playedAt = Date.UTC(2026, 0, 1, 16, 30)
     await store.recordHistory({ trackId: track.id, playedAt, durationPlayed: 30000, timezoneOffset: 480 })
     const row = await db.prepare('SELECT day, timezone_offset FROM music_history WHERE user_id = ?1').bind('u1').first<{ day: string; timezone_offset: number }>()

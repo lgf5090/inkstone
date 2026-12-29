@@ -62,7 +62,7 @@ describe('P2-06 lyric offset map LRU capacity', () => {
 
     for (const normalized of [
       normalizeMusicSettings({ lyricOffsets: withNew }).lyricOffsets ?? {},
-      normalizeWorkerSettings({ lyricOffsets: withNew }).lyricOffsets,
+      normalizeWorkerSettings({ lyricOffsets: withNew }).lyricOffsets ?? {},
     ]) {
       const keys = Object.keys(normalized)
       expect(keys).toHaveLength(LIMIT)
@@ -88,7 +88,7 @@ describe('P2-06 lyric offset map LRU capacity', () => {
     const roundTripped = JSON.parse(JSON.stringify(next)) as Record<string, number>
     for (const normalized of [
       normalizeMusicSettings({ lyricOffsets: roundTripped }).lyricOffsets ?? {},
-      normalizeWorkerSettings({ lyricOffsets: roundTripped }).lyricOffsets,
+      normalizeWorkerSettings({ lyricOffsets: roundTripped }).lyricOffsets ?? {},
     ]) {
       expect(Object.keys(normalized)).toHaveLength(LIMIT)
       expect(normalized['netease:track-0']).toBe(777)
@@ -142,7 +142,7 @@ describe('P2-06 offset management panel capacity and clearing', () => {
 
     // Confirm dialog is open: nothing has been deleted yet.
     expect(Object.keys(useMusicSettings.getState().server.lyricOffsets ?? {})).toHaveLength(LIMIT)
-    const dialogButtons = Array.from(document.querySelectorAll('[role="dialog"] button'))
+    const dialogButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
     const confirmButton = dialogButtons.find((button) => button.textContent === musicText('music.privacy.offset_btn'))!
     expect(confirmButton).toBeTruthy()
     await act(async () => {

@@ -81,8 +81,8 @@ describe('MediaSession artwork, position and handler lifecycle (P2-05)', () => {
     expect(coverUrlFor(trackWithCover('', ''))).toBe('')
 
     updateMediaSessionMetadata({ title: 'Song', artist: 'A', album: '', artworkUrl: externalOnly })
-    expect(sessionMock.metadata?.artwork[0]?.src).toContain('/api/music/media/provider-cover')
-    expect(sessionMock.metadata?.artwork[0]?.sizes).toBeUndefined()
+    expect(sessionMock.metadata?.artwork?.[0]?.src).toContain('/api/music/media/provider-cover')
+    expect(sessionMock.metadata?.artwork?.[0]?.sizes).toBeUndefined()
   })
 
   it('clamps lock-screen position strictly below duration so Safari keeps updating progress', () => {

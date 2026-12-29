@@ -875,9 +875,12 @@ describe('online track transfer', () => {
         return Response.json({ data: { url: 'https://cdn.example.test/custom.wav' } })
       }
       if (url.hostname === 'cdn.example.test') {
-        return new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46]), {
+        return new Response(new Uint8Array([
+          0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00,
+          0x57, 0x41, 0x56, 0x45,
+        ]), {
           status: 200,
-          headers: { 'content-type': 'audio/wav', 'content-length': '4' },
+          headers: { 'content-type': 'audio/wav', 'content-length': '12' },
         })
       }
       if (url.hostname === 'dav.example.com') {
@@ -900,7 +903,7 @@ describe('online track transfer', () => {
     const body = await json<{ track: { providerId: string; size: number; format: string } }>(response)
     expect(body.track).toMatchObject({
       providerId: `${TARGET}:Moon - Singer.wav`,
-      size: 4,
+      size: 12,
       format: 'wav',
     })
     expect(calls.some((entry) => entry.includes('resolver.example.test'))).toBe(true)
@@ -1578,12 +1581,13 @@ describe('R2 logical folders and rename', () => {
     })
     expect(created.status).toBe(200)
 
+    const missingKey = `music/mp3/${OWNER}/missing.mp3`
     const moved = await send('/api/music/drive/r2/move', {
-      method: 'POST', headers, body: JSON.stringify({ keys: [key, 'missing-key'], targetDir: '华语/2026' }),
+      method: 'POST', headers, body: JSON.stringify({ keys: [key, missingKey], targetDir: '华语/2026' }),
     })
     const movedBody = await moved.clone().text()
     expect(moved.status, movedBody).toBe(200)
-    expect(await json<{ moved: string[]; skipped: string[] }>(moved)).toEqual({ moved: [key], skipped: ['missing-key'] })
+    expect(await json<{ moved: string[]; skipped: string[] }>(moved)).toEqual({ moved: [key], skipped: [missingKey] })
 
     const root = await json<{ entries: Array<{ key: string }>; folders: string[] }>(
       await send('/api/music/drive/r2?dir='),

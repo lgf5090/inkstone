@@ -69,4 +69,58 @@ describe('playlist item order endpoint (P1-26)', () => {
     const listed = await (await send('GET', `/library/playlists/${playlist.id}/items?limit=100`)).json() as { items: Array<{ id: string }> }
     expect(listed.items.map((item) => item.id)).toEqual(ids)
   })
+
+  it('merges partial movedTrackIds inside a scope without position collisions', async () => {
+    const playlist = await (await send('POST', '/library/playlists', { name: 'Merge' })).json() as { id: string }
+    const added = await (await send('POST', `/library/playlists/${playlist.id}/items`, {
+      tracks: [track('A'), track('B'), track('C'), track('D'), track('E')],
+    })).json() as { items: Array<{ id: string; title: string }> }
+    const byTitle = Object.fromEntries(added.items.map((item) => [item.title, item.id]))
+    const titles = async () => {
+      const listed = await (await send('GET', `/library/playlists/${playlist.id}/items?limit=100`)).json() as {
+        items: Array<{ title: string }>
+      }
+      return listed.items.map((item) => item.title)
+    }
+
+    const first = await send('PUT', `/library/playlists/${playlist.id}/items/order`, {
+      movedTrackIds: [byTitle.E],
+      targetIndex: 1,
+    })
+    expect(first.status).toBe(200)
+    expect(await titles()).toEqual(['A', 'E', 'B', 'C', 'D'])
+
+    const scoped = await send('PUT', `/library/playlists/${playlist.id}/items/order`, {
+      movedTrackIds: [byTitle.D],
+      targetIndex: 0,
+      scopeIds: [byTitle.E, byTitle.B, byTitle.C, byTitle.D],
+    })
+    expect(scoped.status).toBe(200)
+    expect(await titles()).toEqual(['A', 'D', 'E', 'B', 'C'])
+
+    const outOfScope = await send('PUT', `/library/playlists/${playlist.id}/items/order`, {
+      movedTrackIds: [byTitle.A],
+      targetIndex: 0,
+      scopeIds: [byTitle.B, byTitle.C],
+    })
+    expect(outOfScope.status).toBe(400)
+  })
+
+  it('filters playlist items on the server with q while keeping the real total', async () => {
+    const playlist = await (await send('POST', '/library/playlists', { name: 'Search' })).json() as { id: string }
+    await send('POST', `/library/playlists/${playlist.id}/items`, {
+      tracks: [track('Rain Song'), track('Sun Song'), track('Rain Again')],
+    })
+    const filtered = await send('GET', `/library/playlists/${playlist.id}/items?limit=10&q=rain`)
+    expect(filtered.status).toBe(200)
+    const body = await filtered.json() as { items: Array<{ title: string }>; total: number }
+    expect(body.total).toBe(2)
+    expect(body.items.map((item) => item.title)).toEqual(['Rain Song', 'Rain Again'])
+
+    const detail = await (await send('GET', `/playlists/${playlist.id}?provider=local&limit=10&q=sun`)).json() as {
+      tracks: Array<{ title: string }>; total: number
+    }
+    expect(detail.total).toBe(1)
+    expect(detail.tracks.map((item) => item.title)).toEqual(['Sun Song'])
+  })
 })

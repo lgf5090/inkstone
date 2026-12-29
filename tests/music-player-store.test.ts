@@ -750,7 +750,7 @@ describe('music settings store', () => {
     useMusicSettings.getState().setVolume(2)
     expect(useMusicSettings.getState().local.volume).toBe(1)
     useMusicSettings.getState().setRate(99)
-    expect(useMusicSettings.getState().local.rate).toBe(3)
+    expect(useMusicSettings.getState().local.rate).toBe(4)
   })
 })
 

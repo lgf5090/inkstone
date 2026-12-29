@@ -123,7 +123,9 @@ describe('SearchPage', () => {
     })
 
     expect(rendered.container.textContent).toContain(artist.name)
-    const card = buttonContaining(rendered.container, artist.name)!
+    const card = [...rendered.container.querySelectorAll<HTMLAnchorElement>('a.music-card')]
+      .find((link) => link.textContent?.includes(artist.name))!
+    expect(card).toBeTruthy()
     expect(card.querySelector('img')?.getAttribute('src')).toContain('/api/music/media/provider-cover')
     act(() => card.click())
     expect(window.location.pathname).toBe('/music/artist/artist-1')
@@ -150,7 +152,9 @@ describe('SearchPage', () => {
 
     expect(rendered.container.textContent).toContain(user.nickname)
     expect(rendered.container.textContent).toContain(user.signature)
-    const card = buttonContaining(rendered.container, user.nickname)!
+    const card = [...rendered.container.querySelectorAll<HTMLAnchorElement>('a.music-card')]
+      .find((link) => link.textContent?.includes(user.nickname))!
+    expect(card).toBeTruthy()
     act(() => card.click())
     expect(window.location.pathname).toBe('/music/user/user-1')
   })

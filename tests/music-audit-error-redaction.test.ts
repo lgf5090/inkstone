@@ -28,6 +28,6 @@ describe('music error redaction and template validation (P2-14)', () => {
         urlTemplate: 'https://resolver.example/song', method: 'GET',
         paramsTemplate: '{broken',
       }],
-    }, undefined)).toThrow(/valid JSON/)
+    })).toThrow(/valid JSON/)
   })
 })

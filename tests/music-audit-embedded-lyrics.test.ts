@@ -70,7 +70,7 @@ afterEach(() => {
 describe('embedded lyric extraction from real music-metadata parses', () => {
   it('parseUploadMetadata keeps Vorbis syncText timestamps as real timed LRC lines', async () => {
     const bytes = buildFlacWithLyrics(['[ti:测试]\n[00:01.50]第一句\n[00:03.25]第二句'])
-    const result = await parseUploadMetadata(new File([bytes], 'song.flac', { type: 'audio/flac' }))
+    const result = await parseUploadMetadata(new File([new Uint8Array(bytes)], 'song.flac', { type: 'audio/flac' }))
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.error)
 

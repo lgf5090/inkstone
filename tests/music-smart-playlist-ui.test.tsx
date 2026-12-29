@@ -26,26 +26,27 @@ afterEach(() => {
 })
 
 describe('SmartPlaylistPanel', () => {
-  it('loads rules and local tracks only when a playlist is opened', async () => {
+  it('evaluates a smart playlist on the server only after it is opened', async () => {
     const playlist: MusicSmartPlaylist = {
-      id: 'smart-1', name: 'Rain', rules: { query: 'rain', source: 'upload', favoritesOnly: false, sort: 'title' }, createdAt: 1, updatedAt: 1,
+      id: 'smart-1', name: 'Rain', rules: { version: 2, match: 'all', query: 'rain', source: 'upload', favoritesOnly: false, conditions: [], sort: 'title', limit: 100 }, createdAt: 1, updatedAt: 1,
     }
     const list = vi.spyOn(musicApi, 'smartPlaylists').mockResolvedValue({ items: [playlist] })
-    const tracks = vi.spyOn(musicApi, 'tracks').mockImplementation(async (provider) => ({
-      items: provider === 'upload' ? [track('a', 'Rain'), track('b', 'Sun')] : [], total: provider === 'upload' ? 2 : 0, hasMore: false,
-    }))
+    const evaluate = vi.spyOn(musicApi, 'evaluateSmartPlaylist').mockResolvedValue({ items: [track('a', 'Rain')] })
+    const tracks = vi.spyOn(musicApi, 'tracks')
     await act(async () => {
       rendered = renderElement(createElement(SmartPlaylistPanel))
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(rendered!.container.textContent).toContain('Rain')
+    expect(evaluate).not.toHaveBeenCalled()
     expect(tracks).not.toHaveBeenCalled()
     const open = [...rendered!.container.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => button.textContent?.trim() === 'Rain')!
     await act(async () => { open.click() })
-    await vi.waitFor(() => expect(rendered!.container.textContent).toContain('Rain'))
+    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledWith('smart-1'))
+    expect(rendered!.container.textContent).toContain('Rain')
     expect(rendered!.container.textContent).not.toContain('Sun')
     expect(list).toHaveBeenCalledOnce()
-    expect(tracks).toHaveBeenCalledTimes(4)
+    expect(tracks).not.toHaveBeenCalled()
   })
 })

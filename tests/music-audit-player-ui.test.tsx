@@ -65,7 +65,7 @@ describe('player UI and lyric keyboard navigation (P1-27/28/29)', () => {
       ?? Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent?.includes('取消') === false && button.querySelector('svg') !== null)
     expect(rendered.container.querySelector('section')).not.toBeNull()
     const section = rendered.container.querySelector('section')!
-    const buttons = Array.from(section.querySelectorAll('header button'))
+    const buttons = Array.from(section.querySelectorAll<HTMLButtonElement>('header button'))
     const minimize = buttons[buttons.length - 1]!
     act(() => minimize.click())
     expect(rendered.container.querySelector('section')).toBeNull()

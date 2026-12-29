@@ -31,7 +31,7 @@ describe('music consistency boundaries', () => {
     await store.saveSettings((await import('../src/shared/music/model')).DEFAULT_MUSIC_SETTINGS)
     const updatedAt = await store.getSettingsUpdatedAt()
     const settings = (await import('../src/shared/music/model')).DEFAULT_MUSIC_SETTINGS
-    await expect(store.saveSettings({ ...settings, autoplay: !settings.autoplay }, updatedAt ?? 0))
+    await expect(store.saveSettings({ ...settings, autoPlay: !settings.autoPlay }, updatedAt ?? 0))
       .resolves.toMatchObject({})
     await expect(store.saveSettings(settings, updatedAt ?? 0)).rejects.toMatchObject({ status: 409 })
 

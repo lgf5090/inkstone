@@ -95,7 +95,6 @@ function trackInput(id: string, patch: Partial<MusicTrackInput> = {}): MusicTrac
     artists: [{ id: 'ar-1', name: 'Artist One' }],
     durationMs: 180_000,
     format: 'mp3',
-    createdAt: 1_700_000_000_000,
     ...patch,
   }
 }
@@ -134,6 +133,8 @@ describe('P1-43 listPlaylists query shape and correctness', () => {
     for (let i = 0; i < 2; i++) insertPlaylistItem(USER, 'own-b', `t-${i}`, i)
 
     insertPlaylist(OWNER_B, 'shared-1', 'Shared From U2', 0)
+    const ownerBStore = new MusicStore(db, OWNER_B)
+    for (let i = 0; i < 4; i++) await ownerBStore.upsertTrack(trackInput(`t-${i + 5}`))
     for (let i = 0; i < 4; i++) insertPlaylistItem(OWNER_B, 'shared-1', `t-${i + 5}`, i)
     insertMember(USER, OWNER_B, 'shared-1', 'accepted', 'editor')
 
@@ -210,9 +211,14 @@ describe('P1-43 queryObjectRows SQL shape, ordering and deep pagination', () => 
       insert.run(USER, key, trackId, i % 2 === 0 ? 'mp3' : 'flac', (i * 37) % 1000 + 1, 1_700_000_000_000 + i, trashed, i % 11 === 0 ? `Display ${i}` : null, i % 5 === 0 ? 'sub' : '')
     }
     // Two tracks share one cover key: non-deleted newer row must win the cover fallback name.
-    await store.upsertTrack(trackInput('shared-cover-old', { title: 'Old Cover Song', coverKey: 'music/covers/u1/shared.png', createdAt: 100 }))
-    await store.upsertTrack(trackInput('shared-cover-deleted', { title: 'Deleted Cover Song', coverKey: 'music/covers/u1/deleted-cover.png', createdAt: 500 }))
-    await store.upsertTrack(trackInput('shared-cover-new', { title: 'New Cover Song', coverKey: 'music/covers/u1/shared.png', createdAt: 200 }))
+    for (const [id, title, coverKey, createdAt] of [
+      ['shared-cover-old', 'Old Cover Song', 'music/covers/u1/shared.png', 100],
+      ['shared-cover-deleted', 'Deleted Cover Song', 'music/covers/u1/deleted-cover.png', 500],
+      ['shared-cover-new', 'New Cover Song', 'music/covers/u1/shared.png', 200],
+    ] as const) {
+      const inserted = await store.upsertTrack(trackInput(id, { title, coverKey }))
+      sqlite.prepare('UPDATE music_track SET created_at = ? WHERE user_id = ? AND id = ?').run(createdAt, USER, inserted.id)
+    }
     await store.upsertTrack(trackInput('special%name', { title: 'Percent 100% Track', artists: [{ id: 'ar-2', name: 'Artist_Unique' }] }))
 
     sqlite.prepare(
@@ -431,7 +437,7 @@ describe('P1-43 streaming backup export', () => {
       '/api/export?format=zip',
       {},
       { DB: db } as AppBindings['Bindings'],
-      { waitUntil() {}, passThroughOnException() {} } as ExecutionContext,
+      { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext,
     )
     expect(response.status).toBe(200)
     expect(response.headers.get('Content-Type')).toBe('application/zip')

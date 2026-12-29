@@ -135,7 +135,7 @@ describe('P1-36 backup restore object verification and quota', () => {
     const summary = await applyBackupMusic(db, USER, JSON.stringify(doc), verifyContext)
 
     expect(headSpy).toHaveBeenCalledTimes(3)
-    expect(headSpy.mock.calls.map((call) => call[0]).sort()).toEqual([missingAudio, missingCover, realAudio].sort())
+    expect(headSpy.mock.calls.map((call: unknown[]) => call[0]).sort()).toEqual([missingAudio, missingCover, realAudio].sort())
 
     const online = await store.getTrack('t-online')
     expect(online).toMatchObject({ r2Key: null, coverKey: '', coverUrl: 'https://example.test/cover.jpg', provider: 'netease', providerId: 'provider-t-online' })

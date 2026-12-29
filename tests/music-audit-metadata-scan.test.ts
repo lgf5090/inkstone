@@ -8,7 +8,7 @@ import { errorResponse } from '../src/worker/lib/errors'
 import { MusicStore } from '../src/worker/music/store'
 import { musicDriveWebdavRoutes } from '../src/worker/routes/music-drive-webdav'
 import type { MusicTrack } from '../src/shared/music/model'
-import { parseRemoteTrackMetadata } from '../src/client/features/music/upload-metadata'
+import { parseRemoteTrackMetadata, type UploadMetadata } from '../src/client/features/music/upload-metadata'
 import { testBindings, testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 import { ApiError } from '../src/client/lib/api'
@@ -61,10 +61,10 @@ function scanRow(id: string): ScanColumns {
   ).get(OWNER, id) as unknown as ScanColumns
 }
 
-function tagsData(overrides: Record<string, unknown> = {}) {
+function tagsData(overrides: Partial<UploadMetadata> = {}): UploadMetadata {
   return {
     title: 'Embedded title',
-    artists: ['Tag Singer'] as string[],
+    artists: ['Tag Singer'],
     album: '',
     albumArtist: '',
     durationMs: 181_000,
@@ -75,16 +75,15 @@ function tagsData(overrides: Record<string, unknown> = {}) {
     peak: 0,
     loudnessSource: null,
     lyrics: '',
+    tlyric: '',
     ...overrides,
   }
 }
 
-type AttachMeta = Parameters<ReturnType<typeof useMusicApiSpy>>[1]
-interface AttachOptions {
-  background?: boolean
-  force?: boolean
-  scanError?: string
-}
+type MusicApi = typeof import('../src/client/features/music/api').musicApi
+type AttachArgs = Parameters<MusicApi['attachImportedMetadata']>
+type AttachMeta = AttachArgs[1]
+type AttachOptions = NonNullable<AttachArgs[2]>
 
 async function postMetadata(trackId: string, metadata: AttachMeta, options?: AttachOptions) {
   const params = new URLSearchParams()
@@ -110,19 +109,12 @@ async function postMetadata(trackId: string, metadata: AttachMeta, options?: Att
   return { track: body.track! }
 }
 
-function useMusicApiSpy() {
-  // Type helper only; runtime spy is installed per fresh module registry.
-  return null as unknown as typeof import('../src/client/features/music/api').musicApi
-}
-
 async function loadEnricher() {
   vi.resetModules()
   const { musicApi } = await import('../src/client/features/music/api')
-  vi.spyOn(musicApi, 'attachImportedMetadata').mockImplementation((...args) => {
-    const [trackId, metadata] = args
-    const options = (args as unknown as [string, AttachMeta, AttachOptions?])[2]
-    return postMetadata(trackId, metadata, options) as ReturnType<typeof musicApi.attachImportedMetadata>
-  })
+  const implementation = async (trackId: string, metadata: AttachMeta, options?: AttachOptions) =>
+    postMetadata(trackId, metadata, options)
+  vi.spyOn(musicApi, 'attachImportedMetadata').mockImplementation(implementation as MusicApi['attachImportedMetadata'])
   return await import('../src/client/features/music/cloud-metadata')
 }
 

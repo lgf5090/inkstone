@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { describe, expect, it } from 'vitest'
-import { MusicTabs } from '../src/client/features/music/components/Tabs'
+import { MusicFilterChips, MusicTabs } from '../src/client/features/music/components/Tabs'
 import { MusicCard } from '../src/client/features/music/pages/parts/MediaCards'
 import { SongList } from '../src/client/features/music/components/SongList'
 import { DetailHeroSkeleton } from '../src/client/features/music/pages/parts/Hero'
@@ -54,6 +54,30 @@ describe('music navigation, layout, tabs and song list semantics (P1-21/22/24/25
       tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     })
     expect(value).toBe('b')
+    view.unmount()
+  })
+
+  it('renders category filters as pressed buttons and leaves ArrowDown scrolling alone', () => {
+    let value: 'all' | 'rock' = 'all'
+    const view = renderElement(
+      <MusicFilterChips
+        value={value}
+        items={[{ value: 'all', label: 'All' }, { value: 'rock', label: 'Rock' }]}
+        onChange={(next) => { value = next }}
+        label="Categories"
+      />,
+    )
+    const group = view.container.querySelector('[role="group"][aria-label="Categories"]')
+    expect(group).not.toBeNull()
+    expect(view.container.querySelector('[role="tablist"]')).toBeNull()
+    const buttons = [...view.container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+    expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    act(() => { buttons[1]!.dispatchEvent(down) })
+    expect(down.defaultPrevented).toBe(false)
+    expect(value).toBe('all')
+    act(() => { buttons[1]!.click() })
+    expect(value).toBe('rock')
     view.unmount()
   })
 
