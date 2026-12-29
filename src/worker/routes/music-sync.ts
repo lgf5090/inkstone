@@ -3,17 +3,22 @@ import type { MusicTrack } from '@shared/music/model'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
+import { createMinuteBudget } from '../lib/rate-limit'
 import { MusicStore } from '../music/store'
 import {
   addBlocklistKey,
+  addBlocklistKeys,
   clearBlocklistRows,
   listBlocklistRows,
+  parseBlocklistKey,
   removeBlocklistKey,
 } from '../music/repos/blocklist-repo'
 import { listPlaybackSessions, PLAYBACK_TRACK_JSON_MAX_BYTES, upsertPlaybackSession } from '../music/repos/playback-session-repo'
 import { integer, record, text, trackInputOf } from './music-library-shared'
 
 export const musicSyncRoutes = new Hono<AppBindings>()
+
+const blocklistWriteBudget = createMinuteBudget(30, 'Too many blocklist changes. Try again in a minute.')
 
 musicSyncRoutes.get('/blocklist', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
@@ -25,40 +30,48 @@ musicSyncRoutes.put('/blocklist', async (c) => {
   if (!Array.isArray(body.keys) || body.keys.length > 500) {
     throw ApiError.badRequest('A list of up to 500 blocklist keys is required')
   }
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const userId = c.get('userId')
+  blocklistWriteBudget(userId)
+  const keys: string[] = []
   for (const raw of body.keys) {
     if (typeof raw !== 'string') throw ApiError.badRequest('Blocklist keys must be strings')
     try {
-      await addBlocklistKey(store, raw)
+      parseBlocklistKey(raw)
     } catch {
       throw ApiError.badRequest('A blocklist key has an invalid format')
     }
+    keys.push(raw)
   }
+  const store = new MusicStore(c.env.DB, userId)
+  await addBlocklistKeys(store, keys)
   return c.json({ items: await listBlocklistRows(store) })
 })
 
 musicSyncRoutes.post('/blocklist', async (c) => {
   const body = await readJson<{ key?: unknown }>(c, 4 * 1024)
   if (typeof body.key !== 'string') throw ApiError.badRequest('A blocklist key is required')
-  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const userId = c.get('userId')
+  blocklistWriteBudget(userId)
   try {
-    const item = await addBlocklistKey(store, body.key)
-    return c.json({ item })
-  } catch (error) {
-    if (error instanceof ApiError) throw error
+    parseBlocklistKey(body.key)
+  } catch {
     throw ApiError.badRequest('The blocklist key is invalid')
   }
+  const store = new MusicStore(c.env.DB, userId)
+  const item = await addBlocklistKey(store, body.key)
+  return c.json({ item })
 })
 
 musicSyncRoutes.delete('/blocklist', async (c) => {
   const key = c.req.query('key') ?? ''
   const store = new MusicStore(c.env.DB, c.get('userId'))
   try {
-    const removed = key ? await removeBlocklistKey(store, key) : false
-    return c.json({ removed })
+    parseBlocklistKey(key)
   } catch {
     throw ApiError.badRequest('The blocklist key is invalid')
   }
+  const removed = key ? await removeBlocklistKey(store, key) : false
+  return c.json({ removed })
 })
 
 musicSyncRoutes.delete('/blocklist/all', async (c) => {

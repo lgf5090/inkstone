@@ -16,7 +16,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
 import { MusicStore, musicPageOffset, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
-import { filterBlockedTracks, listBlocklistRows } from '../music/repos/blocklist-repo'
+import { filterBlockedTracks, listBlocklistKeysForTracks } from '../music/repos/blocklist-repo'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import type {
@@ -239,7 +239,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
 
   routes.get('/daily', (c) => guarded(c, async (provider) => {
     const tracks = await provider.dailyTracks()
-    const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+    const blocked = await listBlocklistKeysForTracks(new MusicStore(c.env.DB, c.get('userId')), tracks)
     return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
   }))
 
@@ -251,7 +251,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const mode = raw as MusicFmMode
     return guarded(c, async (provider) => {
       const tracks = await provider.personalFm(mode)
-      const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+      const blocked = await listBlocklistKeysForTracks(new MusicStore(c.env.DB, c.get('userId')), tracks)
       return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
     })
   })

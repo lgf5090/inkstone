@@ -93,7 +93,7 @@
 | P1-34 | [x] | 音乐出站统一接 `resolvePublicHost`+`isBlockedTarget`（自定义 resolver/relayable/Alist/providerFetch 每一跳）；默认强制 HTTPS（白名单 origin 除外） | tests/music-audit-outbound-ssrf.test.ts |
 | P1-35 | [x] | 上游预算移到公共 fetch/provider 层覆盖全部 source，接跨 isolate 限流（用户+provider 维度）与发现页 guarded 预算 | tests/music-audit-provider-budget.test.ts |
 | P1-36 | [x] | 备份恢复核对 R2 `head` 清幽灵 `r2_key/cover_key`/账本（保留在线回退），配额合并实际存在字节，预检单歌单 5000 上限与可回滚/原子 staging | tests/music-audit-backup-restore-integrity.test.ts |
-| P1-37 | [ ] | `/r2/move` 限 keys 数量且 `moveObjects` 走 `idChunks/json_each`；批量删除/回收站集合化减少串行子请求；blocklist 先全量校验再单批写、去掉每次全表回读、区分 400 与存储 500、行数上限与限流 | 待填 |
+| P1-37 | [x] | `/r2/move` 限 keys 数量且 `moveObjects` 走 `idChunks/json_each`；批量删除/回收站集合化减少串行子请求；blocklist 先全量校验再单批写、去掉每次全表回读、区分 400 与存储 500、行数上限与限流 | tests/music-audit-d1-batch-limits.test.ts |
 | P1-38 | [x] | 服务端参数化智能歌单规则 schema 与 SQL 求值接口（字段/操作符白名单、limit、sort 含 random、覆盖在线已存曲目），替代客户端拉 1000 过滤 | tests/music-audit-smart-playlist-sql.test.ts, tests/music-smart-playlist.test.ts |
 | P1-39 | [ ] | Subsonic 按决策 B 完整交付：独立凭据加密格式兼容 `{username,password}`（新加密函数，不破坏 Alist `{token}`）、CRUD/测试路由+UI、备份不泄 secret 恢复提示重输、专用受控流代理（按已验证 mount origin+DNS 每跳守卫，token 只在上游请求）、封面光栅 MIME+nosniff+跨 isolate 预算+错误 body cancel、不 mock 解密的端到端测试 | 待填 |
 | P1-40 | [ ] | 听歌识曲前端闭环：`api.recognizeAudio`、16kHz 重采样+`buildAfpFingerprint`（Worker 中计算）、麦克风/当前曲/文件片段三来源、结果多源候选播放收藏、权限释放与错误三态 | 待填 |

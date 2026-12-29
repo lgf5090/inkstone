@@ -87,9 +87,7 @@ musicDriveR2Routes.post('/r2/move', async (c) => {
   const targetDir = normalizeFolderPath(body.targetDir ?? '', true)
   if (targetDir === null) throw new ApiError(400, 'music_invalid_folder', 'The folder path is invalid.')
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  const keys = Array.isArray(body.keys)
-    ? body.keys.filter((key): key is string => typeof key === 'string' && key.length > 0)
-    : []
+  const keys = objectKeys(body.keys)
   const result: MusicDriveR2MoveResult = await store.moveObjects(keys, targetDir)
   return c.json(result)
 })

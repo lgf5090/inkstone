@@ -205,20 +205,20 @@ export async function moveObjects(
 ): Promise<{ moved: string[]; skipped: string[] }> {
   const unique = [...new Set(keys.filter((key) => key.length > 0))]
   if (!unique.length) return { moved: [], skipped: [] }
-  const placeholders = unique.map((_, index) => `?${index + 2}`).join(', ')
+  // json_each keeps the bind count constant regardless of how many keys the caller supplies.
+  const payload = JSON.stringify(unique)
   const { results } = await store.db.prepare(
     `SELECT r2_key FROM music_object
-      WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (${placeholders})`,
-  ).bind(store.userId, ...unique).all<{ r2_key: string }>()
+      WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (SELECT value FROM json_each(?2))`,
+  ).bind(store.userId, payload).all<{ r2_key: string }>()
   const active = new Set(results.map((row) => row.r2_key))
   const moved = unique.filter((key) => active.has(key))
   const skipped = unique.filter((key) => !active.has(key))
   if (moved.length) {
-    const set = moved.map((_, index) => `?${index + 3}`).join(', ')
     await store.db.prepare(
       `UPDATE music_object SET folder_path = ?2
-        WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (${set})`,
-    ).bind(store.userId, targetDir, ...moved).run()
+        WHERE user_id = ?1 AND deleted_at IS NULL AND r2_key IN (SELECT value FROM json_each(?3))`,
+    ).bind(store.userId, targetDir, payload).run()
   }
   return { moved, skipped }
 }
