@@ -21,6 +21,7 @@ import { sha256HexOfBlob } from '../upload-hash'
 import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
 import { computeUploadEtaSeconds } from './cloud-uploads'
+import { completeMissingTrackAssets } from '../auto-assets'
 import { useMusicLibrary } from './library'
 import { logger } from '../logger'
 
@@ -272,6 +273,12 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       set((state) => ({ preflightSkipped: [...state.preflightSkipped, ...skipped] }))
       useUi.getState().toast({
         title: musicText('music.upload.preflight_skipped_toast', { count: skipped.length }),
+        tone: 'warning',
+      })
+    }
+    if (plan.accepted.length === 0 && plan.sidecars.files.length > 0) {
+      useUi.getState().toast({
+        title: musicText('music.cloud.preflight_sidecar_only'),
         tone: 'warning',
       })
     }
@@ -545,16 +552,28 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           throw completeError
         }
       }
-      useMusicLibrary.getState().upsertUpload(completed.upload)
+      const assets = await completeMissingTrackAssets(completed.track, {
+        lyricsPresent: Boolean(item.lyrics.trim()),
+        coverPresent: Boolean(completed.track.coverKey || completed.track.coverUrl),
+        signal: controller.signal,
+      }).catch((error: unknown) => {
+        logger.warn('music/store/uploads', '[inkstone] Automatic asset completion failed after upload:', error)
+        return { track: completed.track, lyricsMatched: false, coverUpdated: false }
+      })
+      const completedTrack = assets.track
+      useMusicLibrary.getState().upsertUpload({
+        ...completed.upload,
+        trackId: completedTrack.id,
+      })
       const finalItem = get().items.find((entry) => entry.id === id) ?? item
-      const dirNote = await moveToTargetDir(finalItem, completed.track)
+      const dirNote = await moveToTargetDir(finalItem, completedTrack)
       get().patchItem(id, {
         status: 'done',
         progress: 100,
         loadedBytes: item.file.size,
         speedBps: 0,
         etaSeconds: null,
-        track: completed.track,
+        track: completedTrack,
         // Release in-memory cover Blob once persisted on the server.
         cover: null,
         controller: null,

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { MusicPlaylist } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
-import { Input, Select } from '../../../components/form'
+import { Field, Input, Select } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { formatBytes } from '@shared/music/format'
 import { MUSIC_DRIVE_UPLOAD_MAX_BYTES } from '@shared/music/api'
+import { normalizeFolderPath } from '@shared/music/folder-path'
 import { musicApi } from '../api'
 import { musicText } from './labels'
 import {
@@ -94,6 +95,9 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
 
   const reasonCounts = summarizeSkippedReasons(plan.skipped)
   const skipGroups = Object.entries(reasonCounts).filter((entry): entry is [UploadPreflightReason, number] => typeof entry[1] === 'number')
+  const normalizedTargetDir = allowTargetDir ? normalizeFolderPath(targetDir, true) : targetDir.trim()
+  const targetDirInvalid = normalizedTargetDir === null
+  const sidecarOnly = plan.accepted.length === 0 && plan.sidecars.files.length > 0
 
   return (
     <Modal
@@ -104,8 +108,8 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
         <>
           <Button variant="secondary" onClick={onCancel}>{musicText('music.common.cancel')}</Button>
           <Button
-            disabled={plan.accepted.length === 0}
-            onClick={() => onConfirm(plan.accepted, targetDir.trim(), strategy, plan.sidecars.files)}
+            disabled={plan.accepted.length === 0 || targetDirInvalid}
+            onClick={() => onConfirm(plan.accepted, normalizedTargetDir ?? targetDir.trim(), strategy, plan.sidecars.files)}
           >
             {musicText('music.cloud.preflight_confirm', { count: plan.accepted.length })}
           </Button>
@@ -117,6 +121,11 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
           {musicText('music.cloud.preflight_summary', { count: plan.accepted.length, size: formatBytes(plan.totalBytes) })}
         </p>
         <p className="text-xs text-[var(--text-tertiary)]">{musicText('music.cloud.preflight_upload_hint')}</p>
+        {sidecarOnly ? (
+          <p role="alert" className="rounded-[var(--r-md)] border border-[var(--warning)]/30 bg-[var(--warning)]/8 px-3 py-2 text-xs text-[var(--warning)]">
+            {musicText('music.cloud.preflight_sidecar_only')}
+          </p>
+        ) : null}
         {plan.sidecars.files.length > 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
             {musicText('music.cloud.preflight_sidecars', { count: plan.sidecars.files.length })}
@@ -128,10 +137,17 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
           </p>
         ) : null}
         {allowTargetDir ? (
-          <label className="block space-y-1">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">{musicText('music.cloud.preflight_target_dir')}</span>
-            <Input value={targetDir} onChange={(event) => setTargetDir(event.target.value)} placeholder={musicText('music.cloud.r2_root')} />
-          </label>
+          <Field
+            label={musicText('music.cloud.preflight_target_dir')}
+            error={targetDirInvalid ? musicText('music.upload.target_dir_invalid') : undefined}
+          >
+            <Input
+              value={targetDir}
+              invalid={targetDirInvalid}
+              onChange={(event) => setTargetDir(event.target.value)}
+              placeholder={musicText('music.cloud.r2_root')}
+            />
+          </Field>
         ) : null}
         <fieldset className="space-y-2">
           <legend className="text-xs font-medium text-[var(--text-secondary)]">{musicText('music.cloud.preflight_conflict')}</legend>

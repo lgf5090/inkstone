@@ -60,11 +60,24 @@ function directoryKeyOf(path: string): string {
     .toLocaleLowerCase()
 }
 
+const originalUploadNames = new WeakMap<File, string>()
+
+/** Remember the user-facing filename before conflict renaming rewrites a File in place. */
+export function rememberOriginalUploadName(file: File, originalName: string): void {
+  originalUploadNames.set(file, originalName)
+}
+
+function originalUploadName(file: File): string {
+  return originalUploadNames.get(file) ?? file.name
+}
+
 function entryOf(file: File): { dir: string; stem: string } {
-  const rawPath = file.webkitRelativePath || file.name
-  const base = rawPath.replace(/\\/g, '/').split('/').pop() ?? file.name
-  const dot = base.lastIndexOf('.')
-  const stem = dot > 0 ? base.slice(0, dot) : base
+  const name = originalUploadName(file)
+  const relative = (file.webkitRelativePath || '').replace(/\\/g, '/')
+  const slash = relative.lastIndexOf('/')
+  const rawPath = slash >= 0 ? `${relative.slice(0, slash + 1)}${name}` : name
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
   return { dir: directoryKeyOf(rawPath), stem: normalizeStem(stem) }
 }
 

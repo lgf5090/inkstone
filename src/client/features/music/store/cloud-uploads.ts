@@ -18,6 +18,7 @@ import { resolveCloudTargetDir, suffixedUploadName } from '../upload-preflight'
 import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
 import type { UploadMetadata } from '../upload-metadata'
 import { prepareUploadCover } from '../upload-cover'
+import { completeMissingTrackAssets } from '../auto-assets'
 import { canUseUploadWorker, hashInWorker } from '../upload-worker-client'
 import { sha256HexOfBlob } from '../upload-hash'
 import { logger } from '../logger'
@@ -266,6 +267,13 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         }
       }
       finished = true
+      await completeMissingTrackAssets(completed.track, {
+        lyricsPresent: Boolean(metadata.lyrics.trim()),
+        coverPresent: Boolean(completed.track.coverKey || completed.track.coverUrl),
+        signal,
+      }).catch((error: unknown) => {
+        logger.warn('music/store/cloud-uploads', '[inkstone] Automatic asset completion failed after upload:', error)
+      })
       const r2Key = completed.track.r2Key
       if (dir && r2Key) {
         try {

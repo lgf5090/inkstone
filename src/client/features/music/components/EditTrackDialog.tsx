@@ -3,7 +3,9 @@ import type { MusicTrack } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { Input } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
+import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
+import { completeMissingTrackAssets } from '../auto-assets'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { UPLOAD_COVER_ACCEPT, acceptableUploadCover } from '../store/uploads'
@@ -40,6 +42,7 @@ export function EditTrackDialog({
   const [coverTrack, setCoverTrack] = useState<MusicTrack | null>(track)
   const [busy, setBusy] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
+  const [autoBusy, setAutoBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export function EditTrackDialog({
     setMetadata(structuredMetadataFromTrack(track))
     setError(null)
     setCoverBusy(false)
+    setAutoBusy(false)
   }, [track])
 
   const applyCoverTrack = (updated: MusicTrack): void => {
@@ -60,12 +64,12 @@ export function EditTrackDialog({
   }
 
   const close = (): void => {
-    if (busy || coverBusy) return
+    if (busy || coverBusy || autoBusy) return
     onClose()
   }
 
   const changeCover = async (file: File | undefined): Promise<void> => {
-    if (!track || busy || coverBusy || !file) return
+    if (!track || busy || coverBusy || autoBusy || !file) return
     const check = acceptableUploadCover(file)
     if (!check.blob) {
       setError(check.note ?? musicText('music.upload.cover_invalid'))
@@ -92,8 +96,27 @@ export function EditTrackDialog({
     }
   }
 
+  const completeAssets = async (): Promise<void> => {
+    if (!track || busy || coverBusy || autoBusy) return
+    setAutoBusy(true)
+    setError(null)
+    try {
+      const result = await completeMissingTrackAssets(coverTrack ?? track)
+      if (result.coverUpdated) applyCoverTrack(result.track)
+      const filled = result.coverUpdated || result.lyricsMatched
+      useUi.getState().toast({
+        title: musicText(filled ? 'music.edit.auto_assets_done' : 'music.edit.auto_assets_none'),
+        tone: filled ? 'success' : 'warning',
+      })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
   const removeCover = async (): Promise<void> => {
-    if (!track || busy || coverBusy || !coverTrack?.coverKey) return
+    if (!track || busy || coverBusy || autoBusy || !coverTrack?.coverKey) return
     setCoverBusy(true)
     setError(null)
     try {
@@ -108,7 +131,7 @@ export function EditTrackDialog({
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
-    if (!track || busy || coverBusy) return
+    if (!track || busy || coverBusy || autoBusy) return
     const nextTitle = title.trim()
     if (!nextTitle) {
       setError(musicText('music.edit.title_required'))
@@ -147,7 +170,7 @@ export function EditTrackDialog({
       title={musicText('music.edit.title')}
       description={musicText('music.edit.description')}
       width={520}
-      dismissible={!busy && !coverBusy}
+      dismissible={!busy && !coverBusy && !autoBusy}
     >
       <form className="flex flex-col gap-[var(--sp-3)]" onSubmit={(event) => { void submit(event) }}>
         <div className="flex items-center gap-[var(--sp-3)]">
@@ -167,7 +190,7 @@ export function EditTrackDialog({
                 size="sm"
                 type="button"
                 loading={coverBusy}
-                disabled={busy || coverBusy}
+                disabled={busy || coverBusy || autoBusy}
                 onClick={() => coverInputRef.current?.click()}
               >
                 {musicText('music.edit.cover_upload')}
@@ -176,10 +199,20 @@ export function EditTrackDialog({
                 variant="ghost"
                 size="sm"
                 type="button"
-                disabled={busy || coverBusy || !coverTrack?.coverKey}
+                disabled={busy || coverBusy || autoBusy || !coverTrack?.coverKey}
                 onClick={() => { void removeCover() }}
               >
                 {musicText('music.edit.cover_remove')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                loading={autoBusy}
+                disabled={busy || coverBusy || autoBusy}
+                onClick={() => { void completeAssets() }}
+              >
+                {musicText('music.edit.auto_assets')}
               </Button>
             </div>
           </div>
@@ -197,25 +230,25 @@ export function EditTrackDialog({
           <label htmlFor={`${prefix}-title`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {musicText('music.edit.title_label')}
           </label>
-          <Input id={`${prefix}-title`} value={title} maxLength={500} disabled={busy || coverBusy} onChange={(event) => setTitle(event.target.value)} />
+          <Input id={`${prefix}-title`} value={title} maxLength={500} disabled={busy || coverBusy || autoBusy} onChange={(event) => setTitle(event.target.value)} />
         </div>
         <div className="flex flex-col gap-[var(--sp-1)]">
           <label htmlFor={`${prefix}-artist`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {musicText('music.edit.artist_label')}
           </label>
-          <Input id={`${prefix}-artist`} value={artist} maxLength={500} disabled={busy || coverBusy} onChange={(event) => setArtist(event.target.value)} />
+          <Input id={`${prefix}-artist`} value={artist} maxLength={500} disabled={busy || coverBusy || autoBusy} onChange={(event) => setArtist(event.target.value)} />
         </div>
         <div className="flex flex-col gap-[var(--sp-1)]">
           <label htmlFor={`${prefix}-album`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
             {musicText('music.edit.album_label')}
           </label>
-          <Input id={`${prefix}-album`} value={album} maxLength={500} disabled={busy || coverBusy} onChange={(event) => setAlbum(event.target.value)} />
+          <Input id={`${prefix}-album`} value={album} maxLength={500} disabled={busy || coverBusy || autoBusy} onChange={(event) => setAlbum(event.target.value)} />
         </div>
         <TrackMetadataFields
           idPrefix={`${prefix}-meta`}
           values={metadata}
           onChange={setMetadata}
-          disabled={busy || coverBusy}
+          disabled={busy || coverBusy || autoBusy}
         />
         {error && (
           <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
@@ -223,10 +256,10 @@ export function EditTrackDialog({
           </p>
         )}
         <div className="flex justify-end gap-[var(--sp-2)]">
-          <Button variant="ghost" size="sm" type="button" disabled={busy || coverBusy} onClick={close}>
+          <Button variant="ghost" size="sm" type="button" disabled={busy || coverBusy || autoBusy} onClick={close}>
             {musicText('common.cancel')}
           </Button>
-          <Button variant="primary" size="sm" type="submit" loading={busy} disabled={coverBusy}>
+          <Button variant="primary" size="sm" type="submit" loading={busy} disabled={coverBusy || autoBusy}>
             {musicText('music.edit.save')}
           </Button>
         </div>

@@ -80,6 +80,8 @@ export function rankLyricCandidates(
 
 /** Score floor on the rank scale (exact title 60 + partial artist 22 + close duration 10 = 92). */
 export const LYRIC_AUTO_MATCH_MIN_SCORE = 80
+/** Without artist tags, an exact title plus a close duration is the strongest evidence available. */
+export const LYRIC_AUTO_MATCH_MIN_SCORE_UNKNOWN_ARTIST = 70
 /** Both sides must report durations within this window before an auto-match may write. */
 export const LYRIC_AUTO_MATCH_DURATION_TOLERANCE_MS = 3_000
 
@@ -94,9 +96,10 @@ export function isConfidentLyricMatch(
 ): boolean {
   const title = normalizeLyricMatchText(track.title)
   if (!title || normalizeLyricMatchText(candidate.title) !== title) return false
-  if (candidate.score < LYRIC_AUTO_MATCH_MIN_SCORE) return false
-
   const localArtists = lyricMatchArtists(track)
+  const minScore = localArtists.size === 0 ? LYRIC_AUTO_MATCH_MIN_SCORE_UNKNOWN_ARTIST : LYRIC_AUTO_MATCH_MIN_SCORE
+  if (candidate.score < minScore) return false
+
   if (localArtists.size > 0) {
     const candidateArtists = new Set(candidate.artists.map((name) => normalizeLyricMatchText(name)).filter(Boolean))
     if (![...localArtists].some((artist) => candidateArtists.has(artist))) return false

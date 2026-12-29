@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { strToU8, zlibSync } from 'fflate'
 import { convertQrcText, decodeKrcBase64, extractQrcLyricText, parseKrcText } from '../src/shared/music/lyric-decode'
-import { rankLyricCandidates, scoreLyricCandidate } from '../src/shared/music/lyric-match'
+import { isConfidentLyricMatch, rankLyricCandidates, rankConfidentLyricCandidates, scoreLyricCandidate } from '../src/shared/music/lyric-match'
 import type { MusicTrack } from '../src/shared/music/model'
 
 const KRC_KEY = new Uint8Array([64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105])
@@ -54,5 +54,32 @@ describe('lyric candidate scoring', () => {
     expect(ranked[0]?.providerId).toBe('1')
     expect(scoreLyricCandidate(track, exact)).toBeGreaterThan(scoreLyricCandidate(track, live))
     expect(ranked.some((item) => item.providerId === '2')).toBe(true)
+  })
+
+  it('accepts an exact title and close duration when the local track has no artist tags', () => {
+    const track = { title: '月光', artists: [], album: '', durationMs: 180_000 }
+    const candidateOf = (providerId: string, durationMs: number) => ({
+      provider: 'netease' as const,
+      providerId,
+      title: '月光',
+      artists: [{ id: 'artist-online', name: 'Somebody' }],
+      album: '',
+      durationMs,
+    })
+    const close = candidateOf('close', 181_000)
+    const far = candidateOf('far', 210_000)
+    const scoredClose = {
+      ...close,
+      artists: ['Somebody'],
+      score: scoreLyricCandidate(track, close),
+    }
+    const scoredFar = {
+      ...far,
+      artists: ['Somebody'],
+      score: scoreLyricCandidate(track, far),
+    }
+    expect(isConfidentLyricMatch(track, scoredClose)).toBe(true)
+    expect(isConfidentLyricMatch(track, scoredFar)).toBe(false)
+    expect(rankConfidentLyricCandidates(track, [scoredFar, scoredClose]).map((item) => item.providerId)).toEqual(['close'])
   })
 })

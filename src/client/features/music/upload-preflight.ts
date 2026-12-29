@@ -3,7 +3,7 @@
  * against a target folder, deterministic renaming and a capacity budget estimate.
  */
 import { formatFromFilename } from '@shared/music/constants'
-import { collectSidecars, type SidecarCollection } from './upload-sidecars'
+import { collectSidecars, rememberOriginalUploadName, type SidecarCollection } from './upload-sidecars'
 
 export type UploadConflictStrategy = 'rename' | 'skip'
 
@@ -101,6 +101,7 @@ export function planBatchUpload(input: {
       }
       const uniqueName = uniqueUploadFilename(file.name, takenNames)
       nextFile = new File([file], uniqueName, { type: file.type, lastModified: file.lastModified })
+      rememberOriginalUploadName(nextFile, file.name)
       if (file.webkitRelativePath) {
         const slash = file.webkitRelativePath.lastIndexOf('/')
         const prefix = slash >= 0 ? file.webkitRelativePath.slice(0, slash + 1) : ''

@@ -70,6 +70,7 @@ function LyricEmpty({
   matchError,
   matchLowConfidence,
   onMatch,
+  onImport,
 }: {
   status: MusicLyricStatus
   noTrack: boolean
@@ -80,6 +81,7 @@ function LyricEmpty({
   matchError: string | null
   matchLowConfidence?: boolean
   onMatch: () => void
+  onImport: () => void
 }): ReactElement {
   const key = noTrack
     ? 'music.lyrics.no_track'
@@ -92,27 +94,32 @@ function LyricEmpty({
       <p className="music-lyrics__empty" title={status === 'error' ? error ?? undefined : undefined}>
         {musicText(key)}
       </p>
-      {!noTrack && canMatch && (
-        <div className="flex flex-col items-center gap-2">
-          <Button
-            size="sm"
-            icon={<Search size={13} />}
-            loading={matchStatus === 'loading'}
-            disabled={matchStatus === 'loading'}
-            onClick={onMatch}
-          >
-            {matchStatus === 'loading'
-              ? musicText('music.lyrics.match_loading')
-              : matchStatus === 'error'
-                ? musicText('music.lyrics.match_retry')
-                : musicText('music.lyrics.match')}
-          </Button>
-          {matchStatus === 'error' && (
-            <p role="alert" title={matchError ?? undefined} className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
-              {matchLowConfidence ? musicText('music.lyrics.match.no_confident_match') : musicText('music.lyrics.match_failed')}
-            </p>
+      {!noTrack && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {canMatch && (
+            <Button
+              size="sm"
+              icon={<Search size={13} />}
+              loading={matchStatus === 'loading'}
+              disabled={matchStatus === 'loading'}
+              onClick={onMatch}
+            >
+              {matchStatus === 'loading'
+                ? musicText('music.lyrics.match_loading')
+                : matchStatus === 'error'
+                  ? musicText('music.lyrics.match_retry')
+                  : musicText('music.lyrics.match')}
+            </Button>
           )}
+          <Button size="sm" variant="secondary" icon={<ListMusic size={13} />} onClick={onImport}>
+            {musicText('music.lyrics.match.title')}
+          </Button>
         </div>
+      )}
+      {!noTrack && matchStatus === 'error' && (
+        <p role="alert" title={matchError ?? undefined} className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
+          {matchLowConfidence ? musicText('music.lyrics.match.no_confident_match') : musicText('music.lyrics.match_failed')}
+        </p>
       )}
       {!noTrack && (
         <Button
@@ -380,6 +387,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
             matchError={lyric.matchError}
             matchLowConfidence={lyric.matchLowConfidence}
             onMatch={() => { void lyric.matchLyrics() }}
+            onImport={() => setMatchDialogOpen(true)}
           />
         )}
 

@@ -275,6 +275,22 @@ describe('UploadsPage lifecycle', () => {
     expect(useMusicUploads.getState().preflightSkipped).toEqual([{ name: 'notes.txt', reason: 'unsupported' }])
   })
 
+  it('warns instead of silently ignoring a lyric/cover-only selection', async () => {
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+    await act(async () => {
+      await useMusicUploads.getState().addFiles([
+        new File(['[00:00.00]line'], 'song.lrc', { type: 'text/plain' }),
+        new File([new Uint8Array([1, 2, 3])], 'song.jpg', { type: 'image/jpeg' }),
+      ])
+    })
+    expect(useMusicUploads.getState().items).toHaveLength(0)
+    expect(useUi.getState().toasts.at(-1)).toMatchObject({
+      title: musicText('music.cloud.preflight_sidecar_only'),
+      tone: 'warning',
+    })
+  })
+
   it('puts archive settings before the dropzone and validates an invalid target folder inline', async () => {
     rendered = renderElement(createElement(UploadsPage))
     await flush()

@@ -4,11 +4,17 @@ import { initI18n } from '../src/client/lib/i18n'
 import { musicText } from '../src/client/features/music/components/labels'
 import { describe, expect, it } from 'vitest'
 import { planBatchUpload, resolveCloudTargetDir, summarizeSkippedReasons, suffixedUploadName, uniqueUploadFilename } from '../src/client/features/music/upload-preflight'
+import { buildSidecarIndex, pairSidecars } from '../src/client/features/music/upload-sidecars'
 
 const MAX = 1000
 
-function file(name: string, size: number, modified = 100): File {
-  return new File([new Uint8Array(size)], name, { lastModified: modified, type: 'audio/mpeg' })
+function file(name: string, size: number, modified = 100, type = 'audio/mpeg'): File {
+  return new File([new Uint8Array(size)], name, { lastModified: modified, type })
+}
+
+function inFolder<T extends File>(entry: T, relativePath: string): T {
+  Object.defineProperty(entry, 'webkitRelativePath', { value: relativePath, configurable: true })
+  return entry
 }
 
 describe('upload preflight', () => {
@@ -30,6 +36,22 @@ describe('upload preflight', () => {
     expect(skipped.accepted).toHaveLength(0)
     expect(skipped.skipped[0]?.reason).toBe('conflict')
     expect(uniqueUploadFilename('a.tar.mp3', new Set(['a.tar.mp3']))).toBe('a.tar (2).mp3')
+  })
+
+  it('keeps lyric and cover sidecars paired after a conflicting audio file is renamed', () => {
+    const audio = inFolder(file('Song.flac', 100), 'Album/Song.flac')
+    const lyric = inFolder(file('Song.lrc', 20, 100, 'text/plain'), 'Album/Song.lrc')
+    const cover = inFolder(file('Song.jpg', 10, 100, 'image/jpeg'), 'Album/Song.jpg')
+    const plan = planBatchUpload({
+      files: [audio, lyric, cover],
+      maxFileBytes: MAX,
+      existingNames: ['Song.flac'],
+    })
+    expect(plan.accepted.map((item) => item.name)).toEqual(['Song (2).flac'])
+    expect(plan.sidecars.files).toEqual([lyric, cover])
+    const pair = pairSidecars(plan.accepted[0]!, buildSidecarIndex(plan.sidecars.files))
+    expect(pair.lyricFile).toBe(lyric)
+    expect(pair.coverFile).toBe(cover)
   })
 
   it('resolves relative folders safely and generates conflict suffixes', () => {

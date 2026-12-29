@@ -35,6 +35,7 @@ import { useMusicCloudUploads } from '../store/cloud-uploads'
 import { filterCloudEntries, filterCloudTracks, filterR2Entries, toggle, toggleAll } from './cloud-drive-selection'
 import { R2_DELETE_BATCH, batchSkipLabel, moveSkipLabel, skipReasonKey, toastImported } from './cloud-drive-labels'
 import { CloudDriveDialogs } from './CloudDriveDialogs'
+import { collectDroppedFiles, DropFolderLimitError } from '../player/drop-folder'
 
 export function CloudDrivePage(): ReactElement {
   const search = useSearch()
@@ -543,8 +544,22 @@ export function CloudDrivePage(): ReactElement {
       if (!enabled) return
       event.preventDefault()
       setDragging(false)
-      const files = [...event.dataTransfer.files]
-      if (files.length > 0) upload(files)
+      void collectDroppedFiles(event.dataTransfer.items ?? [], event.dataTransfer.files)
+        .then((files) => {
+          if (files.length > 0) upload(files)
+        })
+        .catch((error: unknown) => {
+          if (error instanceof DropFolderLimitError) {
+            useUi.getState().toast({
+              title: error.kind === 'depth'
+                ? musicText('music.upload.drop_depth_limit')
+                : musicText('music.upload.drop_count_limit'),
+              tone: 'warning',
+            })
+            return
+          }
+          useUi.getState().toast({ title: musicText('music.upload.drop_read_failed'), tone: 'warning' })
+        })
     },
   })
 

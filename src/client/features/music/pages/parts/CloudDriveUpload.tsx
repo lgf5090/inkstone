@@ -2,8 +2,9 @@ import type { ReactElement, RefObject } from 'react'
 import { Upload } from 'lucide-react'
 import { MUSIC_ALL_FORMATS } from '@shared/music/constants'
 import { Button } from '../../../../components/primitives'
+import { SIDE_CAR_ACCEPT } from '../../upload-sidecars'
 
-const UPLOAD_ACCEPT = MUSIC_ALL_FORMATS.map((format) => `.${format}`).join(',')
+const UPLOAD_ACCEPT = `${MUSIC_ALL_FORMATS.map((format) => `.${format}`).join(',')},${SIDE_CAR_ACCEPT}`
 
 export function UploadButton({ uploading, onClick, children }: {
   uploading: boolean
