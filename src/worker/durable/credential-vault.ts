@@ -38,7 +38,7 @@ const MAX_CIPHERTEXT_LENGTH = 3 + Math.ceil((12 + MAX_REQUEST_BYTES + 16) / 3) *
  * `youtube:` carries the instance's YouTube Data API key. The instance id is a fixed sentinel because one
  * deployment has exactly one key, and the worker secret is the fallback when no key is stored here.
  */
-const CREDENTIAL_SCOPE_PATTERN = /^(?:backup|totp|ai|mcp|channel|memo-webhook|note-webhook|project-webhook|project-integration|email|music|music-mount|music-scrobble|cloudflare-account|database|github|apitester-file|apitester-history|apitester-ws|apitester|imgbed|youtube|nav|clouddrive|webssh|certhub-account|certhub-order|certhub-dns):[0-9a-hjkmnp-tv-z]{26}$/
+const CREDENTIAL_SCOPE_PATTERN = /^(?:backup|totp|ai|mcp|channel|memo-webhook|note-webhook|project-webhook|project-integration|email|music|music-mount|music-scrobble|music-subsonic|cloudflare-account|database|github|apitester-file|apitester-history|apitester-ws|apitester|imgbed|youtube|nav|clouddrive|webssh|certhub-account|certhub-order|certhub-dns):[0-9a-hjkmnp-tv-z]{26}$/
 const CIPHERTEXT_PATTERN = /^v1\.([A-Za-z0-9_-]+)$/
 const HKDF_SALT = utf8('inkstone.backup-credentials.v1')
 const BACKUP_SECRET_FIELDS = new Set(['password', 'accessKeyId', 'secretAccessKey'])
@@ -50,6 +50,7 @@ const EMAIL_SECRET_FIELDS = new Set(['secret'])
 const MUSIC_SECRET_FIELDS = new Set(['cookie'])
 const MUSIC_MOUNT_SECRET_FIELDS = new Set(['token'])
 const MUSIC_SCROBBLE_SECRET_FIELDS = new Set(['token'])
+const MUSIC_SUBSONIC_SECRET_FIELDS = new Set(['token'])
 // `password` stays only so bundles sealed before CF-04 keep decrypting; new writes never include it.
 const CLOUDFLARE_ACCOUNT_SECRET_FIELDS = new Set(['api_token', 'api_key', 'password'])
 const DATABASE_SECRET_FIELDS = new Set(['token'])
@@ -353,6 +354,8 @@ function isCredentialRecord(scope: string, value: unknown): value is CredentialR
               ? MUSIC_MOUNT_SECRET_FIELDS
               : scope.startsWith('music-scrobble:')
                 ? MUSIC_SCROBBLE_SECRET_FIELDS
+                : scope.startsWith('music-subsonic:')
+                  ? MUSIC_SUBSONIC_SECRET_FIELDS
                 : scope.startsWith('music:')
                 ? MUSIC_SECRET_FIELDS
                 : scope.startsWith('cloudflare-account:')

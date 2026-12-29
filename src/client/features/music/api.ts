@@ -616,6 +616,14 @@ export const musicApi = {
   removePodcastLater: (programId: string) =>
     request<{ removed: boolean }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/later`, { method: 'DELETE' }),
   podcastStats: () => request<import('@shared/music/api').MusicPodcastStats>('/api/music/library/podcasts/stats'),
+  subsonicTokens: () => request<import('@shared/music/api').MusicSubsonicTokenList>('/api/music/library/subsonic-tokens'),
+  createSubsonicToken: (name: string) =>
+    request<{ item: import('@shared/music/api').MusicSubsonicTokenCreated }>('/api/music/library/subsonic-tokens', {
+      method: 'POST',
+      body: { name },
+    }),
+  revokeSubsonicToken: (id: string) =>
+    request<{ removed: boolean }>(`/api/music/library/subsonic-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   playbackState: () => request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } | null }>('/api/music/library/playback-state'),
   savePlaybackState: (trackId: string, positionMs: number, durationMs: number) =>
     request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } }>('/api/music/library/playback-state', {

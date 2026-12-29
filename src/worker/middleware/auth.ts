@@ -146,6 +146,11 @@ function isApiTesterMockRequest(c: Context<AppBindings>): boolean {
   return c.req.path.startsWith('/api/development/api-tester/mock/')
 }
 
+/** Native music clients authenticate with their own Subsonic token, not the browser client header. */
+function isSubsonicRequest(c: Context<AppBindings>): boolean {
+  return c.req.path === '/api/subsonic' || c.req.path.startsWith('/api/subsonic/')
+}
+
 export const requireClientHeader = createMiddleware<AppBindings>(async (c, next) => {
   const method = c.req.method.toUpperCase()
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
@@ -159,6 +164,7 @@ export const requireClientHeader = createMiddleware<AppBindings>(async (c, next)
       !isGatewayRequest(c) &&
       !isProjectTokenRequest(c) &&
       !isIconsPatRequest(c) &&
+      !isSubsonicRequest(c) &&
       c.req.header(CLIENT_HEADER) !== '1'
     ) {
       throw new ApiError(403, 'forbidden', `Missing client identification header. Web clients must send ${CLIENT_HEADER}: 1`)

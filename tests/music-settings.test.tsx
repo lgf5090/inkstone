@@ -54,7 +54,13 @@ beforeEach(async () => {
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.spyOn(musicApi, 'subsonicTokens').mockResolvedValue({
+    username: 'owner',
+    endpoint: '/api/subsonic/rest',
+    items: [],
+  })
   useMusicSettings.setState({
+    // keep each settings test independent from the previous one's loaded server document
     server: structuredClone(DEFAULT_MUSIC_SETTINGS),
     serverLoaded: false,
     serverStatus: 'idle',

@@ -35,6 +35,7 @@ import { clearBlocklist } from '../blocklist'
 import { BlocklistPanel } from '../components/BlocklistPanel'
 import { CustomResolverPanel } from '../components/CustomResolverPanel'
 import { PrivacyPanel } from '../components/PrivacyPanel'
+import { SubsonicTokensPanel } from '../components/SubsonicTokensPanel'
 import { UnbindAllAccountsButton } from '../components/UnbindAllAccountsButton'
 import { musicText } from '../components/labels'
 
@@ -577,6 +578,10 @@ export function MusicSettingsPage(): ReactElement {
             className="max-w-[360px]"
           />
         </SettingRow>
+      </Section>
+
+      <Section title={musicText('music.subsonic.title')}>
+        <SubsonicTokensPanel />
       </Section>
 
       <Section title={t('music.settings.storage.title')}>

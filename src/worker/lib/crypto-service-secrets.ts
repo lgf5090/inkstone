@@ -73,6 +73,22 @@ export async function decryptMusicMountToken(env: Env, mountId: string, stored: 
   return typeof token === 'string' && token.length > 0 && token.length <= 4 * 1024 ? token : null
 }
 
+/** A dedicated OpenSubsonic API credential, sealed to its token row so revocation discards the key. */
+export async function encryptMusicSubsonicToken(env: Env, tokenId: string, secret: string): Promise<string> {
+  if (!isValidId(tokenId)) throw new Error('invalid_music_credential')
+  const trimmed = secret.trim()
+  if (!trimmed || trimmed.length > 512) throw new Error('invalid_music_credential')
+  return encryptCredential(env, `music-subsonic:${tokenId}`, { token: trimmed })
+}
+
+export async function decryptMusicSubsonicToken(env: Env, tokenId: string, stored: string): Promise<string | null> {
+  if (!isValidId(tokenId) || !stored || stored.length > 24 * 1024) return null
+  const value = await decryptCredential(env, `music-subsonic:${tokenId}`, stored)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const token = (value as Record<string, unknown>).token
+  return typeof token === 'string' && token.length > 0 && token.length <= 512 ? token : null
+}
+
 const MUSIC_MOUNT_SECRET_MAX_LENGTH = 8 * 1024
 
 /**

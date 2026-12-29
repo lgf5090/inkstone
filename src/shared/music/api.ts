@@ -120,6 +120,23 @@ export interface MusicHistoryDay {
   count: number
 }
 
+export interface MusicSubsonicTokenSummary {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number
+}
+
+export interface MusicSubsonicTokenCreated extends MusicSubsonicTokenSummary {
+  token: string
+}
+
+export interface MusicSubsonicTokenList {
+  username: string
+  endpoint: string
+  items: MusicSubsonicTokenSummary[]
+}
+
 export interface MusicPodcastProgressItem {
   programId: string
   positionMs: number

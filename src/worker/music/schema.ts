@@ -505,6 +505,23 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_podcast_later_added
     ON music_podcast_later(user_id, added_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS music_subsonic_token (
+    user_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    secret_ciphertext TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS music_subsonic_play_queue (
+    user_id TEXT NOT NULL,
+    current_track_id TEXT,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    entry_ids_json TEXT NOT NULL DEFAULT '[]',
+    changed_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS music_smart_playlist (
     user_id TEXT NOT NULL,
     id TEXT NOT NULL,
@@ -577,6 +594,8 @@ export const MUSIC_REQUIRED_TABLES: readonly string[] = [
   'music_podcast_episode',
   'music_podcast_progress',
   'music_podcast_later',
+  'music_subsonic_token',
+  'music_subsonic_play_queue',
   'music_smart_playlist',
   'music_cleanup',
 ]
@@ -716,6 +735,8 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
   music_subscription: ['user_id', 'id', 'kind', 'provider_id', 'name', 'cover_url', 'created_at'],
   music_podcast_progress: ['user_id', 'program_id', 'position_ms', 'duration_ms', 'track_snapshot', 'updated_at'],
   music_podcast_later: ['user_id', 'program_id', 'track_snapshot', 'added_at'],
+  music_subsonic_token: ['user_id', 'id', 'name', 'secret_ciphertext', 'created_at', 'last_used_at'],
+  music_subsonic_play_queue: ['user_id', 'current_track_id', 'position_ms', 'entry_ids_json', 'changed_at'],
   music_smart_playlist: ['user_id', 'id', 'name', 'rules_json', 'created_at', 'updated_at'],
   music_cleanup: ['object_key', 'user_id', 'created_at'],
 }

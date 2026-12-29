@@ -168,4 +168,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
       "CREATE INDEX IF NOT EXISTS idx_music_podcast_later_added ON music_podcast_later(user_id, added_at DESC)",
     ],
   },
+  {
+    version: 666,
+    statements: [
+      "CREATE TABLE IF NOT EXISTS music_subsonic_token (user_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))",
+      "CREATE TABLE IF NOT EXISTS music_subsonic_play_queue (user_id TEXT NOT NULL, current_track_id TEXT, position_ms INTEGER NOT NULL DEFAULT 0, entry_ids_json TEXT NOT NULL DEFAULT '[]', changed_at INTEGER NOT NULL, PRIMARY KEY (user_id))",
+    ],
+  },
 ]

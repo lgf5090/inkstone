@@ -156,7 +156,7 @@
 | F-15 | [x] | 服务端跨分页拼音/首字母检索：`music_track.search_pinyin/search_initials` 迁移、与 `lib/pinyin` 同源共享生成逻辑、写入同步+存量分批回填、服务端搜索前缀/包含排序；歌单内搜索同步支持 | B 级 | tests/music-pinyin-search.test.ts |
 | F-16 | [x] | 独立白噪音助眠混音层与播客中心：独立 WebAudio GainNode 与程序化循环底噪，和歌曲音量/睡眠淡出完全解耦，支持「音乐停后白噪音继续 N 分钟再淡出」；播客未听完/稍后听列表与播客独立统计页 | B 级（依赖 P0-02、P1-15/16） | tests/music-ambient-noise.test.tsx, tests/music-podcast-center.test.ts, tests/music-podcast-center-ui.test.tsx |
 | F-17 | [x] | PWA 音频文件关联与音乐分享目标：manifest `file_handlers` 支持音频格式与 `/music/local-open`（走 F-01 本地直接播放，现有 `launchQueue` 分发接入）；`/share-target?target=music` 识别歌单链接并预填 `PlaylistImportDialog`；设置页给分享地址 | B 级（依赖 F-01） | tests/music-pwa-f17.test.tsx, src/client/features/shell/FileOpenHandler.test.tsx, tests/share-target-route.test.ts, tests/pwa-manifest.test.ts |
-| F-18 | [ ] | OpenSubsonic 兼容服务端 API：独立音乐 scope 令牌/专用密码（可吊销、不碰主站 Cookie/密码）+ 按 IP/用户双维限流；`/api/subsonic/rest/*.view` 支持 **JSON 与正确转义 XML 双响应**；覆盖 ping、getMusicFolders、getIndexes/getMusicDirectory、getArtists/getArtist/getAlbum/getAlbumList2、search3、getStarred2、star/unstar、getPlaylists/getPlaylist、stream（R2 Range+变体映射与 maxBitRate 处理）、getCoverArt、getLyricsBySongId，以及 savePlayQueue/getPlayQueue/scrobble；写操作权限与隔离测试 | C 级战略项（单独立项式原子提交组，放后期基础稳定后） | 待填 |
+| F-18 | [x] | OpenSubsonic 兼容服务端 API：独立音乐 scope 令牌/专用密码（可吊销、不碰主站 Cookie/密码）+ 按 IP/用户双维限流；`/api/subsonic/rest/*.view` 支持 **JSON 与正确转义 XML 双响应**；覆盖 ping、getMusicFolders、getIndexes/getMusicDirectory、getArtists/getArtist/getAlbum/getAlbumList2、search3、getStarred2、star/unstar、getPlaylists/getPlaylist、stream（R2 Range+变体映射与 maxBitRate 处理）、getCoverArt、getLyricsBySongId，以及 savePlayQueue/getPlayQueue/scrobble；写操作权限与隔离测试 | C 级战略项（单独立项式原子提交组，放后期基础稳定后） | tests/music-subsonic-server.test.ts, tests/music-subsonic-settings.test.tsx |
 
 ## 6. 最终闭环清单（W9）
 
@@ -199,7 +199,8 @@
 - 已完成 F-15 服务端拼音检索（2026-12-29）：迁移 663 增加 `music_track.search_pinyin/search_initials` 与索引；新增 `shared/pinyin-keys` 共享生成逻辑供客户端与 Worker 复用；曲目新增/批量写入/元数据编辑/上传完成同步索引；维护任务按批回填存量；歌单与历史服务端搜索支持全拼/首字母前缀优先排序并保持跨分页 total 一致。
 - 已完成 F-16 白噪音助眠与播客中心（2026-12-29）：新增独立 AudioContext/GainNode 的程序化循环底噪（粉红/布朗/白噪声，无缝交叉淡化），与歌曲音量/静音/EQ/睡眠淡出解耦，睡眠定时结束后支持继续 N 分钟再淡出并停止源节点；播客进度保存曲目快照，新增未听完/稍后听持久化列表、切换动作与独立收听统计页（迁移 664/665），不写入音乐历史或 scrobble。
 - 已完成 F-17 PWA 音频文件关联与音乐分享目标（2026-12-29）：manifest 新增 `/music/local-open` 音频 file_handler，路由映射到本机曲库；launchQueue 将音频文件直接交给本机只读扫描并播放且不上传 R2；`/share-target?target=music` 识别网易/QQ 歌单链接并重定向预填导入对话框；音乐设置页展示专用分享地址。
-- 仍未完成的原始清单：F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 已完成 F-18 OpenSubsonic 兼容服务端 API（2026-12-29）：迁移 666 新增子音令牌与播放队列表；独立音乐 scope 令牌由凭据保险库加密保存，支持标准 `u,t,s`/`p`/Basic 与 Bearer/API Key 认证，失败按 IP 与用户名双维度限流；提供 XML 默认与 `f=json` 双协议、严格 XML 转义；实现 ping/getMusicFolders/getIndexes/getArtists/getArtist/getAlbum/getAlbumList2/search3/getStarred2/getPlaylists/getPlaylist/stream（R2 Range 与转码变体）/getCoverArt/getLyricsBySongId/star/unstar/savePlayQueue/getPlayQueue/scrobble（写历史并按配置外投）；设置页提供令牌生成/吊销与连接信息；读写全部按令牌归属隔离，含跨账户与吊销测试。
+- 所有 F/P 项均已完成；仅剩 W9 最终门禁/浏览器验收/合并推送。
 
 
 

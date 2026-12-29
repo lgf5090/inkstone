@@ -54,6 +54,11 @@ beforeEach(async () => {
     loadServer: vi.fn(async () => {}),
   })
   vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null } as Awaited<ReturnType<typeof musicApi.account>>)
+  vi.spyOn(musicApi, 'subsonicTokens').mockResolvedValue({
+    username: 'owner',
+    endpoint: '/api/subsonic/rest',
+    items: [],
+  })
 })
 
 afterEach(() => {
