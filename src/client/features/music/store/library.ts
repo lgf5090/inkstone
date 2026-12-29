@@ -306,6 +306,8 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   },
 
   async recordHistory(input) {
+    // Device-local files have no server-library row and never publish history.
+    if (input.track.source === 'local-device') return
     const now = Date.now()
     const previous = lastHistoryWrite.get(input.track.id) ?? 0
     if (now - previous < HISTORY_WRITE_WINDOW_MS) return

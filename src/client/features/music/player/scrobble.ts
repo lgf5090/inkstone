@@ -27,7 +27,8 @@ export class MusicScrobbleTracker {
   begin(track: MusicTrack): void {
     this.playback = null
     this.accumulator.reset(0)
-    if (track.kind === 'podcast') return
+    // Device-local files have no server library identity and never publish listen events.
+    if (track.kind === 'podcast' || track.source === 'local-device') return
     const durationMs = Math.floor(this.deps.durationMs() || track.durationMs)
     if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || durationMs > SCROBBLE_MAX_DURATION_MS) return
     this.playback = {

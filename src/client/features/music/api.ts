@@ -48,6 +48,7 @@ import type {
   MusicTrackDeleteResult,
 } from '@shared/music/api'
 import type { MusicCommentPage } from '@shared/music/comments'
+import { getLocalDeviceLyric, isLocalDeviceTrackId } from './local-device/store'
 import type { MusicRecognizeResponse } from '@shared/music/recognize'
 import type {
   MusicLastfmAuthorization,
@@ -611,7 +612,14 @@ export const musicApi = {
   abortUpload: (uploadId: string) =>
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 
-  lyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`),
+  lyrics: async (trackId: string) => {
+    const local = getLocalDeviceLyric(trackId)
+    if (local) return local
+    if (isLocalDeviceTrackId(trackId)) {
+      return { lrc: '', tlyric: '', yrc: '', source: 'local-device', fetchedAt: Date.now() }
+    }
+    return request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`)
+  },
   lyricCandidates: (trackId: string, options: { q?: string; limit?: number } = {}) => {
     const params = new URLSearchParams()
     if (options.q) params.set('q', options.q)

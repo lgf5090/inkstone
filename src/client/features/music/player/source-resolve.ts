@@ -11,6 +11,9 @@ import { useSession } from '../../../store/session'
 import { logger } from '../logger'
 import { streamStaysSameOrigin } from './eq'
 import { streamUrlFor } from './runtime'
+import { resolveLocalDevicePlaybackUrl } from '../local-device/store'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
+import { musicText } from '../components/labels'
 import type { MusicTrack } from '@shared/music/model'
 
 const STREAM_PROBE_TIMEOUT_MS = 1_500
@@ -35,6 +38,11 @@ export function clearStreamProbeCache(): void {
 }
 
 export async function resolvePlaybackSource(track: MusicTrack): Promise<{ url: string; offline: boolean }> {
+  if (track.source === LOCAL_DEVICE_SOURCE) {
+    const url = await resolveLocalDevicePlaybackUrl(track.id)
+    if (!url) throw new OfflineStorageError('offline', musicText('music.local.device_file_unavailable'))
+    return { url, offline: true }
+  }
   const userId = useSession.getState().user?.id
   const online = typeof navigator === 'undefined' || navigator.onLine
   if (userId) {

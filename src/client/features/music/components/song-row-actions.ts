@@ -11,6 +11,8 @@ import { sniffCoverMime, writeMp3Tags } from '../player/mp3-tags'
 import { buildAudioSidecarZip } from '../download-bundle'
 import { logger } from '../logger'
 import { musicText } from './labels'
+import { useLocalDeviceStore } from '../local-device/store'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
 
 export interface SongRowActions {
   findingSource: boolean
@@ -210,6 +212,24 @@ export function useSongRowActions(input: {
 
   const removeFromLibrary = async (): Promise<void> => {
     if (!onRemoveTrack) return
+    if (track.source === LOCAL_DEVICE_SOURCE) {
+      const approved = await confirm({
+        title: musicText('music.song.remove_confirm_title'),
+        description: musicText('music.song.remove_confirm_local_device', { title: track.title }),
+        confirmLabel: musicText('music.song.remove'),
+        tone: 'danger',
+      })
+      if (!approved) return
+      try {
+        await useMusicPlayer.getState().removeFromQueue(track.id)
+        useLocalDeviceStore.getState().removeTracks([track.id])
+        onRemoveTrack(track)
+        useUi.getState().toast({ title: musicText('music.song.removed'), tone: 'success' })
+      } catch (error) {
+        fail(musicText('music.song.remove_failed'), error)
+      }
+      return
+    }
     const approved = await confirm({
       title: musicText('music.song.remove_confirm_title'),
       description: musicText(

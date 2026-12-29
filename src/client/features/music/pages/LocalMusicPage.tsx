@@ -37,7 +37,10 @@ import { BatchEditTracksDialog } from '../components/BatchEditTracksDialog'
 import { M3UActions } from '../components/M3UActions'
 import { MusicStatCard } from './parts/StatCard'
 import { LibraryHealthPanel } from '../components/LibraryHealthPanel'
+import { LocalDevicePanel } from '../components/LocalDevicePanel'
 import { SectionHeader } from '../components/SectionHeader'
+import { useLocalDeviceStore, isLocalDeviceTrackId } from '../local-device/store'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
 import { musicText } from '../components/labels'
 import { MusicPageBody, PageError } from './parts/PageState'
 import { toastFailure } from './parts/P2QueryState'
@@ -45,9 +48,13 @@ import { toastFailure } from './parts/P2QueryState'
 type SourceFilter = 'all' | MusicTrackSource
 
 const ORDER_KEY = 'inkstone.music.localOrder'
-const SOURCE_OPTIONS: ReadonlyArray<{ value: SourceFilter; key: 'music.local.source_all' | 'music.song.source_r2' | 'music.song.source_webdav' | 'music.song.source_alist' }> = [
+const SOURCE_OPTIONS: ReadonlyArray<{
+  value: SourceFilter
+  key: 'music.local.source_all' | 'music.song.source_r2' | 'music.song.source_local_device' | 'music.song.source_webdav' | 'music.song.source_alist'
+}> = [
   { value: 'all', key: 'music.local.source_all' },
   { value: 'upload', key: 'music.song.source_r2' },
+  { value: 'local-device', key: 'music.song.source_local_device' },
   { value: 'webdav', key: 'music.song.source_webdav' },
   { value: 'alist', key: 'music.song.source_alist' },
 ]
@@ -92,15 +99,24 @@ export function LocalMusicPage(): ReactElement {
       total: answers.reduce((sum, answer) => sum + (answer.total ?? answer.items.length), 0),
     }
   }, [trackRevision])
+  const localTracks = useLocalDeviceStore((state) => state.tracks)
+  useEffect(() => {
+    void useLocalDeviceStore.getState().initialize()
+  }, [])
   const offlineQuery = useMusicQuery(() => listOfflineTracks(userId ?? ''), [userId, offlineRevision])
   const offlineIds = useMemo(() => new Set((offlineQuery.data ?? []).map((item) => item.trackId)), [offlineQuery.data])
-  const baseTracks = query.data?.tracks ?? []
+  const serverTracks = useMemo(() => query.data?.tracks ?? [], [query.data])
+  const baseTracks = useMemo(() => [...serverTracks, ...localTracks], [serverTracks, localTracks])
   const tracks = useMemo(() => {
     if (moreTracks.length === 0) return baseTracks
     const seen = new Set(baseTracks.map((track) => track.id))
     return [...baseTracks, ...moreTracks.filter((track) => !seen.has(track.id))]
   }, [baseTracks, moreTracks])
-  const totalCount = query.data?.total ?? tracks.length
+  const healthTracks = useMemo(
+    () => tracks.filter((track) => track.source !== LOCAL_DEVICE_SOURCE),
+    [tracks],
+  )
+  const totalCount = (query.data?.total ?? serverTracks.length) + localTracks.length
   // The first page's `hasMore` describes the server snapshot, not the page the reader has already
   // fetched: once every row is here, the button must go away even though that snapshot was short.
   const hasMore = moreHasMore || tracks.length < totalCount || (morePage === 1 && query.data?.hasMore === true)
@@ -134,11 +150,19 @@ export function LocalMusicPage(): ReactElement {
     return list
   }, [tracks, filter, source, offlineOnly, offlineIds, sort, manualOrder, pinyinVersion])
 
+  const m3uTracks = useMemo(
+    () => visible.filter((track) => track.source !== LOCAL_DEVICE_SOURCE),
+    [visible],
+  )
   const shown = useMemo(() => visible.slice(0, renderLimit), [visible, renderLimit])
 
   const selectedTracks = useMemo(
     () => shown.filter((track) => selectedIds.has(track.id)),
     [shown, selectedIds],
+  )
+  const serverSelectedTracks = useMemo(
+    () => selectedTracks.filter((track) => track.source !== LOCAL_DEVICE_SOURCE),
+    [selectedTracks],
   )
   const allVisibleSelected = shown.length > 0 && shown.every((track) => selectedIds.has(track.id))
   const someVisibleSelected = shown.some((track) => selectedIds.has(track.id))
@@ -168,7 +192,7 @@ export function LocalMusicPage(): ReactElement {
   }
 
   const toggleOffline = async (track: MusicTrack): Promise<void> => {
-    if (!userId) return
+    if (!userId || track.source === LOCAL_DEVICE_SOURCE) return
     const saved = offlineIds.has(track.id)
     if (saved) {
       const approved = await confirm({
@@ -200,13 +224,16 @@ export function LocalMusicPage(): ReactElement {
     }
   }
 
-  const offlineMenuItems = (track: MusicTrack): MenuItem[] => [{
-    id: 'offline',
-    label: musicText(savingIds.has(track.id) ? 'music.offline.saving' : offlineIds.has(track.id) ? 'music.offline.remove' : 'music.offline.save'),
-    icon: offlineIds.has(track.id) ? <Trash2 size={14} /> : <Download size={14} />,
-    disabled: savingIds.has(track.id),
-    onSelect: () => { void toggleOffline(track) },
-  }]
+  const offlineMenuItems = (track: MusicTrack): MenuItem[] => {
+    if (track.source === LOCAL_DEVICE_SOURCE) return []
+    return [{
+      id: 'offline',
+      label: musicText(savingIds.has(track.id) ? 'music.offline.saving' : offlineIds.has(track.id) ? 'music.offline.remove' : 'music.offline.save'),
+      icon: offlineIds.has(track.id) ? <Trash2 size={14} /> : <Download size={14} />,
+      disabled: savingIds.has(track.id),
+      onSelect: () => { void toggleOffline(track) },
+    }]
+  }
 
   const loadMore = async (): Promise<void> => {
     const nextPage = morePage + 1
@@ -301,29 +328,44 @@ export function LocalMusicPage(): ReactElement {
   const removeSelected = async (): Promise<void> => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
+    const localIds = ids.filter(isLocalDeviceTrackId)
+    const serverIds = ids.filter((id) => !isLocalDeviceTrackId(id))
+    const descriptionKey = localIds.length > 0 && serverIds.length === 0
+      ? 'music.local.batch_remove_local_body'
+      : localIds.length > 0
+        ? 'music.local.batch_remove_mixed_body'
+        : 'music.local.batch_remove_body'
     const approved = await confirm({
       title: musicText('music.local.batch_remove_title'),
-      description: musicText('music.local.batch_remove_body', { count: ids.length }),
+      description: musicText(descriptionKey, {
+        count: ids.length,
+        local: localIds.length,
+        server: serverIds.length,
+      }),
       confirmLabel: musicText('music.local.remove_selected'),
       tone: 'danger',
     })
     if (!approved) return
     setBatchBusy(true)
+    if (localIds.length > 0) {
+      await useMusicPlayer.getState().removeTracksByIds(localIds)
+      useLocalDeviceStore.getState().removeTracks(localIds)
+    }
     const removed: string[] = []
     const skipped: Array<{ id: string }> = []
     try {
       // The route caps one request; a select-all action must not turn into a 400 after the first
       // hundred rows.
-      for (let start = 0; start < ids.length; start += MUSIC_LIMITS.trackBatchMax) {
-        const answer = await musicApi.deleteTracks(ids.slice(start, start + MUSIC_LIMITS.trackBatchMax))
+      for (let start = 0; start < serverIds.length; start += MUSIC_LIMITS.trackBatchMax) {
+        const answer = await musicApi.deleteTracks(serverIds.slice(start, start + MUSIC_LIMITS.trackBatchMax))
         removed.push(...answer.removed)
         skipped.push(...answer.skipped)
       }
       if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
-      useMusicLibrary.getState().bumpTrackRevision()
+      if (serverIds.length > 0) useMusicLibrary.getState().bumpTrackRevision()
       setSelectedIds(new Set())
       useUi.getState().toast({
-        title: musicText('music.local.batch_removed', { count: removed.length }),
+        title: musicText('music.local.batch_removed', { count: localIds.length + removed.length }),
         description: skipped.length > 0
           ? musicText('music.local.batch_remove_partial', { count: skipped.length })
           : undefined,
@@ -331,8 +373,10 @@ export function LocalMusicPage(): ReactElement {
       })
     } catch (error) {
       if (removed.length > 0) await useMusicPlayer.getState().removeTracksByIds(removed)
-      useMusicLibrary.getState().bumpTrackRevision()
-      query.reload()
+      if (serverIds.length > 0) {
+        useMusicLibrary.getState().bumpTrackRevision()
+        query.reload()
+      }
       useUi.getState().toast({
         title: musicText('music.local.batch_remove_failed'),
         description: error instanceof Error ? error.message : String(error),
@@ -344,7 +388,9 @@ export function LocalMusicPage(): ReactElement {
   }
 
   const addSelectedToPlaylist = (playlistId: string): void => {
-    void addPlaylistTracks(playlistId, selectedTracks)
+    const playlistTracks = selectedTracks.filter((track) => track.source !== LOCAL_DEVICE_SOURCE)
+    if (playlistTracks.length === 0) return
+    void addPlaylistTracks(playlistId, playlistTracks)
       .then(() => {
         useUi.getState().toast({ title: musicText('music.song.added_to_playlist'), tone: 'success' })
         setPlaylistOpen(false)
@@ -375,6 +421,8 @@ export function LocalMusicPage(): ReactElement {
         title={musicText('music.page.local')}
         description={musicText('music.local.description', { count: totalCount })}
       />
+
+      <LocalDevicePanel />
 
       <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
         <Input
@@ -442,7 +490,7 @@ export function LocalMusicPage(): ReactElement {
         </div>
       )}
 
-      <LibraryHealthPanel tracks={tracks} />
+      <LibraryHealthPanel tracks={healthTracks} />
       {userId && (
         <OfflineLibraryPanel
           userId={userId}
@@ -452,7 +500,7 @@ export function LocalMusicPage(): ReactElement {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
-        <M3UActions tracks={visible} />
+        <M3UActions tracks={m3uTracks} />
         <Button variant="secondary" size="sm" onClick={() => navigateToAddress('/music/uploads')}>
           {musicText('music.cloud.manage_uploads')}
         </Button>
@@ -466,7 +514,7 @@ export function LocalMusicPage(): ReactElement {
           <Button
             size="sm"
             variant="secondary"
-            disabled={selectedTracks.length === 0 || batchBusy}
+            disabled={serverSelectedTracks.length === 0 || batchBusy}
             onClick={() => setBatchEditOpen(true)}
           >
             <Pencil size={14} aria-hidden="true" />
@@ -475,7 +523,7 @@ export function LocalMusicPage(): ReactElement {
           <Button
             size="sm"
             variant="secondary"
-            disabled={selectedTracks.length === 0 || playlists.length === 0}
+            disabled={serverSelectedTracks.length === 0 || playlists.length === 0}
             onClick={() => setPlaylistOpen(true)}
           >
             {musicText('music.local.add_selected_playlist')}
@@ -576,7 +624,7 @@ export function LocalMusicPage(): ReactElement {
       </Modal>
 
       <BatchEditTracksDialog
-        tracks={selectedTracks}
+        tracks={serverSelectedTracks}
         open={batchEditOpen}
         onClose={() => setBatchEditOpen(false)}
         onBusyChange={setBatchBusy}

@@ -30,6 +30,7 @@ import { blockArtist, toggleTrackBlocked } from '../blocklist'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { musicText } from './labels'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
 import type { SongRowActions } from './song-row-actions'
 
 /** Online sources the transfer route accepts as the origin of a cloud copy. */
@@ -109,6 +110,84 @@ export function buildSongRowMenu(options: SongRowMenuOptions): MenuItem[] {
         : []),
   ]
   if (menuItems) return [...menuItems, ...(extraMenuItems ?? [])]
+  if (track.source === LOCAL_DEVICE_SOURCE) {
+    return [
+      {
+        id: 'play',
+        label: musicText('music.song.play'),
+        icon: <Play size={14} />,
+        onSelect: () => requestPlay(() => onPlay(track)),
+      },
+      {
+        id: 'play-next',
+        label: musicText('music.song.play_next'),
+        icon: <ListPlus size={14} />,
+        onSelect: () => {
+          useMusicPlayer.getState().addNext(track)
+        },
+      },
+      {
+        id: 'add-queue',
+        label: musicText('music.song.add_to_queue'),
+        icon: <ListEnd size={14} />,
+        onSelect: () => {
+          useMusicPlayer.getState().appendToQueue(track)
+          useUi.getState().toast({ title: musicText('music.song.added_to_queue'), tone: 'success' })
+        },
+      },
+      {
+        id: 'play-from-here',
+        label: musicText('music.song.play_from_here'),
+        icon: <Play size={14} />,
+        onSelect: () => requestPlay(() => (onPlayFromHere ?? onPlay)(track)),
+      },
+      {
+        id: 'copy-title',
+        label: musicText('music.song.copy_title'),
+        icon: <Copy size={14} />,
+        separatorBefore: true,
+        onSelect: () => copy(track.title),
+      },
+      {
+        id: 'copy-title-artist',
+        label: musicText('music.song.copy_title_artist'),
+        icon: <Copy size={14} />,
+        onSelect: () => copy(`${track.title} - ${musicArtistNames(track)}`),
+      },
+      {
+        id: 'download-lyrics',
+        label: musicText('music.song.download_lyrics'),
+        icon: <FileDown size={14} />,
+        onSelect: openLyrics,
+      },
+      ...(onMoveTrack
+        ? [
+            {
+              id: 'move-up',
+              label: musicText('music.song.move_up'),
+              icon: <GripVertical size={14} />,
+              onSelect: () => onMoveTrack(-1),
+            },
+            {
+              id: 'move-down',
+              label: musicText('music.song.move_down'),
+              icon: <GripVertical size={14} />,
+              onSelect: () => onMoveTrack(1),
+            },
+          ]
+        : []),
+      ...(onRemoveTrack
+        ? [{
+            id: 'remove',
+            label: musicText('music.song.remove'),
+            icon: <Trash2 size={14} />,
+            separatorBefore: true,
+            onSelect: () => { void actions.removeFromLibrary() },
+          }]
+        : []),
+      ...(extraMenuItems ?? []),
+    ]
+  }
   return [
     {
       id: 'play',

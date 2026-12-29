@@ -139,7 +139,7 @@
 
 | 编号 | 状态 | 目标与实现要点 | 优先级/依赖 | 验收测试 |
 | --- | --- | --- | --- | --- |
-| F-01 | [ ] | 本机磁盘直连曲库：`showDirectoryPicker` + IndexedDB 持久句柄与权限恢复、只读增量扫描、本地同干 `.lrc/.jpg` 即时解析、会话内 `local-device` 曲目与来源 Tab、Blob URL 播放与 revoke、不支持浏览器降级多文件会话播放；绝不删用户磁盘文件 | A 级 | 待填 |
+| F-01 | [x] | 本机磁盘直连曲库：`showDirectoryPicker` + IndexedDB 持久句柄与权限恢复、只读增量扫描、本地同干 `.lrc/.jpg` 即时解析、会话内 `local-device` 曲目与来源 Tab、Blob URL 播放与 revoke、不支持浏览器降级多文件会话播放；绝不删用户磁盘文件 | A 级 | tests/music-local-device.test.tsx |
 | F-02 | [ ] | 云盘上传即自动刮削：统一内嵌/伴生/目录封面兜底，WebDAV/Alist 用已列目录结果直接配对远端同干 `.lrc/.jpg` 下载解析，手动批量刮削按钮与进度 | A 级（W2 主体） | 待填 |
 | F-03 | [ ] | 悬浮歌词模式：扩展 `pip.ts` Document PiP 支持 `controls/lyrics` 模式、双行/单行/字号/透明度/锁定视图；歌词行复制单句与单句歌词海报（复用 `lyrics/poster.ts`）；不支持浏览器明确降级提示 | A 级 | 待填 |
 | F-04 | [ ] | 完整元数据模型：`music_track` 增 `album_artist/disc_no/track_no/genre/year/composer/rating`（若 P1-12 已建 album_artist 不重复迁移）与索引；解析/编辑/批量编辑落库；专辑按碟分组曲序、流派/年份/评分筛选排序 | A 级 | 待填 |
@@ -182,7 +182,8 @@
   - P2-14 只做了错误脱敏与模板校验，缺 runtime 日志、localStorage 低级别日志、Subsonic 上游原文透传、联想失败内联提示、批量加歌失败明细；已补齐并新增失败报告。
   - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收与 legacy 草稿兜底；均已补齐；P1-04 已补齐 192px 缩略图生成/上传/存储/读取链路，P2-20 已移除旧版迁移按钮并改为服务端加载后一次性折叠为 profile。
 - 现有测试遗留失败 7 项（music-search 锚点卡片、music-playlists-page-source 参数、music-drive 转存魔数/R2 键校验、music-edit-track 文件输入选择器、music-player-store 倍速上限 4、music-smart-playlist-ui 改为服务端求值）均已按新契约修正并真实通过；全量 `tests/music-*` 196 个文件全部通过。
-- 仍未完成的原始清单：全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 已完成 F-01 本机磁盘直连曲库（2026-12-29）：新增 `local-device/` 句柄持久化、增量只读扫描与侧车配对、`local-device` 会话曲目/来源 Tab/Blob URL 生命周期保护，`tests/music-local-device.test.tsx` 覆盖扫描增量、权限恢复、播放解析与面板降级。
+- 仍未完成的原始清单：全部 F-02～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

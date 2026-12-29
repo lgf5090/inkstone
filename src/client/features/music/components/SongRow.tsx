@@ -143,13 +143,16 @@ function SongRowInner({
   }
 
   const sourceKind = trackSource(track)
+  const localDevice = sourceKind === 'local-device'
   const sourceLabel = sourceKind === 'upload'
     ? musicText('music.song.source_r2')
-    : sourceKind === 'webdav'
-      ? musicText('music.song.source_webdav')
-      : sourceKind === 'alist'
-        ? musicText('music.song.source_alist')
-        : musicText('music.song.source_online')
+    : sourceKind === 'local-device'
+      ? musicText('music.song.source_local_device')
+      : sourceKind === 'webdav'
+        ? musicText('music.song.source_webdav')
+        : sourceKind === 'alist'
+          ? musicText('music.song.source_alist')
+          : musicText('music.song.source_online')
   const access = musicTrackAccess(track.fee)
   const accessLabel = musicText(`music.songlist.access_${access}`)
 
@@ -289,16 +292,18 @@ function SongRowInner({
       {disabledReason ? <Tooltip label={disabledReason}>{rowButton}</Tooltip> : rowButton}
 
       <div className="music-row__actions">
-        <IconButton
-          label={musicText(favorite ? 'music.song.unfavorite' : 'music.song.favorite')}
-          size="xs"
-          active={favorite}
-          onClick={() => {
-            void toggleFavorite(track)
-          }}
-        >
-          <Heart size={14} className={favorite ? 'fill-current' : undefined} />
-        </IconButton>
+        {!localDevice && (
+          <IconButton
+            label={musicText(favorite ? 'music.song.unfavorite' : 'music.song.favorite')}
+            size="xs"
+            active={favorite}
+            onClick={() => {
+              void toggleFavorite(track)
+            }}
+          >
+            <Heart size={14} className={favorite ? 'fill-current' : undefined} />
+          </IconButton>
+        )}
         {hasMenu && (
           <IconButton
             ref={moreRef}

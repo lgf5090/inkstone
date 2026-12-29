@@ -54,6 +54,8 @@ import {
 import { resolvePlaybackSource, runStreamProbe } from '../player/source-resolve'
 import { createFailureHandler } from '../player/failure-handler'
 import { replaceTrackAt, stripFallbackFromQueue } from '../player/cross-source-fallback'
+import { revokeLocalDeviceUrl } from '../local-device/blob-urls'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
 
 export * from '../player/types'
 
@@ -68,7 +70,21 @@ const { persistPlayer: persistPlayerSnapshot, readPlayerSnapshot } = createPlaye
 const fallbackOriginalsByTrack = new Map<string, MusicTrack>()
 
 function persistPlayer(queue: MusicQueue, positionMs: number): void {
-  persistPlayerSnapshot(stripFallbackFromQueue(queue, fallbackOriginalsByTrack), positionMs)
+  const stripped = stripFallbackFromQueue(queue, fallbackOriginalsByTrack)
+  const tracks = stripped.tracks.filter((track) => track.source !== LOCAL_DEVICE_SOURCE)
+  if (tracks.length === stripped.tracks.length) {
+    persistPlayerSnapshot(stripped, positionMs)
+    return
+  }
+  // Device-local tracks only exist with their in-memory file handles; a reload cannot restore them.
+  const currentId = stripped.tracks[stripped.index]?.id
+  const index = Math.max(0, tracks.findIndex((track) => track.id === currentId))
+  persistPlayerSnapshot({
+    ...stripped,
+    tracks,
+    index,
+    original: stripped.original ? stripped.original.filter((track) => track.source !== LOCAL_DEVICE_SOURCE) : null,
+  }, positionMs)
 }
 
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
@@ -251,6 +267,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     let committed = false
     const commit = (): boolean => {
       if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
+      const previousSourceUrl = get().sourceUrl
+      if (previousSourceUrl !== candidate.sourceUrl) revokeLocalDeviceUrl(previousSourceUrl)
       generation++
       scrobble.finish(crossfadeMs === 0)
       finishListen(crossfadeMs === 0)
@@ -309,6 +327,8 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     }
     if (request !== generation) return false
     const sourceUrl = source.url
+    const previousSourceUrl = get().sourceUrl
+    if (previousSourceUrl && previousSourceUrl !== sourceUrl) revokeLocalDeviceUrl(previousSourceUrl)
     set({
       status: 'loading',
       sourceUrl,
@@ -354,6 +374,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
     scrobble.finish(false)
     finishListen(false)
     cancelTransition()
+    revokeLocalDeviceUrl(get().sourceUrl)
     musicAudioEngine.stop(true, true)
     refreshedStreamTrackId = null
     set({
@@ -439,6 +460,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       finishListen(false)
       cancelTransition()
       musicAudioEngine.stop(false, Boolean(track && options.autoplay))
+      revokeLocalDeviceUrl(get().sourceUrl)
       refreshedStreamTrackId = null
       set({
         queue,
@@ -506,7 +528,10 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
-      if (!autoplay || musicAudioEngine.remotePlaybackActive()) musicAudioEngine.stop(false, autoplay)
+      if (!autoplay || musicAudioEngine.remotePlaybackActive()) {
+        musicAudioEngine.stop(false, autoplay)
+        revokeLocalDeviceUrl(get().sourceUrl)
+      }
       set({
         queue,
         fallbackOriginal: null,

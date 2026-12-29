@@ -22,6 +22,7 @@ import {
 import { playbackErrorKey, streamUrlFor, syncMediaSession } from './runtime'
 import { describe } from './runtime'
 import { logger } from '../logger'
+import { revokeLocalDeviceUrl } from '../local-device/blob-urls'
 import {
   fallbackTrackFingerprint,
   findCrossSourceFallback,
@@ -166,6 +167,7 @@ export function createFailureHandler(deps: FailureHandlerDeps): FailureHandler {
           deps.fallbackOriginals.set(rootTrack.id, rootTrack)
           const fallbackTrack: MusicTrack = { ...found, fallbackOfId: rootTrack.id }
           const nextQueue = replaceTrackAt(state.queue, fallbackTrack)
+          revokeLocalDeviceUrl(state.sourceUrl)
           // Session override lives in state.queue; persistPlayer strips it back to the original track.
           // Never reset consecutiveFailures here: only manual intent or sustained playback may clear it.
           deps.set({
@@ -226,6 +228,7 @@ export function createFailureHandler(deps: FailureHandlerDeps): FailureHandler {
     }
     const nextTrack = currentTrack(step.queue)
     deps.onBeforeSkip()
+    revokeLocalDeviceUrl(state.sourceUrl)
     deps.set({
       queue: step.queue,
       fallbackOriginal: null,
