@@ -23,7 +23,8 @@ import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
 import { selectMusicStorage } from '../music/storage'
 import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
 import { encryptMusicCookie } from '../lib/crypto'
-import { readJson } from '../lib/request'
+import { JSON_BODY_LIMITS, readJson } from '../lib/request'
+import { utf8ByteLength } from '@shared/text-utils'
 import {
   accountIdentityOf,
   chargeAccountCookieBudget,
@@ -71,6 +72,8 @@ export interface MusicProviderRequestOptions {
 const LYRIC_MATCH_SEARCH_LIMIT = 20
 const LYRIC_AUTO_MATCH_CANDIDATE_LIMIT = 3
 const MANUAL_LYRIC_MAX_BYTES = 256 * 1024
+/** Envelope ceiling leaves headroom for JSON escaping of a full-size UTF-8 lyric payload. */
+const MANUAL_LYRIC_JSON_MAX_BYTES = MANUAL_LYRIC_MAX_BYTES * 2 + 16 * 1024
 
 async function resolveLyricTrack(c: Ctx, trackId: string): Promise<{
   store: MusicStore
@@ -86,16 +89,6 @@ async function resolveLyricTrack(c: Ctx, trackId: string): Promise<{
   const track = await trackStore.getTrack(trackId) ?? await trackStore.findTrackByProviderId(trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
   return { store, trackStore, track }
-}
-
-async function jsonBodyOf(c: Ctx): Promise<Record<string, unknown>> {
-  try {
-    const value = await c.req.json<unknown>()
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object')
-    return value as Record<string, unknown>
-  } catch {
-    throw ApiError.badRequest('The request body must be a JSON object')
-  }
 }
 
 /** What a child router may use from this module without importing it at runtime. */
@@ -367,7 +360,7 @@ musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
 musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { store, track } = await resolveLyricTrack(c, trackId)
-  const body = await jsonBodyOf(c)
+  const body = await readJson<Record<string, unknown>>(c, JSON_BODY_LIMITS.small)
   const providerId = typeof body.providerId === 'string' ? body.providerId.trim() : ''
   const providerName = typeof body.provider === 'string' ? body.provider.trim() : ''
   if (!providerId || providerId.length > 128) throw ApiError.badRequest('A provider lyric id is required')
@@ -418,10 +411,10 @@ musicRoutes.post('/library/lyrics/:trackId/apply', async (c) => {
 musicRoutes.put('/library/lyrics/:trackId/manual', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { store, track } = await resolveLyricTrack(c, trackId)
-  const body = await jsonBodyOf(c)
+  const body = await readJson<Record<string, unknown>>(c, MANUAL_LYRIC_JSON_MAX_BYTES)
   const content = typeof body.content === 'string' ? body.content.replace(/^\uFEFF/, '').trim() : ''
   if (!content) throw ApiError.badRequest('Lyric content is required')
-  if (new TextEncoder().encode(content).byteLength > MANUAL_LYRIC_MAX_BYTES) {
+  if (utf8ByteLength(content) > MANUAL_LYRIC_MAX_BYTES) {
     throw ApiError.tooLarge('Lyrics exceed the 256 KB limit')
   }
   const saved = await store.saveLyric({
@@ -553,7 +546,7 @@ musicRoutes.delete('/accounts/:provider', async (c) => {
   return c.json({ ok: true })
 })
 
-const RECOGNIZE_BODY_MAX_BYTES = 256 * 1024
+const RECOGNIZE_BODY_MAX_BYTES = 16 * 1024
 
 musicRoutes.post('/recognize', async (c) => {
   if (!recognitionEnabled(c.env)) {
@@ -561,16 +554,11 @@ musicRoutes.post('/recognize', async (c) => {
   }
   const userId = c.get('userId')
   spendRecognitionBudget(userId)
-  const text = await c.req.text()
-  if (text.length > RECOGNIZE_BODY_MAX_BYTES) {
-    throw ApiError.tooLarge('The recognition payload is too large')
-  }
   let body: Record<string, unknown>
   try {
-    const value = JSON.parse(text) as unknown
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('not object')
-    body = value as Record<string, unknown>
-  } catch {
+    body = await readJson<Record<string, unknown>>(c, RECOGNIZE_BODY_MAX_BYTES)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 413) throw error
     throw new ApiError(400, 'music_recognition_invalid', 'The recognition request is invalid')
   }
   const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint.trim() : ''
