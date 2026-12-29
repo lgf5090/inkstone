@@ -214,3 +214,20 @@
 
 
 
+
+## 8. 2026-12-30 用户复测问题修复记录
+
+用户复测指出上传歌词/封面、单文件自动解析、上传队列折叠遮挡与搜索表头排序仍有遗漏，本轮在 `test` 直接修复：
+
+- 上传伴生文件与自动补全：
+  - 云盘文件选择器允许选择 `.lrc` 与图片伴生文件；云盘拖放改用目录递归收集，支持文件夹内音频与伴生文件。
+  - 预检在只选伴生歌词/封面时给出明确警告并禁用确认；本地与云盘都校验目标目录；冲突改名保留原名继续配对同干 `.lrc`/封面。
+  - 上传完成（本地与 R2 云盘）后自动补全缺失区域：复用服务端高置信歌词匹配，并通过多源搜索 + 共享高置信门槛匹配封面，嗅探真实图片字节类型后再上传，避免上游 PNG 标为 JPEG 导致 415。
+  - 曲目编辑对话框新增「自动补全封面与歌词」入口，可修复已有缺失封面/歌词的曲目；歌词空态新增「选择或导入歌词」直接导入 `.lrc`/粘贴歌词；无艺人标签的本地曲目允许精确标题 + 接近时长的自动匹配阈值。
+- 上传队列遮挡：`MusicApp` 包裹 `SessionSyncBanner + PlayBar + MiniPlayer` 并测量底部高度，`CloudUploadPanel` 按动态 `bottomOffset` 定位，展开与折叠状态均不再与接管横幅重叠。
+- 搜索排序：`SearchPage` 接入与全部音乐一致的三态排序（升序 → 降序 → 还原），`SongList` 在非曲库列模式但传入 `onSort` 时保留表头语义。
+- 验证结果：
+  - `npm run gates` 实跑 exit 0（typecheck:force、typecheck:tests:force、i18n、database-english、comments、file-size、hooks、a11y、chat-cycles、feature-boundaries、xget-platforms、xget-drift skipped、eslint、stylelint）。
+  - `npm run build` 实跑 exit 0。
+  - 相关测试 `npx vitest run --config vitest.config.ts tests/music tests/clouddrive tests/nav-search`：334 files / 2417 tests 全通过（含新增 `tests/music-auto-assets.test.ts`、排序三态、无艺人阈值、冲突侧车配对、伴生-only 警告与上传面板偏移断言）。
+  - 浏览器实测：`/music/search?q=周杰伦` 标题表头三态排序顺序与 aria 状态正确；上传精确时长 WAV 后自动匹配到《江南》歌词；编辑对话框「自动补全封面与歌词」成功补全封面并显示；有彼帧「其他设备正在播放」横幅时上传面板矩形 bottom=442、横幅 top=455，无重叠。
