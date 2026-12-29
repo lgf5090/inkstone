@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import type { MusicTrack } from '@shared/music/model'
 import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
-import { revokeOfflineUrls } from '../offline/store'
+import { musicProgressPersistence } from '../player/progress-persistence'
 import { musicText } from '../components/labels'
 import { clearQueueContinuation, queueContinuationFor } from '../player/queue-continuation'
 import { useUi } from '../../../store/ui'
@@ -689,6 +689,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       const target = duration > 0 ? clamp(positionMs, 0, duration) : Math.max(0, positionMs)
       musicAudioEngine.seek(target)
       set({ positionMs: target })
+      musicProgressPersistence.persistNow(target)
       syncMediaSession(get())
     },
 
@@ -760,13 +761,29 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
  * why it exists, and the pagehide event has no other place to persist a position in flight.
  */
 function persistOnPageHide(): void {
-  const state = useMusicPlayer.getState()
-  persistPlayer(state.queue, musicAudioEngine.currentTimeMs() || state.positionMs)
-  revokeOfflineUrls(useSession.getState().user?.id)
+  musicProgressPersistence.persistNow(musicAudioEngine.currentTimeMs() || undefined)
 }
+
+function restoreOnPageshow(event: Event): void {
+  if (!(event as PageTransitionEvent).persisted) return
+  void musicProgressPersistence.restoreAfterBfcache()
+}
+
+musicProgressPersistence.configure({
+  readState: () => {
+    const state = useMusicPlayer.getState()
+    return { queue: state.queue, positionMs: state.positionMs, status: state.status, sourceUrl: state.sourceUrl }
+  },
+  persist: persistPlayer,
+  getUserId: () => useSession.getState().user?.id ?? null,
+  getTrackId: () => currentTrack(useMusicPlayer.getState().queue)?.id ?? null,
+  getAudio: () => musicAudioEngine.audio,
+  onSourceChange: (url) => useMusicPlayer.setState({ sourceUrl: url }),
+})
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', persistOnPageHide)
+  window.addEventListener('pageshow', restoreOnPageshow)
 }
 
 bindPodcastProgressSync(useMusicPlayer)

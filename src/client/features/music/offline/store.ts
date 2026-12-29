@@ -10,6 +10,7 @@ const AUDIO_STORE = 'audio'
 const MAX_TRACK_BYTES = 256 * 1024 * 1024
 const FALLBACK_LIMIT_MB = 512
 const objectUrls = new Map<string, string>()
+const liveObjectUrls = new Set<string>()
 let databasePromise: Promise<IDBDatabase> | null = null
 /** Bytes currently reserved by concurrent in-flight stream saves; released on settle. */
 let reservedDownloadBytes = 0
@@ -163,7 +164,13 @@ function revokeCachedUrl(key: string): void {
   const url = objectUrls.get(key)
   if (!url) return
   objectUrls.delete(key)
+  liveObjectUrls.delete(url)
   URL.revokeObjectURL(url)
+}
+
+/** True only while this cache still holds a live, non-revoked object URL of that exact value. */
+export function isLiveOfflineUrl(url: string): boolean {
+  return liveObjectUrls.has(url)
 }
 
 export async function touchOfflineTrack(key: string): Promise<void> {
@@ -398,6 +405,7 @@ export async function getOfflinePlaybackUrl(userId: string, trackId: string): Pr
   if (!record?.blob) return null
   const url = URL.createObjectURL(record.blob)
   objectUrls.set(key, url)
+  liveObjectUrls.add(url)
   await touchOfflineTrack(key)
   return url
 }
@@ -437,6 +445,7 @@ export function revokeOfflineUrls(userId?: string): void {
   for (const [key, url] of objectUrls) {
     if (userId && !key.startsWith(`${userId}:`)) continue
     objectUrls.delete(key)
+    liveObjectUrls.delete(url)
     URL.revokeObjectURL(url)
   }
 }

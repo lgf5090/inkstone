@@ -12,6 +12,7 @@ import { currentTrack } from './queue'
 import { SCROBBLE_MAX_DURATION_MS } from './scrobble'
 import type { ListenTracker } from './listen-tracker'
 import { useMusicSettings } from '../store/settings'
+import { musicProgressPersistence } from './progress-persistence'
 
 type PlayerSet = (
   partial: Partial<MusicPlayerState> | ((state: MusicPlayerState) => Partial<MusicPlayerState>),
@@ -42,6 +43,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('timeupdate', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    musicProgressPersistence.onTimeUpdate(positionMs)
     listen.advance(positionMs)
     const track = currentTrack(get().queue)
     if (track) scrobble.updatePosition(track.id, positionMs)
@@ -78,6 +80,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('seeked', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    musicProgressPersistence.persistNow(positionMs)
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('play', () => {
@@ -95,6 +98,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('pause', () => {
     listen.finish(false)
+    musicProgressPersistence.persistNow()
     const status = get().status
     if (status === 'loading' || status === 'ended' || status === 'error' || status === 'idle') return
     set({ status: 'paused' })
