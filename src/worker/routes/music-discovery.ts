@@ -29,6 +29,8 @@ import type {
   MusicRadioListQuery,
 } from '../music/providers/types'
 import { isMusicSourceId, musicSourceCapabilities, type MusicSourceId } from '../music/providers/capabilities'
+import { PROVIDER_READ_BUDGET, PROVIDER_READ_MESSAGE, spendProviderRead } from '../music/providers/budget'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import type { MusicRouteDeps } from './music'
 import { logger } from '../lib/logger'
 
@@ -136,6 +138,21 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     c: Context<AppBindings>,
     run: (provider: MusicProvider) => Promise<Response>,
   ): Promise<Response> {
+    // Route-level brake per (user, source): local sliding window first, then the shared DO budget
+    // when the deployment binds MUSIC_SHARE_LIMITER. Budget errors throw directly as 429.
+    if (c.req.query('provider') !== 'local') {
+      const rawSource = c.req.query('source')
+      const scope = rawSource && isMusicSourceId(rawSource) ? rawSource : 'netease'
+      spendProviderRead(`${c.get('userId')}:discovery:${scope}`)
+      if (c.env) {
+        await spendCrossIsolateBudget(
+          c.env,
+          `music:discovery:${c.get('userId')}:${scope}`,
+          PROVIDER_READ_BUDGET,
+          PROVIDER_READ_MESSAGE,
+        )
+      }
+    }
     try {
       return await run(await deps.provider(c))
     } catch (error) {
@@ -305,6 +322,14 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       }
       const page = pageOf(c)
       const settled = await Promise.allSettled(capable.map(async (source) => {
+        if (c.env) {
+          await spendCrossIsolateBudget(
+            c.env,
+            `music:discovery:${c.get('userId')}:${source}`,
+            PROVIDER_READ_BUDGET,
+            PROVIDER_READ_MESSAGE,
+          )
+        }
         const provider = await deps.provider(c, { source })
         const result = await provider.search({ type, keywords, ...page })
         return { source, result }

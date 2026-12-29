@@ -6,7 +6,9 @@
  * Cross-origin redirects never forward credentials.
  */
 import { MusicProviderError } from './types'
+import { ApiError } from '../../lib/errors'
 import { assertMusicOutboundTarget, stripSubsonicRedirectAuth } from '../outbound-guard'
+import { currentProviderBudget, spendScopedProviderBudget, type ProviderBudgetContext } from './budget'
 
 const DEFAULT_TIMEOUT_MS = 8_000
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -23,6 +25,8 @@ export interface ProviderFetchOptions {
   maxBytes?: number
   /** Exact origins from server config allowed to use HTTP for an explicitly configured endpoint. */
   allowedOrigins?: string
+  /** Explicit caller budget identity; overrides the ambient provider context when set. */
+  budgetContext?: ProviderBudgetContext
 }
 
 export const MOBILE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
@@ -155,14 +159,22 @@ function withBodyCleanup(response: Response, cleanup: () => void): Response {
   })
 }
 
+async function spendRequestBudget(options: ProviderFetchOptions): Promise<void> {
+  // One logical provider read costs one unit; internal 302 hops are bounded by MAX_REDIRECTS and
+  // per-hop SSRF checks rather than charging the user again for a CDN redirect.
+  const context = options.budgetContext ?? currentProviderBudget()
+  if (context) await spendScopedProviderBudget(context)
+}
+
 export async function providerFetch(url: string, options: ProviderFetchOptions = {}): Promise<Response> {
   const { signal, cleanup } = timeoutSignal(options)
   try {
+    await spendRequestBudget(options)
     const response = await fetchWithRedirects(url, options, signal)
     return withBodyCleanup(response, cleanup)
   } catch (error) {
     cleanup()
-    if (error instanceof MusicProviderError) throw error
+    if (error instanceof MusicProviderError || error instanceof ApiError) throw error
     throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
   }
 }
@@ -208,10 +220,11 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 async function providerRead(url: string, options: ProviderFetchOptions): Promise<string> {
   const { signal, cleanup } = timeoutSignal(options)
   try {
+    await spendRequestBudget(options)
     const response = await fetchWithRedirects(url, options, signal)
     return await readBoundedText(response, options.maxBytes ?? MAX_RESPONSE_BYTES)
   } catch (error) {
-    if (error instanceof MusicProviderError) throw error
+    if (error instanceof MusicProviderError || error instanceof ApiError) throw error
     throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
   } finally {
     cleanup()

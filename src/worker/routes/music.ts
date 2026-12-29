@@ -104,6 +104,7 @@ export interface MusicRouteDeps {
  * code and the provider's own English sentence. Bodies stay in the worker.
  */
 export function musicProviderErrorToApiError(error: unknown): unknown {
+  if (error instanceof ApiError) return error
   if (!(error instanceof MusicProviderError)) {
     return new ApiError(
       502,
