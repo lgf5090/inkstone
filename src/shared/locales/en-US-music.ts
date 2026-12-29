@@ -1345,6 +1345,7 @@ export const EN_US_MUSIC = {
   'music.import.text_default_name': 'Text-imported playlist',
   'music.import.text_empty': 'Paste at least one "Title - Artist" line',
   'music.import.text_skipped': '{count} tracks had no exact match and were skipped',
+  'music.import.text_truncated': 'Only the first {count} lines were matched; trim the list to import the rest',
   'music.settings.shortcuts.title': 'Player shortcuts',
   'music.settings.shortcuts.description': 'Stored on this device. Choose Change, then press the new key combination; Esc cancels.',
   'music.settings.shortcuts.change': 'Change',

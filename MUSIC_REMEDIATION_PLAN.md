@@ -122,7 +122,7 @@
 | P2-14 | [x] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
 | P2-15 | [x] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | tests/music-audit-history-day.test.ts |
 | P2-16 | [x] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | tests/music-drive.test.ts, tests/music-audit-cache-headers.test.ts |
-| P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
+| P2-17 | [x] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | tests/music-playlist-import.test.ts, tests/music-playlist-import-fg06.test.ts |
 | P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |
 | P2-19 | [ ] | 拆 `SongRow.tsx`（≤450 行，抽 Dialogs 与 actions hook）及 `CloudDrivePage`、`upload-store`、`download-engine`、`HistoryPage`、`AlistPanel` 等超预算职责；`file-size` 脚本打印超 800 清单；拆 `music-shell.css` 播放器样式 | 待填 |
 | P2-20 | [x] | 删核实零引用的死 CSS（保留 `music-nowplaying__body` 与动态拼接类）、删 3 个零引用导出（`putMusicObjectStream`/`extensionForMusicFormat`/`musicSourceSupports`）、收回内部函数多余 export、合并 heatmap 重复重定向与 legacy 草稿一次性 normalize | tests/music-audit-cache-headers.test.ts |
@@ -182,7 +182,7 @@
   - P2-14 只做了错误脱敏与模板校验，缺 runtime 日志、localStorage 低级别日志、Subsonic 上游原文透传、联想失败内联提示、批量加歌失败明细；已补齐并新增失败报告。
   - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收与 legacy 草稿兜底；均已补齐；P1-04 已补齐 192px 缩略图生成/上传/存储/读取链路，P2-20 已移除旧版迁移按钮并改为服务端加载后一次性折叠为 profile。
 - 现有测试遗留失败 7 项（music-search 锚点卡片、music-playlists-page-source 参数、music-drive 转存魔数/R2 键校验、music-edit-track 文件输入选择器、music-player-store 倍速上限 4、music-smart-playlist-ui 改为服务端求值）均已按新契约修正并真实通过；全量 `tests/music-*` 196 个文件全部通过。
-- 仍未完成的原始清单：P2-17/18/19/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 仍未完成的原始清单：P2-18/19/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

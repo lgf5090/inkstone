@@ -75,6 +75,7 @@ export function PlaylistImportDialog({
   const [items, setItems] = useState<PlaylistMatchItem[] | null>(null)
   const [name, setName] = useState('')
   const [selections, setSelections] = useState<Record<number, string>>({})
+  const [textTruncated, setTextTruncated] = useState(false)
   const inputId = useId()
 
   const close = (): void => {
@@ -83,6 +84,7 @@ export function PlaylistImportDialog({
     setItems(null)
     setError(null)
     setSelections({})
+    setTextTruncated(false)
     onClose()
   }
 
@@ -151,15 +153,16 @@ export function PlaylistImportDialog({
       return
     }
 
-    const entries = parsePlaylistText(value, 200, order)
-    if (entries.length === 0) {
+    const parsed = parsePlaylistText(value, 200, order)
+    if (parsed.entries.length === 0) {
       setError(musicText('music.import.text_empty'))
       return
     }
     setBusy(true)
     setError(null)
+    setTextTruncated(parsed.truncated)
     try {
-      await startTextMatch(entries, musicText('music.import.text_default_name'))
+      await startTextMatch(parsed.entries, musicText('music.import.text_default_name'))
     } catch (reason) {
       setError(reason instanceof PlaylistImportError && reason.reason === 'empty'
         ? musicText('music.import.text_empty')
@@ -242,6 +245,11 @@ export function PlaylistImportDialog({
             <p role="status" className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
               {musicText('music.import.summary_counts', { ok: stats.auto, pending: stats.pending, missing: stats.missing })}
             </p>
+            {textTruncated && (
+              <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+                {musicText('music.import.text_truncated', { count: items.length })}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
               <Input value={name} aria-label={musicText('music.import.playlist_name')} placeholder={musicText('music.import.playlist_name')} onChange={(event) => setName(event.target.value)} />
               <Button type="button" size="sm" variant="ghost" onClick={() => {

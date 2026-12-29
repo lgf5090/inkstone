@@ -1345,6 +1345,7 @@ export const ZH_CN_MUSIC = {
   'music.import.text_default_name': '文本导入的歌单',
   'music.import.text_empty': '请至少粘贴一行“歌名 - 歌手”',
   'music.import.text_skipped': '{count} 首没有找到精确匹配，已跳过',
+  'music.import.text_truncated': '仅匹配了前 {count} 行，请精简列表后导入剩余曲目',
   'music.settings.shortcuts.title': '播放器快捷键',
   'music.settings.shortcuts.description': '保存在当前设备。点击“更改”后直接按下新的按键组合，Esc 取消。',
   'music.settings.shortcuts.change': '更改',
