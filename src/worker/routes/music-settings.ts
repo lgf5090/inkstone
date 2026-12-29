@@ -19,6 +19,7 @@ import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
+import { redactUrlForLog } from '../music/redact'
 import { mergeSettingsForRole, normalizeMusicSettings, recordOf } from '../music/settings'
 
 const SETTINGS_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
@@ -170,7 +171,7 @@ musicSettingsRoutes.post('/sources/test', requireOwner, async (c) => {
   } catch (error) {
     const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'source_unavailable'
     const rawMessage = error instanceof Error ? error.message : String(error)
-    const message = rawMessage.replace(/https?:\/\/[^\s?]+\?\S+/g, '$1').slice(0, 200)
+    const message = redactUrlForLog(rawMessage, 200)
     return c.json({ ok: false, code, message, elapsedMs: Date.now() - started })
   }
 })

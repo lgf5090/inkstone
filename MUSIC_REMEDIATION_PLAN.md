@@ -119,7 +119,7 @@
 | P2-11 | [ ] | 跨表插入用 `INSERT...SELECT...WHERE EXISTS` 防孤儿；历史计数原子去重；歌单 `track_count` 过滤软删曲目；设置/歌单更新支持 `expectedUpdatedAt` CAS 409 | 待填 |
 | P2-12 | [ ] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | 待填 |
 | P2-13 | [ ] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | 待填 |
-| P2-14 | [ ] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
+| P2-14 | [x] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
 | P2-15 | [x] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | tests/music-audit-history-day.test.ts |
 | P2-16 | [ ] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | 待填 |
 | P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
@@ -165,6 +165,7 @@
 - [ ] 本地完整环境启动，外部浏览器完成报告 8.5 节七档视口、亮暗主题、reduced motion、键盘-only、axe-core 扫描、月光封面上传/歌词 31 天持久（模拟时间）/睡眠暂停/分享滚动/云盘同行布局验证；问题修复完毕。
 - [ ] 确认主工作区 `test` 只有合并带来的提交变更，无本地未提交业务改动（原先未跟踪根报告保留原样）；将 `fix/music-audit-remediation` 合并进 `test`，跑合并后快速测试。
 - [ ] 删除临时 worktree `E:\projects\cloudflare\inkstone-music-audit` 与临时分支（若需保留分支备份可在推送确认后清理），`git push` 将 `test` 推送远程（用户已授权）。
+
 
 
 

@@ -109,7 +109,7 @@ export function musicProviderErrorToApiError(error: unknown): unknown {
     return new ApiError(
       502,
       'music_provider_unavailable',
-      error instanceof Error && error.message ? error.message : 'The music provider failed',
+      'The music provider failed',
     )
   }
   const message = error.message || 'The music provider failed'

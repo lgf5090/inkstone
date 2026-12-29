@@ -257,6 +257,17 @@ function customResolverProfilesOf(value: unknown): CustomResolverProfile[] {
     const paramsTemplate = typeof record.paramsTemplate === 'string' && record.paramsTemplate.trim()
       ? singleLineOf(record.paramsTemplate, '', 4096, 'Resolver profile params template')
       : undefined
+    if (paramsTemplate) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(paramsTemplate)
+      } catch {
+        throw ApiError.badRequest('Resolver profile params template must be valid JSON')
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw ApiError.badRequest('Resolver profile params template must be a JSON object')
+      }
+    }
     const formatPath = singleLineOf(record.formatPath, '', 200, 'Resolver format path') || undefined
     const bitratePath = singleLineOf(record.bitratePath, '', 200, 'Resolver bitrate path') || undefined
     const sizePath = singleLineOf(record.sizePath, '', 200, 'Resolver size path') || undefined
