@@ -72,7 +72,7 @@
 | P1-13 | [x] | WebAudio 图跨源防护：在线源 HEAD 预检覆盖非网易源，运行时 `playing/currentSrc` 跨源检查并换未捕获 Audio 元素，避免 302 后静音 | tests/music-audit-webaudio-cross-origin.test.ts |
 | P1-14 | [ ] | 歌词滚动用相对滚动容器 rect 计算；切歌恢复定位活动行；手动滚动暂停跟随+回当前行；引擎时钟允许 `>=0` | 待填 |
 | P1-15 | [x] | `listen-tracker` 与 `scrobble` 按相邻时间差累计真实收听时长（忽略 seek 跳变）；播客不进音乐历史/scrobble | tests/music-audit-listen-duration.test.ts |
-| P1-16 | [ ] | 播客续播统一走 `playTrack`/`startAtMs` 首次出声前 seek；切歌前按 programId 保存最新进度不丢最后 tick | 待填 |
+| P1-16 | [x] | 播客续播统一走 `playTrack`/`startAtMs` 首次出声前 seek；切歌前按 programId 保存最新进度不丢最后 tick | tests/music-audit-podcast-resume.test.tsx, tests/music-podcast-progress-ui.test.tsx |
 | P1-17 | [x] | 离线缓存同事务 LRU 淘汰且尊重 `pinned`；覆盖重存撤销旧 Blob URL；流式 `@noble/hashes` sha256 避免二次 arrayBuffer 与预留配额 | tests/music-audit-offline-lru.test.ts |
 | P1-18 | [ ] | 移除 `pagehide` 撤销全部离线 URL 破坏 BFCache（pageshow 校验恢复）；播放进度 5–10s 节流落盘并在 seeked 立即持久化 | 待填 |
 | P1-19 | [ ] | `BroadcastChannel`（退化 storage leader）同浏览器播放互斥；区分 `deviceId` 与每标签 `instanceId`，peer 查询排除同实例而非全浏览器 | 待填 |

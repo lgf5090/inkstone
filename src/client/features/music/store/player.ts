@@ -38,6 +38,7 @@ import { logger } from '../logger'
 import { MUSIC_RADIO_ERROR_KEYS, type MusicPlayerState } from '../player/types'
 import { createPlayerPersistence } from '../player/persistence'
 import { createListenTracker } from '../player/listen-tracker'
+import { bindPodcastProgressSync, fetchPodcastResumeMs } from '../player/podcast-progress-sync'
 import { createRadioFeed } from '../player/radio-feed'
 import { bindPlayerEngine } from '../player/engine-bindings'
 import { createQueueActions } from '../player/queue-actions'
@@ -470,13 +471,18 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
 
     async playTrack(track, options = {}) {
       if (!track || !track.id) return false
+      const resumeGeneration = generation
+      let startAtMs = options.startAtMs === undefined
+        ? undefined
+        : clamp(options.startAtMs, 0, track.durationMs > 0 ? track.durationMs : Number.MAX_SAFE_INTEGER)
+      if (startAtMs === undefined && track.kind === 'podcast') {
+        startAtMs = await fetchPodcastResumeMs(track)
+        if (generation !== resumeGeneration) return false
+      }
       const state = get()
       radioFeed.invalidate()
       const preferences = useMusicSettings.getState().server
       const autoplay = options.autoplay ?? preferences.autoPlay
-      const startAtMs = options.startAtMs === undefined
-        ? undefined
-        : clamp(options.startAtMs, 0, track.durationMs > 0 ? track.durationMs : Number.MAX_SAFE_INTEGER)
       let queue: MusicQueue
       if (options.queue) {
         // A page can hand the list it rendered with a track that arrived later (a recommendation,
@@ -764,6 +770,8 @@ function persistOnPageHide(): void {
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', persistOnPageHide)
 }
+
+bindPodcastProgressSync(useMusicPlayer)
 
 /** The number the player uses to stop a queue of dead tracks, re-exported for panels. */
 export { MAX_CONSECUTIVE_FAILURES }
