@@ -16,6 +16,10 @@ import { requestClientIp } from '../lib/request'
 import { MusicStore, type MusicPlaylistItemEntry } from '../music/store'
 import { meterPublicShareAcrossIsolates } from '../music/share-limiter'
 import { readMusicObjectStream, requireMusicStorage } from '../music/storage'
+import { verifySharePassword } from '../music/share-password'
+import { signShareStreamToken, verifyShareStreamToken } from '../music/share-access'
+import { serveMusicStream } from '../music/stream'
+import type { Env } from '../env'
 
 const PUBLIC_TRACKS_MAX = 500
 const COVER_MIME_BY_EXTENSION: Record<string, string> = {
@@ -34,7 +38,34 @@ const PUBLIC_SHARE_IP_LIMIT = 300
 const PUBLIC_SHARE_WINDOW_MS = 60_000
 const PUBLIC_SHARE_MESSAGE = 'Too many requests for this shared playlist. Try again in a minute.'
 const publicShareBudget = createMinuteBudget(PUBLIC_SHARE_LIMIT, PUBLIC_SHARE_MESSAGE)
+const sharePasswordBudget = createMinuteBudget(12, 'Too many playlist password attempts. Try again in a minute.')
+const activePublicStreams = new Map<string, number>()
+const PUBLIC_STREAM_CONCURRENCY = 3
 let warnedShareMemoryFallback = false
+
+function shareSecret(env: Env): string | null {
+  return env.MUSIC_SHARE_SECRET?.trim() || env.SHORTLINKS_SECRET?.trim() || null
+}
+
+function passwordFromRequest(c: Context<AppBindings>): string {
+  return c.req.header('x-share-password') ?? c.req.query('password') ?? ''
+}
+
+function acquirePublicStream(key: string): () => void {
+  const active = activePublicStreams.get(key) ?? 0
+  if (active >= PUBLIC_STREAM_CONCURRENCY) {
+    throw new ApiError(429, 'too_many_attempts', 'Too many concurrent streams for this shared playlist. Try again shortly.')
+  }
+  activePublicStreams.set(key, active + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const next = (activePublicStreams.get(key) ?? 1) - 1
+    if (next <= 0) activePublicStreams.delete(key)
+    else activePublicStreams.set(key, next)
+  }
+}
 
 async function meterPublicShare(
   c: Context<AppBindings>,
@@ -85,25 +116,87 @@ musicSharePublicRoutes.get('/playlists/:slug', async (c) => {
     if (!answer.hasMore || items.length >= PUBLIC_TRACKS_MAX) break
   }
   const visible = items.slice(0, PUBLIC_TRACKS_MAX)
-  const tracks = visible.map((item) => ({
-    position: item.position,
-    title: item.track.title,
-    artists: musicArtistNames(item.track),
-    album: item.track.album,
-    durationMs: item.track.durationMs,
-    format: item.track.format,
+  const secret = shareSecret(c.env)
+  const shareVersion = found.playlist.shareVersion ?? 1
+  const streamMode = found.playlist.shareMode === 'stream' && Boolean(secret)
+  const tracks = await Promise.all(visible.map(async (item) => {
+    const base = {
+      position: item.position,
+      title: item.track.title,
+      artists: musicArtistNames(item.track),
+      album: item.track.album,
+      durationMs: item.track.durationMs,
+      format: item.track.format,
+    }
+    if (!streamMode || !secret || !item.track.r2Key) return base
+    const { token } = await signShareStreamToken(secret, found.playlist.shareSlug ?? '', item.track.id, shareVersion)
+    return {
+      ...base,
+      streamUrl: `/api/public/music/playlists/${encodeURIComponent(found.playlist.shareSlug ?? '')}/stream/${encodeURIComponent(item.track.id)}?token=${encodeURIComponent(token)}`,
+    }
   }))
+  const password = passwordFromRequest(c)
   return c.json({
     playlist: {
       name: found.playlist.name,
       description: found.playlist.description,
-      coverUrl: publicCoverUrl(found.playlist.coverUrl, found.playlist.shareSlug),
+      coverUrl: publicCoverUrl(found.playlist.coverUrl, found.playlist.shareSlug, password),
       trackCount: found.playlist.trackCount,
       updatedAt: found.playlist.updatedAt,
+      ...(found.playlist.shareMode === 'stream' ? { shareMode: 'stream' as const } : {}),
+      ...(found.playlist.sharePasswordProtected ? { passwordProtected: true } : {}),
     },
     tracks,
     truncated: total > tracks.length,
   }, 200, { 'Cache-Control': 'no-store' })
+})
+
+musicSharePublicRoutes.get('/playlists/:slug/stream/:trackId', async (c) => {
+  const found = await sharedPlaylist(c, true)
+  if (found.playlist.shareMode !== 'stream') throw new ApiError(404, 'music_share_stream_invalid', 'This shared playlist does not allow audio streaming')
+  const secret = shareSecret(c.env)
+  if (!secret) throw new ApiError(503, 'music_share_stream_unconfigured', 'Public playlist streaming is not configured')
+  const slug = c.req.param('slug') ?? ''
+  const trackId = c.req.param('trackId') ?? ''
+  const token = c.req.query('token') ?? ''
+  const valid = await verifyShareStreamToken(secret, token, slug, trackId, found.playlist.shareVersion ?? 1)
+  if (!valid) throw new ApiError(403, 'music_share_stream_invalid', 'This public playback link is invalid or expired')
+  const store = new MusicStore(c.env.DB, found.userId)
+  const track = await store.getTrack(trackId)
+  if (!track?.r2Key) throw new ApiError(404, 'music_share_stream_invalid', 'This track is not available for public streaming')
+  const release = acquirePublicStream(`${slug}:${requestClientIp(c)}`)
+  try {
+    const response = await serveMusicStream(c.env, track, c.req.raw)
+    if (!response.body) {
+      release()
+      return response
+    }
+    const reader = response.body.getReader()
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read()
+          if (done) {
+            release()
+            controller.close()
+            return
+          }
+          if (value) controller.enqueue(value)
+        } catch (error) {
+          release()
+          controller.error(error)
+        }
+      },
+      async cancel(reason) {
+        release()
+        await reader.cancel(reason).catch(() => undefined)
+      },
+    })
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+  } catch (error) {
+    release()
+    throw error
+  }
 })
 
 musicSharePublicRoutes.get('/playlists/:slug/cover', async (c) => {
@@ -125,7 +218,7 @@ musicSharePublicRoutes.get('/playlists/:slug/cover', async (c) => {
   return new Response(object.body as BodyInit, { headers })
 })
 
-async function sharedPlaylist(c: Context<AppBindings>) {
+async function sharedPlaylist(c: Context<AppBindings>, skipPassword = false) {
   const slug = c.req.param('slug') ?? ''
   if (!isValidSlug(slug)) throw ApiError.notFound('That shared playlist does not exist')
   const found = await new MusicStore(c.env.DB, '').findPlaylistByShareSlug(slug)
@@ -134,14 +227,27 @@ async function sharedPlaylist(c: Context<AppBindings>) {
   if (expiresAt !== null && Date.now() >= expiresAt) {
     throw ApiError.notFound('That shared playlist does not exist')
   }
+  if (!skipPassword && found.playlist.sharePasswordProtected) {
+    const provided = passwordFromRequest(c)
+    sharePasswordBudget(`${slug}:${requestClientIp(c)}`)
+    if (!provided) throw new ApiError(401, 'music_share_password_required', 'This shared playlist requires a password')
+    const stored = await new MusicStore(c.env.DB, '').playlistSharePasswordHash(found.playlist.id)
+    if (!stored || !(await verifySharePassword(provided, stored))) {
+      throw new ApiError(401, 'music_share_password_required', 'This shared playlist requires a password')
+    }
+  }
   return found
 }
 
 /** Uploaded covers point at the owner's private media route; the public page gets its own address. */
-function publicCoverUrl(coverUrl: string, slug: string | null): string {
+function publicCoverUrl(coverUrl: string, slug: string | null, password = ''): string {
   if (!slug) return ''
   if (coverUrl.startsWith('/api/music/media/cover/playlist/')) {
-    return `/api/public/music/playlists/${slug}/cover${cacheBust(coverUrl)}`
+    const existing = cacheBust(coverUrl)
+    const query = new URLSearchParams(existing ? existing.slice(1) : '')
+    if (password) query.set('password', password)
+    const suffix = query.toString()
+    return `/api/public/music/playlists/${slug}/cover${suffix ? `?${suffix}` : ''}`
   }
   return /^https?:\/\//i.test(coverUrl) ? secureHttpUrl(coverUrl) : ''
 }

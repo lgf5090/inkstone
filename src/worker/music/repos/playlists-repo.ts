@@ -11,6 +11,7 @@ import type { MusicPage } from '@shared/music/api'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, playlistTagsJson, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
+
 import type { MusicListOptions, MusicPlaylistInput, MusicPlaylistPatch, MusicPlaylistItemEntry, PlaylistFolderRow, PlaylistRow, PlaylistItemTrackRow } from '../store-shared'
 
 export async function listPlaylistFolders(store: MusicStore): Promise<MusicPlaylistFolder[]> {
@@ -75,6 +76,8 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
             CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
             CASE WHEN p.user_id = ?1 THEN p.share_expires_at ELSE NULL END AS share_expires_at,
             CASE WHEN p.user_id = ?1 THEN p.share_version ELSE NULL END AS share_version,
+            CASE WHEN p.user_id = ?1 THEN p.share_mode ELSE NULL END AS share_mode,
+            CASE WHEN p.user_id = ?1 THEN p.share_password_hash ELSE NULL END AS share_password_hash,
             p.tags,
             p.created_at,
             p.updated_at,
@@ -249,6 +252,38 @@ export async function setPlaylistShare(
   return store.getPlaylist(id)
 }
 
+export async function getPlaylistSharePasswordHash(store: MusicStore, id: string): Promise<string> {
+  const row = await store.db.prepare(
+    `SELECT share_password_hash FROM music_playlist WHERE id = ?1 AND share_slug IS NOT NULL LIMIT 1`,
+  ).bind(id).first<{ share_password_hash: string }>()
+  return row?.share_password_hash ?? ''
+}
+
+export async function setPlaylistShareOptions(
+  store: MusicStore,
+  id: string,
+  options: { mode?: 'catalog' | 'stream'; passwordHash?: string },
+): Promise<MusicPlaylist | null> {
+  const updates: string[] = []
+  const binds: unknown[] = [store.userId, id]
+  if (options.mode !== undefined) {
+    binds.push(options.mode)
+    updates.push(`share_mode = ?${binds.length}`)
+  }
+  if (options.passwordHash !== undefined) {
+    binds.push(options.passwordHash)
+    updates.push(`share_password_hash = ?${binds.length}`)
+  }
+  if (updates.length === 0) return store.getPlaylist(id)
+  binds.push(Date.now())
+  const result = await store.db.prepare(
+    `UPDATE music_playlist SET ${updates.join(', ')}, updated_at = ?${binds.length}
+      WHERE user_id = ?1 AND id = ?2`,
+  ).bind(...binds).run()
+  if (!(result.meta.changes ?? 0)) return null
+  return store.getPlaylist(id)
+}
+
 export async function rotatePlaylistShare(
   store: MusicStore,
   id: string,
@@ -271,7 +306,7 @@ export async function findPlaylistByShareSlug(store: MusicStore, slug: string): 
   const row = await store.db.prepare(
     `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
-            p.share_expires_at, p.share_version, p.updated_at,
+            p.share_expires_at, p.share_version, p.share_mode, p.share_password_hash, p.updated_at,
             (SELECT COUNT(*) FROM music_playlist_item i
               JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
               WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count

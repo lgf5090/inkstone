@@ -338,6 +338,8 @@ export interface PlaylistRow {
   share_slug: string | null
   share_expires_at?: number | null
   share_version?: number
+  share_mode?: string | null
+  share_password_hash?: string | null
   tags?: string | null
   created_at: number
   updated_at: number
@@ -567,6 +569,8 @@ export function toPlaylist(row: PlaylistRow): MusicPlaylist {
     shareSlug: row.share_slug,
     shareExpiresAt: row.share_expires_at ?? null,
     shareVersion: row.share_version ?? 1,
+    ...(row.share_mode === 'stream' ? { shareMode: 'stream' as const } : {}),
+    ...(row.share_password_hash ? { sharePasswordProtected: true } : {}),
     ...(tags.length > 0 ? { tags } : {}),
     trackCount: row.track_count ?? 0,
     createdAt: row.created_at,

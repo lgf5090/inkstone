@@ -228,6 +228,10 @@ export interface MusicPlaylist {
   shareExpiresAt?: number | null
   /** Incremented on slug rotation and revocation; omitted rows predate share versioning. */
   shareVersion?: number
+  /** Public share mode: catalog lists metadata only; stream explicitly opts into public audio. */
+  shareMode?: 'catalog' | 'stream'
+  /** Whether a public share password is set; the hash itself never leaves the Worker. */
+  sharePasswordProtected?: boolean
   /** Optional classification tags; omitted when the playlist has no tags. */
   tags?: string[]
   trackCount: number

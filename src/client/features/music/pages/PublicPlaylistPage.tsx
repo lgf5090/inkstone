@@ -15,7 +15,7 @@ import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { formatDateTime } from './parts/P2QueryState'
 
-type PublicErrorKind = 'notFound' | 'rateLimited' | 'server' | 'other'
+type PublicErrorKind = 'notFound' | 'rateLimited' | 'server' | 'password' | 'other'
 
 type State =
   | { status: 'loading' }
@@ -26,6 +26,7 @@ function publicErrorKind(error: unknown): PublicErrorKind {
   if (!(error instanceof ApiError)) return 'other'
   if (error.status === 404) return 'notFound'
   if (error.status === 429) return 'rateLimited'
+  if (error.status === 401) return 'password'
   if (error.status >= 500) return 'server'
   return 'other'
 }
@@ -33,12 +34,14 @@ function publicErrorKind(error: unknown): PublicErrorKind {
 export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [passwordInput, setPasswordInput] = useState('')
   const generation = useRef(0)
 
-  const load = (): void => {
+  const load = (pass = password): void => {
     const current = ++generation.current
     setState({ status: 'loading' })
-    musicApi.publicPlaylist(slug).then(
+    musicApi.publicPlaylist(slug, pass || undefined).then(
       (data) => {
         if (generation.current === current) setState({ status: 'ready', data })
       },
@@ -54,7 +57,9 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
   }
 
   useEffect(() => {
-    load()
+    setPassword('')
+    setPasswordInput('')
+    load('')
     return () => { generation.current += 1 }
   }, [slug])
 
@@ -97,9 +102,35 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
               {state.kind === 'notFound' && musicText('music.public.not_found')}
               {state.kind === 'rateLimited' && musicText('api.error.too_many_attempts')}
               {state.kind === 'server' && musicText('api.error.storage_unavailable')}
+              {state.kind === 'password' && musicText('music.public.password_title')}
               {state.kind === 'other' && musicText('music.playlist.load_failed')}
             </h1>
-            {state.kind === 'notFound' ? (
+            {state.kind === 'password' ? (
+              <form
+                className="flex w-full max-w-[320px] flex-col gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const next = passwordInput.trim()
+                  if (!next) return
+                  setPassword(next)
+                  load(next)
+                }}
+              >
+                <label className="flex flex-col gap-1 text-left text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  {musicText('music.public.password_label')}
+                  <input
+                    type="password"
+                    value={passwordInput}
+                    autoComplete="off"
+                    onChange={(event) => setPasswordInput(event.target.value)}
+                    className="h-9 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 text-[length:var(--text-13)] text-[var(--text-primary)]"
+                  />
+                </label>
+                <Button type="submit" variant="primary" disabled={!passwordInput.trim()}>
+                  {musicText('music.public.password_unlock')}
+                </Button>
+              </form>
+            ) : state.kind === 'notFound' ? (
               <p className="max-w-[420px] text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
                 {musicText('music.public.not_found_hint')}
               </p>
@@ -113,7 +144,9 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
                 </p>
               </details>
             )}
-            <Button variant="secondary" onClick={load}>{musicText('common.retry')}</Button>
+            {state.kind !== 'password' && (
+              <Button variant="secondary" onClick={() => load()}>{musicText('common.retry')}</Button>
+            )}
           </section>
         )}
 
@@ -152,7 +185,7 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
             </section>
 
             <p role="note" className="rounded-[var(--r-md)] bg-[var(--bg-inset)] px-3 py-2 text-[length:var(--text-11-5)] leading-relaxed text-[var(--text-tertiary)]">
-              {musicText('music.public.audio_note')}
+              {musicText(state.data.playlist.shareMode === 'stream' ? 'music.public.stream_note' : 'music.public.audio_note')}
             </p>
 
             <section aria-label={musicText('music.public.tracks')} className="overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -168,6 +201,15 @@ export function PublicPlaylistPage({ slug }: { slug: string }): ReactElement {
                         {[track.artists, track.album].filter(Boolean).join(' · ')}
                       </span>
                     </span>
+                    {track.streamUrl && (
+                      <audio
+                        controls
+                        preload="none"
+                        src={track.streamUrl}
+                        aria-label={track.title}
+                        className="h-8 w-[220px] max-w-[45vw]"
+                      />
+                    )}
                     <span className="shrink-0 text-[length:var(--text-11)] tabular text-[var(--text-quaternary)]">
                       {formatDuration(track.durationMs)}
                     </span>

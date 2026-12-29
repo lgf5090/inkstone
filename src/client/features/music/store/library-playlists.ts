@@ -158,6 +158,8 @@ export function createMusicPlaylistActions(
         const body: Record<string, unknown> = {}
         if (options?.expiresInDays !== undefined) body.expiresInDays = options.expiresInDays
         if (options?.rotate) body.rotate = true
+        if (options?.mode !== undefined) body.mode = options.mode
+        if (options?.password !== undefined) body.password = options.password
         const answer = await musicRequest<{ playlist: MusicPlaylist; url: string }>(
           `${ENDPOINTS.playlists}/${encodeURIComponent(id)}/share`,
           Object.keys(body).length > 0 ? requestBody(body) : { method: 'POST' },

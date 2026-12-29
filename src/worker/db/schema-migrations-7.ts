@@ -136,4 +136,12 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
       "CREATE INDEX IF NOT EXISTS idx_music_track_variant_user ON music_track_variant(user_id, track_id)",
     ],
   },
+  {
+    version: 662,
+    statements: [
+      "ALTER TABLE music_playlist ADD COLUMN share_mode TEXT NOT NULL DEFAULT 'catalog'",
+      "ALTER TABLE music_playlist ADD COLUMN share_password_hash TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_playlist", column: "share_mode" },
+  },
 ]

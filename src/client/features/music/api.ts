@@ -378,8 +378,8 @@ export const musicApi = {
     }
     return tracks
   },
-  publicPlaylist: (slug: string) =>
-    request<MusicPublicPlaylistPayload>(`/api/public/music/playlists/${encodeURIComponent(slug)}`),
+  publicPlaylist: (slug: string, password?: string) =>
+    request<MusicPublicPlaylistPayload>(`/api/public/music/playlists/${encodeURIComponent(slug)}${password ? `?password=${encodeURIComponent(password)}` : ''}`),
 
   newAlbums: (area = 'ALL', page = 1, limit = 30) =>
     request<MusicPage<MusicAlbumSummary>>(`/api/music/albums/new${query({ area, page, limit })}`),

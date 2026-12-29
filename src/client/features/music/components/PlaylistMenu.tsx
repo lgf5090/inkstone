@@ -487,7 +487,7 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
   playlist: MusicPlaylist
   open: boolean
   onClose: () => void
-  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean }) => Promise<string | null>
+  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }) => Promise<string | null>
 }): ReactElement {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
@@ -499,7 +499,7 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
     setUrl(livePlaylist.shareSlug ? `${window.location.origin}/m/${livePlaylist.shareSlug}` : '')
   }, [open, livePlaylist.shareSlug])
 
-  const applyShare = async (options: { expiresInDays?: number | null; rotate?: boolean }): Promise<void> => {
+  const applyShare = async (options: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }): Promise<void> => {
     setBusy(true)
     try {
       const next = await sharePlaylist(playlist.id, true, options)
@@ -556,8 +556,9 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
           playlist={livePlaylist}
           url={url}
           busy={busy}
-          onCreate={(expiresInDays) => { void applyShare({ expiresInDays }) }}
+          onCreate={(expiresInDays, options) => { void applyShare({ expiresInDays, ...options }) }}
           onUpdateExpiry={(expiresInDays) => { void applyShare({ expiresInDays }) }}
+          onUpdateOptions={(options) => { void applyShare(options) }}
           onRotate={() => { void rotate() }}
           onStop={() => { void stop() }}
           onCopy={() => { void copy() }}

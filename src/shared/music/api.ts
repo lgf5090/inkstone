@@ -446,6 +446,8 @@ export interface MusicPublicPlaylistTrack {
   album: string
   durationMs: number
   format: string
+  /** Present only when the owner explicitly opted into stream mode and the track is an owner R2 file. */
+  streamUrl?: string
 }
 
 export interface MusicPublicPlaylistPayload {
@@ -455,6 +457,8 @@ export interface MusicPublicPlaylistPayload {
     coverUrl: string
     trackCount: number
     updatedAt: number
+    shareMode?: 'catalog' | 'stream'
+    passwordProtected?: boolean
   }
   tracks: MusicPublicPlaylistTrack[]
   truncated: boolean

@@ -10,6 +10,7 @@ import { newSlug } from '../lib/id'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
 import { headMusicObject, musicCoverKeyFor, putMusicObject, withMusicQuotaLease } from '../music/storage'
 import { releaseUnreferencedCover } from '../music/upload-store'
+import { hashSharePassword } from '../music/share-password'
 import { MUSIC_PAGE_LIMIT_MAX, MusicStore, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 import { inspectMusicCover } from '../music/metadata'
 import { listInvites } from '../music/playlist-members'
@@ -174,8 +175,26 @@ musicLibraryRoutes.post('/playlists/:id/share', async (c) => {
   if (body.rotate !== undefined && typeof body.rotate !== 'boolean') {
     throw ApiError.badRequest('rotate must be a boolean')
   }
+  let mode: 'catalog' | 'stream' | undefined
+  if (body.mode !== undefined) {
+    if (body.mode !== 'catalog' && body.mode !== 'stream') throw ApiError.badRequest('mode must be catalog or stream')
+    mode = body.mode
+  }
+  if (mode === 'stream' && !(c.env.MUSIC_SHARE_SECRET || c.env.SHORTLINKS_SECRET)) {
+    throw new ApiError(503, 'music_share_stream_unconfigured', 'Public playlist streaming needs MUSIC_SHARE_SECRET or SHORTLINKS_SECRET on the server.')
+  }
+  let passwordHash: string | undefined
+  if (body.password !== undefined) {
+    if (body.password === null || body.password === '') {
+      passwordHash = ''
+    } else if (typeof body.password === 'string' && body.password.length >= 4 && body.password.length <= 64) {
+      passwordHash = await hashSharePassword(body.password)
+    } else {
+      throw ApiError.badRequest('password must be 4 to 64 characters, or empty to clear it')
+    }
+  }
   const requestedExpiry = shareExpiryTimestamp(body.expiresInDays, Date.now())
-  const playlist = body.rotate === true
+  let playlist = body.rotate === true
     ? await store.rotatePlaylistShare(id, newSlug(), requestedExpiry)
     : await store.setPlaylistShare(
         id,
@@ -183,6 +202,9 @@ musicLibraryRoutes.post('/playlists/:id/share', async (c) => {
         requestedExpiry === undefined ? current.shareExpiresAt ?? null : requestedExpiry,
       )
   if (!playlist || !playlist.shareSlug) throw ApiError.notFound('That playlist does not exist')
+  if (mode !== undefined || passwordHash !== undefined) {
+    playlist = await store.setPlaylistShareOptions(id, { ...(mode !== undefined ? { mode } : {}), ...(passwordHash !== undefined ? { passwordHash } : {}) }) ?? playlist
+  }
   return c.json({
     playlist,
     url: `${new URL(c.req.url).origin}/m/${playlist.shareSlug}`,

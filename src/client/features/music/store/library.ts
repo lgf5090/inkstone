@@ -56,7 +56,7 @@ export interface MusicLibraryState {
   updatePlaylistFolder: (id: string, name: string) => Promise<boolean>
   deletePlaylistFolder: (id: string) => Promise<boolean>
   deletePlaylist: (id: string) => Promise<boolean>
-  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean }) => Promise<string | null>
+  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }) => Promise<string | null>
   uploadPlaylistCover: (id: string, cover: Blob, filename?: string) => Promise<void>
   removePlaylistCover: (id: string) => Promise<void>
   invitePlaylistMember: (id: string, username: string) => Promise<boolean>

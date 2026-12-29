@@ -243,6 +243,17 @@ export class MusicStore implements MusicStoreContract {
     return playlistsRepo.rotatePlaylistShare(this, id, slug, expiresAt)
   }
 
+  async setPlaylistShareOptions(
+    id: string,
+    options: { mode?: 'catalog' | 'stream'; passwordHash?: string },
+  ): Promise<MusicPlaylist | null> {
+    return playlistsRepo.setPlaylistShareOptions(this, id, options)
+  }
+
+  async playlistSharePasswordHash(id: string): Promise<string> {
+    return playlistsRepo.getPlaylistSharePasswordHash(this, id)
+  }
+
   /** Resolve a public address to its owner and playlist. No session is involved. */
     async findPlaylistByShareSlug(slug: string): Promise<{ userId: string; playlist: MusicPlaylist } | null> {
     return playlistsRepo.findPlaylistByShareSlug(this, slug)
@@ -629,7 +640,7 @@ export class MusicStore implements MusicStoreContract {
   async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.tags, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.share_mode, p.share_password_hash, p.tags, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
                 JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
