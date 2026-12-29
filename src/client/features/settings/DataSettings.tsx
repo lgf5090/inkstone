@@ -5,7 +5,7 @@ import { dataService } from './data-service';
 import { formatBytes, formatNumber } from '../../lib/time';
 import { Button } from '../../components/primitives';
 import { SettingsLoading as LoadingBlock } from './SettingsLoading';
-import { Input, SettingRow } from '../../components/form';
+import { Checkbox, Input, SettingRow } from '../../components/form';
 import { confirm } from '../../components/overlay';
 import { useUi } from '../../store/ui';
 import { useNotes } from '../../store/notes';
@@ -24,6 +24,7 @@ export function DataSettings() {
     const [stats] = useSettingsResource(statsResource);
     const [statsError, setStatsError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    const [restoreMusicSettings, setRestoreMusicSettings] = useState(true);
     const fileRef = useRef<HTMLInputElement>(null);
     const backupFolderRef = useRef<HTMLInputElement>(null);
     const busyRef = useRef<string | null>(null);
@@ -158,6 +159,12 @@ export function DataSettings() {
                 labels: result.subscriptionLabels ?? 0,
             }));
         }
+        if (result.musicTracks !== undefined || result.musicPlaylists !== undefined) {
+            details.push(t("settings.music_backup_restore_summary", {
+                tracks: result.musicTracks ?? 0,
+                playlists: result.musicPlaylists ?? 0,
+            }));
+        }
         if (result.warnings.length)
             details.push(result.warnings[0]);
         if (!refreshed || !templatesRefreshed)
@@ -274,10 +281,29 @@ export function DataSettings() {
                 return;
             await run('restore-backup', async () => {
                 try {
-                    const send = (batch: File[], manifest: MarkdownBackupManifest, paths: string[]) => dataService.importTransfer(batch, 'newer', { manifest, paths });
-                    const result = files.some((file) => file.name === BACKUP_SHARD_INDEX_NAME)
+                    const send = (batch: File[], manifest: MarkdownBackupManifest, paths: string[], options?: { dryRun?: boolean; restoreMusicSettings?: boolean }) => dataService.importTransfer(batch, 'newer', { manifest, paths }, { restoreMusicSettings, ...options });
+                    const sharded = files.some((file) => file.name === BACKUP_SHARD_INDEX_NAME);
+                    if (!sharded) {
+                        const preflight = await restoreMarkdownBackupFolder(files, send, { dryRun: true, restoreMusicSettings });
+                        const preview = preflight.musicPreview;
+                        if (preview) {
+                            const approved = await confirm({
+                                title: t('settings.music_backup_preview_title'),
+                                description: t('settings.music_backup_preview_body', {
+                                    tracksNew: preview.tracksNew,
+                                    tracksExisting: preview.tracksExisting,
+                                    playlists: preview.playlists,
+                                    missingObjects: preview.missingObjects,
+                                    settings: t(preview.settingsWillChange ? 'settings.music_backup_preview_settings_yes' : 'settings.music_backup_preview_settings_no'),
+                                }),
+                                confirmLabel: t('common.continue'),
+                            });
+                            if (!approved) return;
+                        }
+                    }
+                    const result = sharded
                         ? await restoreShardedBackupFiles(files, send)
-                        : await restoreMarkdownBackupFolder(files, send);
+                        : await restoreMarkdownBackupFolder(files, send, { restoreMusicSettings });
                     await reportImport(result);
                 }
                 catch (err) {
@@ -285,6 +311,10 @@ export function DataSettings() {
                 }
             });
         }}/>
+
+        <SettingRow title={t("settings.music_backup_restore_settings")} description={t("settings.restore_backup_folder_description")}>
+          <Checkbox checked={restoreMusicSettings} onChange={setRestoreMusicSettings} label={t("settings.music_backup_restore_settings")} />
+        </SettingRow>
 
         <SettingRow title={t("settings.import_file")} description={t("settings.supports_md_txt_zip_and_inkstone_json_exports_for_matching_ids_the_newer")}>
           <Button size="sm" icon={<FileUp size={13}/>} loading={busy === 'import'} disabled={busy !== null} onClick={() => fileRef.current?.click()}>{t("settings.select_file")}</Button>

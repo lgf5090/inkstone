@@ -331,7 +331,16 @@ export async function importBackupFileBatch(
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
       new Uint8Array(await musicItem.file.arrayBuffer()),
     )
-    const summary = await applyBackupMusic(c.env.DB, userId, text, { role: c.get('user')?.role, env: c.env })
+    const summary = await applyBackupMusic(c.env.DB, userId, text, {
+      role: c.get('user')?.role,
+      env: c.env,
+      restoreSettings: ctx.restoreMusicSettings !== false,
+    })
+    ctx.result.musicTracks = (ctx.result.musicTracks ?? 0) + summary.tracks
+    ctx.result.musicPlaylists = (ctx.result.musicPlaylists ?? 0) + summary.playlists
+    ctx.result.musicFavorites = (ctx.result.musicFavorites ?? 0) + summary.favorites
+    ctx.result.musicHistory = (ctx.result.musicHistory ?? 0) + summary.history
+    ctx.result.musicObjects = (ctx.result.musicObjects ?? 0) + summary.objects
     if (summary.missingObjects) {
       addWarning(ctx.result, `${summary.missingObjects} music objects were not present in the R2 bucket; missing track and cover keys were cleared and absent ledger entries skipped`)
     }

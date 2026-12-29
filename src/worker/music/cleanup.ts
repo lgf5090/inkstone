@@ -55,9 +55,14 @@ async function findReferencedCleanupKeys(env: Env, userId: string, keys: readonl
 
 async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number; objectsFailed: number }> {
   if (!env.FILES) return { objectsRemoved: 0, objectsFailed: 0 }
-  const { results } = await env.DB.prepare(
-    `SELECT object_key, user_id FROM music_cleanup ORDER BY created_at, object_key LIMIT ?1`,
-  ).bind(CLEANUP_BATCH).all<{ object_key: string; user_id: string }>()
+  const [{ results }, summary] = await Promise.all([
+    env.DB.prepare(
+      `SELECT object_key, user_id, created_at FROM music_cleanup ORDER BY created_at, object_key LIMIT ?1`,
+    ).bind(CLEANUP_BATCH).all<{ object_key: string; user_id: string; created_at: number }>(),
+    env.DB.prepare(
+      'SELECT COUNT(*) AS queued, MIN(created_at) AS oldest FROM music_cleanup',
+    ).first<{ queued: number; oldest: number | null }>(),
+  ])
   if (results.length === 0) return { objectsRemoved: 0, objectsFailed: 0 }
 
   const keysByUser = new Map<string, string[]>()
@@ -70,6 +75,7 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
   const bucket = env.FILES
   let removed = 0
   let failed = 0
+  let skippedReferenced = 0
   for (const [userId, userKeys] of keysByUser) {
     for (let start = 0; start < userKeys.length; start += DELETE_CHUNK) {
       const keys = userKeys.slice(start, start + DELETE_CHUNK)
@@ -80,6 +86,7 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
       const protectedKeys = keys.filter((key) => referenced.has(key))
 
       if (protectedKeys.length > 0) {
+        skippedReferenced += protectedKeys.length
         const marks = protectedKeys.map((_, index) => `?${index + 1}`).join(', ')
         await env.DB.prepare(`DELETE FROM music_cleanup WHERE object_key IN (${marks})`).bind(...protectedKeys).run()
       }
@@ -119,6 +126,14 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
       }
     }
   }
+  logger.info('music/cleanup', 'music.cleanup.sweep', {
+    queued: summary?.queued ?? results.length,
+    batch: results.length,
+    removed,
+    skippedReferenced,
+    failed,
+    oldestAgeMs: typeof summary?.oldest === 'number' ? Math.max(0, Date.now() - summary.oldest) : 0,
+  })
   return { objectsRemoved: removed, objectsFailed: failed }
 }
 

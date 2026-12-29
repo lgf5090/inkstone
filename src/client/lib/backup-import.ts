@@ -49,6 +49,7 @@ type SendBatch = (
   files: File[],
   manifest: MarkdownBackupManifest,
   paths: string[],
+  options?: { dryRun?: boolean; restoreMusicSettings?: boolean },
 ) => Promise<ImportResult>
 
 const NOTE_BATCH_BYTES = 8 * 1024 * 1024
@@ -58,8 +59,10 @@ const ATTACHMENT_BATCH_FILES = 20
 export async function restoreMarkdownBackupFolder(
   files: readonly File[],
   send: SendBatch,
+  options: { dryRun?: boolean; restoreMusicSettings?: boolean } = {},
 ): Promise<ImportResult> {
   const selection = await selectLatestCompleteBackup(files)
+  const deliver: SendBatch = (batchFiles, manifest, paths) => send(batchFiles, manifest, paths, options)
   const result = emptyResult()
   const attachmentEntryByHash = new Map(
     selection.manifest.attachments.map((entry) => [entry.sha256, entry]),
@@ -115,7 +118,7 @@ export async function restoreMarkdownBackupFolder(
     if (!attachmentBatch.length) return
     mergeResult(
       result,
-      await send(
+      await deliver(
         attachmentBatch.map((selected) => selected.file),
         manifestSlice(
           selection.manifest,
@@ -482,6 +485,13 @@ function emptyResult(): ImportResult {
 }
 
 function mergeResult(target: ImportResult, next: ImportResult): void {
+  target.dryRun = Boolean(target.dryRun || next.dryRun)
+  if (next.musicPreview) target.musicPreview = next.musicPreview
+  target.musicTracks = (target.musicTracks ?? 0) + (next.musicTracks ?? 0)
+  target.musicPlaylists = (target.musicPlaylists ?? 0) + (next.musicPlaylists ?? 0)
+  target.musicFavorites = (target.musicFavorites ?? 0) + (next.musicFavorites ?? 0)
+  target.musicHistory = (target.musicHistory ?? 0) + (next.musicHistory ?? 0)
+  target.musicObjects = (target.musicObjects ?? 0) + (next.musicObjects ?? 0)
   target.createdNotes += next.createdNotes
   target.updatedNotes += next.updatedNotes
   target.skippedNotes += next.skippedNotes

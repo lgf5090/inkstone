@@ -153,6 +153,7 @@ export const integrationsApi = {
       files: File[],
       conflict: 'skip' | 'newer' | 'duplicate' = 'newer',
       backup?: { manifest: MarkdownBackupManifest; paths: string[] },
+      options: { dryRun?: boolean; restoreMusicSettings?: boolean } = {},
     ) => {
       const form = new FormData()
       for (const file of files) form.append('file', file)
@@ -161,6 +162,8 @@ export const integrationsApi = {
         form.append('backupManifest', JSON.stringify(backup.manifest))
         form.append('backupPaths', JSON.stringify(backup.paths))
       }
+      if (options.dryRun) form.append('dryRun', '1')
+      if (options.restoreMusicSettings === false) form.append('restoreMusicSettings', '0')
       return request<ImportResult>('/api/import', { method: 'POST', formData: form })
     },
   },

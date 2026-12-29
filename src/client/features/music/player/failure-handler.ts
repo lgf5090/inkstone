@@ -181,6 +181,10 @@ export function createFailureHandler(deps: FailureHandlerDeps): FailureHandler {
           deps.persistPlayer(nextQueue, 0)
           syncMediaSession(deps.get())
           const sourceKey = SOURCE_LABEL_KEYS[found.provider]
+          logger.info('music/player', 'music.playback.cross_source_fallback', {
+            provider: found.provider,
+            fromProvider: current?.provider ?? 'unknown',
+          })
           useUi.getState().toast({
             title: musicText('music.player.cross_source_fallback', { source: sourceKey ? musicText(sourceKey) : found.provider.toUpperCase() }),
             tone: 'default',

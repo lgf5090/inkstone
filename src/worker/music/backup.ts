@@ -133,11 +133,73 @@ export interface ApplyMusicBackupContext {
   role?: string
   /** Production callers pass `c.env` so R2 `head` verification cannot be skipped. */
   env?: Env
+  /** Callers may keep their current settings while restoring playlists and tracks. */
+  restoreSettings?: boolean
   /** Optional batch runner hook for fault-injection tests; compensation always uses real `db.batch`. */
   batchExecutor?: (statements: D1PreparedStatement[]) => Promise<unknown>
 }
 
 export type MusicBackupApplyResult = MusicBackupSummary & { missingObjects?: number }
+
+export interface MusicBackupPreview {
+  tracksNew: number
+  tracksExisting: number
+  playlists: number
+  playlistItems: number
+  favorites: number
+  history: number
+  objects: number
+  missingObjects: number
+  settingsWillChange: boolean
+  warnings: string[]
+}
+
+/** Dry-run a music backup against the target account without writing any row or object. */
+export async function previewMusicBackup(
+  db: D1Database,
+  userId: string,
+  text: string,
+  context: Pick<ApplyMusicBackupContext, 'role' | 'env' | 'restoreSettings'> = {},
+): Promise<MusicBackupPreview> {
+  const document = parseMusicBackup(text, userId)
+  assertPlaylistItemLimits(document)
+  const existingTracks = await db.prepare(
+    'SELECT id, provider, provider_id FROM music_track WHERE user_id = ?1',
+  ).bind(userId).all<ExistingTrackIdentity>()
+  const { trackInserts, trackIdMap } = planMusicBackupTracks(document.tracks, existingTracks.results)
+  const { playlistItems, objects } = resolveMusicBackupTrackReferences(document, trackIdMap)
+  let missingObjects = 0
+  if (context.env) {
+    const verified = await verifyMusicBackupRows(requireMusicBucket(context.env), document, trackInserts, objects)
+    missingObjects = verified.missingObjects
+  }
+  const warnings: string[] = []
+  if (missingObjects > 0) {
+    warnings.push(`${missingObjects} music objects are not present in the R2 bucket; missing track and cover keys will be cleared`)
+  }
+  if (document.mounts.length > 0) {
+    warnings.push(`${document.mounts.length} music mounts will be restored without credentials`)
+  }
+  let settingsWillChange = false
+  if (document.settings && context.restoreSettings !== false) {
+    const store = new MusicStore(db, userId)
+    const current = normalizeMusicSettings(await store.getSettings())
+    const merged = normalizeMusicSettings(mergeSettingsForRole(current, document.settings, context.role))
+    settingsWillChange = JSON.stringify(merged) !== JSON.stringify(current)
+  }
+  return {
+    tracksNew: trackInserts.length,
+    tracksExisting: document.tracks.length - trackInserts.length,
+    playlists: document.playlists.length,
+    playlistItems: playlistItems.length,
+    favorites: document.favorites.length,
+    history: document.history.length,
+    objects: document.objects.length,
+    missingObjects,
+    settingsWillChange,
+    warnings,
+  }
+}
 
 export async function applyBackupMusic(
   db: D1Database,
@@ -185,11 +247,12 @@ export async function applyBackupMusic(
   if (document.recent.length) statements.push(trimRecentStatement(db, userId))
 
   const runBatch = context.batchExecutor ?? ((batch: D1PreparedStatement[]) => db.batch(batch))
-  await runWithRestoreRollback(db, store, { userId, restoreSettings: Boolean(document.settings) }, async () => {
+  const restoreSettings = context.restoreSettings !== false && Boolean(document.settings)
+  await runWithRestoreRollback(db, store, { userId, restoreSettings }, async () => {
     for (let offset = 0; offset < statements.length; offset += MAX_BATCH_STATEMENTS) {
       await runBatch(statements.slice(offset, offset + MAX_BATCH_STATEMENTS))
     }
-    if (document.settings) {
+    if (restoreSettings && document.settings) {
       // Settings restore shares the role guard with PUT /settings so an import cannot grant a
       // non-owner resolver coordinates, and always re-normalizes before size-checked persistence.
       const current = normalizeMusicSettings(await store.getSettings())
