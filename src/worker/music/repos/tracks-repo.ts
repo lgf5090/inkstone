@@ -7,6 +7,8 @@
 import type { MusicStoreContract as MusicStore } from '../store-contract'
 import type { MusicArtist, MusicProviderId, MusicSettings, MusicTrack } from '@shared/music/model'
 import { musicTrackKey } from '@shared/music/model'
+import type { MusicTrackInput, MusicTrackDeleteResult, TrackRow } from '../store-shared'
+import { stringifyMusicProviderMeta } from '@shared/music/provider-meta'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import { idChunks } from '../../db/writes'
 import { ApiError } from '../../lib/errors'
@@ -14,9 +16,50 @@ import { newId } from '../../lib/id'
 import { normalizeMusicSettings } from '../settings'
 import { logger } from '../../lib/logger'
 import { TRACK_COLUMNS, TRACK_COLUMNS_T, parseArtists, parseStoredObject, toTrack } from '../store-shared'
-import type { MusicTrackInput, MusicTrackDeleteResult, TrackRow } from '../store-shared'
-import { stringifyMusicProviderMeta } from '@shared/music/provider-meta'
+import { buildTrackSearchIndex, type TrackSearchIndex } from '../pinyin-index'
 import { deleteTrackLyricStatement, deleteTrackLyricsBatchStatement } from './lyrics-repo'
+
+async function updateTrackSearchIndex(
+  store: MusicStore,
+  id: string,
+  title: string,
+  artists: readonly MusicArtist[],
+  album: string,
+): Promise<void> {
+  const index = buildTrackSearchIndex(title, artists, album)
+  await store.db.prepare(
+    `UPDATE music_track SET search_pinyin = ?3, search_initials = ?4 WHERE user_id = ?1 AND id = ?2`,
+  ).bind(store.userId, id, index.pinyin, index.initials).run()
+}
+
+function trackSearchIndexStatement(
+  store: MusicStore,
+  id: string,
+  title: string,
+  artists: readonly MusicArtist[],
+  album: string,
+): D1PreparedStatement {
+  const index: TrackSearchIndex = buildTrackSearchIndex(title, artists, album)
+  return store.db.prepare(
+    `UPDATE music_track SET search_pinyin = ?3, search_initials = ?4 WHERE user_id = ?1 AND id = ?2`,
+  ).bind(store.userId, id, index.pinyin, index.initials)
+}
+
+export async function backfillTrackSearchIndex(store: MusicStore, limit = 200): Promise<number> {
+  const safeLimit = Math.min(500, Math.max(1, Math.trunc(limit)))
+  const { results } = await store.db.prepare(
+    `SELECT ${TRACK_COLUMNS} FROM music_track
+      WHERE user_id = ?1 AND deleted_at IS NULL AND (search_pinyin = '' OR search_initials = '')
+      ORDER BY updated_at ASC, id ASC LIMIT ?2`,
+  ).bind(store.userId, safeLimit).all<TrackRow>()
+  if (results.length === 0) return 0
+  const statements = results.map((row) => {
+    const artists = parseArtists(row.artists)
+    return trackSearchIndexStatement(store, row.id, row.title, artists, row.album)
+  })
+  await store.db.batch(statements)
+  return results.length
+}
 
 export async function getTrack(store: MusicStore, id: string, includeDeleted = false): Promise<MusicTrack | null> {
   const row = await store.trackRow(id, includeDeleted)
@@ -63,6 +106,13 @@ export async function updateTrackMetadata(store: MusicStore,
     patch.composer ?? current.composer ?? '',
     patch.rating === undefined ? current.rating ?? null : patch.rating,
   ).run()
+  await updateTrackSearchIndex(
+    store,
+    id,
+    patch.title ?? current.title,
+    patch.artists ?? current.artists,
+    patch.album ?? current.album,
+  )
   return store.getTrack(id)
 }
 
@@ -179,6 +229,7 @@ export async function attachEmbeddedMetadata(store: MusicStore,
     nextComposer,
     nextRating,
   ).run()
+  await updateTrackSearchIndex(store, id, nextTitle, nextArtists, nextAlbum)
   return store.getTrack(id)
 }
 
@@ -373,6 +424,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
       composer,
       rating,
     ).run()
+    await updateTrackSearchIndex(store, existing.id, title, artists, album)
     return (await store.getTrack(existing.id))!
   }
 
@@ -417,6 +469,7 @@ export async function upsertTrack(store: MusicStore, input: MusicTrackInput): Pr
     input.composer ?? '',
     input.rating ?? null,
   ).run()
+  await updateTrackSearchIndex(store, id, input.title, input.artists ?? [], input.album ?? '')
   const created = await store.getTrack(id)
   if (!created) throw new Error('music_track_insert_failed')
   return created
@@ -504,6 +557,13 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
         input.composer === undefined ? (row.composer ?? '') : input.composer,
         input.rating === undefined ? row.rating ?? null : input.rating,
       ))
+      statements.push(trackSearchIndexStatement(
+        store,
+        row.id,
+        input.title,
+        input.artists ?? parseArtists(row.artists),
+        input.album ?? row.album,
+      ))
       return row.id
     }
     const prior = created.get(key)
@@ -551,6 +611,7 @@ export async function upsertTracks(store: MusicStore, inputs: readonly MusicTrac
       input.composer ?? '',
       input.rating ?? null,
     ))
+    statements.push(trackSearchIndexStatement(store, id, input.title, input.artists ?? [], input.album ?? ''))
     return id
   })
   if (statements.length > 0) await store.db.batch(statements)

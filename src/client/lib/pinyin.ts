@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { derivePinyinKeys as deriveSharedPinyinKeys, textNeedsPinyinReading, type PinyinKeys } from '@shared/pinyin-keys'
 
 /**
  * Chinese first-letter search.
@@ -20,13 +21,8 @@ import { useSyncExternalStore } from 'react'
 /** What `pinyin-pro` exports for the one job this module has. */
 type PinyinFn = typeof import('pinyin-pro').pinyin
 
-/** Text longer than this is a note body, not a label; initials of a whole note are nobody's query. */
-const PINYIN_TEXT_LIMIT = 200
-
 /** How much label text the key cache may hold before it starts over, in source characters. */
 const KEY_CACHE_BUDGET = 400_000
-
-const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff]/
 
 let pinyinFn: PinyinFn | null = null
 let pending: Promise<PinyinFn | null> | null = null
@@ -78,26 +74,14 @@ export function usePinyinVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => 0)
 }
 
-export interface PinyinKeys {
-  /** Every character's first letter, concatenated: a label read `quan xuan` gives `qx`. */
-  initials: string
-  /** Every character's full reading, concatenated: the same label gives `quanxuan`. */
-  full: string
-}
+export type { PinyinKeys }
 
 const keyCache = new Map<string, PinyinKeys | null>()
 let keyCacheChars = 0
 
-function readings(text: string, pattern: 'first' | 'none'): string {
-  const fn = pinyinFn
-  if (!fn) return ''
-  const parts = fn(text, { pattern: pattern === 'first' ? 'first' : undefined, toneType: 'none', type: 'array' })
-  return parts.join('').toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
 /** Whether a piece of text is short enough, and Chinese enough, to be worth deriving a reading for. */
 export function textNeedsReading(text: string): boolean {
-  return text.length <= PINYIN_TEXT_LIMIT && HAN.test(text)
+  return textNeedsPinyinReading(text)
 }
 
 /**
@@ -115,8 +99,7 @@ export function pinyinKeysOf(text: string): PinyinKeys | null {
   if (!textNeedsReading(text)) return null
   const cached = keyCache.get(text)
   if (cached !== undefined) return cached
-  const keys: PinyinKeys | null = { initials: readings(text, 'first'), full: readings(text, 'none') }
-  const result = keys!.initials || keys!.full ? keys : null
+  const result = deriveSharedPinyinKeys(pinyinFn as unknown as import('@shared/pinyin-keys').PinyinReadingFn, text)
   keyCache.set(text, result)
   keyCacheChars += text.length
   if (keyCacheChars > KEY_CACHE_BUDGET) {

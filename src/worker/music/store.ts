@@ -127,6 +127,10 @@ export class MusicStore implements MusicStoreContract {
     return tracksRepo.findTrackByProviderId(this, providerId)
   }
 
+  async backfillTrackSearchIndex(limit = 200): Promise<number> {
+    return tracksRepo.backfillTrackSearchIndex(this, limit)
+  }
+
   /**
    * Save the snapshot a provider returned, or refresh the one already saved.
    *

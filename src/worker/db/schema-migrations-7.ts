@@ -144,4 +144,14 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_playlist", column: "share_mode" },
   },
+  {
+    version: 663,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN search_pinyin TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE music_track ADD COLUMN search_initials TEXT NOT NULL DEFAULT ''",
+      "CREATE INDEX IF NOT EXISTS idx_music_track_search_pinyin ON music_track(user_id, search_pinyin)",
+      "CREATE INDEX IF NOT EXISTS idx_music_track_search_initials ON music_track(user_id, search_initials)",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "search_pinyin" },
+  },
 ]

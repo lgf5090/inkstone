@@ -51,6 +51,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     track_no INTEGER,
     composer TEXT NOT NULL DEFAULT '',
     rating INTEGER,
+    search_pinyin TEXT NOT NULL DEFAULT '',
+    search_initials TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, id),
     UNIQUE (user_id, provider, provider_id)
   )`,
@@ -65,6 +67,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_music_track_year ON music_track(user_id, deleted_at, year)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_rating ON music_track(user_id, deleted_at, rating)`,
   `CREATE INDEX IF NOT EXISTS idx_music_track_album_order ON music_track(user_id, deleted_at, album, disc_no, track_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_search_pinyin ON music_track(user_id, search_pinyin)`,
+  `CREATE INDEX IF NOT EXISTS idx_music_track_search_initials ON music_track(user_id, search_initials)`,
 
   `CREATE TABLE IF NOT EXISTS music_playlist_folder (
     user_id TEXT NOT NULL,
@@ -570,6 +574,8 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
   'idx_music_track_provider_updated',
   'idx_music_track_sha',
   'idx_music_track_size',
+  'idx_music_track_search_pinyin',
+  'idx_music_track_search_initials',
   'idx_music_track_r2_key',
   'idx_music_track_cover_key',
   'idx_music_playlist_folder_user',
@@ -619,7 +625,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id', 'album_artist',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
     'source', 'source_quality', 'fee', 'provider_meta', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at', 'metadata_scanned_at', 'metadata_scan_error', 'genre', 'year',
-    'disc_no', 'track_no', 'composer', 'rating',
+    'disc_no', 'track_no', 'composer', 'rating', 'search_pinyin', 'search_initials',
   ],
   music_playback_state: ['user_id', 'track_id', 'position_ms', 'duration_ms', 'updated_at'],
   music_playlist_folder: ['user_id', 'id', 'name', 'sort_order', 'created_at', 'updated_at'],

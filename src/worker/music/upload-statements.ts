@@ -10,6 +10,7 @@ import type { MusicArtist } from '@shared/music/model'
 import { truncateText } from '@shared/text-utils'
 import { TRACK_COLUMNS, type TrackRow } from './store-shared'
 import type { MusicUploadMetadata } from './metadata'
+import { buildTrackSearchIndex } from './pinyin-index'
 
 const MAX_STORED_ERROR_CHARS = 300
 
@@ -221,9 +222,10 @@ export function uploadTrackStatement(
     metadata_scanned_at: null,
     metadata_scan_error: '',
   }
+  const searchIndex = buildTrackSearchIndex(input.title, input.artists, input.album)
   const statement = db.prepare(
-    `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '', ?30, ?31, ?32, ?33, ?34, ?35)
+    `INSERT INTO music_track (${TRACK_COLUMNS}, search_pinyin, search_initials)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, NULL, '', ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37)
      ON CONFLICT(user_id, id) DO UPDATE SET
        kind = excluded.kind, title = excluded.title, artists = excluded.artists, album = excluded.album,
        album_id = excluded.album_id, cover_url = excluded.cover_url, cover_key = excluded.cover_key,
@@ -233,6 +235,7 @@ export function uploadTrackStatement(
        loudness_source = excluded.loudness_source, album_artist = excluded.album_artist,
        genre = excluded.genre, year = excluded.year, disc_no = excluded.disc_no,
        track_no = excluded.track_no, composer = excluded.composer, rating = excluded.rating,
+       search_pinyin = excluded.search_pinyin, search_initials = excluded.search_initials,
        updated_at = excluded.updated_at, deleted_at = NULL`,
   ).bind(
     row.user_id,
@@ -270,6 +273,8 @@ export function uploadTrackStatement(
     row.track_no ?? null,
     row.composer ?? '',
     row.rating ?? null,
+    searchIndex.pinyin,
+    searchIndex.initials,
   )
   return { row, statement }
 }

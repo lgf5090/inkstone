@@ -12,11 +12,13 @@ import { abortMusicUpload } from './upload-store'
 import { kickMusicQueue } from './queue'
 import { logger } from '../lib/logger'
 import { withCoverThumbKeys } from './storage'
+import { MusicStore } from './store'
 
 const CLEANUP_BATCH = 200
 const DELETE_CHUNK = 50
 const STALE_UPLOAD_BATCH = 25
 const QUEUE_RECOVERY_BATCH = 50
+const SEARCH_INDEX_BACKFILL_BATCH = 200
 
 export interface MusicMaintenanceResult {
   objectsRemoved: number
@@ -24,16 +26,37 @@ export interface MusicMaintenanceResult {
   uploadsAborted: number
   queuesNudged: number
   listeningRoomsRemoved: number
+  searchIndexBackfilled: number
 }
 
 export async function runMusicMaintenance(env: Env, now = Date.now()): Promise<MusicMaintenanceResult> {
-  const [objects, uploads, queues, rooms] = await Promise.all([
+  const [objects, uploads, queues, rooms, backfilled] = await Promise.all([
     runMusicObjectCleanup(env),
     runStaleUploadCleanup(env, now),
     runQueuedDownloadRecovery(env),
     runExpiredListeningRoomCleanup(env, now),
+    runSearchIndexBackfill(env),
   ])
-  return { ...objects, uploadsAborted: uploads, queuesNudged: queues, listeningRoomsRemoved: rooms }
+  return {
+    ...objects,
+    uploadsAborted: uploads,
+    queuesNudged: queues,
+    listeningRoomsRemoved: rooms,
+    searchIndexBackfilled: backfilled,
+  }
+}
+
+async function runSearchIndexBackfill(env: Env): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT user_id FROM music_track
+      WHERE deleted_at IS NULL AND (search_pinyin = '' OR search_initials = '')
+      LIMIT ?1`,
+  ).bind(SEARCH_INDEX_BACKFILL_BATCH).all<{ user_id: string }>()
+  let backfilled = 0
+  for (const row of results) {
+    backfilled += await new MusicStore(env.DB, row.user_id).backfillTrackSearchIndex(SEARCH_INDEX_BACKFILL_BATCH)
+  }
+  return backfilled
 }
 
 async function runExpiredListeningRoomCleanup(env: Env, now: number): Promise<number> {

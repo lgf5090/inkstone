@@ -10,6 +10,7 @@ import type { MusicHistorySummary, MusicPage } from '@shared/music/api'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
 import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack } from '../store-shared'
+import { normalizePinyinQuery } from '@shared/pinyin-keys'
 import type { MusicListOptions, MusicHistoryInput, MusicHistoryEntryWithTrack, HistoryTrackRow } from '../store-shared'
 
 export async function recordHistory(store: MusicStore, input: MusicHistoryInput): Promise<MusicHistoryEntry | null> {
@@ -114,18 +115,26 @@ export async function listHistory(store: MusicStore, options: MusicListOptions =
   // `~` escapes LIKE's own wildcards, so a typed % or _ searches for that character instead of
   // widening the match. The value is still bound as a parameter; it is never concatenated into SQL.
   const pattern = rawQuery ? `%${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
+  const literalPrefix = rawQuery ? `${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
   if (pattern && new TextEncoder().encode(pattern).byteLength > 50) {
     throw ApiError.badRequest('The history search is too long')
   }
-  const matches = `(?2 = '' OR t.title LIKE ?2 ESCAPE '~'
+  const pinyinQuery = normalizePinyinQuery(rawQuery)
+  const pinyinPattern = pinyinQuery ? `%${pinyinQuery}%` : ''
+  const pinyinPrefix = pinyinQuery ? `${pinyinQuery}%` : ''
+  const literalMatches = (index: string) => `(t.title LIKE ?${index} ESCAPE '~'
     OR EXISTS (SELECT 1 FROM json_each(t.artists) AS artist
-                WHERE json_extract(artist.value, '$.name') LIKE ?2 ESCAPE '~')
-    OR t.album LIKE ?2 ESCAPE '~')`
+                WHERE json_extract(artist.value, '$.name') LIKE ?${index} ESCAPE '~')
+    OR t.album LIKE ?${index} ESCAPE '~')`
+  const pinyinMatches = (index: string) => `(t.search_pinyin LIKE ?${index} ESCAPE '~'
+    OR t.search_initials LIKE ?${index} ESCAPE '~')`
+  const matches = `(?2 = '' OR ${literalMatches('2')}
+    OR (?3 <> '' AND ${pinyinMatches('3')}))`
   const totalRow = await store.db.prepare(
     `SELECT COUNT(*) AS count FROM music_history h
       JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
      WHERE h.user_id = ?1 AND ${matches}`,
-  ).bind(store.userId, pattern).first<{ count: number }>()
+  ).bind(store.userId, pattern, pinyinPattern).first<{ count: number }>()
   const total = totalRow?.count ?? 0
   const { results } = await store.db.prepare(
     `SELECT h.id AS history_id, h.track_id AS history_track_id, h.played_at, h.duration_played,
@@ -133,9 +142,14 @@ export async function listHistory(store: MusicStore, options: MusicListOptions =
        FROM music_history h
        JOIN music_track t ON t.user_id = h.user_id AND t.id = h.track_id AND t.deleted_at IS NULL
       WHERE h.user_id = ?1 AND ${matches}
-      ORDER BY h.played_at DESC, h.id DESC
-      LIMIT ?3 OFFSET ?4`,
-  ).bind(store.userId, pattern, limit, offset).all<HistoryTrackRow>()
+      ORDER BY CASE
+                 WHEN ?6 <> '' AND ${literalMatches('6')} THEN 0
+                 WHEN ?7 <> '' AND ${pinyinMatches('7')} THEN 1
+                 ELSE 2
+               END,
+               h.played_at DESC, h.id DESC
+      LIMIT ?4 OFFSET ?5`,
+  ).bind(store.userId, pattern, pinyinPattern, limit, offset, literalPrefix, pinyinPrefix).all<HistoryTrackRow>()
   const items = results.map((row) => ({
     id: row.history_id,
     trackId: row.history_track_id,
