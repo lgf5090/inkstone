@@ -108,6 +108,11 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('error', (failure: MusicEngineFailure) => {
     if (!currentTrack(get().queue)) return
+    if (failure.autoplayBlocked) {
+      set({ status: 'paused', awaitingGesture: true, error: MUSIC_PLAYER_ERROR_KEYS.autoplay, errorDetail: failure.message })
+      syncMediaSession(get())
+      return
+    }
     const status = get().status
     if (status === 'playing' || status === 'loading') {
       void deps.handleFailure(new MusicPlaybackError(failure.message, failure.code))

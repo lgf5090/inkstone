@@ -28,6 +28,7 @@ import { musicText } from './labels'
 const UNAVAILABLE_KEYS: Record<EqUnavailableReason, string> = {
   unsupported: 'music.eq.unavailable.unsupported',
   'cross-origin': 'music.eq.unavailable.cross_origin',
+  'direct-source': 'music.eq.unavailable.direct_source',
   failed: 'music.eq.unavailable.failed',
 }
 

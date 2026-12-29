@@ -73,7 +73,7 @@ export const DEFAULT_EQ_SETTINGS: EqSettings = {
   gains: [...DEFAULT_EQ_GAINS],
 }
 
-export type EqUnavailableReason = 'unsupported' | 'cross-origin' | 'failed'
+export type EqUnavailableReason = 'unsupported' | 'cross-origin' | 'failed' | 'direct-source'
 
 interface EqChain {
   source: MediaElementAudioSourceNode
@@ -173,6 +173,16 @@ export class MusicEqualizer {
 
   get unavailableReason(): EqUnavailableReason | null {
     return this.reason
+  }
+
+  /** Whether this element's output is currently routed through a WebAudio chain. */
+  isCaptured(element: HTMLAudioElement): boolean {
+    return this.chains.has(element)
+  }
+
+  /** Record why the graph is intentionally not capturing the current element. */
+  markUnavailable(reason: EqUnavailableReason | null): void {
+    this.reason = reason
   }
 
   get currentGains(): number[] {

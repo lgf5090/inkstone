@@ -80,7 +80,9 @@ export async function runStreamProbe(options: {
     preview: false,
     graphAllowed: true,
   }
-  if (track.provider !== 'netease' || track.r2Key) return baseOutcome
+  // Local uploads and files already stored in R2 stream from this origin; every other network stream
+  // can 302 to an upstream CDN, so probe its final URL before allowing WebAudio capture.
+  if (track.provider === 'upload' || track.r2Key) return baseOutcome
 
   const cacheKey = `${track.provider}:${track.providerId}:${fallbackQuality}:${sourceUrl}`
   const now = Date.now()
@@ -106,7 +108,9 @@ export async function runStreamProbe(options: {
       gainDb: Number(response.headers.get('x-music-gain') ?? 0),
       peak: Number(response.headers.get('x-music-peak') ?? 0),
       preview: response.headers.get('x-music-free-trial') === '1',
-      graphAllowed: response.ok && streamStaysSameOrigin(response.url, window.location.origin),
+      graphAllowed: response.ok
+        && streamStaysSameOrigin(sourceUrl, window.location.origin)
+        && streamStaysSameOrigin(response.url, window.location.origin),
     }
     if (response.ok && !graphWanted) {
       pruneProbeCache(Date.now())

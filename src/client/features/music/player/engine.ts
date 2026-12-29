@@ -1,9 +1,11 @@
 import { musicEqualizer } from './eq'
+import { crossOriginAudioGuard } from './cross-origin-guard'
 import { logger } from '../logger'
 
 export interface MusicEngineFailure {
   code: number | null
   message: string
+  autoplayBlocked?: boolean
 }
 
 export interface MusicEngineTime {
@@ -113,16 +115,16 @@ function absoluteUrl(url: string): string {
 }
 
 export class MusicAudioEngine {
-  private audio: HTMLAudioElement | null = null
+  audio: HTMLAudioElement | null = null
   private preloaded: { audio: HTMLAudioElement; url: string } | null = null
   private listeners = new Map<MusicEngineEventName, Set<Listener<unknown>>>()
-  private loadGeneration = 0
+  loadGeneration = 0
   private loading = false
   private pendingCancel: ((error: Error) => void) | null = null
   private sinkId = ''
-  private volume = 1
-  private muted = false
-  private rate = 1
+  volume = 1
+  muted = false
+  rate = 1
   private fadeGeneration = 0
   private fadeFrame = 0
   private sleepFadeCancel: (() => void) | null = null
@@ -184,8 +186,7 @@ export class MusicAudioEngine {
 
   /** Attach the graph to the element that is already playing, when EQ is switched on mid-track. */
   enableEqualizer(): void {
-    if (!this.audio?.src) return
-    musicEqualizer.connect(this.audio, this.audio.src)
+    if (this.audio) crossOriginAudioGuard.enableEqualizer(this.audio)
   }
 
   /** Resume the graph on the press, before any stream fetch spends the activation. */
@@ -243,10 +244,7 @@ export class MusicAudioEngine {
     candidate.muted = this.muted
     candidate.playbackRate = this.rate
     candidate.volume = 0
-    if (request.equalizer && request.graphAllowed !== false) {
-      musicEqualizer.connect(candidate, request.url)
-      musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1, candidate)
-    }
+    crossOriginAudioGuard.attachForRequest(candidate, request)
     this.loading = true
     try {
       await this.loadOnce(candidate, source, generation, false)
@@ -297,10 +295,7 @@ export class MusicAudioEngine {
     audio.muted = this.muted
     audio.playbackRate = this.rate
 
-    if (request.equalizer && request.graphAllowed !== false) {
-      musicEqualizer.connect(audio, request.url)
-      musicEqualizer.setNormalizationGain(request.normalizationGain ?? 1, audio)
-    }
+    crossOriginAudioGuard.attachForRequest(audio, request)
 
     if (preloaded) {
       this.loading = true
@@ -443,7 +438,7 @@ export class MusicAudioEngine {
     if (this.audio) this.seekElement(this.audio, positionMs)
   }
 
-  private seekElement(audio: HTMLAudioElement, positionMs: number): void {
+  seekElement(audio: HTMLAudioElement, positionMs: number): void {
     if (!audio.src || !Number.isFinite(positionMs)) return
     const duration = audio.duration
     const seconds = Math.max(0, positionMs) / 1000
@@ -487,7 +482,8 @@ export class MusicAudioEngine {
     return audio
   }
 
-  private bindAudio(audio: HTMLAudioElement): void {
+  bindAudio(audio: HTMLAudioElement): void {
+    crossOriginAudioGuard.watch(audio, this)
     this.applySinkId(audio)
     const active = (): boolean => this.audio === audio
     audio.addEventListener('play', () => {
@@ -525,7 +521,7 @@ export class MusicAudioEngine {
     })
   }
 
-  private releaseAudio(audio: HTMLAudioElement): void {
+  releaseAudio(audio: HTMLAudioElement): void {
     audio.pause()
     musicEqualizer.release(audio)
     audio.removeAttribute('src')
@@ -730,7 +726,7 @@ export class MusicAudioEngine {
         ? error
         : new MusicPlaybackError(error instanceof Error ? error.message : 'The browser refused to play the track')
     }
-    if (generation === this.loadGeneration && !holdVolume) {
+    if (generation === this.loadGeneration && this.audio === audio && !holdVolume) {
       if (canFade) this.fadeTo(audio, this.volume, FADE_IN_MS)
       else audio.volume = this.volume
     }
@@ -774,7 +770,7 @@ export class MusicAudioEngine {
     return new MusicPlaybackError('The audio load was replaced by a newer request')
   }
 
-  private emit<K extends MusicEngineEventName>(name: K, payload: EngineEvents[K]): void {
+  emit<K extends MusicEngineEventName>(name: K, payload: EngineEvents[K]): void {
     const set = this.listeners.get(name)
     if (!set) return
     for (const listener of set) {
