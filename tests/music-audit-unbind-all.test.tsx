@@ -18,9 +18,12 @@ vi.mock('../src/client/features/music/components/PrivacyPanel', () => ({ Privacy
 
 let rendered: RenderedElement | null = null
 
-function buttonByText(scope: ParentNode, label: string): HTMLButtonElement | undefined {
-  return [...scope.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => (button.textContent ?? '').trim() === label)
+function buttonByText(
+  scope: { querySelectorAll: (selector: string) => unknown },
+  label: string,
+): { textContent: string | null; click(): void } | undefined {
+  const buttons = scope.querySelectorAll('button') as Iterable<{ textContent: string | null; click(): void }>
+  return Array.from(buttons).find((button) => (button.textContent ?? '').trim() === label)
 }
 
 async function flush(): Promise<void> {
@@ -46,7 +49,7 @@ beforeEach(async () => {
   await initI18n()
   useMusicSettings.setState({
     serverLoaded: true,
-    serverStatus: 'ready',
+    serverStatus: 'idle',
     serverError: null,
     loadServer: vi.fn(async () => {}),
   })

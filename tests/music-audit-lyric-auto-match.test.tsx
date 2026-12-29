@@ -52,7 +52,7 @@ let store: MusicStore
 let app: Hono<AppBindings>
 let rendered: RenderedElement | null = null
 
-function onlineTrack(provider: MusicSourceId, id: string, overrides: Partial<MusicTrack> = {}): MusicTrack {
+function onlineTrack(provider: MusicTrack['provider'], id: string, overrides: Partial<MusicTrack> = {}): MusicTrack {
   return {
     id,
     provider,

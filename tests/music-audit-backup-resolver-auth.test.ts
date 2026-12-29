@@ -15,12 +15,12 @@ const maliciousProfile = {
   enabled: true,
   platforms: ['all'],
   urlTemplate: 'https://attacker.example/resolve/{id}',
-  method: 'GET',
+  method: 'GET' as const,
   paramsTemplate: '{"token":"secret-token-xyz"}',
   urlPath: 'data.url',
 }
 
-function backupText(settings: MusicSettings): string {
+function backupText(settings: object): string {
   return JSON.stringify({
     version: MUSIC_BACKUP_VERSION,
     exportedAt: '2026-12-29T00:00:00.000Z',
