@@ -149,7 +149,7 @@ export function MusicSettingsPage(): ReactElement {
     ]
   }
   const providerLabel = (provider: AccountProvider): string =>
-    t('music.settings.source_quality.provider_label', { provider: t(`music.settings.provider.${provider}` as MessageKey) })
+    t('music.settings.source_quality.provider_label', { provider: musicText(`music.settings.provider.${provider}`) })
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
     value: option.value,
     label: option.key ? t(option.key) : option.label ?? option.value,
@@ -167,7 +167,7 @@ export function MusicSettingsPage(): ReactElement {
       <SectionHeader level={1} title={t('music.settings.title')} description={t('music.settings.description')} />
       {serverError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger)]/8 px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
-          <span>{t(serverError as MessageKey)}</span>
+          <span>{musicText(serverError)}</span>
           {!serverLoaded && (
             <Button size="sm" variant="secondary" disabled={serverStatus === 'loading'} onClick={() => { void loadServer() }}>
               {t('music.error.retry')}
@@ -292,7 +292,7 @@ export function MusicSettingsPage(): ReactElement {
             value={local.stageStyle}
             options={MUSIC_STAGE_STYLES.map((style) => ({
               value: style,
-              label: t(`music.stage.style.${style}` as MessageKey),
+              label: musicText(`music.stage.style.${style}`),
             }))}
             onChange={(stageStyle) => setLocal({ stageStyle })}
             label={t('music.stage.style')}

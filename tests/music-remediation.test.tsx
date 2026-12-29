@@ -307,7 +307,7 @@ describe('public playlist failures and proxied artwork', () => {
   it.each([
     [429, 'api.error.too_many_attempts'],
     [503, 'api.error.storage_unavailable'],
-  ])('distinguishes HTTP %i from a missing share', async (status, key) => {
+  ] as const)('distinguishes HTTP %i from a missing share', async (status, key) => {
     vi.spyOn(musicApi, 'publicPlaylist').mockRejectedValue(new ApiError(status, 'failed', 'Request failed'))
     rendered = renderElement(createElement(PublicPlaylistPage, { slug: 'shared' }))
     await flush()
@@ -566,7 +566,7 @@ describe('playlist collaboration UI', () => {
 
     expect(buttonByText(document.body, musicText('music.playlist.leave'))).toBeDefined()
     expect(buttonByText(document.body, musicText('music.playlist.export'))).toBeDefined()
-    for (const key of ['music.playlist.pin', 'music.playlist.edit', 'music.playlist.import', 'music.playlist.share', 'music.playlist.delete', 'music.playlist.collaborators']) {
+    for (const key of ['music.playlist.pin', 'music.playlist.edit', 'music.playlist.import', 'music.playlist.share', 'music.playlist.delete', 'music.playlist.collaborators'] as const) {
       expect(buttonByText(document.body, musicText(key))).toBeUndefined()
     }
   })

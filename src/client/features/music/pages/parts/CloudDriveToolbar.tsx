@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { Search, X } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { Input } from '../../../../components/form'
 import { navigateToAddress } from '../../../../lib/app-history'
 import { SectionHeader } from '../../components/SectionHeader'
@@ -52,19 +52,11 @@ export function CloudDriveSearch({ filter, searchCount, onChange }: {
       <Input
         value={filter}
         leading={<Search size={14} aria-hidden="true" />}
-        trailing={filter ? (
-          <button
-            type="button"
-            aria-label={musicText('music.cloud.clear_search')}
-            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-            onClick={() => onChange('')}
-          >
-            <X size={13} aria-hidden="true" />
-          </button>
-        ) : undefined}
+        onClear={() => onChange('')}
+        clearLabel={musicText('music.cloud.clear_search')}
         placeholder={musicText('music.cloud.search_placeholder')}
         aria-label={musicText('music.cloud.search_placeholder')}
-        className="w-full sm:max-w-[360px]"
+        wrapperClassName="w-full sm:max-w-[360px]"
         onChange={(event) => onChange(event.target.value)}
       />
       {filter.trim() && (

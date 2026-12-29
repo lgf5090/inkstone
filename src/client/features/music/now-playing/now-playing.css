@@ -90,7 +90,7 @@
 
 .music-np__tabs .music-tabs__tab {
   color: var(--text-tertiary);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .music-np__tabs .music-tabs__tab[aria-selected="true"] {
@@ -276,7 +276,7 @@
   block-size: 52px;
   background: var(--music-stage-fg);
   color: var(--music-stage-bg);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   box-shadow: var(--music-stage-play-shadow);
 }
 

@@ -38,7 +38,7 @@ import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
-const PROVIDER_LABEL_KEYS: Record<string, string> = {
+const PROVIDER_LABEL_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
   kugou: 'music.provider.kugou',
@@ -54,7 +54,7 @@ function providerLabel(id: string): string {
   return key ? musicText(key) : id.toUpperCase()
 }
 
-const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
+const SEARCH_TYPE_KEYS: Record<MusicSearchType, import('../components/labels').MusicMessageKey> = {
   song: 'music.search.type.song',
   lyric: 'music.search.type.lyric',
   artist: 'music.search.type.artist',
@@ -573,8 +573,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
                       {item}
                     </button>
                     <IconButton
-                      size="xs"
-                      className="mr-1"
+                      size="sm"
                       label={musicText('music.search.history.remove', { term: item })}
                       onClick={() => removeSearchHistory(item)}
                     >

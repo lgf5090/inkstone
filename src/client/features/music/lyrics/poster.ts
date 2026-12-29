@@ -2,6 +2,7 @@ import { musicArtistNames, sanitizeMusicFilename } from '@shared/music/format'
 import type { MusicTrack } from '@shared/music/model'
 import type { LyricLine } from '@shared/music/lyrics'
 import { musicApi } from '../api'
+import { POSTER_PALETTE } from '../poster-palette'
 
 export interface LyricPosterLine {
   text: string
@@ -79,13 +80,13 @@ export async function renderLyricPoster(input: {
   canvas.height = 1440
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Canvas is unavailable')
-  const background = token('--bg-base', '#111111')
-  const foreground = token('--text-primary', '#f5f5f5')
-  const secondary = token('--text-secondary', '#b5b5b5')
-  const accent = token('--accent', '#7c9cff')
+  const background = token('--bg-base', POSTER_PALETTE.background)
+  const foreground = token('--text-primary', POSTER_PALETTE.foreground)
+  const secondary = token('--text-secondary', POSTER_PALETTE.secondary)
+  const accent = token('--accent', POSTER_PALETTE.accent)
   const gradient = context.createLinearGradient(0, 0, 1080, 1440)
   gradient.addColorStop(0, background)
-  gradient.addColorStop(1, token('--bg-sunken', '#080808'))
+  gradient.addColorStop(1, token('--bg-sunken', POSTER_PALETTE.sunken))
   context.fillStyle = gradient
   context.fillRect(0, 0, 1080, 1440)
 

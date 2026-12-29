@@ -5,6 +5,7 @@
  */
 import { type ReactElement } from 'react'
 import { Settings, Sparkles } from 'lucide-react'
+import { Button } from '../../../components/primitives'
 import { cn } from '../../../lib/cn'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
@@ -78,22 +79,16 @@ export function MusicSidebar({
       <PlaylistInvitesSection />
       <PlaylistFolderSection pathname={pathname} />
       <div className="mt-2 flex flex-col gap-0.5 border-t border-[var(--border-subtle)] pt-2">
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={assistantOpen ? 'secondary' : 'ghost'}
           aria-pressed={assistantOpen}
           onClick={onToggleAssistant}
-          className={cn(
-            'flex min-h-9 items-center gap-2 rounded-[var(--r-md)] px-2.5 text-[length:var(--text-13)]',
-            'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-            assistantOpen
-              ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-          )}
+          icon={<Sparkles size={15} />}
+          className="w-full justify-start"
         >
-          <Sparkles size={15} className="shrink-0" />
           <span className="truncate">{musicText('music.nav.assistant')}</span>
-        </button>
+        </Button>
         <NavLink item={{ path: '/music/settings', labelKey: 'music.nav.settings', icon: Settings }} current={pathname} />
       </div>
     </aside>

@@ -42,7 +42,7 @@ import './stage.css'
 
 /** Locale keys the integrator adds for the stage menu. */
 export const STAGE_MENU_LABEL_KEY = 'music.stage.menu'
-export const STAGE_STYLE_KEYS: Record<MusicStageStyle, string> = {
+export const STAGE_STYLE_KEYS: Record<MusicStageStyle, import('../components/labels').MusicMessageKey> = {
   classic: 'music.stage.style.classic',
   partita: 'music.stage.style.partita',
   tilt: 'music.stage.style.tilt',

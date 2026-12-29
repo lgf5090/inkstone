@@ -10,6 +10,7 @@
  * need while the backend catches up.
  */
 import { create } from 'zustand'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicDownloadListPayload } from '@shared/music/api'
 import type { MusicDownload, MusicFavorite, MusicFavoriteTrack, MusicHistoryEntry, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistInvite, MusicRecentEntry, MusicSettings, MusicTrack, MusicUpload } from '@shared/music/model'
@@ -22,7 +23,7 @@ export * from './library-shared'
 
 export interface MusicLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error'
-  error: string | null
+  error: MusicMessageKey | null
   errorDetail: string | null
   favorites: MusicFavoriteTrack[]
   /** The server's total, so a page knows whether the loaded window is the whole list. */

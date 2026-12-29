@@ -3,12 +3,12 @@ import type { MusicDriveSkipReason } from '@shared/music/api'
 import { navigateToAddress } from '../../../lib/app-history'
 import { useUi } from '../../../store/ui'
 import { musicPathFor } from '../music-address'
-import { musicText } from '../components/labels'
+import { musicText, type MusicMessageKey } from '../components/labels'
 
 export const LIBRARY_ADDRESS = musicPathFor({ kind: 'favorites' })
 export const R2_DELETE_BATCH = 100
 
-export function skipReasonKey(reason: MusicDriveSkipReason): string {
+export function skipReasonKey(reason: MusicDriveSkipReason): MusicMessageKey {
   return `music.cloud.skip.${reason}`
 }
 

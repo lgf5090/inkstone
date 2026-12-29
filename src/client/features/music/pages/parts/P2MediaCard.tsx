@@ -5,7 +5,7 @@
  * detail screen rather than being nested inside the link. Artwork falls back to a glyph instead of
  * the browser's broken-image box, and a blob URL is revoked with the blob it was made from.
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactElement } from 'react'
 import { Music } from 'lucide-react'
 import { Skeleton } from '../../../../components/feedback'
 import { cn } from '../../../../lib/cn'
@@ -138,8 +138,8 @@ export function RemoteAvatar({
 
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-raised)] text-[var(--text-secondary)] ring-1 ring-[var(--border-subtle)]"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
+      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--bg-raised)] text-[length:var(--avatar-font)] text-[var(--text-secondary)] ring-1 ring-[var(--border-subtle)] [block-size:var(--avatar-size)] [inline-size:var(--avatar-size)]"
+      style={{ '--avatar-size': `${size}px`, '--avatar-font': `${Math.round(size * 0.4)}px` } as CSSProperties}
     >
       {src && !failed ? (
         <img

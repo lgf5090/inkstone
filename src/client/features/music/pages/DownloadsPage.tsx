@@ -25,6 +25,7 @@ import { useMusicQuery } from '../query'
 import { Cover } from '../components/Cover'
 import { Pager } from '../components/Pager'
 import { musicText } from '../components/labels'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import {
   QueryError,
   toastFailure,
@@ -36,13 +37,13 @@ const POLL_MS = 3000
 type DownloadAction = 'pause' | 'resume' | 'retry' | 'cancel'
 
 /** The queue stores a diagnostic in English; the page names the cause and the next step in Chinese. */
-function downloadErrorText(error: string): string {
-  if (/sign in again/i.test(error)) return musicText('music.downloads.error.signin')
-  if (/preview/i.test(error)) return musicText('music.downloads.error.preview')
-  if (/no download source/i.test(error)) return musicText('music.downloads.error.unavailable')
-  if (/could not provide/i.test(error)) return musicText('music.downloads.error.provider')
-  if (/quota/i.test(error)) return musicText('music.downloads.error.quota')
-  return musicText('music.downloads.error.generic')
+function downloadErrorText(error: string): MusicMessageKey {
+  if (/sign in again/i.test(error)) return 'music.downloads.error.signin'
+  if (/preview/i.test(error)) return 'music.downloads.error.preview'
+  if (/no download source/i.test(error)) return 'music.downloads.error.unavailable'
+  if (/could not provide/i.test(error)) return 'music.downloads.error.provider'
+  if (/quota/i.test(error)) return 'music.downloads.error.quota'
+  return 'music.downloads.error.generic'
 }
 
 function errorNeedsAccount(error: string): boolean {
@@ -327,7 +328,7 @@ function DownloadRow({
       {item.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-[var(--sp-2)] rounded-[var(--r-sm)] bg-[var(--danger)]/6 px-2 py-1.5">
           <p className="min-w-0 flex-1 break-words text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">
-            {downloadErrorText(item.error)}
+            {musicText(downloadErrorText(item.error))}
           </p>
           {errorNeedsAccount(item.error) && (
             <Button size="sm" variant="secondary" onClick={() => navigateToAddress('/music/login')}>

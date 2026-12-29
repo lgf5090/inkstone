@@ -29,7 +29,7 @@ import type { UploadConflictStrategy } from '../upload-preflight'
 import { useMusicQuery } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { useMusicCloudUploads } from '../store/cloud-uploads'
-import { musicText } from './labels'
+import { musicText, type MusicMessageKey } from './labels'
 import { PageError } from '../pages/parts/PageState'
 import { EntryList, MountDialog } from './AlistPanelParts'
 
@@ -39,7 +39,7 @@ function parentOf(path: string): string {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
 }
 
-function skipReasonKey(reason: MusicDriveSkipReason): string {
+function skipReasonKey(reason: MusicDriveSkipReason): MusicMessageKey {
   return `music.cloud.skip.${reason}`
 }
 

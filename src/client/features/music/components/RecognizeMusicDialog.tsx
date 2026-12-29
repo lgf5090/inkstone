@@ -26,12 +26,12 @@ import {
 import { streamUrlFor } from '../player/runtime'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
-import { musicText } from './labels'
+import { musicText, type MusicMessageKey } from './labels'
 
 type Status = 'idle' | 'capturing' | 'processing' | 'ready' | 'error'
 type ErrorKey = RecognizePipelineErrorCode | 'request_failed'
 
-const ERROR_MESSAGE_KEYS: Record<ErrorKey, string> = {
+const ERROR_MESSAGE_KEYS: Record<ErrorKey, MusicMessageKey> = {
   unsupported_mic: 'music.recognize.error.unsupported_mic',
   mic_denied: 'music.recognize.error.mic_denied',
   mic_failed: 'music.recognize.error.mic_failed',

@@ -657,6 +657,7 @@ export const ZH_CN_MUSIC = {
   'music.settings.storage_blocklist.title': '屏蔽列表',
   'music.settings.storage_blocklist.description': '清除本机屏蔽的单曲与歌手，自动播放将重新包含这些内容。',
   'music.settings.storage_blocklist.cleared': '已清空本机屏蔽列表。',
+  'music.quality.original': '原版',
   'music.quality.standard': '标准',
   'music.quality.higher': '较高',
   'music.quality.exhigh': '极高',

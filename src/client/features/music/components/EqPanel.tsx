@@ -23,9 +23,9 @@ import {
 import { useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
 import { musicAudioEngine } from '../player/engine'
-import { musicText } from './labels'
+import { musicText, type MusicMessageKey } from './labels'
 
-const UNAVAILABLE_KEYS: Record<EqUnavailableReason, string> = {
+const UNAVAILABLE_KEYS: Record<EqUnavailableReason, MusicMessageKey> = {
   unsupported: 'music.eq.unavailable.unsupported',
   'cross-origin': 'music.eq.unavailable.cross_origin',
   'direct-source': 'music.eq.unavailable.direct_source',
@@ -87,7 +87,7 @@ export function EqPanel({ className }: EqPanelProps): ReactElement {
   const reason = musicEqualizer.unavailableReason
   const running = status === 'playing' || status === 'loading'
 
-  const note = reason
+  const note: MusicMessageKey | null = reason
     ? UNAVAILABLE_KEYS[reason]
     : !available && !running
       ? 'music.eq.waiting'

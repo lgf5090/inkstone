@@ -34,7 +34,7 @@ function cardMeta(playlist: MusicPlaylistSummary): string {
   return playlist.creator || musicText('music.common.track_count', { count: playlist.trackCount })
 }
 
-const PLAYLIST_SOURCE_LABEL_KEYS: Record<string, string> = {
+const PLAYLIST_SOURCE_LABEL_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
 }

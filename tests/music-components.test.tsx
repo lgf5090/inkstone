@@ -241,7 +241,13 @@ describe('PlayBar', () => {
     })
     rendered = renderElement(createElement(PlayBar))
 
-    const modeNames = ['order', 'repeat', 'repeatOne', 'shuffle', 'intelligence'].map((mode) => musicText(`music.mode.${mode}`))
+    const modeNames = [
+      musicText('music.mode.order'),
+      musicText('music.mode.repeat'),
+      musicText('music.mode.repeatOne'),
+      musicText('music.mode.shuffle'),
+      musicText('music.mode.intelligence'),
+    ]
     const modeButton = (): HTMLButtonElement | undefined => [...rendered!.container.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => modeNames.some((name) => (button.getAttribute('aria-label') ?? '').includes(name))
         && !button.getAttribute('aria-haspopup'))

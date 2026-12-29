@@ -65,8 +65,8 @@ export function metadataInWorker(file: File): Promise<UploadMetadataResult> {
   return call<UploadMetadataResult>({ kind: 'metadata', file })
 }
 
-export function coverInWorker(blob: Blob): Promise<{ blob: Blob | null; note: string | null; thumb: Blob | null }> {
-  return call<{ blob: Blob | null; note: string | null; thumb: Blob | null }>({ kind: 'cover', blob })
+export function coverInWorker(blob: Blob): Promise<{ blob: Blob | null; note: import('@shared/music/i18n-keys').MusicMessageKey | null; thumb: Blob | null }> {
+  return call<{ blob: Blob | null; note: import('@shared/music/i18n-keys').MusicMessageKey | null; thumb: Blob | null }>({ kind: 'cover', blob })
 }
 
 export function hashInWorker(file: Blob): Promise<string> {

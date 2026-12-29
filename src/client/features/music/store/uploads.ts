@@ -102,7 +102,7 @@ export function acceptableUploadCover(blob: Blob | null): { blob: Blob | null; n
   return { blob, note: null }
 }
 
-const UPLOAD_ERROR_KEYS: Record<string, string> = {
+const UPLOAD_ERROR_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   music_quota_exceeded: 'music.upload.error.quota',
   music_upload_match_mismatch: 'music.upload.error.bad_format',
   music_upload_mime_mismatch: 'music.upload.error.bad_format',

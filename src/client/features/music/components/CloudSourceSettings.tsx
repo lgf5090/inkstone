@@ -8,7 +8,6 @@
  */
 import { useEffect, useState, type ReactElement } from 'react'
 import { Server, ShieldCheck, TriangleAlert } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
 import { api } from '../../../lib/api'
 import { navigateToPath } from '../../../lib/app-history'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -32,8 +31,8 @@ type TestState =
   | { status: 'ready'; files: number; folders: number; names: string[] }
   | { status: 'error'; message: string }
 
-function key(value: string): MessageKey {
-  return value as MessageKey
+function key(value: import('./labels').MusicMessageKey): import('./labels').MusicMessageKey {
+  return value
 }
 
 function mountAddress(baseUrl: string, rootPath: string): string {

@@ -15,7 +15,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
-import { Check, Minus } from 'lucide-react'
+import { Check, Minus, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { isImeComposing } from '../lib/ime'
 import { Tooltip } from './overlay'
@@ -34,6 +34,9 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   ref?: Ref<HTMLInputElement>
   leading?: ReactNode
   trailing?: ReactNode
+  /** Standard clear action: renders an accessible clear button inside the field when it has a value. */
+  onClear?: () => void
+  clearLabel?: string
   invalid?: boolean
   wrapperClassName?: string
   /**
@@ -68,6 +71,8 @@ export function Input({
   className,
   leading,
   trailing,
+  onClear,
+  clearLabel = 'Clear',
   invalid,
   wrapperClassName,
   density = 'md',
@@ -77,7 +82,18 @@ export function Input({
 }: InputProps) {
   const accessibleInvalid = invalid ? true : ariaInvalid
   const height = density === 'sm' ? 'h-11 md:h-7' : 'h-11 md:h-[34px]'
-  if (leading || trailing || type === 'search') {
+  const showClear = Boolean(onClear && typeof rest.value === 'string' && rest.value.length > 0)
+  const trailingNode = trailing ?? (showClear ? (
+    <button
+      type="button"
+      aria-label={clearLabel}
+      className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      onClick={() => onClear?.()}
+    >
+      <X size={13} aria-hidden="true" />
+    </button>
+  ) : null)
+  if (leading || trailingNode || type === 'search') {
     return (
       <div className={cn('relative flex w-full min-w-0 items-center', wrapperClassName)}>
         {leading && (
@@ -93,13 +109,13 @@ export function Input({
             FIELD_BASE,
             height,
             leading && 'pl-8',
-            trailing && 'pr-8',
-            trailing && type === 'search' && HIDE_NATIVE_SEARCH_CLEAR,
+            trailingNode && 'pr-8',
+            trailingNode && type === 'search' && HIDE_NATIVE_SEARCH_CLEAR,
             invalid && 'border-[var(--danger)]',
             className,
           )}
         />
-        {trailing && <span className="absolute right-2.5 flex items-center">{trailing}</span>}
+        {trailingNode && <span className="absolute right-2.5 flex items-center">{trailingNode}</span>}
       </div>
     )
   }

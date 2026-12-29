@@ -44,7 +44,7 @@ type HistoryTab = 'songs' | 'playlists' | 'albums' | 'podcasts' | 'overview'
 type SourceFilter = 'all' | 'local' | 'online'
 
 
-const SOURCE_FILTERS: ReadonlyArray<{ value: SourceFilter; labelKey: string }> = [
+const SOURCE_FILTERS: ReadonlyArray<{ value: SourceFilter; labelKey: import('../components/labels').MusicMessageKey }> = [
   { value: 'all', labelKey: 'music.history.source.all' },
   { value: 'local', labelKey: 'music.history.source.local' },
   { value: 'online', labelKey: 'music.history.source.online' },

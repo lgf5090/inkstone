@@ -657,6 +657,7 @@ export const EN_US_MUSIC = {
   'music.settings.storage_blocklist.title': 'Blocklist',
   'music.settings.storage_blocklist.description': 'Clear blocked tracks and artists on this device so automatic playback includes them again.',
   'music.settings.storage_blocklist.cleared': 'Cleared the blocklist on this device.',
+  'music.quality.original': 'Original',
   'music.quality.standard': 'Standard',
   'music.quality.higher': 'Higher',
   'music.quality.exhigh': 'Ex-high',

@@ -7,13 +7,12 @@
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, type ReactElement } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
 import { cn } from '../../lib/cn'
 import { navigateToAddress, usePathname, useSearch } from '../../lib/app-history'
-import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { parseMusicAddress, type MusicPage } from './music-address'
 import { LoadingBlock } from '../../components/feedback'
+import { Button } from '../../components/primitives'
 import { MUSIC_NAV_ITEMS, isMusicNavActive, type MusicNavItem } from './music-nav'
 import './pages/music-pages.css'
 
@@ -55,15 +54,7 @@ import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
 import { useMusicUi } from './store/ui'
-
-/**
- * The music catalog arrives in its own locale fragment later. Until it does, `t` answers with the key
- * itself, which is readable in development and cannot drift into copy that would need translating
- * twice. The cast is the seam that fragment removes.
- */
-function musicText(key: string): string {
-  return t(key as MessageKey)
-}
+import { musicText } from './components/labels'
 
 function MusicNavLink({ item, active }: { item: MusicNavItem; active: boolean }): ReactElement {
   const Icon = item.icon
@@ -251,23 +242,16 @@ export function MusicApp(): ReactElement {
         {MUSIC_NAV_ITEMS.map((item) => (
           <MusicNavLink key={item.path} item={item} active={isMusicNavActive(pathname, item.path)} />
         ))}
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={assistantDockOpen ? 'secondary' : 'ghost'}
           aria-label={musicText('music.nav.assistant')}
           aria-pressed={assistantDockOpen}
           onClick={() => useUi.getState().toggleAssistantDock()}
-          className={cn(
-            'flex shrink-0 items-center gap-2 rounded-[var(--r-md)] px-2 py-2 text-[length:var(--text-12)]',
-            'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-            assistantDockOpen
-              ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-          )}
+          icon={<Sparkles size={15} />}
         >
-          <Sparkles size={15} className="shrink-0" />
           <span className="hidden truncate sm:inline">{musicText('music.nav.assistant')}</span>
-        </button>
+        </Button>
       </nav>
 
       {/* The rail and the dock are both columns only while the row is horizontal. Starting that row

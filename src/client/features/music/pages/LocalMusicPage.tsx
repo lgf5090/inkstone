@@ -3,9 +3,9 @@ import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { formatBytes, formatDuration } from '@shared/music/format'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicTrack } from '@shared/music/model'
-import { Clock3, Download, HardDrive, ListChecks, Music, Pencil, Search, Trash2, WifiOff, X } from 'lucide-react'
+import { Clock3, Download, HardDrive, ListChecks, Music, Pencil, Search, Trash2, WifiOff } from 'lucide-react'
 import { Button } from '../../../components/primitives'
-import { Input, Segmented } from '../../../components/form'
+import { Checkbox, Input, Segmented } from '../../../components/form'
 import { Empty } from '../../../components/feedback'
 import { Modal, confirm, type MenuItem } from '../../../components/overlay'
 import { navigateToAddress } from '../../../lib/app-history'
@@ -380,19 +380,11 @@ export function LocalMusicPage(): ReactElement {
         <Input
           value={filter}
           leading={<Search size={14} aria-hidden="true" />}
-          trailing={filter ? (
-            <button
-              type="button"
-              aria-label={musicText('music.local.clear_filter')}
-              className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-              onClick={() => setFilter('')}
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          ) : undefined}
+          onClear={() => setFilter('')}
+          clearLabel={musicText('music.local.clear_filter')}
           placeholder={musicText('music.local.filter_placeholder')}
           aria-label={musicText('music.local.filter_placeholder')}
-          className="w-full sm:max-w-[280px]"
+          wrapperClassName="w-full sm:max-w-[280px]"
           onChange={(event) => setFilter(event.target.value)}
         />
         <Segmented
@@ -422,17 +414,13 @@ export function LocalMusicPage(): ReactElement {
         <div className="ms-auto flex items-center gap-[var(--sp-1)]">
           {selectionMode ? (
             <>
-              <Button
-                size="sm"
-                variant="secondary"
+              <Checkbox
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected && !allVisibleSelected}
                 disabled={visible.length === 0}
-                aria-pressed={allVisibleSelected}
-                aria-checked={someVisibleSelected && !allVisibleSelected ? 'mixed' : allVisibleSelected}
-                role="checkbox"
-                onClick={toggleSelectAll}
-              >
-                {musicText(allVisibleSelected ? 'music.local.clear_selection' : 'music.local.select_all')}
-              </Button>
+                onChange={toggleSelectAll}
+                label={musicText(allVisibleSelected ? 'music.local.clear_selection' : 'music.local.select_all')}
+              />
               <Button size="sm" variant="ghost" onClick={leaveSelection}>
                 {musicText('music.local.leave_selection')}
               </Button>

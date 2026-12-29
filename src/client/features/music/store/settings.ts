@@ -12,6 +12,7 @@
  * The endpoints are the planned ones from the port; this module does not implement routes.
  */
 import { create } from 'zustand'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import {
   DEFAULT_MUSIC_SETTINGS,
   type CustomResolverProfile,
@@ -123,7 +124,7 @@ export interface MusicSettingsState {
   server: MusicSettings
   serverLoaded: boolean
   serverStatus: 'idle' | 'loading' | 'saving' | 'error'
-  serverError: string | null
+  serverError: MusicMessageKey | null
   serverErrorDetail: string | null
   setLocal: (patch: Partial<MusicLocalPreferences>) => void
   setVolume: (volume: number) => void
@@ -407,7 +408,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   let loadRevision = 0
   let inFlight: Promise<void> | null = null
   let confirmed = defaultServerSettings()
-  let saveFailure: { key: string; detail: string } | null = null
+  let saveFailure: { key: MusicMessageKey; detail: string } | null = null
   const pending: Array<Partial<MusicSettings>> = []
 
   const applyPending = (): MusicSettings => normalizeMusicSettings(

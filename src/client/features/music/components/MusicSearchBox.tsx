@@ -37,7 +37,7 @@ function speechRecognizerConstructor(): SpeechRecognizerConstructor | null {
 /** A suggestion row is either a typed entity or a term saved on this device. */
 type Candidate = MusicSearchSuggestion | string
 
-const SUGGESTION_TYPE_KEYS: Record<MusicSuggestionKind, string> = {
+const SUGGESTION_TYPE_KEYS: Record<MusicSuggestionKind, import('./labels').MusicMessageKey> = {
   song: 'music.search.type.song',
   artist: 'music.search.type.artist',
   album: 'music.search.type.album',

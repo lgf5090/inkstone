@@ -3,6 +3,7 @@
  * long edge to 1200 px and re-encodes so a multi-megabyte phone photo becomes a small cover.
  */
 import { normalizeMusicCoverMime } from '@shared/music/constants'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 
 export const MUSIC_COVER_MAX_EDGE = 1200
 export const MUSIC_COVER_TARGET_BYTES = 600 * 1024
@@ -60,7 +61,7 @@ async function renderCover(
  */
 export async function prepareUploadCoverCore(
   blob: Blob | null,
-): Promise<{ blob: Blob | null; note: string | null; thumb: Blob | null }> {
+): Promise<{ blob: Blob | null; note: MusicMessageKey | null; thumb: Blob | null }> {
   if (!blob || blob.size === 0) return { blob: null, note: null, thumb: null }
   if (!normalizeMusicCoverMime(blob.type)) return { blob: null, note: 'music.upload.cover_invalid', thumb: null }
   const decode = typeof createImageBitmap === 'function'

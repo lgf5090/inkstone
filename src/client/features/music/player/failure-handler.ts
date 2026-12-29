@@ -32,7 +32,7 @@ import {
 /** One user playback intent may swap in at most this many cross-source alternatives before stopping. */
 export const MAX_FALLBACK_CHAIN_ATTEMPTS = 3
 
-const SOURCE_LABEL_KEYS: Record<string, string> = {
+const SOURCE_LABEL_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
   kugou: 'music.provider.kugou',
@@ -180,9 +180,9 @@ export function createFailureHandler(deps: FailureHandlerDeps): FailureHandler {
           })
           deps.persistPlayer(nextQueue, 0)
           syncMediaSession(deps.get())
-          const sourceKey = SOURCE_LABEL_KEYS[found.provider] ?? found.provider.toUpperCase()
+          const sourceKey = SOURCE_LABEL_KEYS[found.provider]
           useUi.getState().toast({
-            title: musicText('music.player.cross_source_fallback', { source: musicText(sourceKey) }),
+            title: musicText('music.player.cross_source_fallback', { source: sourceKey ? musicText(sourceKey) : found.provider.toUpperCase() }),
             tone: 'default',
           })
           return deps.playCurrent(0)

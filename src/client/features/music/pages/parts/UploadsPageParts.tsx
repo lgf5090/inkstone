@@ -252,20 +252,23 @@ export function ServerUploadRow({
         )}
       </div>
       <Badge tone={serverUploadTone(upload.status)}>{serverUploadLabel(upload.status)}</Badge>
-      {upload.status === 'completed' && upload.trackId && (
+      {upload.status === 'completed' && upload.trackId && (() => {
+        const trackId = upload.trackId
+        return (
         <Button
           size="sm"
           variant="ghost"
           icon={<Play size={13} />}
           onClick={() => {
-            void musicApi.track(upload.trackId!).then(({ track }) => {
+            void musicApi.track(trackId).then(({ track }) => {
               void useMusicPlayer.getState().playTrack(track, { queue: [track] })
             }).catch((error: unknown) => toastFailure(musicText('music.upload.play_failed'), error))
           }}
         >
           {musicText('music.upload.play')}
         </Button>
-      )}
+        )
+      })()}
       {resumable && (
         <>
           <Button size="sm" variant="secondary" loading={resuming} onClick={() => fileRef.current?.click()}>

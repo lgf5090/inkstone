@@ -103,7 +103,7 @@ describe('PublicPlaylistPage P0-03 fixes', () => {
   it.each([
     ['other', new ApiError(400, 'bad_request', 'Raw upstream failure trace 400'), 'music.playlist.load_failed'],
     ['server', new ApiError(503, 'storage_unavailable', 'Raw upstream failure trace 503'), 'api.error.storage_unavailable'],
-  ])('prints non-404 %s error detail once inside details', async (_kind, failure, titleKey) => {
+  ] as const)('prints non-404 %s error detail once inside details', async (_kind, failure, titleKey) => {
     vi.spyOn(musicApi, 'publicPlaylist').mockRejectedValue(failure)
     rendered = renderElement(createElement(PublicPlaylistPage, { slug: 'shared-error' }))
     await flush()

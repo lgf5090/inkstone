@@ -3,17 +3,18 @@
  * rendered from these entries so routes, icons and labels cannot drift between them.
  */
 import type { ComponentType } from 'react'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import { Cloud, Compass, Download, HardDrive, History, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
 
 export interface MusicNavItem {
   path: string
-  labelKey: string
+  labelKey: MusicMessageKey
   icon: ComponentType<{ size?: number; className?: string }>
 }
 
 export interface MusicNavSection {
   id: 'primary' | 'shelf' | 'account'
-  labelKey?: string
+  labelKey?: MusicMessageKey
   items: readonly MusicNavItem[]
 }
 

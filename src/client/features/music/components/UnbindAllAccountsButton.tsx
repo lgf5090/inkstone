@@ -1,10 +1,10 @@
 import { useState, type ReactElement } from 'react'
-import type { MessageKey } from '@shared/locales/en-US'
 import { MUSIC_ACCOUNT_PROVIDERS, type MusicAccountProvider } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { confirm } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { t } from '../../../lib/i18n'
+import { musicText } from './labels'
 import { musicApi } from '../api'
 
 interface UnbindSummary {
@@ -32,7 +32,7 @@ export function UnbindAllAccountsButton({ onDone }: { onDone: () => void }): Rea
       return result ? logoutFailed(result) : true
     })
     const names = failed
-      .map((provider) => t(`music.settings.provider.${provider}` as MessageKey))
+      .map((provider) => musicText(`music.settings.provider.${provider}`))
       .join(', ')
     let message: string
     let tone: 'success' | 'danger'

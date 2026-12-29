@@ -65,7 +65,7 @@ export function ScrobbleSettings(): ReactElement {
     })
   }
 
-  const run = async (key: string, action: () => Promise<void>, success: string): Promise<boolean> => {
+  const run = async (key: string, action: () => Promise<void>, success: import('./labels').MusicMessageKey): Promise<boolean> => {
     setBusy(key)
     try {
       await action()

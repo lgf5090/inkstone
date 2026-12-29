@@ -18,7 +18,7 @@ export interface PlayedItem {
   track: MusicTrack
 }
 
-export const RECENT_KIND_KEYS: Record<MusicRecentEntry['kind'], string> = {
+export const RECENT_KIND_KEYS: Record<MusicRecentEntry['kind'], import('../components/labels').MusicMessageKey> = {
   playlist: 'music.page.playlist',
   album: 'music.page.album',
   radio: 'music.page.podcast',

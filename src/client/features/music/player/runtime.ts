@@ -60,7 +60,7 @@ export function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function playbackErrorKey(error: unknown): string {
+export function playbackErrorKey(error: unknown): import('@shared/music/i18n-keys').MusicMessageKey {
   if (isAutoplayBlockedError(error)) return MUSIC_PLAYER_ERROR_KEYS.autoplay
   if (isAudioUnavailableError(error)) return MUSIC_PLAYER_ERROR_KEYS.unsupported
   return MUSIC_PLAYER_ERROR_KEYS.playback

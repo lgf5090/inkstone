@@ -4,6 +4,7 @@
  * Keeping the public shapes here lets the persistence, listen-tracking and radio helpers depend on
  * the same state contract without importing the store implementation.
  */
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import type { MusicPlayMode, MusicTrack } from '@shared/music/model'
 import type { MusicQueue } from './queue'
 import type { MusicRadioMode, MusicRadioState } from '../radio/radio-feed'
@@ -14,10 +15,10 @@ export const MUSIC_PLAYER_ERROR_KEYS = {
   playback: 'music.player.error.playback',
   autoplay: 'music.player.error.autoplay',
   unsupported: 'music.player.error.unsupported',
-} as const
+} as const satisfies Record<string, MusicMessageKey>
 
 export interface MusicPlaybackErrorState {
-  key: string
+  key: MusicMessageKey
   detail: string | null
 }
 
@@ -30,7 +31,7 @@ export const MUSIC_RADIO_ERROR_KEYS = {
   feed: 'music.radio.feed_failed',
   stopped: 'music.radio.stopped',
   dislike: 'music.song.action_failed',
-} as const
+} as const satisfies Record<string, MusicMessageKey>
 
 export interface SetQueueOptions {
   startIndex?: number
@@ -62,7 +63,7 @@ export interface MusicPlayerState {
   muted: boolean
   rate: number
   /** An i18n key, or null. The detail below is for logs and is never rendered as copy. */
-  error: string | null
+  error: MusicMessageKey | null
   errorDetail: string | null
   consecutiveFailures: number
   /** A restored queue waits for a press: autoplay policy is not a failure to hide. */
