@@ -110,6 +110,7 @@ export function PlayBar(): ReactElement {
   const positionSeconds = Math.min(totalSeconds, Math.max(0, Math.round(positionMs / 1000)))
   // The slider shows the level a drag would restore, not 0: muting is a separate toggle.
   const volumePercent = Math.round(volume * 100)
+  const qualityText = current ? `${current.format.toUpperCase()}${streamQuality ? ` · ${streamQuality}` : ''}` : ''
   const openArtist = (artistId: string): void => {
     setNowPlayingOpen(false)
     navigateToAddress(`/music/artist/${encodeURIComponent(artistId)}?source=${encodeURIComponent(current?.provider ?? '')}`)
@@ -212,10 +213,10 @@ export function PlayBar(): ReactElement {
               size="sm"
               variant="ghost"
               className="ms-1"
-              aria-label={musicText('music.quality.open_card')}
+              aria-label={`${musicText('music.quality.open_card')}: ${qualityText}`}
               onClick={() => setPanel('source')}
             >
-              {current.format.toUpperCase()}{streamQuality ? ' · ' + streamQuality : ''}
+              {qualityText}
             </Button>
           </span>
           <span className="music-playbar__artist">

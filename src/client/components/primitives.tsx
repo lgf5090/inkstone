@@ -288,7 +288,7 @@ export function Badge({
   const tones = {
     neutral: 'bg-[var(--bg-raised)] text-[var(--text-tertiary)]',
     accent: 'bg-[var(--accent-soft)] text-[var(--accent-on-soft)]',
-    success: 'bg-[color-mix(in_oklab,var(--success)_15%,transparent)] text-[var(--success)]',
+    success: 'bg-[color-mix(in_oklab,var(--success)_10%,transparent)] text-[var(--success)]',
     warning: 'bg-[color-mix(in_oklab,var(--warning)_16%,transparent)] text-[var(--warning)]',
     danger: 'bg-[color-mix(in_oklab,var(--danger)_15%,transparent)] text-[var(--danger)]',
   }
