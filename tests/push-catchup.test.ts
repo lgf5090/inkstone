@@ -108,7 +108,8 @@ const ok = () => new Response(null, { status: 201 })
 /** A cron fire at one minute of the hour: the pattern fires on all sixty, and `isDrainFire` says which of
  * them still owe the whole-library work. */
 async function fireCron(minute: number): Promise<void> {
-  const at = new Date('2026-10-18T12:00:00.000Z')
+  const at = new Date()
+  at.setUTCSeconds(0, 0)
   at.setUTCMinutes(minute)
   const tasks: Promise<unknown>[] = []
   const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task) } } as ExecutionContext
@@ -267,9 +268,9 @@ describe('the cron fire that carries it', () => {
     insertNotification(USER, NOTE_ID, 'What the 07:00 routine said')
     await subscribe(USER, LAPTOP)
     const { urls } = stubFetch(ok)
-    await fireCron(15)
+    await fireCron(20)
 
-    expect(urls, 'the :15 fire did not make the catch-up send').toEqual([LAPTOP])
+    expect(urls, 'the :20 drain fire did not make the catch-up send').toEqual([LAPTOP])
     expect(pushedAt(USER, NOTE_ID)).not.toBeNull()
   })
 
