@@ -9,17 +9,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactElement } from 'react'
 import { MUSIC_DRIVE_IMPORT_MAX_PATHS, type MusicDriveR2Entry, type MusicDriveSkipReason } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
-import { Button } from '../../../components/primitives'
-import { Input } from '../../../components/form'
 import { ApiError } from '../../../lib/api'
-import { confirm, Modal } from '../../../components/overlay'
-import { navigateToAddress, useSearch } from '../../../lib/app-history'
+import { confirm } from '../../../components/overlay'
+import { useSearch } from '../../../lib/app-history'
 import { useUi } from '../../../store/ui'
 import { musicApi, type MusicCloudEntry } from '../api'
 import { enrichImportedTracks } from '../cloud-metadata'
-import { musicPathFor } from '../music-address'
 import { useMusicQuery } from '../query'
-import { EditTrackDialog } from '../components/EditTrackDialog'
 import { musicText } from '../components/labels'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
@@ -30,42 +26,14 @@ import { MusicPageBody } from './parts/PageState'
 import { CloudDriveHeader, CloudDriveSearch, type CloudSource } from './parts/CloudDriveToolbar'
 import { CloudDriveQueryState } from './parts/CloudDriveQueryState'
 import { R2DrivePane, type R2SortField, type R2SortOrder } from './parts/CloudDriveR2Pane'
-import { BatchReportDialog, PlaylistPickerDialog, UploadPreflightDialog, type BatchReport, type BatchReportItem } from '../components/CloudBatchDialogs'
-import type { UploadConflictStrategy } from '../upload-preflight'
+import type { BatchReport, BatchReportItem } from '../components/CloudBatchDialogs'
 import { WebdavDrivePane } from './parts/CloudDriveWebdavPane'
 import { AlistDrivePane } from './parts/CloudDriveAlistPane'
 import { chunks } from './cloud-drive-transfers'
 import { useMusicCloudUploads } from '../store/cloud-uploads'
 import { filterCloudEntries, filterCloudTracks, filterR2Entries, toggle, toggleAll } from './cloud-drive-selection'
-
-const LIBRARY_ADDRESS = musicPathFor({ kind: 'favorites' })
-const R2_DELETE_BATCH = 100
-
-function skipReasonKey(reason: MusicDriveSkipReason): string {
-  return `music.cloud.skip.${reason}`
-}
-
-function batchSkipLabel(reason: string): string {
-  if (reason === 'missing' || reason === 'referenced' || reason === 'failed') return musicText(`music.cloud.skip.${reason}`)
-  if (reason === 'conflict') return musicText('music.cloud.move_skip.conflict')
-  return musicText('music.cloud.move_skip.failed')
-}
-
-function moveSkipLabel(reason: string): string {
-  if (reason === 'missing' || reason === 'conflict' || reason === 'failed') return musicText(`music.cloud.move_skip.${reason}`)
-  return musicText('music.cloud.move_skip.failed')
-}
-
-function toastImported(count: number): void {
-  useUi.getState().toast({
-    title: musicText('music.cloud.imported', { count }),
-    tone: 'success',
-    action: {
-      label: musicText('music.cloud.go_library'),
-      run: () => navigateToAddress(LIBRARY_ADDRESS),
-    },
-  })
-}
+import { R2_DELETE_BATCH, batchSkipLabel, moveSkipLabel, skipReasonKey, toastImported } from './cloud-drive-labels'
+import { CloudDriveDialogs } from './CloudDriveDialogs'
 
 export function CloudDrivePage(): ReactElement {
   const search = useSearch()
@@ -737,30 +705,23 @@ export function CloudDrivePage(): ReactElement {
       )}
       </div>
 
-      <EditTrackDialog
-        track={editingTrack}
-        open={editingTrack !== null}
-        onClose={() => setEditingTrack(null)}
-        onSaved={() => {
+      <CloudDriveDialogs
+        editingTrack={editingTrack}
+        onCloseEdit={() => setEditingTrack(null)}
+        onSavedEdit={() => {
           setEditingTrack(null)
           r2Query.reload()
           webdavQuery.reload()
           alistQuery.reload()
           void useMusicLibrary.getState().load()
         }}
-      />
-
-      <UploadPreflightDialog
-        open={preflight !== null}
-        files={preflight?.files ?? []}
+        preflight={preflight}
         existingNames={preflight?.kind === 'r2'
           ? (r2Data?.entries ?? []).filter((entry) => (entry.folderPath ?? '') === (preflight?.initialDir ?? '')).flatMap((entry) => [entry.displayName || entry.title, entry.key.split('/').pop() ?? entry.key])
           : (webdavData?.listing.entries ?? []).filter((entry) => !entry.isDirectory).map((entry) => entry.name)}
         capacityRemainingBytes={preflight?.kind === 'r2' ? r2CapacityRemaining : null}
-        initialTargetDir={preflight?.initialDir ?? ''}
-        allowTargetDir
-        onCancel={() => setPreflight(null)}
-        onConfirm={(files, targetDir, strategy: UploadConflictStrategy) => {
+        onCancelPreflight={() => setPreflight(null)}
+        onConfirmPreflight={(files, targetDir, strategy) => {
           const pending = preflight
           setPreflight(null)
           if (!pending) return
@@ -770,29 +731,18 @@ export function CloudDrivePage(): ReactElement {
             useMusicCloudUploads.getState().addFiles(files, { kind: 'webdav', dir: targetDir }, { preserveRelativePath: true, conflictStrategy: strategy })
           }
         }}
+        playlistKeys={playlistKeys}
+        onClosePlaylist={() => setPlaylistKeys(null)}
+        onConfirmPlaylist={(playlistId) => { void addR2KeysToPlaylist(playlistId, playlistKeys ?? []) }}
+        batchReport={batchReport}
+        onCloseReport={() => setBatchReport(null)}
+        webdavBatchMoveOpen={webdavBatchMoveOpen}
+        webdavBatchBusy={webdavBatchBusy}
+        webdavBatchTarget={webdavBatchTarget}
+        onWebdavBatchTargetChange={setWebdavBatchTarget}
+        onCloseWebdavBatchMove={() => setWebdavBatchMoveOpen(false)}
+        onMoveWebdavBatch={() => { void moveWebdavSelection(webdavBatchEntries, webdavBatchTarget) }}
       />
-      <PlaylistPickerDialog
-        open={playlistKeys !== null}
-        onClose={() => setPlaylistKeys(null)}
-        onConfirm={(playlistId) => addR2KeysToPlaylist(playlistId, playlistKeys ?? [])}
-      />
-      <BatchReportDialog report={batchReport} onClose={() => setBatchReport(null)} />
-      <Modal
-        open={webdavBatchMoveOpen}
-        onClose={() => { if (!webdavBatchBusy) setWebdavBatchMoveOpen(false) }}
-        title={musicText('music.cloud.move_to_folder')}
-        footer={(
-          <>
-            <Button variant="ghost" size="sm" disabled={webdavBatchBusy} onClick={() => setWebdavBatchMoveOpen(false)}>{musicText('common.cancel')}</Button>
-            <Button variant="primary" size="sm" loading={webdavBatchBusy} onClick={() => { void moveWebdavSelection(webdavBatchEntries, webdavBatchTarget) }}>{musicText('music.cloud.move_submit')}</Button>
-          </>
-        )}
-      >
-        <label className="flex flex-col gap-2 text-sm">
-          {musicText('music.cloud.folder_path')}
-          <Input value={webdavBatchTarget} maxLength={1024} onChange={(event) => setWebdavBatchTarget(event.target.value)} />
-        </label>
-      </Modal>
     </MusicPageBody>
   )
 }
