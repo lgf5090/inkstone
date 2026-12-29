@@ -1,12 +1,18 @@
 import type { MusicTrack } from '@shared/music/model'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import { logger } from '../logger'
 
 const DB_NAME = 'inkstone-music-offline'
 const DB_VERSION = 1
 const META_STORE = 'meta'
 const AUDIO_STORE = 'audio'
 const MAX_TRACK_BYTES = 256 * 1024 * 1024
+const FALLBACK_LIMIT_MB = 512
 const objectUrls = new Map<string, string>()
 let databasePromise: Promise<IDBDatabase> | null = null
+/** Bytes currently reserved by concurrent in-flight stream saves; released on settle. */
+let reservedDownloadBytes = 0
 
 export interface OfflineTrackMeta {
   key: string
@@ -127,12 +133,40 @@ async function writeRecords(write: (transaction: IDBTransaction) => void): Promi
   })
 }
 
-async function sha256(blob: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
-  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, '0')).join('')
+async function blobSha256Hex(blob: Blob): Promise<string> {
+  return bytesToHex(sha256(new Uint8Array(await blob.arrayBuffer())))
 }
 
-async function touchOfflineTrack(key: string): Promise<void> {
+async function resolveLimitBytes(limitBytes?: number): Promise<number> {
+  if (limitBytes !== undefined && Number.isFinite(limitBytes) && limitBytes > 0) return limitBytes
+  try {
+    const { useMusicSettings } = await import('../store/settings')
+    const limitMb = useMusicSettings.getState().local.offlineLimitMb
+    return limitMb > 0 ? limitMb * 1024 * 1024 : FALLBACK_LIMIT_MB * 1024 * 1024
+  } catch (error) {
+    logger.warn('music/offline/store', '[inkstone] Offline limit preference could not be read; using default:', error)
+    return FALLBACK_LIMIT_MB * 1024 * 1024
+  }
+}
+
+async function browserEstimateSafe(): Promise<StorageEstimate | null> {
+  try {
+    return await offlineStorageEstimate()
+  } catch (error) {
+    // Storage estimates are advisory; the IndexedDB transaction itself enforces real quota errors.
+    logger.warn('music/offline/store', '[inkstone] Browser storage estimate failed:', error)
+    return null
+  }
+}
+
+function revokeCachedUrl(key: string): void {
+  const url = objectUrls.get(key)
+  if (!url) return
+  objectUrls.delete(key)
+  URL.revokeObjectURL(url)
+}
+
+export async function touchOfflineTrack(key: string): Promise<void> {
   const database = await openDatabase()
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(META_STORE, 'readwrite')
@@ -144,6 +178,7 @@ async function touchOfflineTrack(key: string): Promise<void> {
     }
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(transaction.error ?? new Error('Offline playback time could not be saved'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('Offline playback time update was aborted'))
   })
 }
 
@@ -169,57 +204,133 @@ export async function clearAllOfflineTracks(): Promise<number> {
   return items.length
 }
 
-export async function saveOfflineTrack(
+/**
+ * Save metadata and audio in one readwrite transaction, evicting unpinned least-played rows first.
+ * Eviction URLs are only revoked and the overwritten URL dropped once the transaction commits.
+ */
+async function saveOfflineTrackData(
   userId: string,
   track: MusicTrack,
   blob: Blob,
   mime: string,
-  limitBytes: number,
+  limitBytes: number | undefined,
+  hashHex?: string,
+  otherReservedBytes: () => number = () => 0,
 ): Promise<OfflineTrackMeta> {
   const key = offlineKey(userId, track.id)
-  await validateOfflineBlob(blob, mime)
-  const items = await listOfflineTracks(userId)
-  const previous = items.find((item) => item.key === key)
-  const nextUsage = offlineUsage(items) - (previous?.size ?? 0) + blob.size
-  if (nextUsage > limitBytes) {
-    throw new OfflineStorageError('quota', 'Saving this track would exceed the offline music limit')
-  }
-  const savedAt = Date.now()
-  const meta: OfflineTrackMeta = {
-    key,
-    userId,
-    trackId: track.id,
-    track,
-    mime,
-    size: blob.size,
-    sha256: await sha256(blob),
-    savedAt,
-    lastPlayedAt: previous?.lastPlayedAt ?? 0,
-    pinned: previous?.pinned ?? false,
-  }
+  const resolvedLimit = await resolveLimitBytes(limitBytes)
+  const digest = hashHex ?? await blobSha256Hex(blob)
+  const estimate = await browserEstimateSafe()
+  const database = await openDatabase()
+
+  const savePromise = new Promise<OfflineTrackMeta>((resolve, reject) => {
+    const transaction = database.transaction([META_STORE, AUDIO_STORE], 'readwrite')
+    const metaStore = transaction.objectStore(META_STORE)
+    const audioStore = transaction.objectStore(AUDIO_STORE)
+    let evictedKeys: string[] = []
+    let savedMeta: OfflineTrackMeta | null = null
+    let abortReason: Error | null = null
+
+    const request = metaStore.getAll()
+    request.onsuccess = () => {
+      const all = (request.result as OfflineTrackMeta[] | undefined) ?? []
+      const items = all.filter((item) => item.userId === userId)
+      const previous = items.find((item) => item.key === key)
+      const usageWithoutTarget = offlineUsage(items) - (previous?.size ?? 0)
+      const effectiveLimit = Math.max(0, resolvedLimit - otherReservedBytes())
+      const unpinnedCandidates = items
+        .filter((item) => item.key !== key && item.pinned !== true)
+        .sort((left, right) => (left.lastPlayedAt - right.lastPlayedAt) || (left.savedAt - right.savedAt))
+
+      const evicted: OfflineTrackMeta[] = []
+      let projectedUsage = usageWithoutTarget + blob.size
+      for (const candidate of unpinnedCandidates) {
+        if (projectedUsage <= effectiveLimit) break
+        evicted.push(candidate)
+        projectedUsage -= candidate.size
+      }
+
+      const reclaimedBytes = offlineUsage(evicted)
+      const browserShort = estimate?.quota != null && estimate.usage != null
+        ? estimate.usage - reclaimedBytes + blob.size > estimate.quota
+        : false
+      if (projectedUsage > effectiveLimit || browserShort) {
+        abortReason = new OfflineStorageError('quota', projectedUsage > effectiveLimit
+          ? 'Pinned offline tracks leave too little space; unpin tracks to free space'
+          : 'The browser storage quota is too small for this offline track')
+        transaction.abort()
+        return
+      }
+
+      for (const victim of evicted) {
+        evictedKeys.push(victim.key)
+        metaStore.delete(victim.key)
+        audioStore.delete(victim.key)
+      }
+      savedMeta = {
+        key,
+        userId,
+        trackId: track.id,
+        track,
+        mime,
+        size: blob.size,
+        sha256: digest,
+        savedAt: Date.now(),
+        lastPlayedAt: previous?.lastPlayedAt ?? Date.now(),
+        pinned: previous?.pinned ?? false,
+      }
+      audioStore.put({ key, blob } satisfies OfflineAudioRecord)
+      metaStore.put(savedMeta)
+    }
+
+    transaction.oncomplete = () => {
+      if (!savedMeta) {
+        reject(new Error('Offline music transaction finished without a saved record'))
+        return
+      }
+      for (const evictedKey of evictedKeys) revokeCachedUrl(evictedKey)
+      revokeCachedUrl(key)
+      resolve(savedMeta)
+    }
+    const fail = (): void => {
+      reject(abortReason ?? transaction.error ?? new Error('Offline music storage could not be written'))
+    }
+    transaction.onerror = fail
+    transaction.onabort = fail
+  })
+
   try {
-    await writeRecords((transaction) => {
-      transaction.objectStore(AUDIO_STORE).put({ key, blob } satisfies OfflineAudioRecord)
-      transaction.objectStore(META_STORE).put(meta)
-    })
+    return await savePromise
   } catch (error) {
+    if (error instanceof OfflineStorageError) throw error
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
       throw new OfflineStorageError('quota', 'The browser rejected the save because its storage quota is full')
     }
     throw error
   }
-  return meta
+}
+
+export async function saveOfflineTrack(
+  userId: string,
+  track: MusicTrack,
+  blob: Blob,
+  mime: string,
+  limitBytes?: number,
+): Promise<OfflineTrackMeta> {
+  await validateOfflineBlob(blob, mime)
+  return saveOfflineTrackData(userId, track, blob, mime, limitBytes)
 }
 
 export async function saveOfflineTrackFromStream(
   userId: string,
   track: MusicTrack,
   url: string,
-  limitBytes: number,
+  limitBytes?: number,
 ): Promise<OfflineTrackMeta> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new OfflineStorageError('offline', 'Connect to the internet before saving a track for offline playback')
   }
+  const resolvedLimit = await resolveLimitBytes(limitBytes)
   const response = await fetch(url, { credentials: 'same-origin' })
   if (!response.ok) throw new OfflineStorageError('invalid', 'The track could not be downloaded')
   if (response.headers.get('x-music-free-trial') === '1') {
@@ -227,30 +338,53 @@ export async function saveOfflineTrackFromStream(
   }
   const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? 'application/octet-stream'
   const declared = Number(response.headers.get('content-length') ?? 0)
-  if (declared > MAX_TRACK_BYTES || declared > limitBytes) {
+  if (declared > MAX_TRACK_BYTES || declared > resolvedLimit) {
     throw new OfflineStorageError('quota', 'The track is larger than the available offline music limit')
   }
-  if (!response.body) throw new OfflineStorageError('invalid', 'The track response has no audio body')
+
+  if (!response.body) {
+    const buffer = await response.arrayBuffer()
+    const blob = new Blob([buffer], { type: mime })
+    await validateOfflineBlob(blob, mime)
+    return saveOfflineTrackData(userId, track, blob, mime, resolvedLimit, bytesToHex(sha256(new Uint8Array(buffer))))
+  }
+
   const reader = response.body.getReader()
+  const hasher = sha256.create()
   const chunks: ArrayBuffer[] = []
   let size = 0
+  let reserved = 0
   try {
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > MAX_TRACK_BYTES || size > limitBytes) {
+      reserved += value.byteLength
+      reservedDownloadBytes += value.byteLength
+      if (size > MAX_TRACK_BYTES || size > resolvedLimit) {
         await reader.cancel()
         throw new OfflineStorageError('quota', 'The track is larger than the available offline music limit')
       }
+      hasher.update(value)
+      // Copy each small chunk once into an exact ArrayBuffer; never materialize the whole file again.
       chunks.push(Uint8Array.from(value).buffer)
     }
+    const blob = new Blob(chunks, { type: mime })
+    await validateOfflineBlob(blob, mime)
+    const digest = bytesToHex(hasher.digest())
+    return await saveOfflineTrackData(
+      userId,
+      track,
+      blob,
+      mime,
+      resolvedLimit,
+      digest,
+      () => reservedDownloadBytes - reserved,
+    )
   } finally {
     reader.releaseLock()
+    reservedDownloadBytes -= reserved
   }
-  const blob = new Blob(chunks, { type: mime })
-  await validateOfflineBlob(blob, mime)
-  return saveOfflineTrack(userId, track, blob, mime, limitBytes)
 }
 
 export async function getOfflinePlaybackUrl(userId: string, trackId: string): Promise<string | null> {
@@ -282,31 +416,28 @@ export async function setOfflinePinned(userId: string, trackId: string, pinned: 
     const request = store.get(key)
     request.onsuccess = () => {
       const meta = request.result as OfflineTrackMeta | undefined
-      if (meta) store.put({ ...meta, pinned })
+      if (meta) store.put({ ...meta, pinned, lastPlayedAt: Date.now() })
     }
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(transaction.error ?? new Error('Offline track could not be updated'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('Offline track update was aborted'))
   })
 }
 
 export async function removeOfflineTrack(userId: string, trackId: string): Promise<void> {
   const key = offlineKey(userId, trackId)
-  const url = objectUrls.get(key)
-  if (url) {
-    URL.revokeObjectURL(url)
-    objectUrls.delete(key)
-  }
   await writeRecords((transaction) => {
     transaction.objectStore(AUDIO_STORE).delete(key)
     transaction.objectStore(META_STORE).delete(key)
   })
+  revokeCachedUrl(key)
 }
 
 export function revokeOfflineUrls(userId?: string): void {
   for (const [key, url] of objectUrls) {
     if (userId && !key.startsWith(`${userId}:`)) continue
-    URL.revokeObjectURL(url)
     objectUrls.delete(key)
+    URL.revokeObjectURL(url)
   }
 }
 
