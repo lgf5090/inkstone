@@ -120,7 +120,7 @@
 | P2-12 | [ ] | `mergeTracks` 单事务处理 download UNIQUE 冲突（先 UPDATE OR IGNORE 再清理重复映射+引用保护）与 playlist position 连续重编 | 待填 |
 | P2-13 | [ ] | discovery 缓存指纹改一次聚合 revision（涵盖 sourcePriority/custom/blocklist）且命中补齐响应头；私有 304 回完整 Cache-Control；在线流加 `Vary: Cookie` 并收紧缓存；上游 body 空闲超时与重试日志 | 待填 |
 | P2-14 | [ ] | 未知内部异常对外固定文案不外泄 `error.message`；统一 `redactUrlForLog` 修 `$1` 正则与敏感 path 脱敏；`paramsFromTemplate` 保存时校验 JSON；kuwo/recognize/localStorage catch 补 debug/warn；批量加歌/联想失败如实反馈 | 待填 |
-| P2-15 | [ ] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | 待填 |
+| P2-15 | [x] | 新迁移统一 `music_history.day` 与运行时本地日时区口径（含 `timezone_offset` 或明确口径重算边界数据），不改老迁移 | tests/music-audit-history-day.test.ts |
 | P2-16 | [ ] | Alist 上传与 `/drive/transfer` 以 `boundedBody` 实读字节记 size 并处理提前 EOF/截断失败；转存做容器魔数嗅探；Alist/WebDAV 流 body 空闲超时 | 待填 |
 | P2-17 | [ ] | `parsePlaylistText` 返回真实 `truncated`；导入返回逐行 skipped 明细；有限并发匹配+429 退避+按 100 批量 `addPlaylistItems`（接入统一导入预览流水线） | 待填 |
 | P2-18 | [ ] | 库健康用真实 `sha256` 精确查重，无哈希在线曲目单独疑似重复分组；补充缺失资产/可重扫标签检查并支持分页/手动连通性检测 | 待填 |

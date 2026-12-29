@@ -68,8 +68,8 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
     }
     statements.push(store.db.prepare(
       `INSERT INTO music_history
-         (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+         (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id, timezone_offset)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
     ).bind(
       store.userId,
       entry.id,
@@ -80,6 +80,7 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
       entry.completed ? 1 : 0,
       entry.contextType,
       entry.contextId,
+      offset,
     ))
     statements.push(store.trimHistoryStatement())
   }
@@ -138,13 +139,17 @@ export async function listHistory(store: MusicStore, options: MusicListOptions =
 }
 
 export async function historySummary(store: MusicStore, timezoneOffsetMinutes = 0): Promise<MusicHistorySummary> {
-  void timezoneOffsetMinutes
+  const offset = Math.max(-840, Math.min(840, Math.trunc(timezoneOffsetMinutes)))
+  // Derive the day from each play instant in the caller's local offset so summary buckets and the
+  // recorded local-history day agree even when the client changes timezone.
   const { results } = await store.db.prepare(
-    `SELECT day, track_id, plays, duration_ms
-       FROM music_play_daily
+    `SELECT substr(datetime(played_at / 1000 + ?2 * 60, 'unixepoch'), 1, 10) AS day,
+            track_id, COUNT(*) AS plays, SUM(duration_played) AS duration_ms
+       FROM music_history
       WHERE user_id = ?1
+      GROUP BY day, track_id
       ORDER BY day DESC, plays DESC, track_id`,
-  ).bind(store.userId).all<{ day: string; track_id: string; plays: number; duration_ms: number }>()
+  ).bind(store.userId, offset).all<{ day: string; track_id: string; plays: number; duration_ms: number }>()
   const perDay = new Map<string, number>()
   const perTrack = new Map<string, number>()
   for (const row of results) {

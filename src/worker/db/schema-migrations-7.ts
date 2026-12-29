@@ -70,4 +70,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_track", column: "year" },
   },
+  {
+    version: 653,
+    statements: [
+      "ALTER TABLE music_history ADD COLUMN timezone_offset INTEGER NOT NULL DEFAULT 0",
+    ],
+    skipIfColumnExists: { table: "music_history", column: "timezone_offset" },
+  },
 ]
