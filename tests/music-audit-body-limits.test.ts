@@ -34,7 +34,7 @@ function streamBody(text: string): ReadableStream<Uint8Array> {
   })
 }
 
-function requestWithStream(path: string, method: string, text: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
+async function requestWithStream(path: string, method: string, text: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
   const init: RequestInit & { duplex: 'half' } = {
     method,
     headers: { 'content-type': 'application/json', ...extraHeaders },

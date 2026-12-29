@@ -24,7 +24,7 @@ const MAX_NORMALIZATION_GAIN = 4
 
 export type UploadLoudnessSource = 'replaygain' | 'r128'
 
-export interface UploadInitMetadata {
+export type UploadInitMetadata = {
   title: string
   artists: string[]
   album: string
