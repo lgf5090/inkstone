@@ -7,6 +7,8 @@
 import { MUSIC_PLAYER_ERROR_KEYS, type MusicPlayerState } from './types'
 import { GAPLESS_LEAD_MS, syncMediaSession } from './runtime'
 import { MusicPlaybackError, musicAudioEngine, type MusicEngineFailure } from './engine'
+import { beatAlignedLeadMs } from './beat-analysis'
+import { getCachedBeatAnalysisSync } from './beat-analysis-cache'
 import { bindMediaSessionHandlers, updateMediaSessionPosition } from './media-session'
 import { currentTrack } from './queue'
 import { SCROBBLE_MAX_DURATION_MS } from './scrobble'
@@ -66,7 +68,13 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): () => void {
         const configuredLead = preferences.transitionMode === 'crossfade'
           ? preferences.crossfadeSeconds * 1_000
           : GAPLESS_LEAD_MS
-        const lead = Math.min(configuredLead, durationMs / 2)
+        const limitedLead = Math.min(configuredLead, durationMs / 2)
+        const analysis = preferences.transitionMode === 'crossfade'
+          && preferences.experimentalBeatTransition
+          && track
+          ? getCachedBeatAnalysisSync(track.id, track.updatedAt)
+          : null
+        const lead = beatAlignedLeadMs(limitedLead, analysis)
         if (remaining <= lead && remaining > 0 && musicAudioEngine.canUsePreloaded(deps.transitionSourceUrl())) {
           void deps.commitTransition()
         }

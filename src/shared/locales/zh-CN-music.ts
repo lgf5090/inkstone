@@ -619,6 +619,8 @@ export const ZH_CN_MUSIC = {
   'music.settings.transition_crossfade': '交叉淡化',
   'music.settings.transition_off': '关闭',
   'music.settings.crossfade.title': '淡化时长',
+  'music.settings.beat_transition.title': '实验性节拍对齐过渡',
+  'music.settings.beat_transition.hint': '在本地 Worker 离线估算能量与节拍并缓存；仅当相邻两首置信度较高时按小节对齐交叉淡化，古典或不稳曲目自动回退普通过渡。',
   'music.offline.title': '离线音乐',
   'music.offline.description': '保存在此设备上的音乐可在断网时继续播放。',
   'music.offline.usage': '已用 {used} / {limit}',

@@ -149,7 +149,7 @@
 | F-08 | [x] | 歌单截图 OCR 导入与统一导入流水线：复用已装 `tesseract.js`（先查 pdf-ocr 现有封装；中文 chi_sim 本地 WASM 动态模型加载策略与首次下载说明、不上传外部 OCR API），OCR y 坐标聚行清洗→可编辑预览勾选→并发受控匹配→按 100 批量入库→失败明细；与文本/链接导入共用预览组件 | A 级（依赖 P2-17） | tests/music-playlist-ocr.test.ts, tests/music-playlist-ocr-import.test.tsx |
 | F-09 | [x] | 跨设备真正接管与简洁驾驶模式：`takeoverByInstanceId/takeoverAt` 会话接管租约，原设备收到接管先存精确进度再 pause 并提示；可选简洁驾驶模式大按钮高对比度界面；说明 Web 非原生 CarPlay 边界 | A 级（依赖 P1-19） | tests/music-takeover-driving.test.tsx |
 | F-10 | [x] | 场景声场与自定义音效库：新建 `player/effects.ts`（WebAudio Convolver 混响、低频增强+软削波防削波、人声增强、外放/耳机/蓝牙场景），仅接同源 `graphAllowed` 图；自定义预设保存/导入导出 JSON 校验与可用时 `setSinkId` 设备绑定；诚实命名不冒用杜比/DTS/蝰蛇商标 | B 级（依赖 P1-13） | tests/music-effects.test.tsx |
-| F-11 | [ ] | 实验性节拍/能量智能过渡：Worker 中离线分析能量包络估 BPM/置信度与尾奏起点并缓存 IndexedDB，高置信节拍曲小节对齐 crossfade，古典/不稳曲目回退普通过渡；设置实验开关 | B 级 | 待填 |
+| F-11 | [x] | 实验性节拍/能量智能过渡：Worker 中离线分析能量包络估 BPM/置信度与尾奏起点并缓存 IndexedDB，高置信节拍曲小节对齐 crossfade，古典/不稳曲目回退普通过渡；设置实验开关 | B 级 | tests/music-beat-analysis.test.ts |
 | F-12 | [ ] | 伴奏版本绑定切换与简易人声弱化：曲目关联伴奏版本并支持「原唱/伴奏」保持位置切换；同源图上可选实验性中置声道相减人声弱化（明确提示音质损失） | B 级可选 | 待填 |
 | F-13 | [ ] | 网络音质偏好 + 异步预转码变体管道：① Wi-Fi/移动网络音质偏好与省流提示；② `music_track_variant` 表与变体流路由（复用 R2 Range/配额/引用计数）；③ 可运行的外部转码执行器契约与工具脚本（`tools/music-transcoder/`，操作员环境 FFmpeg 运行，单次任务 token 拉流防 SSRF、防重放、回调魔数/大小校验）+ 管理配置（`MUSIC_TRANSCODE_WORKER_URL/SECRET` 入 `.env.example` 与环境校验文档），未配置外部服务时给出明确状态不假装已转码；支持显式触发生成省流版与手机变体播放 | 需基础设施评审，单独立项式原子提交组 | 待填 |
 | F-14 | [ ] | 分级分享：过期时间/访问口令（哈希+限流）/slug 轮换；显式 opt-in `share_mode='stream'`（默认仍 `'catalog'`，UI 版权提示与「仅限本人 R2 曲目」选项）；公开播放 HMAC token 绑定 slug+trackId+shareVersion 并每次实时校验归属/未软删/未过期（撤销立即失效）+ Range 流与并发限速；公开页最小播放器；复用 `uqr` 生成歌单分享海报 | A 级 | 待填 |
@@ -192,7 +192,8 @@
 - 已完成 F-08 歌单截图 OCR 导入（2026-12-29）：本地 tesseract.js WASM 优先加载 chi_sim+eng、缺失时回退 eng 并明确提示，按 y 坐标聚行清洗到可编辑文本与逐行勾选预览，复用统一匹配预览组件、100 首分批入库与未导入明细。
 - 已完成 F-09 跨设备接管与驾驶模式（2026-12-29）：新增 `takeover_by_instance_id/takeover_at` 迁移与接管接口，接管方写入租约，原设备轮询到租约先保存精确进度再暂停并显示提示；新增可选简洁高对比度大按钮驾驶模式并明确非原生 CarPlay/Android Auto 边界。
 - 已完成 F-10 场景声场与自定义音效库（2026-12-29）：新增 `player/effects.ts` 同源 WebAudio 混响/低频/人声/软削波链与外放/耳机/蓝牙场景，接入音频图开关与本地设置，支持自定义预设保存、JSON 导入导出严格校验，复用输出设备 `setSinkId` 绑定并保持诚实命名。
-- 仍未完成的原始清单：全部 F-11～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 已完成 F-11 实验性节拍/能量智能过渡（2026-12-29）：新增离线能量/起音分析 Worker 客户端与 IndexedDB 缓存，估算 BPM/置信度/尾奏起点；高置信双曲按小节对齐 crossfade 触发与时长，不稳曲目自动回退普通过渡，设置页提供实验开关。
+- 仍未完成的原始清单：全部 F-12～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

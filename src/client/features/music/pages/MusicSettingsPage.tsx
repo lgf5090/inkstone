@@ -262,6 +262,19 @@ export function MusicSettingsPage(): ReactElement {
             />
           </SettingRow>
         )}
+        <SettingRow
+          title={t('music.settings.beat_transition.title')}
+          description={t('music.settings.beat_transition.hint')}
+        >
+          <Switch
+            checked={local.experimentalBeatTransition}
+            label={t('music.settings.beat_transition.title')}
+            onChange={(experimentalBeatTransition) => setLocal({
+              experimentalBeatTransition,
+              ...(experimentalBeatTransition ? { transitionMode: 'crossfade' } : {}),
+            })}
+          />
+        </SettingRow>
         <SettingRow title={t('music.offline.limit')} description={t('music.offline.limit_hint')}>
           <SelectMenu
             label={t('music.offline.limit')}

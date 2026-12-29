@@ -619,6 +619,8 @@ export const EN_US_MUSIC = {
   'music.settings.transition_crossfade': 'Crossfade',
   'music.settings.transition_off': 'Off',
   'music.settings.crossfade.title': 'Crossfade duration',
+  'music.settings.beat_transition.title': 'Experimental beat-aligned transitions',
+  'music.settings.beat_transition.hint': 'Estimates energy and tempo offline in a local Worker and caches it; only high-confidence tracks align crossfades to bars, while classical or unstable tracks fall back to the plain transition.',
   'music.offline.title': 'Offline music',
   'music.offline.description': 'Music saved on this device stays playable without a network connection.',
   'music.offline.usage': '{used} of {limit} used',

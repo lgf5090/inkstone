@@ -86,6 +86,8 @@ export interface MusicLocalPreferences {
   rate: number
   transitionMode: 'gapless' | 'crossfade' | 'off'
   crossfadeSeconds: number
+  /** Experimental beat/bar-aligned transitions when both tracks have a reliable analysis. */
+  experimentalBeatTransition: boolean
   offlineLimitMb: number
   eq: EqSettings
   effects: EffectsSettings
@@ -107,6 +109,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     rate: 1,
     transitionMode: 'gapless',
     crossfadeSeconds: 6,
+    experimentalBeatTransition: false,
     offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     effects: defaultEffectsSettings(),
@@ -217,6 +220,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_CROSSFADE_RANGE.min,
       MUSIC_CROSSFADE_RANGE.max,
     )),
+    experimentalBeatTransition: booleanOr(value.experimentalBeatTransition, defaults.experimentalBeatTransition),
     offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
     effects: sanitizeEffectsSettings(value.effects),

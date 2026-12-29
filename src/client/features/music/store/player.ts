@@ -32,6 +32,9 @@ import {
 } from '../player/queue'
 import { musicAudioEngine } from '../player/engine'
 import { effectsAreActive } from '../player/effects'
+import { beatAlignedCrossfadeMs } from '../player/beat-analysis'
+import { analyzeTrackBeats } from '../player/beat-analysis-client'
+import { loadBeatAnalysis } from '../player/beat-analysis-cache'
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
 import { notifyMusicPlayer as notify } from '../player/notices'
@@ -220,6 +223,18 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       request: null,
     }
     transitionCandidate = candidate
+    const preferences = useMusicSettings.getState().local
+    if (preferences.transitionMode === 'crossfade' && preferences.experimentalBeatTransition) {
+      const outgoing = currentTrack(state.queue)
+      if (outgoing) {
+        void analyzeTrackBeats(outgoing).catch((error: unknown) => {
+          logger.debug('music/store/player', '[inkstone] Outgoing beat analysis skipped:', error)
+        })
+      }
+      void analyzeTrackBeats(track).catch((error: unknown) => {
+        logger.debug('music/store/player', '[inkstone] Next beat analysis skipped:', error)
+      })
+    }
     void resolvePlaybackSource(track).then(async (source) => {
       if (transitionCandidate !== candidate || candidate.generation !== generation) return
       candidate.sourceUrl = source.url
@@ -259,12 +274,21 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
       muted: get().muted,
       rate: get().rate,
     }
-    const crossfadeMs = transitionMode === 'crossfade'
+    const settings = useMusicSettings.getState().local
+    let crossfadeMs = transitionMode === 'crossfade'
       ? Math.min(
-        useMusicSettings.getState().local.crossfadeSeconds * 1_000,
+        settings.crossfadeSeconds * 1_000,
         Math.max(0, get().durationMs - get().positionMs),
       )
       : 0
+    if (transitionMode === 'crossfade' && settings.experimentalBeatTransition && crossfadeMs > 0) {
+      const outgoing = currentTrack(get().queue)
+      const [outgoingAnalysis, incomingAnalysis] = await Promise.all([
+        outgoing ? loadBeatAnalysis(outgoing.id, outgoing.updatedAt) : Promise.resolve(null),
+        loadBeatAnalysis(candidate.track.id, candidate.track.updatedAt),
+      ])
+      crossfadeMs = beatAlignedCrossfadeMs(crossfadeMs, outgoingAnalysis, incomingAnalysis).ms
+    }
     let committed = false
     const commit = (): boolean => {
       if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
