@@ -34,6 +34,7 @@ export interface UploadTrackRowInput {
   gainDb: number
   peak: number
   loudnessSource: 'replaygain' | 'r128' | null
+  sha256?: string
   now?: number
 }
 
@@ -122,6 +123,7 @@ export function uploadCompletionBatch(
     size: number
     r2Key: string
     coverKey: string | null
+    sha256?: string
     now?: number
   },
 ): { row: TrackRow; statements: D1PreparedStatement[]; markCompletedIndex: number } {
@@ -141,6 +143,7 @@ export function uploadCompletionBatch(
     gainDb: metadata.gainDb,
     peak: metadata.peak,
     loudnessSource: metadata.loudnessSource,
+    sha256: input.sha256 ?? '',
     now,
   })
   const markCompletedIndex = 2
@@ -183,7 +186,7 @@ export function uploadTrackStatement(
     format: input.format,
     bitrate: input.bitrate,
     size: input.size,
-    sha256: '',
+    sha256: input.sha256 ?? '',
     r2_key: input.r2Key,
     source: 'upload',
     source_quality: 'original',
@@ -205,7 +208,7 @@ export function uploadTrackStatement(
        kind = excluded.kind, title = excluded.title, artists = excluded.artists, album = excluded.album,
        album_id = excluded.album_id, cover_url = excluded.cover_url, cover_key = excluded.cover_key,
        duration_ms = excluded.duration_ms, format = excluded.format, bitrate = excluded.bitrate,
-       size = excluded.size, r2_key = excluded.r2_key, source = excluded.source,
+       size = excluded.size, sha256 = excluded.sha256, r2_key = excluded.r2_key, source = excluded.source,
        source_quality = excluded.source_quality, gain_db = excluded.gain_db, peak = excluded.peak,
        loudness_source = excluded.loudness_source, album_artist = excluded.album_artist,
        updated_at = excluded.updated_at, deleted_at = NULL`,

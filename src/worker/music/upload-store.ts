@@ -66,7 +66,7 @@ import { logger } from '../lib/logger'
 const MAX_UPLOAD_PARTS = 10_000
 const UPLOAD_LIST_LIMIT = MUSIC_LIMITS.taskListMax
 
-const UPLOAD_COLUMNS = `user_id, id, filename, mime, size, format, status, r2_key, track_id,
+const UPLOAD_COLUMNS = `user_id, id, filename, mime, size, format, sha256, client_token, status, r2_key, track_id,
   cover_key, metadata_json, upload_id, parts_json, error, created_at, updated_at`
 
 interface UploadRow {
@@ -76,6 +76,8 @@ interface UploadRow {
   mime: string
   size: number
   format: string
+  sha256: string
+  client_token: string
   status: string
   r2_key: string | null
   track_id: string | null
@@ -107,6 +109,8 @@ export interface MusicUploadInitInput {
   size: unknown
   format: unknown
   metadata: unknown
+  sha256?: unknown
+  clientToken?: unknown
 }
 
 export interface MusicUploadCompletion {
@@ -144,12 +148,7 @@ export class MusicUploadStore {
       `SELECT ${UPLOAD_COLUMNS} FROM music_upload WHERE user_id = ?1 AND id = ?2`,
     ).bind(this.userId, id).first<UploadRow>()
     if (!row) return null
-    return {
-      upload: toUpload(row),
-      r2UploadId: row.upload_id || null,
-      metadata: parseStoredUploadMetadata(row.metadata_json, titleFromFilename(row.filename)),
-      parts: await this.readParts(row),
-    }
+    return this.snapshotFromRow(row)
   }
 
   private async readParts(row: UploadRow): Promise<MusicUploadPart[]> {
@@ -186,12 +185,41 @@ export class MusicUploadStore {
     return { items, total, hasMore: offset + items.length < total }
   }
 
+  async getByClientToken(clientToken: string): Promise<MusicUploadSnapshot | null> {
+    if (!clientToken) return null
+    const row = await this.db.prepare(
+      `SELECT ${UPLOAD_COLUMNS} FROM music_upload WHERE user_id = ?1 AND client_token = ?2`,
+    ).bind(this.userId, clientToken).first<UploadRow>()
+    if (!row) return null
+    return this.snapshotFromRow(row)
+  }
+
+  async findActiveByName(filename: string): Promise<string | null> {
+    const row = await this.db.prepare(
+      `SELECT id FROM music_upload
+        WHERE user_id = ?1 AND status = 'uploading' AND lower(filename) = lower(?2)
+        ORDER BY created_at DESC LIMIT 1`,
+    ).bind(this.userId, filename).first<{ id: string }>()
+    return row?.id ?? null
+  }
+
+  private async snapshotFromRow(row: UploadRow): Promise<MusicUploadSnapshot> {
+    return {
+      upload: toUpload(row),
+      r2UploadId: row.upload_id || null,
+      metadata: parseStoredUploadMetadata(row.metadata_json, titleFromFilename(row.filename)),
+      parts: await this.readParts(row),
+    }
+  }
+
   async insert(input: {
     id: string
     filename: string
     mime: string
     size: number
     format: MusicFormat
+    sha256?: string
+    clientToken?: string
     r2Key: string
     r2UploadId: string
     metadata: MusicUploadMetadata
@@ -199,29 +227,38 @@ export class MusicUploadStore {
     const now = Date.now()
     // Reservation and the active-upload ceiling are one statement: two concurrent starts cannot both
     // observe three free slots and insert a fourth row.
-    const result = await this.db.prepare(
-      `INSERT INTO music_upload
-         (user_id, id, filename, mime, size, format, status, r2_key, upload_id,
-          metadata_json, parts_json, created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'uploading', ?7, ?8, ?9, '[]', ?10, ?10
-        WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?11
-          AND (SELECT COALESCE(SUM(size), 0) FROM music_object WHERE user_id = ?1) + ?5
-              + (SELECT COALESCE(SUM(size), 0) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') <= ?12`,
-    ).bind(
-      this.userId,
-      input.id,
-      input.filename,
-      input.mime,
-      input.size,
-      input.format,
-      input.r2Key,
-      input.r2UploadId,
-      JSON.stringify(input.metadata),
-      now,
-      MUSIC_LIMITS.maxActiveUploads,
-      MUSIC_LIMITS.quotaBytes,
-    ).run()
-    return (result.meta.changes ?? 0) > 0
+    try {
+      const result = await this.db.prepare(
+        `INSERT INTO music_upload
+           (user_id, id, filename, mime, size, format, sha256, client_token, status, r2_key, upload_id,
+            metadata_json, parts_json, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'uploading', ?9, ?10, ?11, '[]', ?12, ?12
+          WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?13
+            AND (SELECT COALESCE(SUM(size), 0) FROM music_object WHERE user_id = ?1) + ?5
+                + (SELECT COALESCE(SUM(size), 0) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') <= ?14`,
+      ).bind(
+        this.userId,
+        input.id,
+        input.filename,
+        input.mime,
+        input.size,
+        input.format,
+        input.sha256 ?? '',
+        input.clientToken ?? '',
+        input.r2Key,
+        input.r2UploadId,
+        JSON.stringify(input.metadata),
+        now,
+        MUSIC_LIMITS.maxActiveUploads,
+        MUSIC_LIMITS.quotaBytes,
+      ).run()
+      return (result.meta.changes ?? 0) > 0
+    } catch (error) {
+      // A concurrent init with the same client token loses the unique-index race; treat it as the
+      // idempotent duplicate handled by the caller.
+      if (input.clientToken && error instanceof Error && /unique/i.test(error.message)) return false
+      throw error
+    }
   }
 
   async activeSummary(): Promise<{ count: number; reservedBytes: number }> {
@@ -335,10 +372,26 @@ export async function startMusicUpload(
   if (size > MUSIC_LIMITS.uploadMaxBytes) {
     throw ApiError.tooLarge(`The file exceeds the ${MUSIC_LIMITS.uploadMaxBytes / (1024 * 1024)} MB limit`)
   }
+  const sha256 = typeof input.sha256 === 'string' ? input.sha256.trim().toLowerCase() : ''
+  if (sha256 && !/^[0-9a-f]{64}$/.test(sha256)) throw invalidUpload('The file checksum is invalid')
+  const clientToken = typeof input.clientToken === 'string' ? input.clientToken.trim().slice(0, 120) : ''
 
   const musicStore = new MusicStore(env.DB, userId)
   const uploads = new MusicUploadStore(env.DB, userId)
   const metadata = sanitizeUploadMetadata(input.metadata, titleFromFilename(filename))
+
+  if (clientToken) {
+    const existing = await uploads.getByClientToken(clientToken)
+    if (existing) {
+      const partSize = existing.upload.size <= MUSIC_LIMITS.uploadSinglePartBytes
+        ? existing.upload.size
+        : MUSIC_LIMITS.uploadPartBytes
+      return { uploadId: existing.upload.id, partSize, uploadedParts: existing.parts.map((part) => part.partNumber) }
+    }
+  }
+  if (await uploads.findActiveByName(filename)) {
+    throw new ApiError(409, 'music_upload_name_conflict', `An upload named ${filename} is already in progress`)
+  }
 
   const id = newId()
   const r2Key = musicObjectKeyFor({ format, userId, trackId: id, quality: 'original' })
@@ -349,17 +402,28 @@ export async function startMusicUpload(
     mime: MUSIC_MIME_BY_FORMAT[format],
     size,
     format,
+    sha256,
+    clientToken,
     r2Key,
     r2UploadId: '',
     metadata,
   }))) {
+    if (clientToken) {
+      const raced = await uploads.getByClientToken(clientToken)
+      if (raced) {
+        const partSize = raced.upload.size <= MUSIC_LIMITS.uploadSinglePartBytes
+          ? raced.upload.size
+          : MUSIC_LIMITS.uploadPartBytes
+        return { uploadId: raced.upload.id, partSize, uploadedParts: raced.parts.map((part) => part.partNumber) }
+      }
+    }
     const [usage, active] = await Promise.all([musicStore.quotaUsage(), uploads.activeSummary()])
     if (usage.bytes + active.reservedBytes + size > MUSIC_LIMITS.quotaBytes) {
       throw new ApiError(413, 'music_quota_exceeded', 'The account music storage quota would be exceeded')
     }
     throw new ApiError(
       409,
-      'conflict',
+      'music_upload_busy',
       `Finish or cancel an active upload first; at most ${MUSIC_LIMITS.maxActiveUploads} may run at once`,
     )
   }
@@ -592,7 +656,12 @@ export async function completeMusicUpload(
 
       const now = Date.now()
       const batch = uploadCompletionBatch(env.DB, userId, id, snapshot.metadata, {
-        format, size: head.size, r2Key, coverKey: snapshot.upload.coverKey, now,
+        format,
+        size: head.size,
+        r2Key,
+        coverKey: snapshot.upload.coverKey,
+        sha256: snapshot.upload.sha256 ?? '',
+        now,
       })
       const results = await env.DB.batch(batch.statements)
       if ((results[batch.markCompletedIndex]?.meta.changes ?? 0) !== 1) {
@@ -740,6 +809,7 @@ function toUpload(row: UploadRow): MusicUpload {
     mime: row.mime,
     size: row.size,
     format: row.format,
+    sha256: row.sha256,
     status: row.status as MusicUploadStatus,
     r2Key: row.r2_key,
     trackId: row.track_id,

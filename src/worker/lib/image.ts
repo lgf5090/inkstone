@@ -9,6 +9,7 @@ export function readImageSize(bytes: Uint8Array, mime: string): { width: number;
     if (mime === 'image/jpeg') return jpegSize(bytes)
     if (mime === 'image/gif') return gifSize(bytes)
     if (mime === 'image/webp') return webpSize(bytes)
+    if (mime === 'image/avif') return avifSize(bytes)
   } catch {
     // A header that reads as an image but does not survive the walk is a truncated or hostile file,
     // and `null` is the answer the caller was already built for: it fails the dimension check and the
@@ -68,6 +69,44 @@ function webpSize(b: Uint8Array) {
     return { width: w, height: h }
   }
   return null
+}
+
+const AVIF_CONTAINER_BOXES = new Set(['ftyp', 'meta', 'iprp', 'ipco', 'moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd'])
+
+function avifSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const dv = view(bytes)
+  const find = (start: number, end: number, depth = 0): { width: number; height: number } | null => {
+    if (depth > 8) return null
+    let offset = start
+    while (offset + 8 <= end) {
+      let size = dv.getUint32(offset)
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+      let header = 8
+      if (size === 1) {
+        if (offset + 16 > end) return null
+        size = Number(dv.getBigUint64(offset + 8))
+        header = 16
+      } else if (size === 0) {
+        size = end - offset
+      }
+      if (size < header || offset + size > end) return null
+      const payload = offset + header
+      const boxEnd = offset + size
+      if (type === 'ispe' && size >= 16) {
+        const width = dv.getUint32(payload + 4)
+        const height = dv.getUint32(payload + 8)
+        return width > 0 && height > 0 ? { width, height } : null
+      }
+      if (AVIF_CONTAINER_BOXES.has(type)) {
+        const childStart = type === 'meta' ? payload + 4 : payload
+        const found = find(childStart, boxEnd, depth + 1)
+        if (found) return found
+      }
+      offset = boxEnd
+    }
+    return null
+  }
+  return find(0, bytes.byteLength)
 }
 
 export function hasExpectedImageSignature(bytes: Uint8Array, mime: string): boolean {

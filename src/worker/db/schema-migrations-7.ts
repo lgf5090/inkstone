@@ -77,4 +77,13 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_history", column: "timezone_offset" },
   },
+  {
+    version: 654,
+    statements: [
+      "ALTER TABLE music_upload ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE music_upload ADD COLUMN client_token TEXT NOT NULL DEFAULT ''",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_music_upload_client_token ON music_upload(user_id, client_token) WHERE client_token <> ''",
+    ],
+    skipIfColumnExists: { table: "music_upload", column: "sha256" },
+  },
 ]

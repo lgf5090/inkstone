@@ -66,6 +66,8 @@ musicUploadRoutes.post('/', async (c) => {
     size: body.size,
     format: body.format,
     metadata: body.metadata,
+    sha256: body.sha256,
+    clientToken: body.clientToken,
   })
   return c.json(init, 201)
 })

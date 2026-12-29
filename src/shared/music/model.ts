@@ -308,6 +308,8 @@ export interface MusicUpload {
   mime: string
   size: number
   format: string
+  /** SHA-256 of the complete uploaded file, computed by the browser before init. */
+  sha256?: string
   status: MusicUploadStatus
   r2Key: string | null
   trackId: string | null

@@ -558,7 +558,7 @@ export const musicApi = {
     ),
   uploadSnapshot: (uploadId: string, signal?: AbortSignal) =>
     request<MusicUploadSnapshot>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { signal }),
-  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown> }, signal?: AbortSignal) =>
+  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown>; sha256?: string; clientToken?: string }, signal?: AbortSignal) =>
     request<MusicUploadInit>('/api/music/uploads', { method: 'POST', body: input, signal }),
   uploadPart: (uploadId: string, partNumber: number, chunk: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
     uploadWithProgress<MusicUploadPartResult>(

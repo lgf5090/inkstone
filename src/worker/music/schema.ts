@@ -254,6 +254,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     mime TEXT NOT NULL,
     size INTEGER NOT NULL,
     format TEXT NOT NULL,
+    sha256 TEXT NOT NULL DEFAULT '',
+    client_token TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'uploading',
     r2_key TEXT,
     track_id TEXT,
@@ -268,6 +270,8 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_music_upload_status
     ON music_upload(user_id, status, created_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_music_upload_client_token
+    ON music_upload(user_id, client_token) WHERE client_token <> ''`,
   `CREATE TABLE IF NOT EXISTS music_upload_part (
     user_id TEXT NOT NULL,
     upload_id TEXT NOT NULL,
