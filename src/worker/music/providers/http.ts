@@ -6,6 +6,7 @@
  * Cross-origin redirects never forward credentials.
  */
 import { MusicProviderError } from './types'
+import { assertMusicOutboundTarget, stripSubsonicRedirectAuth } from '../outbound-guard'
 
 const DEFAULT_TIMEOUT_MS = 8_000
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -20,6 +21,8 @@ export interface ProviderFetchOptions {
   userAgent?: string
   signal?: AbortSignal
   maxBytes?: number
+  /** Exact origins from server config allowed to use HTTP for an explicitly configured endpoint. */
+  allowedOrigins?: string
 }
 
 export const MOBILE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
@@ -52,6 +55,11 @@ async function fetchWithRedirects(
   let method = options.method ?? 'GET'
   let body = options.body
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    try {
+      await assertMusicOutboundTarget(current, { allowedOrigins: options.allowedOrigins })
+    } catch (error) {
+      throw new MusicProviderError(502, 'upstream_error', error instanceof Error ? error.message : 'Outbound target rejected')
+    }
     const response = await fetch(current, {
       method,
       headers,
@@ -76,6 +84,7 @@ async function fetchWithRedirects(
       }
       if (next.origin !== new URL(current).origin) {
         headers = strippedCredentials(headers)
+        stripSubsonicRedirectAuth(next)
       }
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'GET')) {
         method = 'GET'

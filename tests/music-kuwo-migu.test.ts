@@ -7,6 +7,8 @@ import { normalizeMiguSong, parseMiguDuration } from '../src/worker/music/provid
 import { createMiguProvider } from '../src/worker/music/providers/migu/client'
 import { parseLyrics } from '../src/shared/music/lyrics'
 
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
+
 function kuwoEnvelope(payload: Uint8Array): Uint8Array {
   const header = new TextEncoder().encode('tp=content\r\nver=2\r\n\r\n')
   const out = new Uint8Array(header.length + payload.length)

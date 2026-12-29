@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveCustomSource } from '../src/worker/music/providers/custom/resolver'
+
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
 import { createMusicSourceResolver, resolveMusicSource } from '../src/worker/music/providers/source'
 import { DEFAULT_MUSIC_SETTINGS, type MusicTrack } from '../src/shared/music/model'
 

@@ -16,6 +16,8 @@ import { musicRoutes } from '../src/worker/routes/music'
 import { testBindings } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
+
 const USER = '0123456789abcdefghjkmnpqrs'
 const SOURCE_URL = 'https://m1.music.126.net/track.mp3'
 const AUDIO = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 1, 2, 3, 4, 5])

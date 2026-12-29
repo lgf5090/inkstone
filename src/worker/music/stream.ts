@@ -25,6 +25,7 @@ import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
 import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
 import { followMusicRedirects, withoutCredentialHeaders } from './redirects'
+import { assertMusicOutboundTarget } from './outbound-guard'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -103,6 +104,7 @@ async function fetchWithPolicy(rawUrl: string, init: RequestInit, policy: UrlPol
         const requestInit: RequestInit = { ...init, redirect: 'manual', signal }
         if (headers) requestInit.headers = headers
         else delete requestInit.headers
+        await assertMusicOutboundTarget(url)
         return await fetch(url, requestInit)
       } catch (error) {
         controller.abort()
@@ -475,8 +477,7 @@ function allowedRelayableUrl(raw: string): URL | null {
   }
   if (url.protocol !== 'https:' || isBlockedTarget(url.hostname.replace(/\.+$/, ''))) return null
   if (url.port && url.port !== '443') return null
-  url.username = ''
-  url.password = ''
+  if (url.username || url.password) return null
   return url
 }
 

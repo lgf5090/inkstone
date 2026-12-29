@@ -13,6 +13,7 @@ import { readStreamWithinLimit } from '../../lib/request'
 import type { Env } from '../../env'
 import { MusicStore } from '../store'
 import { followMusicRedirects } from '../redirects'
+import { assertMusicOutboundTarget } from '../outbound-guard'
 import type { MusicMount } from '@shared/music/model'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { uploadBodyInit } from './request-body'
@@ -265,6 +266,7 @@ export async function resolveAlistMount(env: Env, store: MusicStore, id: string)
   const mount = await store.getMount(id)
   if (!mount) throw ApiError.notFound('That Alist mount does not exist.')
   if (mount.kind !== 'alist') throw ApiError.badRequest('That mount is not an Alist mount.')
+  await assertAlistBaseUrlSafe(mount.baseUrl)
   const secret = await store.getMountSecret(id)
   if (!secret) {
     throw new ApiError(503, 'music_storage_unavailable', 'This Alist mount has no saved token. Edit it and try again.')
@@ -574,6 +576,17 @@ export const ALIST_LIMITS = {
 
 export function alistMountName(value: unknown): string {
   return text(value, MAX_NAME, 'Mount name')
+}
+
+/** Synchronous literal checks plus the async DNS public-host verdict for an Alist base URL. */
+export async function assertAlistBaseUrlSafe(raw: string): Promise<string> {
+  const normalized = normalizeAlistBaseUrl(raw)
+  try {
+    await assertMusicOutboundTarget(normalized)
+  } catch {
+    throw new ApiError(502, 'music_storage_unavailable', 'The Alist server address is not publicly reachable.')
+  }
+  return normalized
 }
 
 export function alistMountBaseUrl(value: unknown): string {

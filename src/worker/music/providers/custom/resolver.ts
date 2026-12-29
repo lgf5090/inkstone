@@ -8,6 +8,7 @@ import { assertRelayableEndpoint, isBlockedTarget } from '@shared/ai-proxy-guard
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicTrack } from '@shared/music/model'
 import { outbound } from '../../../lib/outbound'
+import { assertMusicOutboundTarget } from '../../outbound-guard'
 import { MusicProviderError, type MusicStreamSource } from '../types'
 
 export interface CustomResolverConfig {
@@ -195,6 +196,9 @@ export async function resolveCustomSource(input: CustomResolverInput): Promise<M
   // Guard against template expansion changing the scheme/host away from the validated origin.
   parseEndpoint(new URL(requestUrl).origin + '/', input.allowedInsecureOrigin)
 
+  await assertMusicOutboundTarget(requestUrl, {
+    ...(input.allowedInsecureOrigin ? { allowedOrigins: input.allowedInsecureOrigin } : {}),
+  })
   const response = await outbound(requestUrl, {
     method: init.method,
     headers: init.headers,

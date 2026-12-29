@@ -90,7 +90,7 @@
 | P1-31 | [x] | 解绑全部用 overlay `confirm` 二次确认 + `allSettled` 如实报成功/失败平台与失败重试 | tests/music-audit-unbind-all.test.tsx |
 | P1-32 | [x] | `sanitizeResolverSettings` 清空 profiles/enabled 与正确 sourcePriority；`applyBackupMusic` 复用 `PUT /settings` 的角色合并保护非 owner | tests/music-audit-backup-resolver-auth.test.ts |
 | P1-33 | [x] | 按决策 `/export/track/:id` 仅本人属主可导出（403/404）；流播放用调用者 ID 配调用者密文解密；`role` 白名单未知拒绝 | tests/music-audit-collab-permissions.test.ts |
-| P1-34 | [ ] | 音乐出站统一接 `resolvePublicHost`+`isBlockedTarget`（自定义 resolver/relayable/Alist/providerFetch 每一跳）；默认强制 HTTPS（白名单 origin 除外） | 待填 |
+| P1-34 | [x] | 音乐出站统一接 `resolvePublicHost`+`isBlockedTarget`（自定义 resolver/relayable/Alist/providerFetch 每一跳）；默认强制 HTTPS（白名单 origin 除外） | tests/music-audit-outbound-ssrf.test.ts |
 | P1-35 | [ ] | 上游预算移到公共 fetch/provider 层覆盖全部 source，接跨 isolate 限流（用户+provider 维度）与发现页 guarded 预算 | 待填 |
 | P1-36 | [ ] | 备份恢复核对 R2 `head` 清幽灵 `r2_key/cover_key`/账本（保留在线回退），配额合并实际存在字节，预检单歌单 5000 上限与可回滚/原子 staging | 待填 |
 | P1-37 | [ ] | `/r2/move` 限 keys 数量且 `moveObjects` 走 `idChunks/json_each`；批量删除/回收站集合化减少串行子请求；blocklist 先全量校验再单批写、去掉每次全表回读、区分 400 与存储 500、行数上限与限流 | 待填 |
