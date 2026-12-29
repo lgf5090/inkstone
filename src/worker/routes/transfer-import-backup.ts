@@ -331,7 +331,13 @@ export async function importBackupFileBatch(
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
       new Uint8Array(await musicItem.file.arrayBuffer()),
     )
-    await applyBackupMusic(c.env.DB, userId, text, { role: c.get('user')?.role })
+    const summary = await applyBackupMusic(c.env.DB, userId, text, { role: c.get('user')?.role, env: c.env })
+    if (summary.missingObjects) {
+      addWarning(ctx.result, `${summary.missingObjects} music objects were not present in the R2 bucket; missing track and cover keys were cleared and absent ledger entries skipped`)
+    }
+    if (summary.mounts > 0) {
+      addWarning(ctx.result, `${summary.mounts} music mounts were restored without credentials; re-enter mount passwords or tokens before using them`)
+    }
   }
   const readerItem = planned.find((item) => item.reader)
   if (readerItem) {
