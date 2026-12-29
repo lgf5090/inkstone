@@ -12,9 +12,11 @@
  */
 import { Hono, type Context } from 'hono'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
-import { lyricMatchArtists, normalizeLyricMatchText, rankLyricCandidates } from '@shared/music/lyric-match'
+import { rankConfidentLyricCandidates, rankLyricCandidates } from '@shared/music/lyric-match'
+import { enabledLyricSearchSources, searchLyricCandidatesAcrossSources } from '../music/lyric-match-service'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
+import { logger } from '../lib/logger'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { MUSIC_DEPRECATION_SUNSET } from '../music/deprecation'
@@ -67,6 +69,7 @@ export interface MusicProviderRequestOptions {
 }
 
 const LYRIC_MATCH_SEARCH_LIMIT = 20
+const LYRIC_AUTO_MATCH_CANDIDATE_LIMIT = 3
 const MANUAL_LYRIC_MAX_BYTES = 256 * 1024
 
 async function resolveLyricTrack(c: Ctx, trackId: string): Promise<{
@@ -276,53 +279,85 @@ musicRoutes.get('/library/lyrics/:trackId/candidates', async (c) => {
   }
 })
 
-/** Exact-match lyric lookup for a local song: title and full artist set must both agree. */
+/** High-confidence multi-source auto-match: writes only a candidate that passes shared hard gates. */
 musicRoutes.post('/library/lyrics/:trackId/match', async (c) => {
   const trackId = c.req.param('trackId') ?? ''
   const { store, track } = await resolveLyricTrack(c, trackId)
   if (track.kind !== 'song' || ['netease', 'qq', 'kugou', 'kuwo', 'migu', 'bilibili'].includes(track.provider)) {
     throw new ApiError(409, 'music_lyric_match_unsupported', 'Only local songs can match online lyrics')
   }
-  const title = normalizeLyricMatchText(track.title)
-  const localArtists = lyricMatchArtists(track)
-  if (!title || localArtists.size === 0) {
-    throw new ApiError(404, 'music_lyric_match_not_found', 'No matching online lyric was found')
-  }
   const keywords = [track.title, ...track.artists.map((artist) => artist.name)].join(' ').trim()
+  if (!keywords) return c.json({ matched: false, lyric: null, reason: 'no_query', candidates: [] })
   try {
-    const provider = await providerFor(c, { source: 'netease' })
-    const search = await provider.search({ type: 'song', keywords, limit: LYRIC_MATCH_SEARCH_LIMIT, offset: 0 })
-    const matched = search.tracks.find((candidate) => {
-      if (candidate.kind !== 'song' || !candidate.providerId) return false
-      if (normalizeLyricMatchText(candidate.title) !== title) return false
-      const candidateArtists = lyricMatchArtists(candidate)
-      return candidateArtists.size === localArtists.size
-        && [...localArtists].every((artist) => candidateArtists.has(artist))
+    const outcome = await searchLyricCandidatesAcrossSources({
+      track,
+      sources: enabledLyricSearchSources(c.env),
+      keywords,
+      search: async (source, searchKeywords, limit) => {
+        const provider = await providerFor(c, { source })
+        const result = await provider.search({ type: 'song', keywords: searchKeywords, limit, offset: 0 })
+        return result.tracks
+      },
     })
-    if (!matched) throw new ApiError(404, 'music_lyric_match_not_found', 'No matching online lyric was found')
-    const payload = await provider.lyrics(matched.providerId)
-    if (!payload.lyric || !payload.lyric.lrc.trim()) {
-      throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
-    }
+    const confident = rankConfidentLyricCandidates(track, outcome.items)
     const settings = await store.getSettings()
-    if (settings?.cacheLyrics === false) {
-      return c.json({ ...payload.lyric, fetchedAt: Date.now() })
+    const trackKey = musicTrackKey(track.provider, track.providerId)
+    const reason = outcome.items.length === 0
+      ? (outcome.searchedSources.length === 0 ? 'source_unavailable' : 'no_candidates')
+      : 'low_confidence'
+
+    for (const candidate of confident.slice(0, LYRIC_AUTO_MATCH_CANDIDATE_LIMIT)) {
+      if (!isMusicSourceId(candidate.provider)) continue
+      try {
+        const provider = await providerFor(c, {
+          source: candidate.provider,
+          ...(candidate.provider === 'subsonic' ? { mountId: mountIdOfTrack(candidate.providerId) } : {}),
+        })
+        const payload = await provider.lyrics(candidate.providerId)
+        const lyric = payload.lyric
+        if (!lyric || (!lyric.lrc && !lyric.tlyric && !lyric.yrc)) continue
+        if (settings?.cacheLyrics === false) {
+          return c.json({
+            matched: true,
+            candidate,
+            candidates: outcome.items,
+            lyric: {
+              lrc: lyric.lrc,
+              tlyric: lyric.tlyric,
+              yrc: lyric.yrc,
+              ...(lyric.roma ? { roma: lyric.roma } : {}),
+              source: lyric.source || candidate.provider,
+              fetchedAt: Date.now(),
+            },
+          })
+        }
+        const saved = await store.saveLyric({
+          trackKey,
+          source: lyric.source || candidate.provider,
+          lrc: lyric.lrc,
+          tlyric: lyric.tlyric,
+          yrc: lyric.yrc,
+          ...(lyric.roma ? { roma: lyric.roma } : {}),
+        })
+        return c.json({
+          matched: true,
+          candidate,
+          candidates: outcome.items,
+          lyric: {
+            lrc: saved.lrc,
+            tlyric: saved.tlyric,
+            yrc: saved.yrc,
+            ...(saved.roma ? { roma: saved.roma } : {}),
+            source: saved.source,
+            fetchedAt: saved.fetchedAt,
+          },
+        })
+      } catch (error) {
+        if (error instanceof ApiError) throw error
+        logger.warn('routes/music', '[inkstone] Candidate lyric fetch failed during auto match; trying next candidate:', error)
+      }
     }
-    const saved = await store.saveLyric({
-      trackKey: musicTrackKey(track.provider, track.providerId),
-      source: payload.lyric.source,
-      lrc: payload.lyric.lrc,
-      tlyric: payload.lyric.tlyric,
-      yrc: payload.lyric.yrc,
-    })
-    return c.json({
-      lrc: saved.lrc,
-      tlyric: saved.tlyric,
-      yrc: saved.yrc,
-      ...(saved.roma ? { roma: saved.roma } : {}),
-      source: saved.source,
-      fetchedAt: saved.fetchedAt,
-    })
+    return c.json({ matched: false, lyric: null, reason, candidates: outcome.items })
   } catch (error) {
     if (error instanceof ApiError) throw error
     throw musicProviderErrorToApiError(error)

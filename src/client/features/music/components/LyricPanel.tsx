@@ -67,6 +67,7 @@ function LyricEmpty({
   canMatch,
   matchStatus,
   matchError,
+  matchLowConfidence,
   onMatch,
 }: {
   status: MusicLyricStatus
@@ -76,6 +77,7 @@ function LyricEmpty({
   canMatch: boolean
   matchStatus: MusicLyricMatchStatus
   matchError: string | null
+  matchLowConfidence?: boolean
   onMatch: () => void
 }): ReactElement {
   const key = noTrack
@@ -106,7 +108,7 @@ function LyricEmpty({
           </Button>
           {matchStatus === 'error' && (
             <p role="alert" title={matchError ?? undefined} className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
-              {musicText('music.lyrics.match_failed')}
+              {matchLowConfidence ? musicText('music.lyrics.match.no_confident_match') : musicText('music.lyrics.match_failed')}
             </p>
           )}
         </div>
@@ -336,6 +338,8 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
       {resolved && (
         <LyricMatchDialog
           trackId={resolved.id}
+          kind={resolved.kind}
+          provider={resolved.provider}
           open={matchDialogOpen}
           onClose={() => setMatchDialogOpen(false)}
           onChanged={lyric.retry}
@@ -371,6 +375,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
             canMatch={canMatchLyrics}
             matchStatus={lyric.matchStatus}
             matchError={lyric.matchError}
+            matchLowConfidence={lyric.matchLowConfidence}
             onMatch={() => { void lyric.matchLyrics() }}
           />
         )}

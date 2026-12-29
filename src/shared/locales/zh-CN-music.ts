@@ -1620,4 +1620,6 @@ export const ZH_CN_MUSIC = {
   'music.playlist.share_rotate_hint': '旧链接会立即失效，持有旧链接的人将无法再打开。',
   'music.player.fallback_source_badge': '替代源',
   'music.player.restore_original_track': '切回原曲',
+  'music.lyrics.match.no_confident_match': '未找到高置信匹配，请手动选择。',
+  'music.lyrics.match.online_unsupported': '当前曲目不支持在线候选搜索，可手动粘贴或导入歌词。',
 }

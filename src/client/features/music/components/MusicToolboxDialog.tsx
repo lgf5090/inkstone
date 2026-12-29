@@ -85,7 +85,14 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
         </div>
       </Modal>
       {track && (
-        <LyricMatchDialog trackId={track.id} open={matchOpen} onClose={() => setMatchOpen(false)} onChanged={() => {}} />
+        <LyricMatchDialog
+          trackId={track.id}
+          kind={track.kind}
+          provider={track.provider}
+          open={matchOpen}
+          onClose={() => setMatchOpen(false)}
+          onChanged={() => {}}
+        />
       )}
     </>
   )

@@ -1620,4 +1620,6 @@ export const EN_US_MUSIC = {
   'music.playlist.share_rotate_hint': 'The old link stops working immediately for everyone who has it.',
   'music.player.fallback_source_badge': 'Alt source',
   'music.player.restore_original_track': 'Play original',
+  'music.lyrics.match.no_confident_match': 'No high-confidence match found. Please choose manually.',
+  'music.lyrics.match.online_unsupported': 'Online candidate search is unavailable for this track. Paste or import lyrics manually.',
 }

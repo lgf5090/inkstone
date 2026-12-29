@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react'
 import type { MusicLyricCandidate } from '@shared/music/api'
+import type { MusicTrack } from '@shared/music/model'
 import { Button } from '../../../components/primitives'
 import { isImeComposing } from '../../../lib/ime'
 import { Input } from '../../../components/form'
@@ -26,11 +27,15 @@ const IMPORT_ERROR_KEYS: Record<string, 'music.lyrics.match.empty_file' | 'music
 
 export function LyricMatchDialog({
   trackId,
+  kind,
+  provider,
   open,
   onClose,
   onChanged,
 }: {
   trackId: string
+  kind?: MusicTrack['kind']
+  provider?: MusicTrack['provider']
   open: boolean
   onClose: () => void
   onChanged: () => void
@@ -43,8 +48,10 @@ export function LyricMatchDialog({
   const [paste, setPaste] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const canSearchOnline = (kind ?? 'song') === 'song' && (provider ?? '') !== 'netease'
 
   const loadCandidates = useCallback(async (search: string): Promise<void> => {
+    if (!canSearchOnline) return
     setStatus('loading')
     setError(null)
     try {
@@ -56,7 +63,7 @@ export function LyricMatchDialog({
       setError(messageOf(reason))
       setCandidates([])
     }
-  }, [trackId])
+  }, [trackId, canSearchOnline])
 
   useEffect(() => {
     if (!open) return
@@ -64,8 +71,14 @@ export function LyricMatchDialog({
     setPaste('')
     setConfirmClear(false)
     setBusy(null)
-    void loadCandidates('')
-  }, [open, loadCandidates])
+    setError(null)
+    if (canSearchOnline) {
+      void loadCandidates('')
+    } else {
+      setCandidates([])
+      setStatus('idle')
+    }
+  }, [open, loadCandidates, canSearchOnline])
 
   const applyCandidate = async (candidate: MusicLyricCandidate): Promise<void> => {
     const key = `${candidate.provider}:${candidate.providerId}`
@@ -152,6 +165,13 @@ export function LyricMatchDialog({
           </div>
         )}
 
+        {!canSearchOnline && (
+          <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            {musicText('music.lyrics.match.online_unsupported')}
+          </p>
+        )}
+
+        {canSearchOnline && (
         <section>
           <div className="mb-2 flex items-center gap-2">
             <Input
@@ -198,6 +218,7 @@ export function LyricMatchDialog({
             </ul>
           )}
         </section>
+        )}
 
         <section className="border-t border-[var(--border-subtle)] pt-4">
           <h3 className="mb-2 text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">

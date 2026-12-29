@@ -27,6 +27,7 @@ export interface MusicLyricDocument {
   retry: () => void
   matchStatus: MusicLyricMatchStatus
   matchError: string | null
+  matchLowConfidence?: boolean
   matchLyrics: () => Promise<void>
   /**
    * Merge translated lines into the current document. Lines the provider already translated are left
@@ -111,6 +112,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
   const [providerTranslationIncomplete, setProviderTranslationIncomplete] = useState(false)
   const [matchStatus, setMatchStatus] = useState<MusicLyricMatchStatus>('idle')
   const [matchError, setMatchError] = useState<string | null>(null)
+  const [matchLowConfidence, setMatchLowConfidence] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const trackId = track?.id ?? null
   const trackIdRef = useRef<string | null>(trackId)
@@ -134,6 +136,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     matchBusyRef.current = false
     setMatchStatus('idle')
     setMatchError(null)
+    setMatchLowConfidence(false)
     if (!trackId || isPodcast) {
       setLines([])
       setRomas([])
@@ -185,6 +188,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     matchBusyRef.current = true
     setMatchStatus('loading')
     setMatchError(null)
+    setMatchLowConfidence(false)
     try {
       const answer = await musicApi.matchLyrics(requestedTrackId)
       if (trackIdRef.current !== requestedTrackId) return
@@ -193,6 +197,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     } catch (reason) {
       if (trackIdRef.current !== requestedTrackId) return
       setMatchStatus('error')
+      setMatchLowConfidence(reason instanceof ApiError && reason.code === 'music_lyric_match_low_confidence')
       setMatchError(describe(reason))
     } finally {
       if (trackIdRef.current === requestedTrackId) matchBusyRef.current = false
@@ -233,6 +238,7 @@ export function useTrackLyrics(track: MusicTrack | null): MusicLyricDocument {
     retry,
     matchStatus,
     matchError,
+    matchLowConfidence,
     matchLyrics,
     mergeTranslation,
   }

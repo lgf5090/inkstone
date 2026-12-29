@@ -576,16 +576,15 @@ export const musicApi = {
     request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/restore-embedded`, {
       method: 'POST',
     }),
-  matchLyrics: async (trackId: string) => {
-    const result = await request<{ items: MusicLyricCandidate[] }>(
-      `/api/music/library/lyrics/${encodeURIComponent(trackId)}/candidates`,
-    )
-    const best = result.items[0]
-    if (!best) throw new ApiError(404, 'music_lyric_match_not_found', 'No lyric candidate was found')
-    return await request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/apply`, {
-      method: 'POST',
-      body: { provider: best.provider, providerId: best.providerId },
-    })
+  matchLyrics: async (trackId: string): Promise<MusicLyricResponse> => {
+    const result = await request<
+      { matched: true; lyric: MusicLyricResponse } | { matched: false; reason: string; candidates: MusicLyricCandidate[] }
+    >(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/match`, { method: 'POST', body: {} })
+    if (!result.matched) {
+      const code = result.candidates.length === 0 ? 'music_lyric_match_not_found' : 'music_lyric_match_low_confidence'
+      throw new ApiError(404, code, result.reason || 'No high-confidence lyric match')
+    }
+    return result.lyric
   },
   settings: (options: RequestOptions = {}) => request<{ settings: MusicSettings }>('/api/music/settings', options),
   saveSettings: (settings: MusicSettings) =>
