@@ -100,7 +100,7 @@
 | P1-41 | [ ] | 博客公开曲库所有 SQL 加 `deleted_at IS NULL`；HMAC token 绑定公开配置版本/范围哈希使移出歌单立即失效；补外部 `/_blog` 代理契约文档与可验证测试 | 待填 |
 | P1-42 | [x] | 分享支持 `share_expires_at`、`share_version` 与一键轮换 slug（密码保护可选，首期过期+轮换+现有 share_slug 到期检查）；限流改滑动窗/令牌桶+注入时钟消除抖动，DO 预算生产检查 | tests/music-audit-share-lifecycle.test.ts, tests/music-audit-share-controls.test.tsx, tests/rate-limit-minute-budget.test.ts |
 | P1-43 | [ ] | R2 对象查询去逐行相关子查询/维护 `sort_name`/游标分页；歌单列表预聚合 COUNT 去 JS seen；备份分片流式导出；共享歌单加曲目合并批量语句减少串行往返 | 待填 |
-| P1-44 | [ ] | 云盘 R2 `onKeyDown` 排除 button/a/menu 或仅 currentTarget 处理；容器可聚焦且 `aria-describedby` 关联键盘 hint；Checkbox 去 32px 压缩，WebDAV 面包屑用共享 Button 保证触控高度 | 待填 |
+| P1-44 | [x] | 云盘 R2 `onKeyDown` 排除 button/a/menu 或仅 currentTarget 处理；容器可聚焦且 `aria-describedby` 关联键盘 hint；Checkbox 去 32px 压缩，WebDAV 面包屑用共享 Button 保证触控高度 | tests/music-audit-cloud-keyboard.test.tsx |
 
 ### P2（26 项）
 

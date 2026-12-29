@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactElement, type RefObject } from 'react'
 import { Cloud, Download, Folder, FolderMinus, FolderPlus, HardDrive, Image as ImageIcon, ListPlus, Music, Pencil, PencilLine, Play, RotateCcw, Trash2 } from 'lucide-react'
 import type { MusicDriveR2Entry, MusicDriveR2QuotaBreakdown } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
@@ -19,6 +19,8 @@ type R2DialogState =
 
 export type R2SortField = 'created' | 'name' | 'size'
 export type R2SortOrder = 'asc' | 'desc'
+
+const INTERACTIVE_KEY_TARGET = 'button, a, input, select, textarea, [role="button"], [role="checkbox"], [role="menu"], [role="menuitem"], [role="dialog"], [contenteditable="true"], [contenteditable=""]'
 
 export function R2DrivePane({
   data,
@@ -135,6 +137,7 @@ export function R2DrivePane({
   const [importedOpen, setImportedOpen] = useState(false)
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  const keyboardHintId = useId()
   const rowRefs = useRef(new Map<string, HTMLLIElement>())
   const filteredOut = filtered && data.entries.length > 0
   const uploading = uploadTask !== null
@@ -157,9 +160,10 @@ export function R2DrivePane({
     rowRefs.current.get(key)?.focus()
   }
 
-  const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const target = event.target as HTMLElement
-    if (target.closest('input, select, textarea, [contenteditable="true"]')) return
+  const handleListKeyDown = (event: KeyboardEvent<HTMLUListElement>): void => {
+    const target = event.target as HTMLElement | null
+    if (event.defaultPrevented || !target || target.isContentEditable) return
+    if (target !== event.currentTarget && target.closest(INTERACTIVE_KEY_TARGET)) return
     const currentIndex = entries.findIndex((entry) => entry.key === activeKey)
     if (event.key === 'ArrowDown' && entries.length > 0) {
       event.preventDefault()
@@ -270,7 +274,7 @@ export function R2DrivePane({
         <UploadInput inputRef={inputRef} onUpload={onUpload} />
         <UploadInput inputRef={folderInputRef} onUpload={onUploadFolder} directory label={musicText('music.cloud.upload_folder')} />
       </div>
-      <p className="sr-only">{musicText('music.cloud.keyboard_hint')}</p>
+      <p id={keyboardHintId} className="sr-only">{musicText('music.cloud.keyboard_hint')}</p>
       <div aria-live="polite" className="sr-only">{announcement}</div>
       <div className={importedOpen ? 'grid min-h-0 flex-1 grid-rows-1 gap-3 lg:grid-cols-[minmax(0,1.8fr)_minmax(260px,1fr)]' : 'grid min-h-0 flex-1 grid-rows-1 gap-3'}>
         {importedOpen && (
@@ -307,7 +311,7 @@ export function R2DrivePane({
             </>
           )}
         >
-          <div className="flex flex-col gap-3" onKeyDown={handleListKeyDown}>
+          <div className="flex flex-col gap-3">
             <nav aria-label={musicText('music.cloud.folder_path')} className="flex flex-wrap items-center gap-1 text-[length:var(--text-12)]">
               <Button size="sm" variant="ghost" onClick={() => onNavigate('')}>
                 {musicText('music.cloud.r2_root')}
@@ -389,8 +393,11 @@ export function R2DrivePane({
               ? (
                 <>
                   <ul
+                    tabIndex={0}
                     aria-label={musicText('music.cloud.r2_files')}
-                    className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                    aria-describedby={keyboardHintId}
+                    onKeyDown={handleListKeyDown}
+                    className="flex flex-col divide-y divide-[var(--border-subtle)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                   >
                     {entries.map((entry) => {
                       const isCover = entry.format === 'cover'
@@ -407,7 +414,7 @@ export function R2DrivePane({
                           <Checkbox
                             checked={selectedKeys.has(entry.key)}
                             label={<span className="sr-only">{musicText('music.cloud.select_file', { name: label })}</span>}
-                            className="size-8 min-h-0 justify-center"
+                            className="w-10 shrink-0 justify-center"
                             onChange={() => onToggle(entry.key)}
                           />
                           {isCover
