@@ -214,6 +214,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const instrumental = isInstrumentalLyrics(lyric.lines)
   const offerAiTranslation = lyric.status === 'ready'
     && hasTimedLines
+    && !instrumental
     && lyric.providerTranslationIncomplete
   const estimatedRhythm = preferences.wordByWord
     && lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim() && line.words.length === 0)
