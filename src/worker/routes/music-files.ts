@@ -388,7 +388,7 @@ async function storedMusicObjectResponse(
   return object ? render(object) : null
 }
 
-function storedImageResponse(
+export function storedImageResponse(
   object: { body: ReadableStream<Uint8Array>; size: number | null; contentType: string | null; etag: string | null },
   key: string,
   ifNoneMatch?: string,
@@ -397,12 +397,21 @@ function storedImageResponse(
   const contentType = object.contentType ?? COVER_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream'
   const etag = object.etag
   if (etag && ifNoneMatch && ifNoneMatch.split(',').some((tag) => tag.trim() === etag)) {
-    return new Response(null, { status: 304, headers: { ETag: etag } })
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
+        'Vary': 'Cookie',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
   }
   const headers = new Headers({
     'Content-Type': contentType,
     'Content-Disposition': 'inline',
     'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
+    'Vary': 'Cookie',
     'X-Content-Type-Options': 'nosniff',
   })
   if (etag) headers.set('ETag', etag)

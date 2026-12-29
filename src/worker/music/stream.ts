@@ -274,6 +274,7 @@ async function serveOnlineTrack(
         'Cache-Control': ONLINE_STREAM_CACHE_CONTROL,
         'ETag': entityTag,
         'Accept-Ranges': 'bytes',
+        'Vary': 'Cookie',
         'X-Content-Type-Options': 'nosniff',
       })
       applyStreamSourceHeaders(headers, source, track)
@@ -332,6 +333,7 @@ async function serveOnlineTrack(
       'Accept-Ranges': 'bytes',
       'Content-Range': upstream.headers.get('content-range') ?? 'bytes */*',
       'Cache-Control': ONLINE_STREAM_NO_STORE,
+      'Vary': 'Cookie',
       'X-Content-Type-Options': 'nosniff',
     })
     return new Response(null, { status: 416, headers })
@@ -345,6 +347,7 @@ async function serveOnlineTrack(
   const contentType = upstreamMediaType(upstream, track)
   const headers = baseStreamHeaders(contentType, track)
   headers.set('Cache-Control', cacheable ? ONLINE_STREAM_CACHE_CONTROL : ONLINE_STREAM_NO_STORE)
+  headers.set('Vary', 'Cookie')
   applyStreamSourceHeaders(headers, source, track)
   copyHeader(upstream, headers, 'content-length')
   copyHeader(upstream, headers, 'content-range')
