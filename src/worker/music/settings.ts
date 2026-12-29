@@ -5,6 +5,7 @@
  * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.
  */
 import { DEFAULT_MUSIC_SETTINGS, MUSIC_PROVIDERS, type CustomResolverProfile, type MusicProviderId, type MusicQuality, type MusicSettings } from '@shared/music/model'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { ApiError } from '../lib/errors'
 
 const URL_MAX = 2_048
@@ -229,14 +230,15 @@ export function mergeSettingsForRole(
   }
 }
 
-function lyricOffsetsOf(value: unknown): Record<string, number> {
-  const result: Record<string, number> = {}
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return result
-  for (const [key, rawValue] of Object.entries(value).slice(0, 500)) {
+/** Cap at MAX_LYRIC_OFFSETS by keeping the tail (most recently written keys, LRU insertion order). */
+export function lyricOffsetsOf(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const valid: Array<[string, number]> = []
+  for (const [key, rawValue] of Object.entries(value)) {
     if (!key || key.length > 256 || typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue
-    result[key] = Math.min(10_000, Math.max(-10_000, Math.round(rawValue)))
+    valid.push([key, Math.min(10_000, Math.max(-10_000, Math.round(rawValue)))])
   }
-  return result
+  return Object.fromEntries(valid.slice(-MAX_LYRIC_OFFSETS))
 }
 
 function customResolverProfilesOf(value: unknown): CustomResolverProfile[] {

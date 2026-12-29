@@ -24,6 +24,7 @@ import {
   type MusicStageStyle,
 } from '@shared/music/model'
 import { isDownloadableQuality } from '@shared/music/format'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import type { RequestOptions } from '../../../lib/api'
 import {
@@ -283,15 +284,15 @@ function stringMap(value: unknown, maxEntries: number): Record<string, string> {
  * The Worker is the only writer of this row, but a backup restored from another version can hold
  * settings this build does not know. Valid values survive; everything else falls back.
  */
+/** Keep the last MAX_LYRIC_OFFSETS keys (most recently written), never truncating away the tail. */
 function lyricOffsetsOr(raw: unknown): Record<string, number> {
   if (!isRecord(raw)) return {}
-  const out: Record<string, number> = {}
+  const valid: Array<[string, number]> = []
   for (const [key, value] of Object.entries(raw)) {
-    if (Object.keys(out).length >= 500) break
     if (!key || key.length > 200 || typeof value !== 'number' || !Number.isFinite(value)) continue
-    out[key] = Math.min(10_000, Math.max(-10_000, Math.round(value)))
+    valid.push([key, Math.min(10_000, Math.max(-10_000, Math.round(value)))])
   }
-  return out
+  return Object.fromEntries(valid.slice(-MAX_LYRIC_OFFSETS))
 }
 
 function customProfilesOr(raw: unknown): CustomResolverProfile[] {

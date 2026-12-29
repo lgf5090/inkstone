@@ -1627,4 +1627,7 @@ export const EN_US_MUSIC = {
   'music.toolbox.rate_slider': 'Playback speed',
   'music.toolbox.rate_reset': 'Reset 1×',
   'music.lyric_export.apply_offset': 'Apply current lyric offset',
+  'music.privacy.offset_full': 'Lyric offset records are full ({count}/{limit}). Adding or updating an offset replaces the least recently used record, or clear them all here.',
+  'music.privacy.offset_confirm_title': 'Clear all lyric offsets?',
+  'music.privacy.offset_confirm_desc': 'Removes all saved lyric timing offsets from this device and from account settings.',
 }

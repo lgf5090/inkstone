@@ -1627,4 +1627,7 @@ export const ZH_CN_MUSIC = {
   'music.toolbox.rate_slider': '播放速度',
   'music.toolbox.rate_reset': '重置 1×',
   'music.lyric_export.apply_offset': '应用当前歌词偏移',
+  'music.privacy.offset_full': '偏移记录已满（{count}/{limit} 条）：新增或更新偏移会自动替换最久未使用的旧记录，也可在此清理全部偏移。',
+  'music.privacy.offset_confirm_title': '清空全部歌词偏移？',
+  'music.privacy.offset_confirm_desc': '将从本机与账号同步设置中移除全部已保存的歌词时间偏移。',
 }

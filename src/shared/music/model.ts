@@ -411,7 +411,7 @@ export interface MusicSettings {
   customResolverResponsePath: string
   customResolverQualityMap: Record<string, string>
   customResolverProfiles?: CustomResolverProfile[]
-  /** Per-track lyric offset in milliseconds, synced through user settings. */
+  /** Per-track lyric offset in ms, synced through user settings; recency-ordered keys capped at MAX_LYRIC_OFFSETS (last N kept). */
   lyricOffsets?: Record<string, number>
   downloadIncludeLyrics?: boolean
   downloadIncludeCover?: boolean

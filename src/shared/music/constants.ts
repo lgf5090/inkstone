@@ -1,5 +1,8 @@
 /** Ceilings and route-level constants for the music app, shared by both sides. */
 
+/** Maximum per-track lyric offset entries kept in synced settings, ordered by most recent write. */
+export const MAX_LYRIC_OFFSETS = 500
+
 export const MUSIC_LIMITS = {
   /** One uploaded file. Parts are 8 MiB, so no single request approaches the Worker body ceiling. */
   uploadMaxBytes: 300 * 1024 * 1024,
