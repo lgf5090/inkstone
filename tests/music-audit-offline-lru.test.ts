@@ -167,7 +167,7 @@ class FakeDatabase {
 
 let clock = 1_000
 
-function wavBytes(label: string, totalSize = 100): Uint8Array {
+function wavBytes(label: string, totalSize = 100): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(totalSize)
   bytes.set([82, 73, 70, 70, 0, 0, 0, 0, 87, 65, 86, 69], 0)
   const labelBytes = new TextEncoder().encode(label)

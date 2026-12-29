@@ -114,7 +114,7 @@ describe('P1-16 unified podcast resume in player store', () => {
     expect(ok).toBe(true)
     expect(progressSpy).toHaveBeenCalledWith('prog-a')
     expect(engineMock.play).toHaveBeenCalledTimes(1)
-    expect(engineMock.play.mock.calls[0]?.[0]).toMatchObject({ startAtMs: 45_000, url: 'https://cdn.example/ep-a.mp3' })
+    expect(engineMock.play).toHaveBeenCalledWith(expect.objectContaining({ startAtMs: 45_000, url: 'https://cdn.example/ep-a.mp3' }))
     expect(engineMock.seek).not.toHaveBeenCalledWith(45_000)
   })
 
@@ -139,7 +139,7 @@ describe('P1-16 unified podcast resume in player store', () => {
 
     expect(staleResult).toBe(false)
     expect(engineMock.play).toHaveBeenCalledTimes(1)
-    expect(engineMock.play.mock.calls[0]?.[0]).toMatchObject({ url: 'https://cdn.example/song-1.mp3' })
+    expect(engineMock.play).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://cdn.example/song-1.mp3' }))
   })
 
   it('saves the latest podcast position to its programId on switch and pause without PodcastPage mounted', async () => {

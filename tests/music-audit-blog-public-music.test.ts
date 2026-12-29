@@ -69,7 +69,7 @@ async function projectMusicSite() {
   return resolvePublicBlogMusic(h.env, h.db, OWNER, publicBlogSite(settings, counts))
 }
 
-function proxyGet(upstreamPath: string, extraHeaders: Record<string, string> = {}, withKey = true): Promise<Response> {
+async function proxyGet(upstreamPath: string, extraHeaders: Record<string, string> = {}, withKey = true): Promise<Response> {
   const headers: Record<string, string> = { ...extraHeaders }
   if (withKey) headers['x-blog-proxy-key'] = PROXY_KEY
   return h.app.fetch(

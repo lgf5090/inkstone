@@ -25,7 +25,7 @@ function fakeLimiterState(): DurableObjectState {
         })
       },
     },
-    async blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T> { return await fn() },
+    async blockConcurrencyWhile<T>(run: () => Promise<T>): Promise<T> { return await run() },
   } as unknown as DurableObjectState
 }
 
