@@ -40,7 +40,7 @@ const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.mu
 const SAVE_DELAY_MS = 600
 
 /** The rate ladder the player and the settings panel share. */
-export const MUSIC_RATE_RANGE = { min: 0.5, max: 3, step: 0.25 } as const
+export const MUSIC_RATE_RANGE = { min: 0.25, max: 4, step: 0.05 } as const
 export const MUSIC_VOLUME_RANGE = { min: 0, max: 1 } as const
 export const MUSIC_CROSSFADE_RANGE = { min: 2, max: 12, step: 1 } as const
 export const MUSIC_OFFLINE_LIMITS = [512, 1024, 2048, 4096] as const
@@ -483,7 +483,9 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     setRate(rate) {
-      get().setLocal({ rate: clamp(rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max) })
+      const next = clamp(rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max)
+      musicAudioEngine.setRate(next)
+      get().setLocal({ rate: next })
     },
 
     setEq(patch) {

@@ -1,9 +1,9 @@
 import { useState, type ReactElement } from 'react'
 import { Modal } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
-import { Segmented, Switch } from '../../../components/form'
+import { Segmented, Slider, Switch } from '../../../components/form'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
-import { useMusicSettings } from '../store/settings'
+import { MUSIC_RATE_RANGE, useMusicSettings } from '../store/settings'
 import { useLyricOffset } from '../lyrics/offset'
 import { EqPanel } from './EqPanel'
 import { SleepTimer } from './SleepTimer'
@@ -43,6 +43,17 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
           {tab === 'eq' && <EqPanel />}
           {tab === 'rate' && (
             <div className="flex flex-col gap-[var(--sp-4)]">
+              <Slider
+                label={musicText('music.toolbox.rate_slider')}
+                min={MUSIC_RATE_RANGE.min}
+                max={MUSIC_RATE_RANGE.max}
+                step={MUSIC_RATE_RANGE.step}
+                value={rate}
+                suffix="×"
+                valueText={`${rate.toFixed(2)}×`}
+                immediate
+                onChange={(next) => setRate(next)}
+              />
               <div className="flex flex-wrap items-center gap-[var(--sp-2)]" role="group" aria-label={musicText('music.toolbox.tab_rate')}>
                 {TOOLBOX_RATES.map((value) => (
                   <Button
@@ -55,6 +66,9 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
                     {value}×
                   </Button>
                 ))}
+                <Button size="sm" variant="ghost" onClick={() => setRate(1)}>
+                  {musicText('music.toolbox.rate_reset')}
+                </Button>
               </div>
               <SleepTimer />
               <SourcePicker />
