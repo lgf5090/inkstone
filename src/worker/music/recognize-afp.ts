@@ -9,6 +9,7 @@ import type { Env } from '../env'
 import { createMinuteBudget } from '../lib/rate-limit'
 import { MUSIC_SOURCE_IDS, musicSourceCapabilities, musicSourceEnabled, type MusicSourceId } from './providers/capabilities'
 import { musicProviderFor } from './providers/account'
+import { logger } from '../lib/logger'
 
 const RECOGNIZE_BUDGET = 6
 const RECOGNIZE_BUDGET_MESSAGE = 'Too many recognition attempts. Try again in a minute.'
@@ -126,14 +127,16 @@ export async function requestNeteaseRecognition(
       body,
       signal: AbortSignal.timeout(10_000),
     })
-  } catch {
+  } catch (error) {
+    logger.warn('music/recognize-afp', '[inkstone] Netease recognition request failed:', error)
     throw new MusicRecognizeError('upstream_failed')
   }
   if (!response.ok) throw new MusicRecognizeError('upstream_failed')
   let payload: unknown
   try {
     payload = await response.json()
-  } catch {
+  } catch (error) {
+    logger.warn('music/recognize-afp', '[inkstone] Netease recognition response was not JSON:', error)
     throw new MusicRecognizeError('upstream_failed')
   }
   return parseRecognizeUpstream(payload)
@@ -164,7 +167,10 @@ export async function matchRecognizedSources(
       try {
         const direct = await provider.songDetail([directNeteaseId])
         if (direct[0]) tracks.unshift(direct[0])
-      } catch { /* The direct track lookup is optional; search results below still answer the request. */ }
+      } catch (error) {
+        // The direct track lookup is optional; search results below still answer the request.
+        logger.debug('music/recognize-afp', '[inkstone] Recognition direct track lookup failed:', error)
+      }
     }
     return tracks.map((track) => ({
       source,

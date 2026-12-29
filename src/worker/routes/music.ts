@@ -164,7 +164,6 @@ export const musicRoutes = new Hono<AppBindings>()
 musicRoutes.use('*', requireAuth)
 
 musicRoutes.get('/health', async (c) => {
-  const account = await new MusicStore(c.env.DB, c.get('userId')).getAccount('netease')
   const upstream = c.env.MUSIC_UPSTREAM_API ? 'external' : 'native'
   return c.json({
     // `MusicHealth` freezes the provider axis as native/external. No URL, key or cookie crosses this boundary.

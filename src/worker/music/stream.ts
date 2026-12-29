@@ -26,6 +26,7 @@ import { MusicProviderError, type MusicProvider, type MusicStreamSource } from '
 import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
 import { followMusicRedirects, withoutCredentialHeaders } from './redirects'
 import { assertMusicOutboundTarget } from './outbound-guard'
+import { withBodyIdleTimeout } from './body-idle'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -315,7 +316,8 @@ async function serveOnlineTrack(
         headers: { ...upstreamHeaders, ...source.headers },
         signal: request.signal,
       })
-    } catch {
+    } catch (retryError) {
+      logger.warn('music/stream', '[inkstone] Music stream retry after 403 failed:', retryError instanceof Error ? retryError.message : retryError)
       if (custom || isSubsonic) throw sourceUnavailable('The music source could not be reached')
       return directSourceRedirect(source)
     }
@@ -356,10 +358,11 @@ async function serveOnlineTrack(
   else copyHeader(upstream, headers, 'etag')
   headers.set('Accept-Ranges', 'bytes')
 
-  return new Response(await bodyForMethod(method, upstream), {
-    status: upstream.status,
-    headers,
-  })
+  const body = await bodyForMethod(method, upstream)
+  return new Response(
+    body instanceof ReadableStream ? withBodyIdleTimeout(body as ReadableStream<Uint8Array>) : body,
+    { status: upstream.status, headers },
+  )
 }
 
 /** The source metadata every online answer carries, body or 304 alike. */

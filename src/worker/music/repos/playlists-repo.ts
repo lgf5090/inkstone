@@ -332,20 +332,29 @@ export async function listPlaylistItems(store: MusicStore,
   const page = normalizeMusicPage(options.page)
   const limit = normalizeMusicLimit(options.limit)
   const offset = musicPageOffset(page, limit)
+  const rawQuery = typeof options.q === 'string' ? options.q.trim().slice(0, 128) : ''
+  // `~` escapes LIKE's own wildcards so a typed % or _ matches literally; every value stays bound.
+  const pattern = rawQuery ? `%${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
+  if (pattern && new TextEncoder().encode(pattern).byteLength > 50) {
+    throw ApiError.badRequest('The playlist search is too long')
+  }
+  const matches = (index: string) => `(?${index} = '' OR t.title LIKE ?${index} ESCAPE '~' OR t.album LIKE ?${index} ESCAPE '~'
+    OR EXISTS (SELECT 1 FROM json_each(t.artists) AS artist
+                WHERE json_extract(artist.value, '$.name') LIKE ?${index} ESCAPE '~'))`
   const totalRow = await store.db.prepare(
     `SELECT COUNT(*) AS count FROM music_playlist_item i
       JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
-     WHERE i.user_id = ?1 AND i.playlist_id = ?2`,
-  ).bind(store.userId, playlistId).first<{ count: number }>()
+     WHERE i.user_id = ?1 AND i.playlist_id = ?2 AND ${matches('3')}`,
+  ).bind(store.userId, playlistId, pattern).first<{ count: number }>()
   const total = totalRow?.count ?? 0
   const { results } = await store.db.prepare(
     `SELECT i.playlist_id, i.track_id, i.position, i.added_at, ${TRACK_COLUMNS_T}
        FROM music_playlist_item i
        JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
-      WHERE i.user_id = ?1 AND i.playlist_id = ?2
+      WHERE i.user_id = ?1 AND i.playlist_id = ?2 AND ${matches('5')}
       ORDER BY i.position, i.track_id
       LIMIT ?3 OFFSET ?4`,
-  ).bind(store.userId, playlistId, limit, offset).all<PlaylistItemTrackRow>()
+  ).bind(store.userId, playlistId, limit, offset, pattern).all<PlaylistItemTrackRow>()
   const items = results.map((row) => ({
     playlistId: row.playlist_id,
     trackId: row.track_id,
@@ -378,7 +387,10 @@ export async function addPlaylistItem(store: MusicStore, playlistId: string, tra
   }
   await store.db.prepare(
     `INSERT INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
-     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`,
+     SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM music_playlist WHERE user_id = ?1 AND id = ?2)
+        AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+     ON CONFLICT DO NOTHING`,
   ).bind(store.userId, playlistId, trackId, item.position, item.addedAt).run()
   return item
 }
@@ -413,7 +425,10 @@ export async function addPlaylistItems(store: MusicStore, playlistId: string, tr
   const addedAt = Date.now()
   const statements = toAdd.map((trackId, index) => store.db.prepare(
     `INSERT INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
-     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`,
+     SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM music_playlist WHERE user_id = ?1 AND id = ?2)
+        AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+     ON CONFLICT DO NOTHING`,
   ).bind(store.userId, playlistId, trackId, base + index + 1, addedAt))
   return store.runStatements(statements)
 }

@@ -18,6 +18,7 @@ import type { MusicMount } from '@shared/music/model'
 import { isBlockedTarget } from '@shared/ai-proxy-guard'
 import { uploadBodyInit } from './request-body'
 import { logger } from '../../lib/logger'
+import { withBodyIdleTimeout } from '../body-idle'
 
 const MAX_PATH = 1_024
 const MAX_NAME = 120
@@ -105,7 +106,7 @@ export function normalizeAlistPath(raw: string): string {
   return segments.join('/')
 }
 
-export function normalizeAlistBaseUrl(raw: string): string {
+function normalizeAlistBaseUrl(raw: string): string {
   const value = text(raw, MAX_URL, 'Alist address')
   let url: URL
   try {
@@ -129,13 +130,13 @@ export function normalizeAlistRoot(raw: string | undefined): string {
   return path ? `/${path}` : '/'
 }
 
-export function joinAlistPath(root: string, path: string): string {
+function joinAlistPath(root: string, path: string): string {
   const base = root === '/' ? '' : root.replace(/\/+$/, '')
   const child = path.replace(/^\/+|\/+$/g, '')
   return child ? `${base}/${child}` : base || '/'
 }
 
-export function relativeAlistPath(root: string, absolute: string): string | null {
+function relativeAlistPath(root: string, absolute: string): string | null {
   const value = absolute.startsWith('/') ? absolute : `/${absolute}`
   const base = root === '/' ? '' : root.replace(/\/+$/, '')
   if (base) {
@@ -413,7 +414,7 @@ export async function fetchAlistStream(
     throw new ApiError(502, 'music_source_unavailable', 'The Alist file has no playable download address.')
   }
   mediaUrl(ctx, info.rawUrl)
-  return await followMusicRedirects(info.rawUrl, (raw) => mediaUrl(ctx, raw), async (url) => {
+  const response = await followMusicRedirects(info.rawUrl, (raw) => mediaUrl(ctx, raw), async (url) => {
     try {
       return await fetch(url, {
         method: 'GET',
@@ -430,6 +431,9 @@ export async function fetchAlistStream(
     if (reason === 'too_many') throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected too many times.')
     throw new ApiError(502, 'music_source_unavailable', 'The Alist file host redirected to an address this app will not follow.')
   })
+  return response.body
+    ? new Response(withBodyIdleTimeout(response.body), { status: response.status, headers: response.headers })
+    : response
 }
 
 /**
@@ -567,12 +571,6 @@ export async function removeAlistFile(ctx: AlistContext, rawPath: string): Promi
 export async function testAlistMount(ctx: AlistContext): Promise<void> {
   await listAlistDirectory(ctx, '')
 }
-
-export const ALIST_LIMITS = {
-  name: MAX_NAME,
-  token: MAX_TOKEN,
-  url: MAX_URL,
-} as const
 
 export function alistMountName(value: unknown): string {
   return text(value, MAX_NAME, 'Mount name')

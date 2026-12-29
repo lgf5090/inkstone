@@ -20,6 +20,7 @@ import { moveAlistFile, putAlistFile, removeAlistFile, resolveAlistMount } from 
 import { deleteMusicObject, moveMusicObject, putMusicObject } from '../music/cloud/webdav'
 import { logger } from '../lib/logger'
 import { TRANSFER_BODY_LIMIT, TRANSFER_TIMEOUT_MS, TRANSFER_MAX_BYTES, TRANSFER_USER_AGENT, TRANSFER_REFERER, MOVE_LIMIT, MOVE_MESSAGE, TRANSFER_LIMIT, TRANSFER_MESSAGE, moveBudget, transferBudget, boundedBody, transferFilename, uniqueWebdavPath, uniqueAlistPath } from './music-drive-shared'
+import { formatCompatibleWithContainer, sniffMusicFormat } from '../music/metadata'
 
 export const musicDriveTransferRoutes = new Hono<AppBindings>()
 
@@ -143,9 +144,23 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
   }
   if (!upstream.body) throw new ApiError(502, 'music_source_unavailable', 'The music source returned no file bytes')
   const bounded = boundedBody(upstream.body, TRANSFER_MAX_BYTES)
+  // Capture the leading bytes while they stream to the target: the container magic is checked
+  // before the row is marked complete, and a rejected file is removed by the same cleanup hook.
+  const sniffChunks: Uint8Array[] = []
+  let sniffLength = 0
+  const sniffedStream = bounded.stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (sniffLength < 4096) {
+        const slice = chunk.subarray(0, 4096 - sniffLength)
+        sniffChunks.push(slice.slice())
+        sniffLength += slice.byteLength
+      }
+      controller.enqueue(chunk)
+    },
+  }))
 
   const reported = source.format.trim().toLowerCase()
-  const format = isMusicFormat(reported) ? reported : isMusicFormat(track.format) ? track.format : 'mp3'
+  let format = isMusicFormat(reported) ? reported : isMusicFormat(track.format) ? track.format : 'mp3'
   const mime = MUSIC_MIME_BY_FORMAT[format]
   const filename = transferFilename(track, format, settings?.downloadNameFormat ?? '{title} - {artist}')
 
@@ -158,7 +173,7 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
       const ctx = await resolveMusicWebdav(c.env, store, userId)
       path = await uniqueWebdavPath(ctx, filename, track.id)
       cleanup = async () => { await deleteMusicObject(ctx, path) }
-      await putMusicObject(ctx, path, bounded.stream, mime, {
+      await putMusicObject(ctx, path, sniffedStream, mime, {
         ifNoneMatch: true,
         contentLength: Number.isFinite(declared) && declared > 0 ? declared : undefined,
       })
@@ -171,7 +186,7 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
       const ctx = await resolveAlistMount(c.env, store, mount.id)
       path = await uniqueAlistPath(ctx, filename, track.id)
       cleanup = async () => { await removeAlistFile(ctx, path) }
-      await putAlistFile(ctx, path, bounded.stream, mime, {
+      await putAlistFile(ctx, path, sniffedStream, mime, {
         ifNoneMatch: true,
         contentLength: Number.isFinite(declared) && declared > 0 ? declared : undefined,
       })
@@ -202,6 +217,23 @@ musicDriveTransferRoutes.post('/transfer', async (c) => {
     throw new ApiError(502, 'music_source_unavailable', 'The music source ended before the declared transfer size')
   }
   const writtenBytes = bounded.bytes()
+
+  const headerBytes = new Uint8Array(sniffLength)
+  let headerOffset = 0
+  for (const chunk of sniffChunks) {
+    headerBytes.set(chunk, headerOffset)
+    headerOffset += chunk.byteLength
+  }
+  const sniffed = sniffMusicFormat(headerBytes, isMusicFormat(format) ? format : null)
+  if (!sniffed || !formatCompatibleWithContainer(format, sniffed)) {
+    if (cleanup) {
+      await cleanup().catch((cleanupError: unknown) => {
+        logger.warn('routes/music-drive', '[inkstone] A rejected transferred file could not be removed:', cleanupError)
+      })
+    }
+    throw new ApiError(415, 'music_upload_invalid', 'The transferred file is not a supported audio container')
+  }
+  format = sniffed
 
   let saved: MusicTrack
   try {

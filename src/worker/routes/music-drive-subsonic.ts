@@ -119,14 +119,14 @@ async function readSubsonicCredentials(
   mountId: string,
 ): Promise<{ username: string; password: string }> {
   const stored = await store.getMountSecret(mountId)
-  if (!stored) throw new ApiError(409, 'mount_required', 'The Subsonic mount has no stored credential.')
+  if (!stored) throw new ApiError(409, 'music_mount_required', 'The Subsonic mount has no stored credential.')
   const raw = (await decryptMusicMountToken(env, mountId, stored))
     ?? (await decryptMusicMountSecret(env, userId, stored))
-  if (!raw) throw new ApiError(409, 'mount_required', 'The Subsonic credential could not be read.')
+  if (!raw) throw new ApiError(409, 'music_mount_required', 'The Subsonic credential could not be read.')
   try {
     return parseSubsonicCredential(raw)
   } catch (error) {
-    if (error instanceof MusicProviderError) throw new ApiError(409, error.code, error.message)
+    if (error instanceof MusicProviderError) throw new ApiError(409, 'music_mount_required', error.message)
     throw error
   }
 }

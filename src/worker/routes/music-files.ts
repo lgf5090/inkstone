@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono'
 import { MUSIC_LIMITS, MUSIC_MIME_BY_FORMAT, isMusicFormat } from '@shared/music/constants'
 import { parseMusicAlistProviderId, parseMusicWebdavProviderId, type MusicTrack } from '@shared/music/model'
 import type { AppBindings, Env } from '../env'
+import type { ApiErrorCode } from '@shared/types'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { readStreamWithinLimit } from '../lib/request'
@@ -268,7 +269,24 @@ musicFileRoutes.get('/mount-cover', async (c) => {
     return await provider.fetchCoverArt(coverId)
   } catch (error) {
     if (error instanceof MusicProviderError) {
-      throw new ApiError(error.status >= 400 && error.status < 500 ? error.status : 502, error.code, error.message)
+      const status = error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404
+        || error.status === 409 || error.status === 410 || error.status === 413 || error.status === 415
+        || error.status === 422 || error.status === 429 || error.status === 500 || error.status === 502
+        || error.status === 503
+        ? error.status
+        : 502
+      const code: ApiErrorCode = error.code === 'mount_required'
+        ? 'music_mount_required'
+        : error.code === 'source_unavailable'
+          ? 'music_source_unavailable'
+          : error.code === 'auth_required'
+            ? 'music_provider_auth_required'
+            : error.code === 'source_disabled'
+              ? 'music_source_disabled'
+              : error.code === 'not_found'
+                ? 'not_found'
+                : 'music_provider_unavailable'
+      throw new ApiError(status, code, error.message)
     }
     throw error
   }

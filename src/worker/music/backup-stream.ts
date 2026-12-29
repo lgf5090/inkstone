@@ -75,18 +75,19 @@ function defineSection<Row>(config: {
         const placeholders = config.cursorColumns.map((_, index) => `?${index + 2}`).join(', ')
         whereSql = ` AND (${config.cursorColumns.join(', ')}) > (${placeholders})`
       }
-      const limitIndex = cursor ? config.cursorColumns.length + 2 : 2
-      const limitParam = `?${limitIndex}`
-      const sql = `SELECT ${config.columns} FROM ${config.table}
+      const limitIndex: number = cursor ? config.cursorColumns.length + 2 : 2
+      const limitParam: string = `?${limitIndex}`
+      const sql: string = `SELECT ${config.columns} FROM ${config.table}
          WHERE user_id = ?1${extraWhere}${whereSql}
          ORDER BY ${config.orderBy} LIMIT ${limitParam}`
       const params: Array<string | number> = [userId, ...(cursor ?? []), BACKUP_STREAM_BATCH_SIZE]
-      const { results } = await db.prepare(sql).bind(...params).all<Row>()
+      const result = await db.prepare(sql).bind(...params).all<Row>()
+      const results: Row[] = result.results
       if (results.length > 0) {
-        const serialized = results.map((row) => JSON.stringify(config.map(row))).join(',')
+        const serialized = results.map((row: Row) => JSON.stringify(config.map(row))).join(',')
         yield `${firstItem ? '' : ','}${serialized}`
         firstItem = false
-        const last = results[results.length - 1]!
+        const last: Row = results[results.length - 1]!
         cursor = config.cursorColumns.map((column) => last[column] as string | number)
       }
       if (results.length < BACKUP_STREAM_BATCH_SIZE) return

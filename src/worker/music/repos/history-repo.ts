@@ -70,7 +70,11 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
       `INSERT INTO music_history
          (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id, timezone_offset)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-        WHERE EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)`,
+        WHERE EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM music_history
+             WHERE user_id = ?1 AND track_id = ?3 AND played_at BETWEEN ?11 AND ?4
+          )`,
     ).bind(
       store.userId,
       entry.id,
@@ -82,17 +86,22 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
       entry.contextType,
       entry.contextId,
       offset,
+      playedAt - 30_000,
     ))
     statements.push(store.trimHistoryStatement())
   }
+  // Only count the daily aggregate when the history row for this attempt exists (a concurrent
+  // duplicate insert that lost the NOT EXISTS guard leaves no row and must not add plays).
+  const dailyGuarded = 'AND EXISTS (SELECT 1 FROM music_history WHERE user_id = ?1 AND id = ?6)'
   statements.push(store.db.prepare(
     `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
      SELECT ?1, ?2, ?3, ?4, ?5
       WHERE EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+        ${dailyGuarded}
      ON CONFLICT(user_id, day, track_id) DO UPDATE SET
        plays = music_play_daily.plays + excluded.plays,
        duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
-  ).bind(store.userId, day, input.trackId, deltaPlays, deltaDuration))
+  ).bind(store.userId, day, input.trackId, deltaPlays, deltaDuration, entry.id))
   await store.db.batch(statements)
   return entry
 }

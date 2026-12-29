@@ -12,7 +12,7 @@ import type { MusicSettings, MusicTrack } from '@shared/music/model'
 import { MAX_BATCH_STATEMENTS } from '../db/writes'
 import { ApiError } from '../lib/errors'
 import { logger } from '../lib/logger'
-import type { MusicBackupDocument, MusicBackupObject, MusicBackupPlaylist, MusicBackupSummary } from './backup-codec'
+import type { MusicBackupDocument, MusicBackupObject, MusicBackupPlaylist } from './backup-codec'
 import type { MusicStore } from './store'
 import { normalizeMusicSettings } from './settings'
 
@@ -242,12 +242,12 @@ function describeRollbackError(error: unknown): string {
  * Run all restore batches and optional settings merge; on any failure compensate already-committed
  * batches back to the pre-import snapshot before rethrowing the original error.
  */
-export async function runWithRestoreRollback<T extends MusicBackupSummary>(
+export async function runWithRestoreRollback(
   db: D1Database,
   store: MusicStore,
   options: { userId: string; restoreSettings: boolean },
-  runWrites: () => Promise<T>,
-): Promise<T> {
+  runWrites: () => Promise<void>,
+): Promise<void> {
   const snapshot = await captureRestoreSnapshot(db, store, options.userId)
   try {
     return await runWrites()

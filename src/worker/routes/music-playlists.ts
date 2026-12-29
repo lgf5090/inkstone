@@ -265,8 +265,9 @@ musicLibraryRoutes.delete('/playlists/:id', async (c) => {
 musicLibraryRoutes.get('/playlists/:id/items', async (c) => {
   const page = normalizeMusicPage(c.req.query('page'))
   const limit = normalizeMusicLimit(c.req.query('limit'))
+  const q = c.req.query('q')
   const { owner } = await accessiblePlaylist(c, c.req.param('id'))
-  const items = await owner.listPlaylistItems(c.req.param('id'), { page, limit })
+  const items = await owner.listPlaylistItems(c.req.param('id'), { page, limit, ...(q ? { q } : {}) })
   if (!items) throw ApiError.notFound('That playlist does not exist')
   return c.json({
     items: items.items.map((item) => item.track),
@@ -319,22 +320,64 @@ musicLibraryRoutes.post('/playlists/:id/items', async (c) => {
 })
 
 musicLibraryRoutes.put('/playlists/:id/items/order', async (c) => {
-  const body = await readJson<{ trackIds?: unknown }>(c, TRACK_BODY_LIMIT)
-  const { owner, role } = await accessiblePlaylist(c, c.req.param('id'))
-  if (role === 'viewer') throw new ApiError(403, 'forbidden', 'This playlist is read-only')
-  if (!Array.isArray(body.trackIds) || body.trackIds.some((id) => typeof id !== 'string' || !id)) {
-    throw ApiError.badRequest('trackIds must be a list of track ids')
-  }
-  const trackIds = [...new Set(body.trackIds as string[])]
+  const body = await readJson<{
+    trackIds?: unknown
+    movedTrackIds?: unknown
+    targetIndex?: unknown
+    scopeIds?: unknown
+  }>(c, TRACK_BODY_LIMIT)
+  const { owner } = await accessiblePlaylist(c, c.req.param('id'))
   const playlistId = c.req.param('id')
   const items = await owner.listPlaylistItems(playlistId, { page: 1, limit: 5000 })
   if (!items) throw ApiError.notFound('That playlist does not exist')
-  const existing = new Set(items.items.map((item) => item.track.id))
   if (items.total > items.items.length) {
     throw ApiError.badRequest('The playlist is too large to reorder in one request')
   }
-  if (trackIds.length !== existing.size || trackIds.some((id) => !existing.has(id))) {
-    throw ApiError.badRequest('The order must contain every playlist item exactly once')
+  const existingOrder = items.items.map((item) => item.track.id)
+  const existing = new Set(existingOrder)
+  let trackIds: string[]
+
+  if (body.trackIds !== undefined) {
+    if (!Array.isArray(body.trackIds) || body.trackIds.some((id) => typeof id !== 'string' || !id)) {
+      throw ApiError.badRequest('trackIds must be a list of track ids')
+    }
+    trackIds = [...new Set(body.trackIds as string[])]
+    if (trackIds.length !== existing.size || trackIds.some((id) => !existing.has(id))) {
+      throw ApiError.badRequest('The order must contain every playlist item exactly once')
+    }
+  } else {
+    // Partial-view move: `movedTrackIds` are lifted out of their current positions and inserted at
+    // `targetIndex` within the visible `scopeIds` (or the whole playlist when no scope is given).
+    // The server rebuilds the complete order so untouched rows can never collide with new positions.
+    if (
+      !Array.isArray(body.movedTrackIds)
+      || !body.movedTrackIds.length
+      || body.movedTrackIds.some((id) => typeof id !== 'string' || !id)
+      || typeof body.targetIndex !== 'number'
+      || !Number.isInteger(body.targetIndex)
+    ) {
+      throw ApiError.badRequest('Provide a full trackIds order or movedTrackIds with targetIndex')
+    }
+    const moved = [...new Set(body.movedTrackIds as string[])]
+    if (moved.some((id) => !existing.has(id))) {
+      throw ApiError.badRequest('movedTrackIds must belong to this playlist')
+    }
+    const scope = Array.isArray(body.scopeIds)
+      ? [...new Set(body.scopeIds.filter((id): id is string => typeof id === 'string' && existing.has(id)))]
+      : existingOrder
+    const scopeSet = new Set(scope)
+    if (moved.some((id) => !scopeSet.has(id))) {
+      throw ApiError.badRequest('movedTrackIds must be inside the reorder scope')
+    }
+    const scopeOrder = existingOrder.filter((id) => scopeSet.has(id))
+    const movedSet = new Set(moved)
+    const remaining = scopeOrder.filter((id) => !movedSet.has(id))
+    if (body.targetIndex < 0 || body.targetIndex > remaining.length) {
+      throw ApiError.badRequest('targetIndex is outside the playlist')
+    }
+    const nextScope = [...remaining.slice(0, body.targetIndex), ...moved, ...remaining.slice(body.targetIndex)]
+    let scopeCursor = 0
+    trackIds = existingOrder.map((id) => (scopeSet.has(id) ? nextScope[scopeCursor++]! : id))
   }
   const changed = await owner.reorderPlaylistItems(playlistId, trackIds)
   if (changed === null) throw ApiError.notFound('That playlist does not exist')

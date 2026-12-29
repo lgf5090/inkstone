@@ -13,7 +13,6 @@ function escapeLike(value: string): string {
  * from fixed lookup tables; every value travels through bound `?N` parameters (`?1` is always user_id).
  */
 export function compileSmartPlaylistQuery(
-  userId: string,
   rawRules: SmartPlaylistRulesV2,
 ): { sql: string; params: unknown[] } {
   const rules = normalizeSmartPlaylistRulesInput(rawRules)
@@ -129,7 +128,7 @@ export async function evaluateSmartPlaylistSql(
   userId: string,
   rules: SmartPlaylistRulesV2,
 ): Promise<{ items: Awaited<ReturnType<MusicStore['getTracks']>> }> {
-  const compiled = compileSmartPlaylistQuery(userId, rules)
+  const compiled = compileSmartPlaylistQuery(rules)
   const { results } = await db.prepare(compiled.sql).bind(userId, ...compiled.params).all<{ id: string }>()
   const ids = results.map((row) => row.id)
   if (ids.length === 0) return { items: [] }

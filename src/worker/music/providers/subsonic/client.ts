@@ -57,7 +57,8 @@ function unwrap<T>(body: SubsonicEnvelope<T>, allowError = false): T & { status?
   const response = body['subsonic-response']
   if (!response) throw new MusicProviderError(502, 'upstream_error', 'Subsonic server answered an unexpected payload')
   if (response.status !== 'ok' && !allowError) {
-    throw new MusicProviderError(502, 'upstream_error', response.error?.message || 'Subsonic request failed')
+    // Never forward arbitrary upstream error sentences to clients; keep the public code stable.
+    throw new MusicProviderError(502, 'upstream_error', 'Subsonic request failed')
   }
   return response as T & { status?: string; error?: { message?: string } }
 }

@@ -32,13 +32,17 @@ function paramsFromTemplate(template?: string): Record<string, string> {
   if (!template?.trim()) return {}
   try {
     const parsed = JSON.parse(template) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      logger.warn('music/providers/source', '[inkstone] Resolver paramsTemplate must be a JSON object; parameters are ignored')
+      return {}
+    }
     const out: Record<string, string> = {}
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof value === 'string') out[key] = value
     }
     return out
   } catch {
+    logger.warn('music/providers/source', '[inkstone] Resolver paramsTemplate is not valid JSON; parameters are ignored')
     return {}
   }
 }

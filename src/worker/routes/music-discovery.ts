@@ -160,6 +160,38 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     }
   }
 
+  /**
+   * One aggregate revision for every personalisation input: connected accounts, settings (source
+   * priority, custom resolver, blocklist), and Subsonic mounts. A single SQL round trip replaces
+   * four account reads on every cache hit.
+   */
+  async function discoveryRevision(c: Context<AppBindings>): Promise<string> {
+    const userId = c.get('userId')
+    const row = await c.env.DB.prepare(
+      `SELECT
+         (SELECT COALESCE(GROUP_CONCAT(provider || ':' || account_id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT provider, account_id, status, updated_at FROM music_account WHERE user_id = ?1 ORDER BY provider)) AS accounts,
+         (SELECT COALESCE(updated_at, 0) FROM music_setting WHERE user_id = ?2) AS settings_at,
+         (SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) FROM music_blocklist WHERE user_id = ?3) AS blocklist,
+         (SELECT COALESCE(GROUP_CONCAT(id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT id, status, updated_at FROM music_mount WHERE user_id = ?4 ORDER BY id)) AS mounts`,
+    ).bind(userId, userId, userId, userId).first<{
+      accounts: string
+      settings_at: number
+      blocklist: string
+      mounts: string
+    }>()
+    return [row?.accounts ?? '', row?.settings_at ?? 0, row?.blocklist ?? '0:0', row?.mounts ?? ''].join(';')
+  }
+
+  function privateCacheResponse(response: Response, ttlSeconds: number): Response {
+    const headers = new Headers(response.headers)
+    headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
+    headers.set('Vary', 'Cookie')
+    headers.set('X-Content-Type-Options', 'nosniff')
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+
   async function cachedGuarded(
     c: Context<AppBindings>,
     ttlSeconds: number,
@@ -168,27 +200,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const url = new URL(c.req.url)
-    const store = new MusicStore(c.env.DB, c.get('userId'))
-    const accounts = await Promise.all((['netease', 'qq', 'kugou', 'bilibili'] as const).map((provider) => store.getAccount(provider)))
-    const session = accounts
-      .filter((item): item is NonNullable<typeof item> => item !== null)
-      .map((item) => [item.provider, item.accountId, item.status, item.updatedAt].join(':'))
-      .sort()
-      .join('|') || 'anonymous'
+    const revision = await discoveryRevision(c)
     const key = new Request(
-      `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(session)}${url.pathname}${url.search}`,
+      `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(revision)}${url.pathname}${url.search}`,
     )
     try {
       const hit = await cache.match(key)
-      if (hit) return hit
+      if (hit) return privateCacheResponse(hit, ttlSeconds)
     } catch (error) {
       logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
       try {
-        const cached = response.clone()
-        cached.headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
+        const cached = privateCacheResponse(response.clone(), ttlSeconds)
         await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be written:', error)
@@ -211,22 +236,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const userId = c.get('userId')
-    const account = await new MusicStore(c.env.DB, userId).getAccount('netease')
-    const session = account ? `${account.accountId}:${account.status}:${account.updatedAt}` : 'anonymous'
+    const revision = await discoveryRevision(c)
     const key = new Request(
-      `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}?session=${encodeURIComponent(session)}`,
+      `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}/${encodeURIComponent(revision)}`,
     )
     try {
       const hit = await cache.match(key)
-      if (hit) return hit
+      if (hit) return privateCacheResponse(hit, HOME_CACHE_TTL_SECONDS)
     } catch (error) {
       logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
       try {
-        const cached = response.clone()
-        cached.headers.set('Cache-Control', `private, max-age=${HOME_CACHE_TTL_SECONDS}`)
+        const cached = privateCacheResponse(response.clone(), HOME_CACHE_TTL_SECONDS)
         await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be written:', error)
@@ -411,7 +434,8 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
         const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
         const playlist = await store.getPlaylist(id)
         if (!playlist) throw ApiError.notFound('That playlist does not exist')
-        const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit })
+        const q = c.req.query('q')
+        const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit, ...(q ? { q } : {}) })
         if (!items) throw ApiError.notFound('That playlist does not exist')
         const summary: MusicPlaylistSummary = {
           id: playlist.id,

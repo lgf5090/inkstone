@@ -35,12 +35,12 @@ import { logger } from '../lib/logger'
 /** One slice is one upload part: the same 8 MiB the upload path uses, and above R2's 5 MiB minimum. */
 export const MUSIC_DOWNLOAD_SLICE_BYTES = MUSIC_LIMITS.uploadPartBytes
 /** A part list longer than this means the source is not the size it claimed. */
-export const MAX_DOWNLOAD_PARTS = 10_000
+const MAX_DOWNLOAD_PARTS = 10_000
 /** Matches the provider read's own header expectations; the CDN refuses requests without them. */
 export const UPSTREAM_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +https://github.com/shuaiplus/inkstone)'
 export const UPSTREAM_REFERER = 'https://music.163.com'
 /** A URL this close to its expiry is replaced before the slice is requested. */
-export const URL_REFRESH_MARGIN_MS = 60 * 1000
+const URL_REFRESH_MARGIN_MS = 60 * 1000
 /** Whole-body fallback may only write this much in one alarm before declaring the source unfit. */
 export const WHOLE_BODY_ALARM_BUDGET_BYTES = MUSIC_DOWNLOAD_SLICE_BYTES * 8
 /** A body that sends no bytes for this long is considered stalled. */
@@ -50,11 +50,9 @@ export const STALE_RUNNING_MS = 10 * 60 * 1000
 /** Slice-to-slice pause: alarms are cheap and the next one should start as soon as the platform allows. */
 export const NEXT_SLICE_DELAY_MS = 100
 /** Finalizers may briefly queue behind each other on the quota lease; the bytes are already in R2. */
-export const COMPLETION_LEASE_WAIT_MS = 5_000
+const COMPLETION_LEASE_WAIT_MS = 5_000
 /** A failed attempt waits long enough that a provider outage is not spent in three quick retries. */
 export const RETRY_DELAY_MS = 15_000
-/** One 8 MiB range must finish inside this window; playback streams are not bounded by it. */
-export const SLICE_TIMEOUT_MS = 60_000
 /** A parked cursor for a task deleted elsewhere is forgotten after the failed-task retention window. */
 export const CURSOR_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -182,7 +180,7 @@ export async function runMusicDownloadSlice(input: MusicSliceInput): Promise<Mus
  * keeps its cursor (the multipart is still in R2), while a task that left `running` for any other
  * reason is released: the bytes would never be completed.
  */
-export async function continueCursor(
+async function continueCursor(
   downloads: MusicDownloadStore,
   bucket: R2Bucket,
   cursor: MusicDownloadCursor,
@@ -215,7 +213,7 @@ export async function claimNext(downloads: MusicDownloadStore, preferredId: stri
 }
 
 /** Resolve the source, decide the container and open the multipart upload this task will fill. */
-export async function beginCursor(
+async function beginCursor(
   env: Env,
   userId: string,
   provider: MusicProvider,
@@ -415,7 +413,7 @@ export async function consumeWholeBody(
 }
 
 /** Ask for one range, replacing an expiring URL and retrying once on the CDN's 403. */
-export async function requestSlice(
+async function requestSlice(
   provider: MusicProvider,
   track: MusicTrack,
   cursor: MusicDownloadCursor,
@@ -435,7 +433,7 @@ export async function requestSlice(
   return await fetchSlice(cursor.url, range, cursor.custom)
 }
 
-export function fetchSlice(url: string, range: string, custom: boolean): Promise<Response> {
+function fetchSlice(url: string, range: string, custom: boolean): Promise<Response> {
   const fetcher = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
   return fetcher(url, {
     headers: {
@@ -447,7 +445,7 @@ export function fetchSlice(url: string, range: string, custom: boolean): Promise
   })
 }
 
-export async function refreshSource(
+async function refreshSource(
   provider: MusicProvider,
   track: MusicTrack,
   cursor: MusicDownloadCursor,
@@ -477,7 +475,7 @@ export async function refreshSource(
   if (cursor.totalSize === null && source.size && source.size > 0) cursor.totalSize = source.size
 }
 
-export async function downloadSourceWithResolver(
+async function downloadSourceWithResolver(
   provider: MusicProvider,
   track: MusicTrack,
   quality: string,
@@ -490,7 +488,7 @@ export async function downloadSourceWithResolver(
   )
 }
 
-export async function downloadSource(
+async function downloadSource(
   provider: MusicProvider,
   track: MusicTrack,
   quality: string,
@@ -558,7 +556,7 @@ export async function saveProgress(downloads: MusicDownloadStore, cursor: MusicD
 }
 
 /** The task stopped mid-slice: a pause keeps the cursor, anything else releases the multipart. */
-export async function stopAfterLoss(
+async function stopAfterLoss(
   downloads: MusicDownloadStore,
   bucket: R2Bucket,
   cursor: MusicDownloadCursor,
@@ -570,13 +568,13 @@ export async function stopAfterLoss(
 }
 
 /** Free bytes this task may still write; the final completion re-checks under the quota lease. */
-export async function remainingMusicQuota(musicStore: MusicStore): Promise<number> {
+async function remainingMusicQuota(musicStore: MusicStore): Promise<number> {
   const usage = await musicStore.quotaUsage()
   return Math.max(0, MUSIC_LIMITS.quotaBytes - usage.bytes)
 }
 
 /** Merge the parts under the quota lease, then publish the ledger, track and task inside the same lease. */
-export async function finishCursor(
+async function finishCursor(
   env: Env,
   downloads: MusicDownloadStore,
   musicStore: MusicStore,
@@ -634,7 +632,7 @@ export async function abortMultipart(bucket: R2Bucket, cursor: MusicDownloadCurs
 }
 
 /** Whether trying the same task again could plausibly answer differently. */
-export function isRetryable(error: unknown): boolean {
+function isRetryable(error: unknown): boolean {
   if (error instanceof DownloadFailure) return error.retryable
   if (error instanceof ApiError) {
     if (error.code === 'music_quota_exceeded') return false
@@ -651,7 +649,7 @@ export function describeFailure(error: unknown, downloadId: string): string {
 }
 
 /** Read at most `limit` bytes and drop the rest of the body instead of buffering it. */
-export async function readSliceBytes(body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
+async function readSliceBytes(body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
   const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
@@ -752,7 +750,7 @@ export interface ParsedContentRange {
 }
 
 /** A `Content-Range` value: a start and a total, either of which an unsatisfied range leaves blank. */
-export function parseContentRange(value: string | null): ParsedContentRange {
+function parseContentRange(value: string | null): ParsedContentRange {
   const match = /^bytes\s+(?:(\d+)-\d+|\*)\/(\d+|\*)$/i.exec((value ?? '').trim())
   if (!match) return { start: null, total: null }
   return {
