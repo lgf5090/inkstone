@@ -95,6 +95,9 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
     if (typeof body.pinned !== 'boolean') throw ApiError.badRequest('Pinned must be true or false')
     pinned = body.pinned
   }
+  const expectedUpdatedAt = body.expectedUpdatedAt === undefined
+    ? undefined
+    : integer(body.expectedUpdatedAt, 0, Number.MAX_SAFE_INTEGER, 0, 'expectedUpdatedAt')
   if (Object.keys(patch).length === 0 && pinned === undefined && folderId === undefined) {
     throw ApiError.badRequest('Name at least one field to change')
   }
@@ -110,7 +113,7 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
   if (Object.keys(patch).length > 0) {
     const previousCoverKey = patch.coverUrl === undefined ? null : await store.getPlaylistCoverKey(id)
     if (patch.coverUrl !== undefined) patch.coverKey = ''
-    const updated = await store.updatePlaylist(id, patch)
+    const updated = await store.updatePlaylist(id, patch, expectedUpdatedAt)
     if (!updated) throw ApiError.notFound('That playlist does not exist')
     playlist = updated
     if (previousCoverKey) {

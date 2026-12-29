@@ -199,8 +199,8 @@ export class MusicStore implements MusicStoreContract {
     return playlistsRepo.createPlaylist(this, input)
   }
 
-    async updatePlaylist(id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
-    return playlistsRepo.updatePlaylist(this, id, patch)
+    async updatePlaylist(id: string, patch: MusicPlaylistPatch, expectedUpdatedAt?: number): Promise<MusicPlaylist | null> {
+    return playlistsRepo.updatePlaylist(this, id, patch, expectedUpdatedAt)
   }
 
     async setPlaylistFolder(id: string, folderId: string | null): Promise<MusicPlaylist | null> {
@@ -366,8 +366,12 @@ export class MusicStore implements MusicStoreContract {
     return settingsRepo.getSettings(this)
   }
 
-    async saveSettings(settings: MusicSettings): Promise<MusicSettings> {
-    return settingsRepo.saveSettings(this, settings)
+    async getSettingsUpdatedAt(): Promise<number | null> {
+    return settingsRepo.getSettingsUpdatedAt(this)
+  }
+
+    async saveSettings(settings: MusicSettings, expectedUpdatedAt?: number): Promise<MusicSettings> {
+    return settingsRepo.saveSettings(this, settings, expectedUpdatedAt)
   }
 
   // Netease account ----------------------------------------------------------------------------
@@ -610,6 +614,7 @@ export class MusicStore implements MusicStoreContract {
               p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
+                JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
          FROM music_playlist p WHERE p.user_id = ?1 AND p.id = ?2`,
     ).bind(this.userId, id).first<PlaylistRow>()

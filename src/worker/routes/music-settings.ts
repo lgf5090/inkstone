@@ -21,6 +21,7 @@ import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { redactUrlForLog } from '../music/redact'
 import { mergeSettingsForRole, normalizeMusicSettings, recordOf } from '../music/settings'
+import { integer } from './music-library-shared'
 
 const SETTINGS_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
 const SOURCES_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
@@ -77,7 +78,7 @@ export const musicSettingsRoutes = new Hono<AppBindings>()
 
 musicSettingsRoutes.get('/', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  return c.json({ settings: await loadSettings(store) })
+  return c.json({ settings: await loadSettings(store), updatedAt: await store.getSettingsUpdatedAt() })
 })
 
 musicSettingsRoutes.put('/', async (c) => {
@@ -111,9 +112,13 @@ musicSettingsRoutes.put('/', async (c) => {
       throw ApiError.forbidden('Only the owner can modify custom music resolver settings')
     }
   }
-  const saved = await store.saveSettings(mergeSettingsForRole(current, settings, role))
+  const expectedUpdatedAt = body.expectedUpdatedAt === undefined
+    ? undefined
+    : integer(body.expectedUpdatedAt, 0, Number.MAX_SAFE_INTEGER, 0, 'expectedUpdatedAt')
+  const saved = await store.saveSettings(mergeSettingsForRole(current, settings, role), expectedUpdatedAt)
   return c.json({
     settings: { ...saved, storageQuotaBytes: MUSIC_LIMITS.quotaBytes },
+    updatedAt: await store.getSettingsUpdatedAt(),
   })
 })
 

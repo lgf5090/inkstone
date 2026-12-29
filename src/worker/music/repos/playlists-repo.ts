@@ -84,12 +84,14 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
          ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
         AND m.user_id = ?1 AND m.status = 'accepted'
        LEFT JOIN (
-         SELECT user_id, playlist_id, COUNT(*) AS track_count
-           FROM music_playlist_item
-          WHERE user_id = ?1 OR user_id IN (
+         SELECT i.user_id, i.playlist_id, COUNT(*) AS track_count
+           FROM music_playlist_item i
+           JOIN music_track t
+             ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
+          WHERE i.user_id = ?1 OR i.user_id IN (
             SELECT owner_user_id FROM music_playlist_member WHERE user_id = ?1 AND status = 'accepted'
           )
-          GROUP BY user_id, playlist_id
+          GROUP BY i.user_id, i.playlist_id
        ) ic ON ic.user_id = p.user_id AND ic.playlist_id = p.id
       WHERE p.user_id = ?1 OR m.user_id IS NOT NULL
       ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END,
@@ -171,7 +173,12 @@ export async function createPlaylist(store: MusicStore, input: MusicPlaylistInpu
   return (await store.getPlaylist(id))!
 }
 
-export async function updatePlaylist(store: MusicStore, id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
+export async function updatePlaylist(
+  store: MusicStore,
+  id: string,
+  patch: MusicPlaylistPatch,
+  expectedUpdatedAt?: number,
+): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
     `UPDATE music_playlist SET
        name = COALESCE(?3, name),
@@ -180,7 +187,7 @@ export async function updatePlaylist(store: MusicStore, id: string, patch: Music
        cover_key = COALESCE(?6, cover_key),
        sort_order = COALESCE(?7, sort_order),
        updated_at = ?8
-     WHERE user_id = ?1 AND id = ?2`,
+     WHERE user_id = ?1 AND id = ?2 AND (?9 IS NULL OR updated_at = ?9)`,
   ).bind(
     store.userId,
     id,
@@ -190,8 +197,14 @@ export async function updatePlaylist(store: MusicStore, id: string, patch: Music
     patch.coverKey ?? null,
     patch.sortOrder ?? null,
     Date.now(),
+    expectedUpdatedAt ?? null,
   ).run()
-  if (!(result.meta.changes ?? 0)) return null
+  if (!(result.meta.changes ?? 0)) {
+    if (expectedUpdatedAt !== undefined && await store.playlistExists(id)) {
+      throw new ApiError(409, 'conflict', 'The playlist changed since it was loaded')
+    }
+    return null
+  }
   return store.getPlaylist(id)
 }
 
@@ -256,6 +269,7 @@ export async function findPlaylistByShareSlug(store: MusicStore, slug: string): 
             p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
             p.share_expires_at, p.share_version, p.updated_at,
             (SELECT COUNT(*) FROM music_playlist_item i
+              JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
               WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
        FROM music_playlist p WHERE p.share_slug = ?1`,
   ).bind(slug).first<PlaylistRow>()

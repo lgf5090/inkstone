@@ -69,7 +69,8 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
     statements.push(store.db.prepare(
       `INSERT INTO music_history
          (user_id, id, track_id, played_at, day, duration_played, completed, context_type, context_id, timezone_offset)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+        WHERE EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)`,
     ).bind(
       store.userId,
       entry.id,
@@ -86,7 +87,8 @@ export async function recordHistory(store: MusicStore, input: MusicHistoryInput)
   }
   statements.push(store.db.prepare(
     `INSERT INTO music_play_daily (user_id, day, track_id, plays, duration_ms)
-     VALUES (?1, ?2, ?3, ?4, ?5)
+     SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
      ON CONFLICT(user_id, day, track_id) DO UPDATE SET
        plays = music_play_daily.plays + excluded.plays,
        duration_ms = music_play_daily.duration_ms + excluded.duration_ms`,
