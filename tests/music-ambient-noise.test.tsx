@@ -235,7 +235,7 @@ describe('independent sleep noise layer (F-16)', () => {
     })
     expect(useMusicSettings.getState().local.noise.continueMinutes).toBe(25)
 
-    const typeSelect = rendered.container.querySelector<HTMLSelectElement>('select')
+    const typeSelect = rendered.container.querySelector('select') as unknown as HTMLSelectElement | null
     expect(typeSelect).not.toBeNull()
     const setSelectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
     await act(async () => {

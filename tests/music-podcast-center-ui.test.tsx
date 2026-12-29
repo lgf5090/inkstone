@@ -45,7 +45,7 @@ async function flush(): Promise<void> {
   })
 }
 
-function buttonByText(scope: ParentNode, text: string): HTMLButtonElement | undefined {
+function buttonByText(scope: HTMLElement, text: string): HTMLButtonElement | undefined {
   return [...scope.querySelectorAll<HTMLButtonElement>('button')]
     .find((button) => (button.textContent ?? '').trim() === text)
 }
