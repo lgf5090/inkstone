@@ -13,6 +13,7 @@ import { SCROBBLE_MAX_DURATION_MS } from './scrobble'
 import type { ListenTracker } from './listen-tracker'
 import { useMusicSettings } from '../store/settings'
 import { musicProgressPersistence } from './progress-persistence'
+import { musicTabPlaybackMutex } from './tab-playback-channel'
 
 type PlayerSet = (
   partial: Partial<MusicPlayerState> | ((state: MusicPlayerState) => Partial<MusicPlayerState>),
@@ -38,6 +39,11 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): () => void {
   const { get, set, listen } = deps
   const { scrobble } = listen
   let lastMediaPositionUpdate = 0
+  musicTabPlaybackMutex.configure({
+    isPlaying: () => get().status === 'playing',
+    pauseLocal: () => get().pause(),
+  })
+  musicTabPlaybackMutex.start()
 
   musicAudioEngine.subscribe('remoteplaybackchange', (remoteState) => {
     if (get().status !== 'playing') return
@@ -94,6 +100,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): () => void {
   musicAudioEngine.subscribe('playing', () => {
     if (get().status === 'idle') return
     set({ status: 'playing', awaitingGesture: false })
+    musicTabPlaybackMutex.announcePlaying(currentTrack(get().queue)?.id)
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('waiting', () => {

@@ -1,15 +1,19 @@
 /**
  * Cross-device playback session reporting and peer discovery (FG-13).
  *
- * This device reports its queue/position on a 15 s heartbeat (when position moved by more than 5 s),
- * on play/pause and track changes, and when the tab is hidden. It polls peer sessions with
- * `excludeDevice` set to this device and offers a manual take-over banner rather than auto-grabbing.
+ * This tab reports its queue/position on a 15 s heartbeat (when position moved by more than 5 s),
+ * on play/pause and track changes, and when the tab is hidden. Rows are keyed by per-tab `instanceId`
+ * while `deviceId` stays the browser device id; peer polls exclude only this tab's `instanceId` and
+ * offer a manual take-over banner rather than auto-grabbing.
  */
 import { create } from 'zustand'
 import type { MusicTrack } from '@shared/music/model'
 import { musicApi, type MusicPlaybackSessionInfo } from '../api'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { logger } from '../logger'
+import { getMusicTabInstanceId } from './tab-playback-channel'
+
+export { getMusicTabInstanceId } from './tab-playback-channel'
 
 const DEVICE_STORAGE_KEY = 'inkstone.music.deviceId'
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{4,128}$/
@@ -46,6 +50,15 @@ export function selectPeerSession(
     ))
     .sort((a, b) => b.updatedAt - a.updatedAt)
   return candidates[0] ?? null
+}
+
+/** Exclude only our own tab instance; sibling tabs on the same physical device stay visible. */
+export function filterPeerSessionsForInstance(
+  sessions: readonly MusicPlaybackSessionInfo[],
+  deviceId: string,
+  instanceId: string,
+): MusicPlaybackSessionInfo[] {
+  return sessions.filter((s) => s.instanceId ? s.instanceId !== instanceId : s.deviceId !== deviceId)
 }
 
 export function getMusicDeviceId(): string {
@@ -113,6 +126,7 @@ export const useMusicSessionSync = create<MusicSessionSyncState>((set, get) => (
 /** Start the reporting/polling loop; returns an idempotent teardown for React effect cleanup. */
 export function startPlaybackSessionSync(): () => void {
   const deviceId = getMusicDeviceId()
+  const instanceId = getMusicTabInstanceId()
   let lastReport = snapshotNow()
   let inFlight = false
   let stopped = false
@@ -124,6 +138,8 @@ export function startPlaybackSessionSync(): () => void {
     const track = selectCurrentTrack(state)
     if (!track) return false
     const body = {
+      deviceId,
+      instanceId,
       deviceLabel: deviceLabel(),
       track,
       queue: state.queue.tracks,
@@ -132,7 +148,7 @@ export function startPlaybackSessionSync(): () => void {
     }
     inFlight = true
     try {
-      await musicApi.savePlaybackSession(deviceId, body)
+      await musicApi.savePlaybackSession(instanceId, body)
       lastReport = { trackId: track.id, positionMs: body.positionMs, playing: body.playing }
       return true
     } catch (error) {
@@ -147,11 +163,12 @@ export function startPlaybackSessionSync(): () => void {
   const pollPeers = async (): Promise<void> => {
     if (!selectCurrentTrack(useMusicPlayer.getState())) return
     try {
-      const answer = await musicApi.playbackSessions(deviceId)
+      const answer = await musicApi.playbackSessions(deviceId, instanceId)
       if (stopped) return
       const local = snapshotNow()
-      const peer = selectPeerSession(local.trackId, local.positionMs, answer.sessions)
-      const key = peer ? peer.deviceId + ':' + peer.updatedAt : ''
+      const visible = filterPeerSessionsForInstance(answer.sessions, deviceId, instanceId)
+      const peer = selectPeerSession(local.trackId, local.positionMs, visible)
+      const key = peer ? (peer.instanceId ?? peer.deviceId) + ':' + peer.updatedAt : ''
       if (peer && key !== dismissedKey) {
         useMusicSessionSync.setState({ peer })
       } else if (!peer && useMusicSessionSync.getState().peer) {

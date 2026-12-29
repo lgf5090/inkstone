@@ -28,4 +28,11 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     ],
     skipIfColumnExists: { table: "music_track", column: "album_artist" },
   },
+  {
+    version: 647,
+    statements: [
+      "ALTER TABLE music_playback_session ADD COLUMN instance_id TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_playback_session", column: "instance_id" },
+  },
 ]

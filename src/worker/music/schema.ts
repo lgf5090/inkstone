@@ -312,6 +312,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS music_playback_session (
     user_id TEXT NOT NULL,
     device_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL DEFAULT '',
     device_label TEXT NOT NULL DEFAULT '',
     track_json TEXT NOT NULL DEFAULT '{}',
     queue_json TEXT NOT NULL DEFAULT '[]',
@@ -610,7 +611,7 @@ export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>>
     'embedded_backup_json', 'locked', 'revision', 'updated_at',
   ],
   music_blocklist: ['user_id', 'scope', 'provider', 'provider_id', 'artist_key', 'created_at'],
-  music_playback_session: ['user_id', 'device_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'updated_at'],
+  music_playback_session: ['user_id', 'device_id', 'instance_id', 'device_label', 'track_json', 'queue_json', 'position_ms', 'playing', 'version', 'updated_at'],
   music_lyric_ai: [
     'user_id', 'track_key', 'kind', 'lang', 'source_hash', 'payload', 'model', 'created_at',
     'updated_at',

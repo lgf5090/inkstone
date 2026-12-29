@@ -75,7 +75,8 @@ function validDeviceId(value: string): string {
 musicSyncRoutes.get('/playback-sessions', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const excludeDevice = (c.req.query('excludeDevice') ?? '').trim()
-  const items = await listPlaybackSessions(store, excludeDevice || undefined)
+  const excludeInstance = (c.req.query('excludeInstance') ?? '').trim()
+  const items = await listPlaybackSessions(store, excludeDevice || undefined, excludeInstance || undefined)
   return c.json({ sessions: items })
 })
 
@@ -92,9 +93,11 @@ musicSyncRoutes.put('/playback-sessions/:deviceId', async (c) => {
   }
   const positionMs = typeof body.positionMs === 'number' ? body.positionMs : 0
   if (!Number.isFinite(positionMs) || positionMs < 0) throw ApiError.badRequest('Invalid playback position')
+  const instanceId = typeof body.instanceId === 'string' && body.instanceId.trim() ? validDeviceId(body.instanceId) : undefined
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const session = await upsertPlaybackSession(store, {
     deviceId,
+    instanceId,
     deviceLabel: typeof body.deviceLabel === 'string' ? body.deviceLabel.slice(0, 120) : '',
     track,
     queue,

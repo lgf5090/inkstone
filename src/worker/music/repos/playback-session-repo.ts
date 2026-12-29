@@ -8,6 +8,7 @@ import type { MusicStoreContract as MusicStore } from '../store-contract'
 export interface PlaybackSessionRow {
   user_id: string
   device_id: string
+  instance_id: string
   device_label: string
   track_json: string
   queue_json: string
@@ -19,6 +20,7 @@ export interface PlaybackSessionRow {
 
 export interface PlaybackSessionView {
   deviceId: string
+  instanceId?: string
   deviceLabel: string
   track: MusicTrack | null
   queue: MusicTrack[]
@@ -30,6 +32,7 @@ export interface PlaybackSessionView {
 
 export interface PlaybackSessionUpsert {
   deviceId: string
+  instanceId?: string
   deviceLabel: string
   track: MusicTrack | null
   queue: MusicTrack[]
@@ -58,6 +61,7 @@ function toView(row: PlaybackSessionRow): PlaybackSessionView {
   }
   return {
     deviceId: row.device_id,
+    instanceId: row.instance_id || undefined,
     deviceLabel: row.device_label,
     track,
     queue,
@@ -68,20 +72,34 @@ function toView(row: PlaybackSessionRow): PlaybackSessionView {
   }
 }
 
-export async function listPlaybackSessions(store: MusicStore, excludeDeviceId?: string, limit = 10): Promise<PlaybackSessionView[]> {
+export async function listPlaybackSessions(
+  store: MusicStore,
+  excludeDeviceId?: string,
+  excludeInstanceId?: string,
+  limit = 10,
+): Promise<PlaybackSessionView[]> {
   const { results } = await store.db.prepare(
-    `SELECT user_id, device_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
        FROM music_playback_session
-      WHERE user_id = ?1 AND device_id != ?2
+      WHERE user_id = ?1
+        AND ((?3 != '' AND instance_id != ?3) OR (?3 = '' AND device_id != ?2))
       ORDER BY updated_at DESC
-      LIMIT ?3`,
-  ).bind(store.userId, excludeDeviceId ?? '', Math.min(50, Math.max(1, limit))).all<PlaybackSessionRow>()
+      LIMIT ?4`,
+  ).bind(
+    store.userId,
+    excludeDeviceId ?? '',
+    excludeInstanceId ?? '',
+    Math.min(50, Math.max(1, limit)),
+  ).all<PlaybackSessionRow>()
   return (results ?? []).map(toView)
 }
 
 export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSessionUpsert): Promise<PlaybackSessionView> {
   const deviceId = input.deviceId.trim().slice(0, 128)
-  if (!deviceId) throw new Error('A device id is required')
+  const instanceId = (input.instanceId ?? '').trim().slice(0, 128) || deviceId
+  if (!instanceId) throw new Error('A device id is required')
+  // Row key is per-tab instanceId so sibling tabs on one physical device never overwrite each other.
+  const rowKey = instanceId
   const positionMs = Math.max(0, Math.min(86_400_000, Math.round(Number.isFinite(input.positionMs) ? input.positionMs : 0)))
   const queue = input.queue.slice(0, MAX_QUEUE_TRACKS)
   const trackJson = JSON.stringify(input.track ?? queue[0] ?? null).slice(0, 65536)
@@ -90,9 +108,10 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
   const now = Date.now()
   await store.db.prepare(
     `INSERT INTO music_playback_session
-       (user_id, device_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)
+       (user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9)
      ON CONFLICT(user_id, device_id) DO UPDATE SET
+       instance_id = excluded.instance_id,
        device_label = excluded.device_label,
        track_json = excluded.track_json,
        queue_json = excluded.queue_json,
@@ -102,7 +121,8 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
        updated_at = excluded.updated_at`,
   ).bind(
     store.userId,
-    deviceId,
+    rowKey,
+    instanceId,
     input.deviceLabel.slice(0, 120),
     trackJson,
     queueJson,
@@ -111,9 +131,9 @@ export async function upsertPlaybackSession(store: MusicStore, input: PlaybackSe
     now,
   ).run()
   const row = await store.db.prepare(
-    `SELECT user_id, device_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
+    `SELECT user_id, device_id, instance_id, device_label, track_json, queue_json, position_ms, playing, version, updated_at
        FROM music_playback_session WHERE user_id = ?1 AND device_id = ?2`,
-  ).bind(store.userId, deviceId).first<PlaybackSessionRow>()
+  ).bind(store.userId, rowKey).first<PlaybackSessionRow>()
   if (!row) throw new Error('Playback session could not be read back')
   return toView(row)
 }
