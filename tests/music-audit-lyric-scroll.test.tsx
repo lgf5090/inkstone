@@ -40,7 +40,8 @@ function mountGeometry(container: HTMLElement, containerTop: number, height: num
     },
   })
   container.getBoundingClientRect = () => rectAt(containerTop, height)
-  const children = Array.from(container.children) as HTMLElement[]
+  const lyricLines = Array.from(container.querySelectorAll<HTMLElement>('[data-lyric-line]'))
+  const children = (lyricLines.length ? lyricLines : Array.from(container.children)) as HTMLElement[]
   children.forEach((child, index) => {
     child.getBoundingClientRect = () => rectAt(containerTop + index * lineStep - container.scrollTop, lineHeight)
   })
