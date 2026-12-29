@@ -7,11 +7,15 @@
 import { MUSIC_PLAYER_ERROR_KEYS, type MusicPlayerState } from './types'
 import { GAPLESS_LEAD_MS, syncMediaSession } from './runtime'
 import { MusicPlaybackError, musicAudioEngine, type MusicEngineFailure } from './engine'
+import { beatAlignedLeadMs } from './beat-analysis'
+import { getCachedBeatAnalysisSync } from './beat-analysis-cache'
 import { bindMediaSessionHandlers, updateMediaSessionPosition } from './media-session'
 import { currentTrack } from './queue'
 import { SCROBBLE_MAX_DURATION_MS } from './scrobble'
 import type { ListenTracker } from './listen-tracker'
 import { useMusicSettings } from '../store/settings'
+import { musicProgressPersistence } from './progress-persistence'
+import { musicTabPlaybackMutex } from './tab-playback-channel'
 
 type PlayerSet = (
   partial: Partial<MusicPlayerState> | ((state: MusicPlayerState) => Partial<MusicPlayerState>),
@@ -30,10 +34,18 @@ export interface EngineBindingsDeps {
   bumpGeneration: () => void
 }
 
-export function bindPlayerEngine(deps: EngineBindingsDeps): void {
+let activeBindingCleanup: (() => void) | null = null
+
+export function bindPlayerEngine(deps: EngineBindingsDeps): () => void {
+  activeBindingCleanup?.()
   const { get, set, listen } = deps
   const { scrobble } = listen
   let lastMediaPositionUpdate = 0
+  musicTabPlaybackMutex.configure({
+    isPlaying: () => get().status === 'playing',
+    pauseLocal: () => get().pause(),
+  })
+  musicTabPlaybackMutex.start()
 
   musicAudioEngine.subscribe('remoteplaybackchange', (remoteState) => {
     if (get().status !== 'playing') return
@@ -42,6 +54,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('timeupdate', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    musicProgressPersistence.onTimeUpdate(positionMs)
     listen.advance(positionMs)
     const track = currentTrack(get().queue)
     if (track) scrobble.updatePosition(track.id, positionMs)
@@ -55,7 +68,13 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
         const configuredLead = preferences.transitionMode === 'crossfade'
           ? preferences.crossfadeSeconds * 1_000
           : GAPLESS_LEAD_MS
-        const lead = Math.min(configuredLead, durationMs / 2)
+        const limitedLead = Math.min(configuredLead, durationMs / 2)
+        const analysis = preferences.transitionMode === 'crossfade'
+          && preferences.experimentalBeatTransition
+          && track
+          ? getCachedBeatAnalysisSync(track.id, track.updatedAt)
+          : null
+        const lead = beatAlignedLeadMs(limitedLead, analysis)
         if (remaining <= lead && remaining > 0 && musicAudioEngine.canUsePreloaded(deps.transitionSourceUrl())) {
           void deps.commitTransition()
         }
@@ -78,6 +97,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('seeked', ({ positionMs, durationMs, bufferedFraction }) => {
     set({ positionMs, durationMs, bufferedFraction })
+    musicProgressPersistence.persistNow(positionMs)
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('play', () => {
@@ -88,6 +108,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   musicAudioEngine.subscribe('playing', () => {
     if (get().status === 'idle') return
     set({ status: 'playing', awaitingGesture: false })
+    musicTabPlaybackMutex.announcePlaying(currentTrack(get().queue)?.id)
     syncMediaSession(get())
   })
   musicAudioEngine.subscribe('waiting', () => {
@@ -95,6 +116,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('pause', () => {
     listen.finish(false)
+    musicProgressPersistence.persistNow()
     const status = get().status
     if (status === 'loading' || status === 'ended' || status === 'error' || status === 'idle') return
     set({ status: 'paused' })
@@ -108,6 +130,11 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
   })
   musicAudioEngine.subscribe('error', (failure: MusicEngineFailure) => {
     if (!currentTrack(get().queue)) return
+    if (failure.autoplayBlocked) {
+      set({ status: 'paused', awaitingGesture: true, error: MUSIC_PLAYER_ERROR_KEYS.autoplay, errorDetail: failure.message })
+      syncMediaSession(get())
+      return
+    }
     const status = get().status
     if (status === 'playing' || status === 'loading') {
       void deps.handleFailure(new MusicPlaybackError(failure.message, failure.code))
@@ -127,7 +154,7 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
     window.addEventListener('pagehide', finishListenOnPageHide)
   }
 
-  bindMediaSessionHandlers({
+  const unbindMediaSession = bindMediaSessionHandlers({
     play: () => {
       const status = get().status
       if (status !== 'playing' && status !== 'loading') void get().toggle()
@@ -148,4 +175,16 @@ export function bindPlayerEngine(deps: EngineBindingsDeps): void {
     seek: (positionMs) => get().seek(positionMs),
     seekBy: (deltaMs) => get().seek(get().positionMs + deltaMs),
   })
+
+  const cleanup = (): void => {
+    unbindMediaSession()
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', finishListenOnPageHide)
+    if (activeBindingCleanup === cleanup) activeBindingCleanup = null
+  }
+  activeBindingCleanup = cleanup
+  return cleanup
+}
+
+export function disposePlayerEngineBindings(): void {
+  activeBindingCleanup?.()
 }

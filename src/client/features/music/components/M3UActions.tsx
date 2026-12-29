@@ -29,7 +29,7 @@ export function M3UActions({
   /** What the export writes; defaults to the same pool. */
   exportTracks?: readonly MusicTrack[]
   downloadName?: string
-  importedKey?: string
+  importedKey?: import('./labels').MusicMessageKey
   onImport?: (tracks: readonly MusicTrack[]) => Promise<void>
 }): ReactElement {
   const input = useRef<HTMLInputElement>(null)

@@ -43,7 +43,9 @@ export function DetailHero({
 
   return (
     <header className="music-hero">
-      <Cover src={coverSrc} size="xl" radius={coverShape === 'round' ? 'full' : 'lg'} />
+      <div className={cn('music-hero__art', coverShape === 'round' && 'music-hero__art--round')}>
+        <Cover src={coverSrc} size="xl" radius={coverShape === 'round' ? 'full' : 'lg'} />
+      </div>
       <div className="music-hero__text">
         {eyebrow && (
           <p className="text-[length:var(--text-10-5)] font-semibold uppercase tracking-[var(--tracking-section)] text-[var(--text-quaternary)]">
@@ -96,8 +98,8 @@ export function DetailHeroSkeleton({ round = false }: { round?: boolean }): Reac
     >
       <Skeleton
         className={cn(
-          'size-[160px] shrink-0 rounded-[var(--r-lg)] md:size-[220px]',
-          round && 'rounded-full',
+          'music-hero__art shrink-0 rounded-[var(--r-lg)]',
+          round && 'music-hero__art--round rounded-full',
         )}
       />
       <div className="music-hero__text flex-1 gap-3">

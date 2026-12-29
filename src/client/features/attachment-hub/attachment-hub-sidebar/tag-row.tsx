@@ -5,7 +5,7 @@ import { t } from '../../../lib/i18n'
 import { treeIndent } from '../../../lib/tree/indent'
 import type { TagTreeNode } from '../../../lib/tag-tree'
 import { Menu, useContextMenu, type MenuItem } from '../../../components/overlay'
-import { TagColorMenu } from '../../tags/TagAppearanceMenus'
+import { TagColorMenu } from "@/features/tags/TagAppearanceMenus"
 import type { HubOrganizerState } from '../attachment-store'
 
 export interface HubTagRowProps {

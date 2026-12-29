@@ -29,15 +29,41 @@ export async function getSettings(store: MusicStore): Promise<MusicSettings | nu
   }
 }
 
-export async function saveSettings(store: MusicStore, settings: MusicSettings): Promise<MusicSettings> {
+export async function getSettingsUpdatedAt(store: MusicStore): Promise<number | null> {
+  const row = await store.db.prepare(
+    `SELECT updated_at FROM music_setting WHERE user_id = ?1`,
+  ).bind(store.userId).first<{ updated_at: number }>()
+  return row?.updated_at ?? null
+}
+
+export async function saveSettings(
+  store: MusicStore,
+  settings: MusicSettings,
+  expectedUpdatedAt?: number,
+): Promise<MusicSettings> {
   const json = JSON.stringify(settings)
   if (utf8ByteLength(json) > MUSIC_LIMITS.settingsMaxBytes) {
     throw ApiError.tooLarge(`Music settings exceed the ${MUSIC_LIMITS.settingsMaxBytes / 1024} KB limit`)
   }
+  const now = Math.max(Date.now(), (expectedUpdatedAt ?? 0) + 1)
+  if (expectedUpdatedAt !== undefined) {
+    const result = await store.db.prepare(
+      `UPDATE music_setting SET settings = ?3, updated_at = ?4 WHERE user_id = ?1 AND updated_at = ?2`,
+    ).bind(store.userId, expectedUpdatedAt, json, now).run()
+    if (!(result.meta.changes ?? 0)) {
+      const exists = await store.db.prepare(`SELECT 1 AS hit FROM music_setting WHERE user_id = ?1`)
+        .bind(store.userId).first<{ hit: number }>()
+      if (exists) throw new ApiError(409, 'conflict', 'The music settings changed since they were loaded')
+      await store.db.prepare(
+        `INSERT INTO music_setting (user_id, settings, updated_at) VALUES (?1, ?2, ?3)`,
+      ).bind(store.userId, json, now).run()
+    }
+    return settings
+  }
   await store.db.prepare(
     `INSERT INTO music_setting (user_id, settings, updated_at) VALUES (?1, ?2, ?3)
      ON CONFLICT(user_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at`,
-  ).bind(store.userId, json, Date.now()).run()
+  ).bind(store.userId, json, now).run()
   return settings
 }
 

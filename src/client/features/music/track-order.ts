@@ -7,18 +7,20 @@
  * dragged row lands.
  */
 import type { MusicTrack } from '@shared/music/model'
+import { LOCAL_DEVICE_SOURCE } from './local-device/types'
 
-export type MusicTrackSortKey = 'title' | 'album' | 'duration' | 'source' | 'size'
+export type MusicTrackSortKey = 'title' | 'album' | 'duration' | 'source' | 'size' | 'genre' | 'year' | 'rating'
 
 export interface MusicTrackSort {
   key: MusicTrackSortKey
   direction: 'asc' | 'desc'
 }
 
-export type MusicTrackSource = 'upload' | 'webdav' | 'alist' | 'online'
+export type MusicTrackSource = 'upload' | 'local-device' | 'webdav' | 'alist' | 'online'
 
 /** A downloaded online track is an R2 file even though its snapshot keeps the provider identity. */
 export function trackSource(track: MusicTrack): MusicTrackSource {
+  if (track.source === LOCAL_DEVICE_SOURCE) return 'local-device'
   if (track.r2Key) return 'upload'
   if (track.provider === 'webdav' || track.provider === 'alist') return track.provider
   return 'online'
@@ -35,9 +37,12 @@ export function compareTracks(
     case 'album': return left.album.localeCompare(right.album, locale)
     case 'duration': return left.durationMs - right.durationMs
     case 'size': return (left.size ?? 0) - (right.size ?? 0)
+    case 'genre': return (left.genre ?? '').localeCompare(right.genre ?? '', locale)
+    case 'year': return (left.year ?? 0) - (right.year ?? 0)
+    case 'rating': return (left.rating ?? 0) - (right.rating ?? 0)
     case 'source': {
-      const rank: Record<string, number> = { upload: 0, webdav: 1, alist: 2 }
-      return (rank[trackSource(left)] ?? 3) - (rank[trackSource(right)] ?? 3)
+      const rank: Record<MusicTrackSource, number> = { upload: 0, 'local-device': 1, webdav: 2, alist: 3, online: 4 }
+      return rank[trackSource(left)] - rank[trackSource(right)]
     }
   }
 }

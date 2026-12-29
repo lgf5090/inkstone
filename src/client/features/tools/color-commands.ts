@@ -4,7 +4,7 @@ import { useToolsStore, type ColorNavView } from './store'
 import type { ColorStudioState } from './color/store'
 import { canPickFromScreen, pickColorFromScreen } from './color/lib/screen-pick'
 import { useUi } from '../../store/ui'
-import { appTab } from '../shell/app-tabs'
+import { appTab } from "@/features/shell/app-tabs"
 
 /**
  * The colour tool, asked for from outside it.

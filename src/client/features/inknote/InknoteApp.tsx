@@ -43,7 +43,7 @@ import { ShortcutsDialog, WelcomeDialog } from './panels/InkHelpDialogs'
 import { useInknoteHotkeys } from './use-inknote-hotkeys'
 import { PresentationOverlay } from './tools/PresentationOverlay'
 import { RecordingPanel } from './tools/RecordingPanel'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { AttachmentsDialog } from './io/AttachmentsDialog'
 import { ExportPdfDialog } from './io/ExportPdfDialog'
 import { ExportLibraryPdfDialog } from './io/ExportLibraryPdfDialog'

@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { Button } from '../../components/primitives'
 import { Segmented } from '../../components/form'
 import { Empty, LoadingBlock } from '../../components/feedback'
-import { AssistantDock } from '../chat'
+import { AssistantDock } from "@/features/chat/index"
 import { categoryDisplayName } from './api'
 import { NavIcon } from './nav-icons'
 import { LinkCard } from './NavLinkCard'

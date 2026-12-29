@@ -33,7 +33,7 @@ import { CredentialDialog } from './CredentialDialog'
 import { KeyManagerDialog } from './KeyManagerDialog'
 import { FingerprintDialog } from './FingerprintDialog'
 import { TerminalWorkspace, type WebsshActiveSessionView } from './TerminalWorkspace'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { SnippetsPanel } from './SnippetsPanel'
 import { AppearanceSettingsDialog } from './AppearanceSettingsDialog'
 import { loadAppearance, saveAppearance, siteTitle, type WebsshAppearance } from './appearance'

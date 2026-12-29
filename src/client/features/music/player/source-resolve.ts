@@ -11,6 +11,9 @@ import { useSession } from '../../../store/session'
 import { logger } from '../logger'
 import { streamStaysSameOrigin } from './eq'
 import { streamUrlFor } from './runtime'
+import { resolveLocalDevicePlaybackUrl } from '../local-device/store'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
+import { musicText } from '../components/labels'
 import type { MusicTrack } from '@shared/music/model'
 
 const STREAM_PROBE_TIMEOUT_MS = 1_500
@@ -35,6 +38,11 @@ export function clearStreamProbeCache(): void {
 }
 
 export async function resolvePlaybackSource(track: MusicTrack): Promise<{ url: string; offline: boolean }> {
+  if (track.source === LOCAL_DEVICE_SOURCE) {
+    const url = await resolveLocalDevicePlaybackUrl(track.id)
+    if (!url) throw new OfflineStorageError('offline', musicText('music.local.device_file_unavailable'))
+    return { url, offline: true }
+  }
   const userId = useSession.getState().user?.id
   const online = typeof navigator === 'undefined' || navigator.onLine
   if (userId) {
@@ -80,7 +88,9 @@ export async function runStreamProbe(options: {
     preview: false,
     graphAllowed: true,
   }
-  if (track.provider !== 'netease' || track.r2Key) return baseOutcome
+  // Local uploads and files already stored in R2 stream from this origin; every other network stream
+  // can 302 to an upstream CDN, so probe its final URL before allowing WebAudio capture.
+  if (track.provider === 'upload' || track.r2Key) return baseOutcome
 
   const cacheKey = `${track.provider}:${track.providerId}:${fallbackQuality}:${sourceUrl}`
   const now = Date.now()
@@ -106,7 +116,9 @@ export async function runStreamProbe(options: {
       gainDb: Number(response.headers.get('x-music-gain') ?? 0),
       peak: Number(response.headers.get('x-music-peak') ?? 0),
       preview: response.headers.get('x-music-free-trial') === '1',
-      graphAllowed: response.ok && streamStaysSameOrigin(response.url, window.location.origin),
+      graphAllowed: response.ok
+        && streamStaysSameOrigin(sourceUrl, window.location.origin)
+        && streamStaysSameOrigin(response.url, window.location.origin),
     }
     if (response.ok && !graphWanted) {
       pruneProbeCache(Date.now())

@@ -63,7 +63,7 @@ describe('FG-13 playback session sync', () => {
       queue: { tracks: [me], index: 0, mode: 'order', original: null },
       positionMs: 10_000,
       status: 'playing',
-    } as never)
+    })
     const saveSpy = vi.spyOn(musicApi, 'savePlaybackSession').mockResolvedValue({ session: session('self', me, 10_000, 1) })
     const other = session('peer-device', track('peer'), 30_000, Date.now() + 1_000)
     vi.spyOn(musicApi, 'playbackSessions').mockResolvedValue({ sessions: [other] })

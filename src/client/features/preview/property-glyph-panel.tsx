@@ -1,4 +1,4 @@
-import { EmojiPicker } from '../emoji/EmojiPicker';
+import { EmojiPicker } from "@/features/emoji/EmojiPicker";
 import { useSession } from '../../store/session';
 import type { SkinTone } from '@shared/types';
 

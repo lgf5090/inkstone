@@ -6,7 +6,16 @@ import { musicAudioEngine } from '../player/engine'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { musicText } from './labels'
 
-export function RemotePlaybackButton(): ReactElement | null {
+export interface RemotePlaybackControl {
+  available: boolean
+  active: boolean
+  busy: boolean
+  label: string
+  prompt: () => void
+}
+
+/** Shared state and action for the browser Remote Playback API, used by the bar and its menu. */
+export function useRemotePlayback(): RemotePlaybackControl {
   const current = useMusicPlayer(selectCurrentTrack)
   const status = useMusicPlayer((state) => state.status)
   const [available, setAvailable] = useState(false)
@@ -22,33 +31,42 @@ export function RemotePlaybackButton(): ReactElement | null {
     return musicAudioEngine.subscribe('remoteplaybackchange', sync)
   }, [current?.id, status])
 
-  if (!available) return null
   const busy = pending || remoteState === 'connecting'
   const label = musicText(remoteState === 'connected'
     ? 'music.player.remote_playback_active'
     : remoteState === 'connecting'
       ? 'music.player.remote_playback_connecting'
       : 'music.player.remote_playback')
+
+  const prompt = (): void => {
+    if (busy) return
+    setPending(true)
+    void musicAudioEngine.promptRemotePlayback().catch((error: unknown) => {
+      if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError') return
+      useUi.getState().toast({
+        title: musicText('music.player.remote_playback_failed'),
+        description: musicText('music.player.remote_playback_failed_hint'),
+        tone: 'danger',
+      })
+    }).finally(() => {
+      setRemoteState(musicAudioEngine.remotePlaybackState())
+      setPending(false)
+    })
+  }
+
+  return { available, active: remoteState !== 'disconnected', busy, label, prompt }
+}
+
+export function RemotePlaybackButton(): ReactElement | null {
+  const remote = useRemotePlayback()
+  if (!remote.available) return null
   return (
     <IconButton
-      label={label}
-      active={remoteState !== 'disconnected'}
-      disabled={busy}
-      aria-busy={busy}
-      onClick={() => {
-        setPending(true)
-        void musicAudioEngine.promptRemotePlayback().catch((error: unknown) => {
-          if (error !== null && typeof error === 'object' && 'name' in error && error.name === 'NotAllowedError') return
-          useUi.getState().toast({
-            title: musicText('music.player.remote_playback_failed'),
-            description: musicText('music.player.remote_playback_failed_hint'),
-            tone: 'danger',
-          })
-        }).finally(() => {
-          setRemoteState(musicAudioEngine.remotePlaybackState())
-          setPending(false)
-        })
-      }}
+      label={remote.label}
+      active={remote.active}
+      disabled={remote.busy}
+      aria-busy={remote.busy}
+      onClick={remote.prompt}
     >
       <Cast size={15} />
     </IconButton>

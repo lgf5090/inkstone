@@ -1,6 +1,6 @@
 /** The quiet search box the favourites and history shelves share. */
 import type { ReactElement } from 'react'
-import { Search, X } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { Input } from '../../../components/form'
 import { isImeComposing } from '../../../lib/ime'
 import { musicText } from './labels'
@@ -23,18 +23,10 @@ export function MusicSearchField({
       value={value}
       aria-label={label}
       placeholder={placeholder}
-      className={className}
+      wrapperClassName={className}
       leading={<Search size={14} aria-hidden="true" />}
-      trailing={value ? (
-        <button
-          type="button"
-          aria-label={musicText('music.local.clear_filter')}
-          className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-          onClick={() => onChange('')}
-        >
-          <X size={13} aria-hidden="true" />
-        </button>
-      ) : undefined}
+      onClear={() => onChange('')}
+      clearLabel={musicText('music.local.clear_filter')}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !value || isImeComposing(event)) return

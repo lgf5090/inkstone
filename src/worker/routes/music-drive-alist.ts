@@ -11,7 +11,6 @@ import { newId } from '../lib/id'
 import { encryptMusicMountToken } from '../lib/crypto'
 import { readJson } from '../lib/request'
 import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
-import { markMusicRouteDeprecated } from '../music/deprecation'
 import { MusicStore } from '../music/store'
 import { alistMountBaseUrl, alistMountName, alistMountRoot, alistMountToken, listAlistDirectory, moveAlistFile, normalizeAlistPath, putAlistFile, removeAlistFile, resolveAlistMount, statAlistFile, searchAlist, testAlistMount } from '../music/cloud/alist'
 import { logger } from '../lib/logger'
@@ -46,7 +45,6 @@ musicDriveAlistRoutes.post('/alist', async (c) => {
 })
 
 musicDriveAlistRoutes.patch('/alist/:id', async (c) => {
-  markMusicRouteDeprecated(c)
   const body = await readJson<Record<string, unknown>>(c, MOUNT_BODY_LIMIT)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
@@ -175,9 +173,15 @@ musicDriveAlistRoutes.put('/alist/:id/upload', async (c) => {
     })
     throw ApiError.badRequest('That file is empty.')
   }
+  if (Number.isFinite(declared) && declared > 0 && bounded.bytes() < declared) {
+    await removeAlistFile(ctx, target).catch((cleanupError: unknown) => {
+      logger.warn('routes/music-drive', '[inkstone] An incomplete Alist upload could not be removed:', cleanupError)
+    })
+    throw new ApiError(502, 'music_source_unavailable', 'The upload ended before the declared size.')
+  }
   const result: MusicDriveUploadResult = {
     path: target,
-    size: Number.isFinite(declared) && declared > 0 ? declared : bounded.bytes(),
+    size: bounded.bytes(),
   }
   return c.json(result, 201)
 })
@@ -225,7 +229,6 @@ musicDriveAlistRoutes.get('/alist/:id/search', async (c) => {
 })
 
 musicDriveAlistRoutes.post('/alist/:id/test', async (c) => {
-  markMusicRouteDeprecated(c)
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const id = c.req.param('id')
   try {

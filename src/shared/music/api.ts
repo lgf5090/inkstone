@@ -120,6 +120,48 @@ export interface MusicHistoryDay {
   count: number
 }
 
+export interface MusicSubsonicTokenSummary {
+  id: string
+  name: string
+  createdAt: number
+  lastUsedAt: number
+}
+
+export interface MusicSubsonicTokenCreated extends MusicSubsonicTokenSummary {
+  token: string
+}
+
+export interface MusicSubsonicTokenList {
+  username: string
+  endpoint: string
+  items: MusicSubsonicTokenSummary[]
+}
+
+export interface MusicPodcastProgressItem {
+  programId: string
+  positionMs: number
+  durationMs: number
+  listened: boolean
+  updatedAt: number
+  track: MusicTrack
+}
+
+export interface MusicPodcastLaterItem {
+  programId: string
+  addedAt: number
+  track: MusicTrack
+}
+
+export interface MusicPodcastStats {
+  tracked: number
+  finished: number
+  inProgress: number
+  totalListenedMs: number
+  completionRate: number
+  laterCount: number
+  recent: MusicPodcastProgressItem[]
+}
+
 export interface MusicHistorySummary {
   /** Every day that holds a play, oldest first; the grid decides which of them it shows. */
   days: MusicHistoryDay[]
@@ -286,14 +328,6 @@ export interface MusicAccountStatus {
 export interface MusicHealth {
   provider: 'native' | 'external'
   storage: 'r2' | 'none'
-  netease: boolean
-  upstream: boolean
-  account?: { netease: boolean }
-  deprecations?: {
-    fields: string[]
-    replacement: Record<string, string | null>
-    sunset: string
-  }
 }
 
 export interface MusicUploadInit {
@@ -454,6 +488,8 @@ export interface MusicPublicPlaylistTrack {
   album: string
   durationMs: number
   format: string
+  /** Present only when the owner explicitly opted into stream mode and the track is an owner R2 file. */
+  streamUrl?: string
 }
 
 export interface MusicPublicPlaylistPayload {
@@ -463,6 +499,8 @@ export interface MusicPublicPlaylistPayload {
     coverUrl: string
     trackCount: number
     updatedAt: number
+    shareMode?: 'catalog' | 'stream'
+    passwordProtected?: boolean
   }
   tracks: MusicPublicPlaylistTrack[]
   truncated: boolean

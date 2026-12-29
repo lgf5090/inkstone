@@ -26,6 +26,7 @@ import {
   useMusicSettings,
 } from '../store/settings'
 import { useMusicUi } from '../store/ui'
+import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicQuery } from '../query'
 import { musicApi } from '../api'
 import { clearAllLyricOffsets } from '../components/LyricPanel'
@@ -34,6 +35,8 @@ import { clearBlocklist } from '../blocklist'
 import { BlocklistPanel } from '../components/BlocklistPanel'
 import { CustomResolverPanel } from '../components/CustomResolverPanel'
 import { PrivacyPanel } from '../components/PrivacyPanel'
+import { SubsonicTokensPanel } from '../components/SubsonicTokensPanel'
+import { UnbindAllAccountsButton } from '../components/UnbindAllAccountsButton'
 import { musicText } from '../components/labels'
 
 const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> = [
@@ -45,6 +48,13 @@ const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> =
   { value: 'jyeffect', key: 'music.quality.jyeffect' },
   { value: 'sky', key: 'music.quality.sky' },
   { value: 'jymaster', key: 'music.quality.jymaster' },
+]
+
+const TRANSCODE_OPTIONS: ReadonlyArray<{ value: MusicSettings['transcodeQuality']; key: MessageKey }> = [
+  { value: 'off', key: 'music.settings.transcode.off' },
+  { value: 'compact', key: 'music.settings.transcode.compact' },
+  { value: 'standard', key: 'music.settings.transcode.standard' },
+  { value: 'high', key: 'music.settings.transcode.high' },
 ]
 
 const DOWNLOAD_FORMATS: ReadonlyArray<{ value: MusicSettings['downloadFormat']; key: MessageKey | null; label?: string }> = [
@@ -91,6 +101,8 @@ function Section({
   )
 }
 
+const MUSIC_SHARE_TARGET_PATH = '/share-target?target=music'
+
 export function MusicSettingsPage(): ReactElement {
   const server = useMusicSettings((state) => state.server)
   const serverLoaded = useMusicSettings((state) => state.serverLoaded)
@@ -103,7 +115,10 @@ export function MusicSettingsPage(): ReactElement {
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const [storageMessage, setStorageMessage] = useState('')
-  const [unbinding, setUnbinding] = useState(false)
+  const [transcodeConfigured, setTranscodeConfigured] = useState<boolean | null>(null)
+  const [transcodeBusy, setTranscodeBusy] = useState(false)
+  const [transcodeMessage, setTranscodeMessage] = useState<string | null>(null)
+  const currentTrack = useMusicPlayer(selectCurrentTrack)
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
@@ -149,7 +164,7 @@ export function MusicSettingsPage(): ReactElement {
     ]
   }
   const providerLabel = (provider: AccountProvider): string =>
-    t('music.settings.source_quality.provider_label', { provider: t(`music.settings.provider.${provider}` as MessageKey) })
+    t('music.settings.source_quality.provider_label', { provider: musicText(`music.settings.provider.${provider}`) })
   const downloadOptions = DOWNLOAD_FORMATS.map((option) => ({
     value: option.value,
     label: option.key ? t(option.key) : option.label ?? option.value,
@@ -157,17 +172,30 @@ export function MusicSettingsPage(): ReactElement {
   const singleModes = SINGLE_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const alignModes = ALIGN_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const transitionModes = TRANSITION_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
+  const transcodeOptions = TRANSCODE_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
+
+  useEffect(() => {
+    if (!serverLoaded) return
+    let active = true
+    musicApi.transcodeStatus()
+      .then((answer) => { if (active) setTranscodeConfigured(answer.configured) })
+      .catch(() => { if (active) setTranscodeConfigured(null) })
+    return () => { active = false }
+  }, [serverLoaded])
   const offlineLimits = MUSIC_OFFLINE_LIMITS.map((limit) => ({
     value: String(limit),
     label: t('music.offline.limit_option', { size: limit }),
   }))
+  const shareTargetAddress = typeof window === 'undefined'
+    ? MUSIC_SHARE_TARGET_PATH
+    : `${window.location.origin}${MUSIC_SHARE_TARGET_PATH}`
 
   return (
     <div className="music-settings">
       <SectionHeader level={1} title={t('music.settings.title')} description={t('music.settings.description')} />
       {serverError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-[var(--r-md)] border border-[var(--danger)]/30 bg-[var(--danger)]/8 px-3 py-2 text-[length:var(--text-12)] text-[var(--danger)]">
-          <span>{t(serverError as MessageKey)}</span>
+          <span>{musicText(serverError)}</span>
           {!serverLoaded && (
             <Button size="sm" variant="secondary" disabled={serverStatus === 'loading'} onClick={() => { void loadServer() }}>
               {t('music.error.retry')}
@@ -206,31 +234,9 @@ export function MusicSettingsPage(): ReactElement {
             <Button size="sm" variant="secondary" onClick={() => navigateToPath('/music/login')}>
               {t(account.data?.account ? 'music.settings.account.manage' : 'music.settings.account.connect')}
             </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={unbinding}
-              onClick={() => {
-                setUnbinding(true)
-                void Promise.all(
-                  MUSIC_ACCOUNT_PROVIDERS.map((provider) =>
-                    musicApi.logoutProvider(provider).catch(() => ({ ok: true as const }))),
-                ).finally(() => {
-                  setUnbinding(false)
-                  setStorageMessage(t('music.settings.account.unbound_all'))
-                  account.reload()
-                })
-              }}
-            >
-              {t('music.settings.account.unbind_all')}
-            </Button>
+            <UnbindAllAccountsButton onDone={account.reload} />
           </div>
         </SettingRow>
-        {storageMessage && (
-          <p role="status" className="pb-3 text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">
-            {storageMessage}
-          </p>
-        )}
       </Section>
 
       <ScrobbleSettings />
@@ -247,6 +253,56 @@ export function MusicSettingsPage(): ReactElement {
             onChange={(quality) => save({ quality: quality as MusicSettings['quality'] })}
           />
         </SettingRow>
+        <SettingRow title={t('music.settings.transcode.title')} description={t('music.settings.transcode.description')}>
+          <SelectMenu
+            label={t('music.settings.transcode.title')}
+            value={server.transcodeQuality}
+            options={transcodeOptions}
+            disabled={!serverLoaded}
+            onChange={(transcodeQuality) => save({ transcodeQuality: transcodeQuality as MusicSettings['transcodeQuality'] })}
+          />
+        </SettingRow>
+        {server.transcodeQuality !== 'off' && transcodeConfigured === false && (
+          <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+            {t('music.settings.transcode.unconfigured')}
+          </p>
+        )}
+        <SettingRow title={t('music.settings.transcode.cellular')} description={t('music.settings.transcode.cellular_hint')}>
+          <Switch
+            checked={local.transcodeOnCellular}
+            label={t('music.settings.transcode.cellular')}
+            onChange={(transcodeOnCellular) => setLocal({ transcodeOnCellular })}
+          />
+        </SettingRow>
+        <SettingRow title={t('music.settings.transcode.generate')} description={t('music.settings.transcode.generate_hint')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={transcodeBusy}
+            disabled={!currentTrack || transcodeBusy || transcodeConfigured === false}
+            onClick={() => {
+              if (!currentTrack) return
+              setTranscodeBusy(true)
+              setTranscodeMessage(null)
+              const quality = server.transcodeQuality === 'off' ? 'compact' : server.transcodeQuality
+              void musicApi.requestTranscode(currentTrack.id, quality)
+                .then((answer) => {
+                  setTranscodeMessage(t('music.settings.transcode.generated', { status: answer.variant.status }))
+                })
+                .catch((reason: unknown) => {
+                  setTranscodeMessage(t('music.settings.transcode.generate_failed', {
+                    detail: reason instanceof Error ? reason.message : String(reason),
+                  }))
+                })
+                .finally(() => setTranscodeBusy(false))
+            }}
+          >
+            {t('music.settings.transcode.generate_action')}
+          </Button>
+        </SettingRow>
+        {transcodeMessage && (
+          <p role="status" className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{transcodeMessage}</p>
+        )}
         {MUSIC_ACCOUNT_PROVIDERS.map((provider) => (
           <SettingRow key={provider} title={providerLabel(provider)}>
             <SelectMenu
@@ -284,6 +340,19 @@ export function MusicSettingsPage(): ReactElement {
             />
           </SettingRow>
         )}
+        <SettingRow
+          title={t('music.settings.beat_transition.title')}
+          description={t('music.settings.beat_transition.hint')}
+        >
+          <Switch
+            checked={local.experimentalBeatTransition}
+            label={t('music.settings.beat_transition.title')}
+            onChange={(experimentalBeatTransition) => setLocal({
+              experimentalBeatTransition,
+              ...(experimentalBeatTransition ? { transitionMode: 'crossfade' } : {}),
+            })}
+          />
+        </SettingRow>
         <SettingRow title={t('music.offline.limit')} description={t('music.offline.limit_hint')}>
           <SelectMenu
             label={t('music.offline.limit')}
@@ -314,7 +383,7 @@ export function MusicSettingsPage(): ReactElement {
             value={local.stageStyle}
             options={MUSIC_STAGE_STYLES.map((style) => ({
               value: style,
-              label: t(`music.stage.style.${style}` as MessageKey),
+              label: musicText(`music.stage.style.${style}`),
             }))}
             onChange={(stageStyle) => setLocal({ stageStyle })}
             label={t('music.stage.style')}
@@ -498,6 +567,21 @@ export function MusicSettingsPage(): ReactElement {
 
       <Section title={musicText('music.privacy.title')}>
         <PrivacyPanel />
+      </Section>
+
+      <Section title={t('music.settings.share_target')}>
+        <SettingRow title={t('music.settings.share_target')} description={t('music.settings.share_target_hint')}>
+          <Input
+            readOnly
+            value={shareTargetAddress}
+            aria-label={t('music.settings.share_target')}
+            className="max-w-[360px]"
+          />
+        </SettingRow>
+      </Section>
+
+      <Section title={musicText('music.subsonic.title')}>
+        <SubsonicTokensPanel />
       </Section>
 
       <Section title={t('music.settings.storage.title')}>

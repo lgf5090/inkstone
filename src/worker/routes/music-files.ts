@@ -11,6 +11,7 @@ import { Hono, type Context } from 'hono'
 import { MUSIC_LIMITS, MUSIC_MIME_BY_FORMAT, isMusicFormat } from '@shared/music/constants'
 import { parseMusicAlistProviderId, parseMusicWebdavProviderId, type MusicTrack } from '@shared/music/model'
 import type { AppBindings, Env } from '../env'
+import type { ApiErrorCode } from '@shared/types'
 import { ApiError } from '../lib/errors'
 import { contentDisposition } from '../lib/http-range'
 import { readStreamWithinLimit } from '../lib/request'
@@ -19,6 +20,7 @@ import { createMinuteBudget } from '../lib/rate-limit'
 import { requireAuth } from '../middleware/auth'
 import { MusicStore } from '../music/store'
 import { musicProviderFor, mountIdOfTrack } from '../music/providers/account'
+import { MusicProviderError } from '../music/providers/types'
 import { isMusicSourceId } from '../music/providers/capabilities'
 import { createMusicSourceResolver } from '../music/providers/source'
 import { resolveMusicWebdav } from '../music/cloud/config'
@@ -28,6 +30,7 @@ import {
   MUSIC_COVER_CACHE_CONTROL,
   hasMusicStorage,
   headMusicObject,
+  musicCoverThumbKey,
   readMusicObjectStream,
   requireMusicStorage,
   type MusicObjectStream,
@@ -38,6 +41,7 @@ import {
   serveMusicStream,
 } from '../music/stream'
 import { logger } from '../lib/logger'
+import { getTrackVariant } from '../music/repos/variants-repo'
 
 const COVER_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -78,14 +82,32 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   const access = localTrack ? { ownerId: userId } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const playbackUserId = access.ownerId
+  // Content comes from the track owner's row, while getPlaybackTrack's account parameter reads the
+  // caller's cookie ciphertext, settings and source override (accountUserId = userId above).
   const playback = await new MusicStore(c.env.DB, playbackUserId).getPlaybackTrack(id, userId)
   if (!playback) throw ApiError.notFound('Track not found')
   const { track, settings, cookieCiphertext, sourceOverride } = playback
   let response: Response
+  if (settings?.transcodeQuality && settings.transcodeQuality !== 'off' && c.req.query('download') !== '1' && c.req.query('transcode') !== 'skip') {
+    const ownerStore = new MusicStore(c.env.DB, playbackUserId)
+    const variant = await getTrackVariant(ownerStore, track.id, 'transcode', settings.transcodeQuality)
+    if (variant?.status === 'ready' && variant.r2Key) {
+      response = await serveMusicStream(c.env, {
+        ...track,
+        r2Key: variant.r2Key,
+        format: variant.format || track.format,
+        sourceQuality: variant.quality,
+      }, c.req.raw)
+      return response
+    }
+  }
   if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
   else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {
-    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, playbackUserId, {
+    // Online platform cookies are sealed to the caller's id and must be opened by musicProviderFor
+    // with that same id. Subsonic mounts belong to the track owner and keep the owner's mount store.
+    const providerUserId = track.provider === 'subsonic' ? playbackUserId : userId
+    const provider = track.r2Key ? undefined : await musicProviderFor(c.env, providerUserId, {
       spendBudget: false,
       ...(isMusicSourceId(track.provider) ? { source: track.provider } : {}),
       ...(track.provider === 'netease' ? { cookieCiphertext } : {}),
@@ -241,6 +263,12 @@ musicFileRoutes.get('/mount-cover', async (c) => {
     throw ApiError.badRequest('A valid mount and cover id are required')
   }
   providerCoverBudget(c.get('userId'))
+  await spendCrossIsolateBudget(
+    c.env,
+    `music:mount-cover:${c.get('userId')}`,
+    PROVIDER_COVER_LIMIT,
+    PROVIDER_COVER_MESSAGE,
+  )
   let provider
   try {
     provider = await musicProviderFor(c.env, c.get('userId'), { source: 'subsonic', mountId })
@@ -252,20 +280,48 @@ musicFileRoutes.get('/mount-cover', async (c) => {
     throw error
   }
   if (!provider.fetchCoverArt) throw ApiError.notFound('This mount cannot serve covers')
-  return await provider.fetchCoverArt(coverId)
+  try {
+    return await provider.fetchCoverArt(coverId)
+  } catch (error) {
+    if (error instanceof MusicProviderError) {
+      const status = error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404
+        || error.status === 409 || error.status === 410 || error.status === 413 || error.status === 415
+        || error.status === 422 || error.status === 429 || error.status === 500 || error.status === 502
+        || error.status === 503
+        ? error.status
+        : 502
+      const code: ApiErrorCode = error.code === 'mount_required'
+        ? 'music_mount_required'
+        : error.code === 'source_unavailable'
+          ? 'music_source_unavailable'
+          : error.code === 'auth_required'
+            ? 'music_provider_auth_required'
+            : error.code === 'source_disabled'
+              ? 'music_source_disabled'
+              : error.code === 'not_found'
+                ? 'not_found'
+                : 'music_provider_unavailable'
+      throw new ApiError(status, code, error.message)
+    }
+    throw error
+  }
 })
 
 musicFileRoutes.get('/cover/:trackId', async (c) => {
   const track = await ownedTrack(c, 'trackId')
 
   if (track.coverKey && hasMusicStorage(c.env)) {
-    const stored = await storedMusicObjectResponse(
-      c.env,
-      track.coverKey,
-      c.req.header('if-none-match'),
-      (object) => storedCoverResponse(object, track, c.req.header('if-none-match')),
-    )
-    if (stored) return stored
+    const thumbRequested = c.req.query('w') === 'thumb'
+    const keys = thumbRequested ? [musicCoverThumbKey(track.coverKey), track.coverKey] : [track.coverKey]
+    for (const key of keys) {
+      const stored = await storedMusicObjectResponse(
+        c.env,
+        key,
+        c.req.header('if-none-match'),
+        (object) => storedCoverResponse(object, track, c.req.header('if-none-match')),
+      )
+      if (stored) return stored
+    }
   }
   if (track.coverUrl.startsWith('/api/music/media/mount-cover')) return c.redirect(track.coverUrl, 302)
   if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw, c.env.MUSIC_COVER_HOSTS)
@@ -295,7 +351,9 @@ musicFileRoutes.get('/cover/playlist/:playlistId', async (c) => {
 })
 
 musicFileRoutes.get('/export/track/:id', async (c) => {
-  const track = await ownedTrack(c, 'id')
+  // Original uploaded bytes are private to their owner; playlist collaboration grants playback and
+  // track curation, never master-file export.
+  const track = await ownedTrack(c, 'id', true)
   if (!track.r2Key) {
     throw new ApiError(409, 'music_source_unavailable', 'The track has no file stored in the music library')
   }
@@ -318,6 +376,7 @@ musicFileRoutes.get('/export/track/:id', async (c) => {
 async function ownedTrack(
   c: Context<AppBindings>,
   param: 'trackId' | 'id',
+  ownerOnly = false,
 ): Promise<MusicTrack> {
   const id = c.req.param(param)
   // Provider ids are numeric or opaque strings, while a row this deployment created is a 26-char id.
@@ -326,6 +385,10 @@ async function ownedTrack(
   if (!id || id.length > 128) throw ApiError.notFound('Track not found')
   const caller = new MusicStore(c.env.DB, c.get('userId'))
   const localTrack = await caller.getTrack(id) ?? await caller.findTrackByProviderId(id)
+  if (ownerOnly) {
+    if (!localTrack) throw ApiError.notFound('Track not found')
+    return localTrack
+  }
   const access = localTrack ? { ownerId: c.get('userId') } : await caller.resolveTrackAccess(id)
   if (!access) throw ApiError.notFound('Track not found')
   const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
@@ -362,7 +425,7 @@ async function storedMusicObjectResponse(
   return object ? render(object) : null
 }
 
-function storedImageResponse(
+export function storedImageResponse(
   object: { body: ReadableStream<Uint8Array>; size: number | null; contentType: string | null; etag: string | null },
   key: string,
   ifNoneMatch?: string,
@@ -371,12 +434,21 @@ function storedImageResponse(
   const contentType = object.contentType ?? COVER_MIME_BY_EXTENSION[extension] ?? 'application/octet-stream'
   const etag = object.etag
   if (etag && ifNoneMatch && ifNoneMatch.split(',').some((tag) => tag.trim() === etag)) {
-    return new Response(null, { status: 304, headers: { ETag: etag } })
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
+        'Vary': 'Cookie',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
   }
   const headers = new Headers({
     'Content-Type': contentType,
     'Content-Disposition': 'inline',
     'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
+    'Vary': 'Cookie',
     'X-Content-Type-Options': 'nosniff',
   })
   if (etag) headers.set('ETag', etag)

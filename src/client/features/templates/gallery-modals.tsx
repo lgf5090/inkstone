@@ -9,10 +9,10 @@ import { cn } from '../../lib/cn'
 import { Button } from '../../components/primitives'
 import { Field, Input, Select, Textarea } from '../../components/form'
 import { Modal, confirm } from '../../components/overlay'
-import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
+import { FolderColorMenu, FolderIconMenu } from "@/features/folders/FolderAppearanceMenus"
 // The body editor belongs to the Templater feature: a template body is code the engine reads, and the
 // highlighting and the `tp.` completion are that feature's, not this dialog's.
-import { TemplateCodeEditor } from '../templater/template-code-editor'
+import { TemplateCodeEditor } from "@/features/templater/template-code-editor"
 import { useNoteTemplates } from '../../store/note-templates'
 import { useUi } from '../../store/ui'
 import { t, useLocale } from '../../lib/i18n'

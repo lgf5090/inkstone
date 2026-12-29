@@ -18,11 +18,11 @@ import { renderMarkdown } from '../../lib/markdown/renderer'
 import { Button, IconButton } from '../../components/primitives'
 import { Drawer, Menu, Tooltip, type MenuItem } from '../../components/overlay'
 import { Empty } from '../../components/feedback'
-import { taskIdFromNotificationLink } from '../todos/todo-address'
-import { openTaskInTodo } from '../todos/open-task'
+import { taskIdFromNotificationLink } from "@/features/todos/todo-address"
+import { openTaskInTodo } from "@/features/todos/open-task"
 import { projectCardFromNotificationLink } from '@shared/project/notification-link'
-import { useTodos } from '../todos/store'
-import { buildSnoozeMenuItems } from '../todos/task-menu'
+import { useTodos } from "@/features/todos/store"
+import { buildSnoozeMenuItems } from "@/features/todos/task-menu"
 import { useAssistant } from './assistant-store'
 
 /**
@@ -115,7 +115,7 @@ export function NotificationCenter({ open, onClose }: { open: boolean, onClose: 
                       // The reader pressed this to be taken somewhere else, and the centre covers the very
                       // panel the plan opens in, so it has to get out of the way first.
                       onClose()
-                      void import('../subscriptions/open-subscription').then((module) => module.openSubscriptionById(id))
+                      void import("@/features/subscriptions/open-subscription").then((module) => module.openSubscriptionById(id))
                     }}
                     onOpenTask={openTask}
                     onClose={onClose}

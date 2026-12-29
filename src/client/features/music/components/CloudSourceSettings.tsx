@@ -8,7 +8,6 @@
  */
 import { useEffect, useState, type ReactElement } from 'react'
 import { Server, ShieldCheck, TriangleAlert } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
 import { api } from '../../../lib/api'
 import { navigateToPath } from '../../../lib/app-history'
 import { isImeComposing, isEnterKey } from '../../../lib/ime'
@@ -18,12 +17,13 @@ import { Input, SettingRow } from '../../../components/form'
 import { SelectMenu } from '../../../components/select-menu'
 import { SectionHeader } from './SectionHeader'
 import { MusicTabs } from './Tabs'
+import { SubsonicPanel } from './SubsonicPanel'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { useMusicSettings } from '../store/settings'
 import { t } from '../../../lib/i18n'
 
-type CloudSource = 'r2' | 'webdav' | 'alist'
+type CloudSource = 'r2' | 'webdav' | 'alist' | 'subsonic'
 
 type TestState =
   | { status: 'idle' }
@@ -31,8 +31,8 @@ type TestState =
   | { status: 'ready'; files: number; folders: number; names: string[] }
   | { status: 'error'; message: string }
 
-function key(value: string): MessageKey {
-  return value as MessageKey
+function key(value: import('./labels').MusicMessageKey): import('./labels').MusicMessageKey {
+  return value
 }
 
 function mountAddress(baseUrl: string, rootPath: string): string {
@@ -127,15 +127,18 @@ export function CloudSourceSettings(): ReactElement {
         value={tab}
         label={t(key('music.settings.cloud.tabs'))}
         onChange={setTab}
+        idPrefix="music-settings-cloud-tabs"
+        panelId="music-settings-cloud-panel"
         items={[
           { value: 'r2', label: t(key('music.cloud.source.r2')) },
           { value: 'webdav', label: t(key('music.cloud.source.webdav')) },
           { value: 'alist', label: t(key('music.cloud.source.alist')) },
+          { value: 'subsonic', label: t(key('music.provider.subsonic')) },
         ]}
       />
 
       {tab === 'r2' && (
-        <div role="tabpanel" aria-label={t(key('music.cloud.source.r2'))} className="flex flex-col gap-3 pb-4 pt-3">
+        <div role="tabpanel" id="music-settings-cloud-panel" aria-labelledby="music-settings-cloud-tabs-tab-r2" aria-label={t(key('music.cloud.source.r2'))} className="flex flex-col gap-3 pb-4 pt-3">
           {health.status === 'ready' && health.data && (
             <SettingRow
               title={t(key('music.settings.cloud.r2_status'))}
@@ -170,7 +173,7 @@ export function CloudSourceSettings(): ReactElement {
       )}
 
       {tab === 'webdav' && (
-        <div role="tabpanel" aria-label={t(key('music.cloud.source.webdav'))} className="flex flex-col gap-3 pb-4 pt-3">
+        <div role="tabpanel" id="music-settings-cloud-panel" aria-labelledby="music-settings-cloud-tabs-tab-webdav" aria-label={t(key('music.cloud.source.webdav'))} className="flex flex-col gap-3 pb-4 pt-3">
           {targets.status === 'error' && (
             <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">
               {targets.error ?? t(key('music.settings.cloud.targets_failed'))}
@@ -269,7 +272,7 @@ export function CloudSourceSettings(): ReactElement {
       )}
 
       {tab === 'alist' && (
-        <div role="tabpanel" aria-label={t(key('music.cloud.source.alist'))} className="flex flex-col gap-3 pb-4 pt-3">
+        <div role="tabpanel" id="music-settings-cloud-panel" aria-labelledby="music-settings-cloud-tabs-tab-alist" aria-label={t(key('music.cloud.source.alist'))} className="flex flex-col gap-3 pb-4 pt-3">
           <p className="text-[length:var(--text-12)] leading-relaxed text-[var(--text-tertiary)]">
             {t(key('music.settings.cloud.alist_description'))}
           </p>
@@ -307,6 +310,11 @@ export function CloudSourceSettings(): ReactElement {
               {t(key('music.settings.cloud.manage_alist'))}
             </Button>
           </div>
+        </div>
+      )}
+      {tab === 'subsonic' && (
+        <div role="tabpanel" id="music-settings-cloud-panel" aria-labelledby="music-settings-cloud-tabs-tab-subsonic" aria-label={t(key('music.provider.subsonic'))} className="pb-4 pt-3">
+          <SubsonicPanel />
         </div>
       )}
     </section>

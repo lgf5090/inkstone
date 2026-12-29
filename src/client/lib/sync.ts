@@ -5,11 +5,11 @@ import type { RealtimeMessage, TodosSyncResponse } from '@shared/types'
 import { CLIENT_ID } from './api'
 import { PROJECT_OUTBOX_SYNC_EVENT } from './runtime'
 import { createBroadcast, localDb, type BroadcastPayload } from './db'
-import { applyTodoSync } from '../features/todos/store'
+import { applyTodoSync } from "@/features/todos/store"
 import { acknowledgeOutboxBaseAdvanced, acknowledgeOutboxResult, useNotes } from '../store/notes'
 import { useSession } from '../store/session'
-import { emitProjectRealtime } from '../features/project/realtime-events'
-import { emitMusicRoomRealtime } from '../features/music/realtime-events'
+import { emitProjectRealtime } from "@/features/project/realtime-events"
+import { emitMusicRoomRealtime } from "@/features/music/realtime-events"
 
 
 const HEARTBEAT_MS = 25_000

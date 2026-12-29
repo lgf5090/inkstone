@@ -143,7 +143,7 @@ export function PostPublishPanel({
   const saveDetails = async (silent = false): Promise<boolean> => {
     setBusy('save')
     try {
-      const { updateNoteBlogMeta } = await import('../blog/publish')
+      const { updateNoteBlogMeta } = await import("@/features/blog/publish")
       const tagNames = tags.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 30)
       // The post row is the write that can be refused (a slug another article already uses), so it
       // goes first: the frontmatter tags are only written once the row has accepted the rest.
@@ -194,7 +194,7 @@ export function PostPublishPanel({
       if (dirty && !(await saveDetails(true))) return
       const now = Date.now()
       await api.blog.patchPost(post.id, { publishedAt: now })
-      const { publishNoteToBlog } = await import('../blog/publish')
+      const { publishNoteToBlog } = await import("@/features/blog/publish")
       if (await publishNoteToBlog(noteId, true, { publishedAt: new Date(now).toISOString() })) {
         await onChanged()
       }
@@ -216,7 +216,7 @@ export function PostPublishPanel({
     try {
       if (dirty && !(await saveDetails(true))) return
       await api.blog.patchPost(post.id, { publishedAt: at })
-      const { publishNoteToBlog } = await import('../blog/publish')
+      const { publishNoteToBlog } = await import("@/features/blog/publish")
       if (await publishNoteToBlog(noteId, true, { publishedAt: new Date(at).toISOString() })) {
         await onChanged()
       }
@@ -237,7 +237,7 @@ export function PostPublishPanel({
     if (!ok) return
     setBusy('unpublish')
     try {
-      const { publishNoteToBlog } = await import('../blog/publish')
+      const { publishNoteToBlog } = await import("@/features/blog/publish")
       if (await publishNoteToBlog(noteId, false)) await onChanged()
     } finally {
       setBusy('')
@@ -247,7 +247,7 @@ export function PostPublishPanel({
   const clearSchedule = async () => {
     setBusy('schedule')
     try {
-      const { updateNoteBlogMeta, publishNoteToBlog } = await import('../blog/publish')
+      const { updateNoteBlogMeta, publishNoteToBlog } = await import("@/features/blog/publish")
       await updateNoteBlogMeta(noteId, { blogPublishedAt: null })
       await api.blog.patchPost(post.id, { publishedAt: null })
       setSchedule('')
@@ -262,7 +262,7 @@ export function PostPublishPanel({
   const refresh = async () => {
     setBusy('refresh')
     try {
-      const { refreshBlogSnapshot } = await import('../blog/publish')
+      const { refreshBlogSnapshot } = await import("@/features/blog/publish")
       if (await refreshBlogSnapshot(noteId)) await onChanged()
     } finally {
       setBusy('')

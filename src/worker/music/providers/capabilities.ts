@@ -167,6 +167,3 @@ export function musicSourceCapabilities(source: MusicSourceId): MusicProviderCap
   return SOURCE_CAPS[source]
 }
 
-export function musicSourceSupports(source: MusicSourceId, capability: keyof MusicProviderCapabilities): boolean {
-  return SOURCE_CAPS[source][capability]
-}

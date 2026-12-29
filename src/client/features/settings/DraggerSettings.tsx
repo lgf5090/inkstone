@@ -29,7 +29,7 @@ import { useMediaQuery } from '../../lib/hooks'
 import { t } from '../../lib/i18n'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { draggerBlockMenuEntries, isDraggerMenuGroup } from '../../editor/dragger/menu-entries'
+import { draggerBlockMenuEntries, isDraggerMenuGroup } from "@/editor/dragger/menu-entries"
 
 type Patch = Partial<EditorSettings>
 

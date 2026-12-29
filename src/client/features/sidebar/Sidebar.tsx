@@ -19,16 +19,16 @@ import { SidebarBookmarks } from './SidebarBookmarks';
 import { BacklinksPanel } from "@/features/workspace/BacklinksPanel";
 import { SIDEBAR_PANEL_ID, SidebarTabStrip, tabId } from './SidebarTabs';
 import { t } from "../../lib/i18n";
-import { SearchButton } from '../shell/SearchButton';
-import { OmnisearchEntry, useOmnisearchEntryEnabled } from '../omnisearch/OmnisearchEntry';
-import { openOmnisearch } from '../omnisearch/store';
+import { SearchButton } from "@/features/shell/SearchButton";
+import { OmnisearchEntry, useOmnisearchEntryEnabled } from "@/features/omnisearch/OmnisearchEntry";
+import { openOmnisearch } from "@/features/omnisearch/store";
 import { SidebarCalendar } from './sidebar-calendar';
 import { FolderSection } from './FolderSection';
 import { ViewItem } from './ViewItem';
 export { FolderSection } from './FolderSection';
 // The graph canvas and its scene maths are only needed once a reader opens that tab, and the
 // sidebar rides in the first bundle.
-const LocalGraphPanel = lazy(() => import('../graph/LocalGraphPanel').then((m) => ({ default: m.LocalGraphPanel })));
+const LocalGraphPanel = lazy(() => import("@/features/graph/LocalGraphPanel").then((m) => ({ default: m.LocalGraphPanel })));
 
 
 

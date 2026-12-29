@@ -83,7 +83,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
             // Project writes are handed to the module that owns their HTTP shape; the note store only
             // owns the queue's lease, the completion bookkeeping and the decision to stop when offline.
             if (item.entity === 'project') {
-                const { replayProjectOutboxItem, notifyProjectOutboxFlushed } = await import('../features/project/offline-outbox');
+                const { replayProjectOutboxItem, notifyProjectOutboxFlushed } = await import("@/features/project/offline-outbox");
                 const outcome = await replayProjectOutboxItem(item);
                 if (outcome.status === 'offline') {
                     stoppedOffline = true;
@@ -103,7 +103,7 @@ export async function replayOutboxNow(get: () => NotesState, set: SetNotesState)
             // write is handed to the module that owns its state, so this store never learns how a task
             // is serialised or what a 409 on one means.
             if (item.entity === 'todo') {
-                const { replayTodoOutboxItem } = await import('../features/todos/store');
+                const { replayTodoOutboxItem } = await import("@/features/todos/store");
                 const outcome = await replayTodoOutboxItem(item, batch);
                 if (outcome.status === 'done' && outcome.retarget) {
                     for (const queued of batch) {

@@ -34,7 +34,7 @@ import { t } from '../../lib/i18n'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { useAdminResource, type BlogArticleContext } from './shared'
 const DashboardPanel = lazy(() => import('./DashboardPanel').then((module) => ({ default: module.DashboardPanel })))
 const CalendarPanel = lazy(() => import('./CalendarPanel').then((module) => ({ default: module.CalendarPanel })))
@@ -611,7 +611,7 @@ function NewPostRoute({ type }: { type: 'post' | 'page' }) {
   const created = useRef<Promise<string | null> | null>(null)
   useEffect(() => {
     if (!created.current) {
-      created.current = import('../blog/publish').then(({ createBlogDraft }) =>
+      created.current = import("@/features/blog/publish").then(({ createBlogDraft }) =>
         createBlogDraft(type, t(type === 'page' ? 'blog.admin.untitled_page' : 'blog.admin.untitled_post')),
       )
     }

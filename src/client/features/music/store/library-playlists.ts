@@ -22,6 +22,7 @@ export function createMusicPlaylistActions(
         name: input.name,
         description: input.description ?? '',
         folderId: input.folderId ?? null,
+        ...(input.tags ? { tags: input.tags } : {}),
       }))
       const playlist = unwrapPlaylist(answer)
       if (!playlist) throw new MusicLibraryError(200, 'The created playlist was not returned')
@@ -45,6 +46,7 @@ export function createMusicPlaylistActions(
             ...(patch.coverUrl === undefined ? {} : { coverUrl: patch.coverUrl }),
             ...(patch.folderId === undefined ? {} : { folderId: patch.folderId }),
             ...(patch.pinned === undefined ? {} : { pinnedAt: patch.pinned ? Date.now() : null }),
+            ...(patch.tags === undefined ? {} : { tags: patch.tags }),
             updatedAt: Date.now(),
           }
         : playlist
@@ -73,6 +75,7 @@ export function createMusicPlaylistActions(
                 ...(patch.coverUrl === undefined ? {} : { coverUrl: previous.coverUrl }),
                 ...(patch.folderId === undefined ? {} : { folderId: previous.folderId }),
                 ...(patch.pinned === undefined ? {} : { pinnedAt: previous.pinnedAt }),
+                ...(patch.tags === undefined ? {} : { tags: previous.tags }),
               }
             : entry
         ))),
@@ -149,12 +152,17 @@ export function createMusicPlaylistActions(
     }
   },
 
-  async sharePlaylist(id, shared) {
+  async sharePlaylist(id, shared, options) {
     try {
       if (shared) {
+        const body: Record<string, unknown> = {}
+        if (options?.expiresInDays !== undefined) body.expiresInDays = options.expiresInDays
+        if (options?.rotate) body.rotate = true
+        if (options?.mode !== undefined) body.mode = options.mode
+        if (options?.password !== undefined) body.password = options.password
         const answer = await musicRequest<{ playlist: MusicPlaylist; url: string }>(
           `${ENDPOINTS.playlists}/${encodeURIComponent(id)}/share`,
-          { method: 'POST' },
+          Object.keys(body).length > 0 ? requestBody(body) : { method: 'POST' },
         )
         set({
           playlists: get().playlists.map((entry) => (entry.id === id ? answer.playlist : entry)),

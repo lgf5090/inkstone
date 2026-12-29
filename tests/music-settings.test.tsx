@@ -54,6 +54,19 @@ beforeEach(async () => {
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.spyOn(musicApi, 'subsonicTokens').mockResolvedValue({
+    username: 'owner',
+    endpoint: '/api/subsonic/rest',
+    items: [],
+  })
+  useMusicSettings.setState({
+    // keep each settings test independent from the previous one's loaded server document
+    server: structuredClone(DEFAULT_MUSIC_SETTINGS),
+    serverLoaded: false,
+    serverStatus: 'idle',
+    serverError: null,
+    serverErrorDetail: null,
+  })
   await initI18n()
 })
 
@@ -202,6 +215,7 @@ describe('MusicSettingsPage loading and account states', () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('settings unavailable', { status: 500 }))
       .mockResolvedValueOnce(answer(DEFAULT_MUSIC_SETTINGS))
+      .mockResolvedValueOnce(Response.json({ configured: false }))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null })
 
@@ -218,9 +232,25 @@ describe('MusicSettingsPage loading and account states', () => {
     await act(async () => { retry!.click() })
     await settle()
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(quality?.disabled).toBe(false)
     expect(rendered.container.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('shows the dedicated music share-target address', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => (
+      String(input).includes('/transcode/status')
+        ? Response.json({ configured: false })
+        : answer(DEFAULT_MUSIC_SETTINGS)
+    )))
+    vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null })
+    rendered = renderElement(createElement(MusicSettingsPage))
+    await settle()
+    const input = rendered.container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('music.settings.share_target')}"]`,
+    )
+    expect(input?.readOnly).toBe(true)
+    expect(input?.value).toBe(`${window.location.origin}/share-target?target=music`)
   })
 
   it('shows an account query error with retry instead of claiming disconnection', async () => {

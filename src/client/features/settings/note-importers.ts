@@ -5,7 +5,7 @@ import { isSafeBackupPath } from '@shared/backup-format'
 import { LIMITS } from '@shared/constants'
 import { readZip, type UnzippedEntry } from '@shared/zip'
 import type { MessageKey } from '../../lib/i18n'
-import { htmlToMarkdown } from '../rss/markdown'
+import { htmlToMarkdown } from "@/features/rss/markdown"
 
 export type NoteImportFormat = 'original' | 'html' | 'notion' | 'enex' | 'joplin' | 'mixed'
 

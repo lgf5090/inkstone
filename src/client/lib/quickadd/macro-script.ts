@@ -8,7 +8,7 @@
  * makes this a transform rather than the reference plugin's user script, which can drive Obsidian; the
  * macro step list covers the driving half with the named steps instead.
  */
-import { executeJsExample, type JsRunnerWorker } from '../../features/preview/js-runner'
+import { executeJsExample, type JsRunnerWorker } from "@/features/preview/js-runner"
 
 export const MACRO_SCRIPT_INPUT_LIMIT = 200_000
 

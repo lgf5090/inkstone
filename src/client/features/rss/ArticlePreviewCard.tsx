@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 import { createPortal } from 'react-dom'
 import { t } from '../../lib/i18n'
 import { shortSince } from '../../lib/time'
-import { placeHoverCard } from '../preview/wiki-link-hover-card/position'
+import { placeHoverCard } from "@/features/preview/wiki-link-hover-card/position"
 import type { RssEntry, RssFeed } from '@shared/rss/model'
 import { api } from '../../lib/api'
 import { displayImageUrl, htmlToText } from './sanitize'

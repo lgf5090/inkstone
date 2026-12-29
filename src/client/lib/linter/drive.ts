@@ -10,9 +10,9 @@ import type { EditorView } from '@codemirror/view'
 import type { Note } from '@shared/types'
 import { api } from '../api'
 import { confirm } from '../../components/overlay'
-import { getActiveEditorView } from '../../editor/commands'
-import { noteIdForView } from '../../features/links/store'
-import { requestLintPreview } from '../../features/linter/LintPreview'
+import { getActiveEditorView } from "@/editor/commands"
+import { noteIdForView } from "@/features/links/store"
+import { requestLintPreview } from "@/features/linter/LintPreview"
 import { folderDescendantIds, folderPath } from '../folders'
 import { getLocale, t } from '../i18n'
 import { useNotes } from '../../store/notes'

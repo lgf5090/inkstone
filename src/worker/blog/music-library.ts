@@ -17,8 +17,16 @@ import type { Env } from '../env'
  * another account resolves to an empty list instead of a different owner's rows.
  *
  * Audio and covers never expose an R2 key. Each listed track gets a short-lived HMAC token bound to
- * the owner, the object kind and the track id; the public audio/cover routes verify it before reading
- * the bucket. The token is refreshed whenever `/api/blog/site` is rebuilt.
+ * the owner, the object kind, the track id and the current public scope version; the public audio/cover
+ * routes verify the token AND re-check live scope membership, non-soft-deleted state and enabled library
+ * integration before reading the bucket. Tokens refresh whenever `/api/blog/site` is rebuilt.
+ *
+ * External proxy contract (`/_blog/*`):
+ * The external blog Worker maps `/_blog/music/audio/<id>?t=...` to `<origin>/api/blog/music/audio/<id>?t=...`
+ * and `/_blog/music/cover/<id>?t=...` to `<origin>/api/blog/music/cover/<id>?t=...` with header
+ * `x-blog-proxy-key: $BLOG_PROXY_KEY`. The proxy must forward `Range`/`If-None-Match` request headers and
+ * `206`/`Content-Range`/`416`/`304` responses unmodified, keep `t` query intact, never cache responses
+ * carrying `t` in a shared cache (responses already carry `private`), and rate-limit per visitor IP.
  */
 
 const MEDIA_TOKEN_TTL_MS = 2 * 60 * 60 * 1000
@@ -33,6 +41,63 @@ interface MediaTokenPayload {
   u: string
   i: string
   e: number
+  v?: string
+}
+
+export interface BlogMusicPublicScope {
+  active: boolean
+  scope: 'all' | 'playlist'
+  playlistId: string | null
+  version: string
+}
+
+/**
+ * Canonical public library scope descriptor embedded into the signed token payload as `v`.
+ * Changing provider, libraryScope or libraryPlaylistId changes the version and invalidates tokens.
+ */
+export function blogMusicPublicScope(raw: unknown): BlogMusicPublicScope {
+  const record = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const provider = typeof record.provider === 'string' ? record.provider : 'none'
+  const scope = record.libraryScope === 'playlist' ? 'playlist' : 'all'
+  const playlistId = scope === 'playlist' && typeof record.libraryPlaylistId === 'string' && record.libraryPlaylistId.trim()
+    ? record.libraryPlaylistId.trim().slice(0, 120)
+    : null
+  return {
+    active: provider === 'library',
+    scope,
+    playlistId,
+    version: JSON.stringify([provider, scope, playlistId ?? '']),
+  }
+}
+
+/** Real-time scope check so playlist removal revokes tokens before their 2-hour TTL without a DB write. */
+export async function isTrackInBlogMusicScope(
+  db: D1Database,
+  userId: string,
+  trackId: string,
+  scope: BlogMusicPublicScope,
+): Promise<boolean> {
+  if (!scope.active) return false
+  if (scope.scope === 'playlist') {
+    if (!scope.playlistId) return false
+    const row = await db.prepare(
+      `SELECT 1 AS ok
+         FROM music_playlist_item i
+         JOIN music_playlist p ON p.user_id = i.user_id AND p.id = i.playlist_id
+         JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
+        WHERE i.user_id = ?1 AND i.playlist_id = ?2 AND i.track_id = ?3
+          AND t.deleted_at IS NULL AND t.r2_key IS NOT NULL AND t.r2_key <> ''
+        LIMIT 1`,
+    ).bind(userId, scope.playlistId, trackId).first<{ ok: number }>()
+    return Boolean(row)
+  }
+  const row = await db.prepare(
+    `SELECT 1 AS ok FROM music_track
+      WHERE user_id = ?1 AND id = ?2
+        AND deleted_at IS NULL AND r2_key IS NOT NULL AND r2_key <> ''
+      LIMIT 1`,
+  ).bind(userId, trackId).first<{ ok: number }>()
+  return Boolean(row)
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -103,10 +168,13 @@ export async function issueBlogMediaToken(
   userId: string,
   trackId: string,
   now = Date.now(),
+  scopeVersion?: string,
 ): Promise<string | null> {
   const secret = mediaSecret(env)
   if (!secret) return null
-  const payload = base64Url(new TextEncoder().encode(JSON.stringify({ k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS })))
+  const payload = base64Url(new TextEncoder().encode(JSON.stringify({
+    k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS, ...(scopeVersion ? { v: scopeVersion } : {}),
+  })))
   return `${payload}.${base64Url(await sign(secret, payload))}`
 }
 
@@ -115,6 +183,7 @@ async function issueBlogMediaTokens(
   kind: MediaTokenPayload['k'],
   userId: string,
   trackIds: readonly string[],
+  scopeVersion: string,
   now = Date.now(),
 ): Promise<Map<string, string>> {
   const secret = mediaSecret(env)
@@ -122,7 +191,9 @@ async function issueBlogMediaTokens(
   const key = await mediaKey(secret)
   const tokens = new Map<string, string>()
   for (const trackId of trackIds) {
-    const payload = base64Url(new TextEncoder().encode(JSON.stringify({ k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS })))
+    const payload = base64Url(new TextEncoder().encode(JSON.stringify({
+      k: kind, u: userId, i: trackId, e: now + MEDIA_TOKEN_TTL_MS, v: scopeVersion,
+    })))
     tokens.set(trackId, `${payload}.${base64Url(await signWithKey(key, payload))}`)
   }
   return tokens
@@ -135,6 +206,7 @@ export async function verifyBlogMediaToken(
   trackId: string,
   token: string | null | undefined,
   now = Date.now(),
+  expectedScopeVersion?: string,
 ): Promise<boolean> {
   const secret = mediaSecret(env)
   if (!secret || !token || token.length > MAX_AUDIO_TOKEN_LENGTH) return false
@@ -147,6 +219,7 @@ export async function verifyBlogMediaToken(
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<MediaTokenPayload>
     return parsed.k === kind && parsed.u === userId && parsed.i === trackId
       && typeof parsed.e === 'number' && Number.isFinite(parsed.e) && parsed.e > now
+      && (expectedScopeVersion === undefined || parsed.v === expectedScopeVersion)
   } catch {
     return false
   }
@@ -186,11 +259,11 @@ export async function listBlogMusicLibrary(
 ): Promise<BlogMusicLibrarySummary> {
   const [totalTracks, playableTracks, otherOwner, other, playlists] = await Promise.all([
     db.prepare(
-      `SELECT COUNT(*) AS n FROM music_track WHERE user_id = ?1`,
+      `SELECT COUNT(*) AS n FROM music_track WHERE user_id = ?1 AND deleted_at IS NULL`,
     ).bind(userId).first<{ n: number }>(),
     db.prepare(
       `SELECT COUNT(*) AS n FROM music_track
-       WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> ''`,
+       WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND deleted_at IS NULL`,
     ).bind(userId).first<{ n: number }>(),
     db.prepare(
       `SELECT COUNT(*) AS n
@@ -224,7 +297,7 @@ export async function listBlogMusicLibrary(
               (SELECT COUNT(*) FROM music_playlist_item i
                 JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id
-                  AND t.r2_key IS NOT NULL AND t.r2_key <> '') AS playable_count,
+                  AND t.deleted_at IS NULL AND t.r2_key IS NOT NULL AND t.r2_key <> '') AS playable_count,
               p.updated_at
          FROM music_playlist p
         WHERE p.user_id = ?1
@@ -309,7 +382,7 @@ async function playlistTracks(
        FROM music_playlist_item i
        JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
       WHERE i.user_id = ?1 AND i.playlist_id = ?2
-        AND t.r2_key IS NOT NULL AND t.r2_key <> ''
+        AND t.r2_key IS NOT NULL AND t.r2_key <> '' AND t.deleted_at IS NULL
       ORDER BY i.position, i.track_id
       LIMIT ${MAX_PLAYLIST_TRACKS}`,
   ).bind(userId, playlistId).all<PlayableTrackRow>()
@@ -319,7 +392,7 @@ async function playlistTracks(
 async function allTracks(db: D1Database, userId: string): Promise<PlayableTrackRow[]> {
   const { results } = await db.prepare(
     `SELECT ${PLAYABLE_COLUMNS} FROM music_track
-      WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> ''
+      WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND deleted_at IS NULL
       ORDER BY updated_at DESC, id DESC
       LIMIT ${MAX_TRACKS}`,
   ).bind(userId).all<PlayableTrackRow>()
@@ -335,10 +408,10 @@ interface LibrarySelection {
 
 async function countTracks(db: D1Database, userId: string): Promise<{ total: number; playable: number }> {
   const [total, playable] = await Promise.all([
-    db.prepare(`SELECT COUNT(*) AS n FROM music_track WHERE user_id = ?1`).bind(userId).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM music_track WHERE user_id = ?1 AND deleted_at IS NULL`).bind(userId).first<{ n: number }>(),
     db.prepare(
       `SELECT COUNT(*) AS n FROM music_track
-       WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> ''`,
+       WHERE user_id = ?1 AND r2_key IS NOT NULL AND r2_key <> '' AND deleted_at IS NULL`,
     ).bind(userId).first<{ n: number }>(),
   ])
   return { total: total?.n ?? 0, playable: playable?.n ?? 0 }
@@ -355,7 +428,7 @@ async function countPlaylist(db: D1Database, userId: string, playlistId: string)
          FROM music_playlist_item i
          JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id
         WHERE i.user_id = ?1 AND i.playlist_id = ?2
-          AND t.r2_key IS NOT NULL AND t.r2_key <> ''`,
+          AND t.deleted_at IS NULL AND t.r2_key IS NOT NULL AND t.r2_key <> ''`,
     ).bind(userId, playlistId).first<{ n: number }>(),
   ])
   return { total: total?.n ?? 0, playable: playable?.n ?? 0 }
@@ -400,10 +473,11 @@ async function publicTracks(
   env: Env,
   userId: string,
   rows: readonly PlayableTrackRow[],
+  scopeVersion: string,
 ): Promise<BlogMusicTrack[]> {
   const out: BlogMusicTrack[] = []
-  const audioTokens = await issueBlogMediaTokens(env, 'audio', userId, rows.map((row) => row.id))
-  const coverTokens = await issueBlogMediaTokens(env, 'cover', userId, rows.filter((row) => row.cover_key).map((row) => row.id))
+  const audioTokens = await issueBlogMediaTokens(env, 'audio', userId, rows.map((row) => row.id), scopeVersion)
+  const coverTokens = await issueBlogMediaTokens(env, 'cover', userId, rows.filter((row) => row.cover_key).map((row) => row.id), scopeVersion)
   for (const row of rows) {
     const audioToken = audioTokens.get(row.id)
     if (!audioToken) continue
@@ -436,7 +510,9 @@ export async function resolvePublicBlogMusic(
   if (music.provider !== 'library') return site
   const selection = await selectLibraryTracks(db, userId, music)
   const signingReady = blogMediaSigningReady(env)
-  const tracks = signingReady ? await publicTracks(env, userId, selection.rows) : []
+  const tracks = signingReady
+    ? await publicTracks(env, userId, selection.rows, blogMusicPublicScope(music).version)
+    : []
   const status: BlogMusicLibraryStatus = selection.status === 'ready' && tracks.length === 0
     ? 'signing-unavailable'
     : selection.status

@@ -13,7 +13,7 @@ import { MessageAttachments } from './ChatAttachments'
 import { AnswerScopeProvenance } from './ComposerControls'
 import { useUi } from '../../store/ui'
 import { copyText } from '../../lib/clipboard'
-import { MarkdownBody } from '../preview/MarkdownBody'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
 import { useAssistant, type WriteFailure } from './assistant-store'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import { saveMessageAsTask } from './save-as-task'

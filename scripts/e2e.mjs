@@ -1502,5 +1502,23 @@ console.log('[pre-computation throttle]')
     attempts.every((result) => result.status === 401 || result.status === 429))
 }
 
+console.log('[music library]')
+{
+  const health = await owner.req('GET', '/api/music/health')
+  check('music health reports storage and provider axis',
+    health.status === 200 && typeof health.data?.provider === 'string' && typeof health.data?.storage === 'string')
+  const created = await owner.req('POST', '/api/music/library/playlists', { name: `e2e-music-${Date.now()}` })
+  check('create music playlist', created.status === 201 && Boolean(created.data?.id), JSON.stringify(created.data))
+  if (created.data?.id) {
+    const renamed = await owner.req('PATCH', `/api/music/library/playlists/${created.data.id}`, { name: 'e2e-music-renamed' })
+    check('rename music playlist', renamed.status === 200 && renamed.data?.name === 'e2e-music-renamed')
+    const listed = await owner.req('GET', '/api/music/library/playlists')
+    check('music playlist appears in listing',
+      listed.status === 200 && (listed.data?.items ?? []).some((item) => item.id === created.data.id))
+    const removed = await owner.req('DELETE', `/api/music/library/playlists/${created.data.id}`)
+    check('delete music playlist', removed.status === 200)
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

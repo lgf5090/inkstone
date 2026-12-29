@@ -1,5 +1,6 @@
 import { formatDuration } from '@shared/music/format'
 import type { MusicHistoryReport } from './history-report'
+import { POSTER_PALETTE } from './poster-palette'
 
 function token(name: string, fallback: string): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -16,10 +17,10 @@ export function renderHistoryReportPoster(report: MusicHistoryReport, rangeLabel
       reject(new Error('Canvas is unavailable'))
       return
     }
-    const background = token('--bg-base', '#141414')
-    const foreground = token('--text-primary', '#f5f5f5')
-    const secondary = token('--text-secondary', '#b5b5b5')
-    const accent = token('--accent', '#7c9cff')
+    const background = token('--bg-base', POSTER_PALETTE.background)
+    const foreground = token('--text-primary', POSTER_PALETTE.foreground)
+    const secondary = token('--text-secondary', POSTER_PALETTE.secondary)
+    const accent = token('--accent', POSTER_PALETTE.accent)
     context.fillStyle = background
     context.fillRect(0, 0, 1080, 1440)
 

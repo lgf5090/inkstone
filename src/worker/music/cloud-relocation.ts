@@ -12,6 +12,7 @@ import { ApiError } from '../lib/errors'
 import { normalizeAlistPath } from './cloud/alist'
 import { normalizeCloudPath } from './cloud/webdav'
 import { MusicStore } from './store'
+import { assertTrackLyricRelocationAllowed } from './repos/lyrics-repo'
 
 export interface MusicCloudRelocationInput {
   trackId: string
@@ -78,6 +79,7 @@ export async function relocateCloudTrack(
   const newKey = musicTrackKey(track.provider, nextProviderId)
   const now = Date.now()
   try {
+    await assertTrackLyricRelocationAllowed(env.DB, userId, newKey)
     const results = await env.DB.batch([
       env.DB.prepare(
         `UPDATE music_track SET provider_id = ?3, updated_at = ?4

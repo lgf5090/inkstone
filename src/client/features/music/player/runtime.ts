@@ -19,6 +19,8 @@ import {
 } from './media-session'
 import { currentTrack, type MusicQueue } from './queue'
 import { musicSourceOverride } from './source-overrides'
+import { musicApi } from '../api'
+import { useMusicSettings } from '../store/settings'
 import { MUSIC_PLAYER_ERROR_KEYS, type MusicPlaybackStatus, type MusicPlayerState } from './types'
 
 /** A probe that hangs longer than this is treated as an unavailable stream characteristic. */
@@ -31,12 +33,24 @@ export function selectCurrentTrack(state: Pick<MusicPlayerState, 'queue'>): Musi
 }
 
 export function streamUrlFor(track: MusicTrack): string {
-  return musicSourceOverride(track.id) ?? `/api/music/media/stream/${encodeURIComponent(track.id)}`
+  const base = musicSourceOverride(track.id) ?? `/api/music/media/stream/${encodeURIComponent(track.id)}`
+  const connection = typeof navigator !== 'undefined'
+    ? (navigator as unknown as { connection?: { type?: string } }).connection
+    : undefined
+  const cellular = connection?.type === 'cellular'
+  if (cellular && !useMusicSettings.getState().local.transcodeOnCellular) {
+    return `${base}${base.includes('?') ? '&' : '?'}transcode=skip`
+  }
+  return base
 }
 
 export function coverUrlFor(track: MusicTrack): string {
-  if (track.coverUrl && /^(?:https?:|\/|data:)/i.test(track.coverUrl)) return track.coverUrl
-  return `/api/music/media/cover/${encodeURIComponent(track.id)}`
+  if (track.coverKey) {
+    return `/api/music/media/cover/${encodeURIComponent(track.id)}?v=${encodeURIComponent(String(track.updatedAt))}`
+  }
+  if (track.coverUrl && /^https?:/i.test(track.coverUrl)) return musicApi.providerCoverUrl(track.coverUrl)
+  if (track.coverUrl && track.coverUrl.startsWith('/')) return track.coverUrl
+  return ''
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -44,22 +58,18 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/** NetEase brings normalised tracks to the quiet ReplayGain level; lift them before the peak guard. */
-export const NORMALIZATION_PREAMP_DB = 4
-
-/** The linear gain that brings a measured track as loud as others without clipping its peak. */
-export function normalizationGainFrom(gainDb: number, peak: number, preampDb = NORMALIZATION_PREAMP_DB): number {
-  if (!Number.isFinite(gainDb) || (!gainDb && (!Number.isFinite(peak) || peak <= 0))) return 1
-  let gain = Math.pow(10, (gainDb + preampDb) / 20)
-  if (Number.isFinite(peak) && peak > 0) gain = Math.min(gain, 1 / peak)
-  return Math.max(0.1, Math.min(4, gain))
-}
+/** Re-exported from the shared module so existing callers keep one canonical formula source. */
+export {
+  NORMALIZATION_PREAMP_DB,
+  normalizationGainFrom,
+  normalizationGainFor,
+} from '@shared/music/upload-metadata'
 
 export function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function playbackErrorKey(error: unknown): string {
+export function playbackErrorKey(error: unknown): import('@shared/music/i18n-keys').MusicMessageKey {
   if (isAutoplayBlockedError(error)) return MUSIC_PLAYER_ERROR_KEYS.autoplay
   if (isAudioUnavailableError(error)) return MUSIC_PLAYER_ERROR_KEYS.unsupported
   return MUSIC_PLAYER_ERROR_KEYS.playback

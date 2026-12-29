@@ -8,7 +8,7 @@
  * translation lives. A line with no title is not a task; the caller turns the null into a visible
  * failure rather than dropping what the reader typed.
  */
-import { quickAddDraft, remindOffsetOf, useTodos } from '../../features/todos/store'
+import { quickAddDraft, remindOffsetOf, useTodos } from "@/features/todos/store"
 
 export interface CreatedTodo {
   id: string

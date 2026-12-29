@@ -5,8 +5,8 @@ import type { EmailAssistantContext } from '@shared/email/assistant-context'
 import { t } from '../../lib/i18n'
 import { Button, IconButton } from '../../components/primitives'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
-import { AssistantDock } from '../chat/AssistantDock'
+import { Resizer } from "@/features/shell/Resizer"
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { EmailAccountSwitcher } from './EmailAccountSwitcher'
 import { EmailAccountCard } from './AccountCard'
 import { FolderSidebarRail } from './FolderSidebar'

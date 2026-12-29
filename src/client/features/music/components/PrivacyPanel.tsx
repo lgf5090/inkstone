@@ -6,20 +6,23 @@
  */
 import { useState, type ReactElement } from 'react'
 import { MUSIC_ACCOUNT_PROVIDERS } from '@shared/music/model'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { Button } from '../../../components/primitives'
+import { confirm } from '../../../components/overlay'
 import { musicApi } from '../api'
 import { logger } from '../logger'
 import { clearAllOfflineTracks } from '../offline/store'
-import { clearAllLyricOffsets } from '../lyrics/offset'
+import { clearSavedLyricOffsets } from '../lyrics/offset'
 import { clearBlocklist } from '../blocklist'
 import { useMusicLibrary } from '../store/library'
 import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { musicText } from './labels'
 
-function PrivacyRow({ label, desc, busy, onRun }: {
+function PrivacyRow({ label, desc, notice, busy, onRun }: {
   label: string
   desc: string
+  notice?: string
   busy: boolean
   onRun: () => Promise<string>
 }): ReactElement {
@@ -29,6 +32,7 @@ function PrivacyRow({ label, desc, busy, onRun }: {
       <div className="min-w-0 flex-1">
         <p className="text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{label}</p>
         <p className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{desc}</p>
+        {notice && <p role="status" className="text-[length:var(--text-11-5)] text-[var(--text-tertiary)]">{notice}</p>}
       </div>
       <Button
         size="sm"
@@ -49,14 +53,15 @@ function PrivacyRow({ label, desc, busy, onRun }: {
 export function PrivacyPanel(): ReactElement {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  const lyricOffsetCount = useMusicSettings((state) => Object.keys(state.server.lyricOffsets ?? {}).length)
 
-  const wrap = (task: () => Promise<string>): (() => Promise<string>) => async () => {
+  const wrap = (task: () => Promise<string | null>): (() => Promise<string>) => async () => {
     if (busy) return ''
     setBusy(true)
     try {
       const detail = await task()
-      setStatus(musicText('music.privacy.done', { detail }))
-      return detail
+      if (detail !== null) setStatus(musicText('music.privacy.done', { detail }))
+      return detail ?? ''
     } catch (error) {
       logger.warn('music/privacy', '[inkstone] Privacy action failed:', error)
       setStatus(musicText('music.privacy.failed'))
@@ -92,11 +97,19 @@ export function PrivacyPanel(): ReactElement {
       <PrivacyRow
         label={musicText('music.privacy.offset_btn')}
         desc={musicText('music.privacy.offset_desc')}
+        notice={lyricOffsetCount >= MAX_LYRIC_OFFSETS
+          ? musicText('music.privacy.offset_full', { count: lyricOffsetCount, limit: MAX_LYRIC_OFFSETS })
+          : undefined}
         busy={busy}
         onRun={wrap(async () => {
-          const removed = clearAllLyricOffsets()
-          useMusicSettings.setState((state) => ({ server: { ...state.server, lyricOffsets: {} } }))
-          useMusicSettings.getState().saveServer({ lyricOffsets: {} })
+          const confirmed = await confirm({
+            title: musicText('music.privacy.offset_confirm_title'),
+            description: musicText('music.privacy.offset_confirm_desc'),
+            confirmLabel: musicText('music.privacy.offset_btn'),
+            tone: 'danger',
+          })
+          if (!confirmed) return null
+          const removed = clearSavedLyricOffsets()
           return musicText('music.privacy.count_removed', { count: removed })
         })}
       />

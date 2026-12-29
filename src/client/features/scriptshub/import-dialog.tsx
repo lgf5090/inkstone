@@ -16,7 +16,7 @@ import { Button } from '../../components/primitives'
 import { SelectMenu } from '../../components/select-menu'
 import { Modal } from '../../components/overlay'
 import { useUi } from '../../store/ui'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import { Z_INDEX } from '../../lib/z-index'
 import { scriptshubApi } from './api'
 import { folderPathOf } from './store'

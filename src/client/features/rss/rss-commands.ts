@@ -8,7 +8,7 @@
  * the article rather than reopening the same dialog for ever.
  */
 import { navigateToPath } from '../../lib/app-history'
-import { appTab } from '../shell/app-tabs'
+import { appTab } from "@/features/shell/app-tabs"
 
 export type RssSection = 'reader' | 'manage' | 'add' | 'discover' | 'health'
 

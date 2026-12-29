@@ -8,7 +8,7 @@ import { Input } from '../../components/form'
 import { LoadingBlock } from '../../components/feedback'
 import { confirm, Menu, Modal, prompt, submenuFor, type MenuItem } from '../../components/overlay'
 import type { SkinTone } from '@shared/types'
-import { EmojiPicker } from '../emoji/EmojiPicker'
+import { EmojiPicker } from "@/features/emoji/EmojiPicker"
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
 import { useProjectStore } from './store'

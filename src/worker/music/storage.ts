@@ -96,9 +96,13 @@ export function musicObjectKeyFor(input: {
   userId: string
   trackId: string
   quality: MusicQuality | string
+  taskId?: string
 }): string {
   if (!isValidId(input.userId) || !isValidId(input.trackId)) {
     throw new Error('invalid music object identity')
+  }
+  if (input.taskId !== undefined && !isValidId(input.taskId)) {
+    throw new Error('invalid music object task identity')
   }
   if (!(MUSIC_QUALITIES as readonly string[]).includes(input.quality)) {
     throw new Error('invalid music object quality')
@@ -108,6 +112,7 @@ export function musicObjectKeyFor(input: {
     userId: input.userId,
     trackId: input.trackId,
     quality: input.quality,
+    ...(input.taskId ? { taskId: input.taskId } : {}),
   })
 }
 
@@ -124,6 +129,22 @@ export function musicCoverContentKeyFor(input: { userId: string; sha256: string;
     throw new Error('invalid music cover identity')
   }
   return musicCoverContentKey(input)
+}
+
+/** Derived list thumbnail stored beside its content-addressed cover. */
+export function musicCoverThumbKey(coverKey: string): string {
+  if (!coverKey.startsWith('music/covers/')) throw new Error('invalid music cover key')
+  return `${coverKey}.thumb`
+}
+
+export function withCoverThumbKeys(keys: readonly string[]): string[] {
+  const out: string[] = []
+  for (const key of keys) {
+    if (!key) continue
+    out.push(key)
+    if (key.startsWith('music/covers/') && !key.endsWith('.thumb')) out.push(musicCoverThumbKey(key))
+  }
+  return [...new Set(out)]
 }
 
 /** Write one small object (a cover, or a test fixture) with the metadata the stream route reads back. */
@@ -152,31 +173,6 @@ export async function putMusicObject(
   })
 }
 
-/** Stream a file body into R2 without holding a second full copy in the isolate. */
-export async function putMusicObjectStream(
-  env: Env,
-  key: string,
-  body: ReadableStream<Uint8Array>,
-  options: MusicObjectPutOptions,
-): Promise<void> {
-  if (!key.startsWith('music/')) throw new Error('music object keys must live under the music/ prefix')
-  const bucket = requireMusicBucket(env)
-  const customMetadata: Record<string, string> = {
-    userId: options.userId,
-    trackId: options.trackId,
-    kind: options.kind,
-  }
-  if (options.sha256) customMetadata.sha256 = options.sha256
-  await bucket.put(key, body, {
-    httpMetadata: {
-      contentType: options.contentType,
-      cacheControl: options.cacheControl ?? (options.kind === 'cover'
-        ? MUSIC_COVER_CACHE_CONTROL
-        : MUSIC_AUDIO_CACHE_CONTROL),
-    },
-    customMetadata,
-  })
-}
 
 export async function headMusicObject(env: Env, key: string): Promise<MusicObjectHead | null> {
   const bucket = requireMusicBucket(env)
@@ -224,7 +220,7 @@ export async function deleteMusicObjects(
   if (!unique.length) return
   const bucket = requireMusicBucket(env)
   try {
-    await bucket.delete(unique)
+    await bucket.delete(withCoverThumbKeys(unique))
   } catch (error) {
     try {
       await store.queueCleanup(unique)

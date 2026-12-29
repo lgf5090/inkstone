@@ -14,7 +14,7 @@ import { IconButton, Button } from '../../components/primitives'
 import { Drawer, Tooltip, confirm } from '../../components/overlay'
 import { Empty } from '../../components/feedback'
 import { useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { useYouTubeAddress } from './address'
 import { fetchVideo } from './api'
 import { useYoutubeStore } from './store'

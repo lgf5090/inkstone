@@ -22,3 +22,9 @@ console.log(
   `file size check passed: ${checkedCount} source files within ${HARD_SOURCE_LINES} lines ` +
   `(${aboveSoftBudget.length} above the ${SOFT_SOURCE_LINES}-line soft budget)`,
 )
+if (aboveSoftBudget.length) {
+  console.log(`Files above the ${SOFT_SOURCE_LINES}-line soft budget:`)
+  for (const entry of aboveSoftBudget) {
+    console.log(`  ${entry.path}: ${entry.lines} lines`)
+  }
+}

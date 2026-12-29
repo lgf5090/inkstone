@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, createRef, type ComponentProps } from 'react'
+import { act, createElement, createRef, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MusicDriveR2Entry } from '../src/shared/music/api'
 import { initI18n } from '../src/client/lib/i18n'
@@ -86,7 +86,11 @@ describe('cloud drive presentation boundaries', () => {
     rendered = renderElement(createElement(R2DrivePane, props))
     buttonByText(rendered.container, musicText('music.cloud.select_all'))!.click()
     rendered.container.querySelector<HTMLButtonElement>('button[role="checkbox"]')!.click()
-    rendered.container.querySelector<HTMLButtonElement>('button[aria-label="' + musicText('music.cloud.edit_track') + '"]')!.click()
+    const more = rendered.container.querySelector<HTMLButtonElement>('button[aria-label^="' + musicText('music.cloud.row_actions') + '"]')!
+    act(() => { more.click() })
+    const editItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.trim() === musicText('music.cloud.edit_track'))!
+    act(() => { editItem.click() })
     buttonByText(rendered.container, musicText('music.pager.next'))!.click()
     expect(props.onSelectAll).toHaveBeenCalledOnce()
     expect(props.onToggle).toHaveBeenCalledWith(r2Entry.key)

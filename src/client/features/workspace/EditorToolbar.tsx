@@ -14,10 +14,10 @@ import { t } from '../../lib/i18n';
 import { editorCombo } from "@/editor/shortcuts";
 import { APP_SHORTCUTS } from '../../lib/shortcuts';
 import { closeEmojiPicker, isEmojiPickerOpen, openEmojiPicker, useEmojiPicker } from '../../store/emoji-picker';
-import { EDITOR_AI_LABELS, runEditorAi, type EditorAiAction } from '../chat/editor-ai';
-import { useQuickAsk } from '../chat/quick-ask-store';
-import { SimilarNotesPanel } from '../chat/SimilarNotesPanel';
-import { suggestNoteMeta } from '../chat/note-suggestions';
+import { EDITOR_AI_LABELS, runEditorAi, type EditorAiAction } from "@/features/chat/editor-ai";
+import { useQuickAsk } from "@/features/chat/quick-ask-store";
+import { SimilarNotesPanel } from "@/features/chat/SimilarNotesPanel";
+import { suggestNoteMeta } from "@/features/chat/note-suggestions";
 
 type ToolbarMenu = 'heading' | 'reference' | 'image' | 'note' | 'code' | 'math' | 'block' | 'carry' | 'format' | 'ai';
 
@@ -202,7 +202,7 @@ export function EditorToolbar({ runCommand, view, onPickImage, mobile = false, s
         run={run}
         variant="note"
         mobile={mobile}
-        onSaveAsTask={() => { void import('../chat/note-task-link').then((module) => module.saveSelectionAsTask()) }}
+        onSaveAsTask={() => { void import("@/features/chat/note-task-link").then((module) => module.saveSelectionAsTask()) }}
       />
       <Divider />
       {menuButton('reference', <Link2 size={14}/>, { label: t('workspace.link'), combo: editorCombo('link'), onClick: () => run(insertLink()) })}

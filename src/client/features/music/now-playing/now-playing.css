@@ -90,7 +90,7 @@
 
 .music-np__tabs .music-tabs__tab {
   color: var(--text-tertiary);
-  border-radius: 999px;
+  border-radius: var(--r-full);
 }
 
 .music-np__tabs .music-tabs__tab[aria-selected="true"] {
@@ -276,7 +276,7 @@
   block-size: 52px;
   background: var(--music-stage-fg);
   color: var(--music-stage-bg);
-  border-radius: 999px;
+  border-radius: var(--r-full);
   box-shadow: var(--music-stage-play-shadow);
 }
 
@@ -381,12 +381,6 @@
   color: var(--text-tertiary);
 }
 
-.music-np__slim-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  inline-size: 100%;
-}
 
 .music-np__empty {
   display: flex;
@@ -469,14 +463,6 @@
 }
 
 
-.music-np__pane-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4) var(--sp-2);
-}
 
 .music-np__pane-title {
   margin: 0;
@@ -551,5 +537,34 @@
 @media (prefers-reduced-motion: reduce) {
   .music-np__cover {
     transition: none;
+  }
+}
+
+/* Mobile lyrics scroll as one layer and landscape uses the shorter vertical measure. */
+@media (max-width: 767px) {
+  .music-np__lyrics-pane {
+    max-block-size: 52vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .music-np__lyrics-pane .music-lyrics__lines {
+    overflow: visible;
+    max-block-size: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .music-np {
+    grid-template-columns: minmax(220px, 32vw) minmax(0, 1fr);
+  }
+  .music-np__sidebar {
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+  }
+  .music-np__cover {
+    max-block-size: 36vh;
+  }
+  .music-np__lyrics-pane {
+    max-block-size: 68vh;
   }
 }

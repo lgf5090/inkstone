@@ -22,7 +22,7 @@ import { buildTextIndex, offsetForPoint, type TextIndex } from '../engine/text-i
 import { anchorFrom, paintHighlights, resolveAnchor } from '../engine/highlight-anchor'
 import type { PdfPageText } from '../engine/pdf'
 import { Button } from '../../../components/primitives'
-import { useAssistant } from '../../chat/assistant-store'
+import { useAssistant } from "@/features/chat/assistant-store"
 import { useUi } from '../../../store/ui'
 import { api } from '../../../lib/api'
 import { PageUrlCache } from '../engine/page-url-cache'

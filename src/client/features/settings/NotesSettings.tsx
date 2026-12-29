@@ -8,7 +8,7 @@ import { Button } from '../../components/primitives'
 import { confirm } from '../../components/overlay'
 import { useSession } from '../../store/session'
 import { t, useLocale } from '../../lib/i18n'
-import { splitTagInput } from '../templates/gallery-persist'
+import { splitTagInput } from "@/features/templates/gallery-persist"
 
 export function NotesSettings() {
   const notes = useSession((s) => s.settings.notes);

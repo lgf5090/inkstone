@@ -73,7 +73,7 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
   allowTargetDir?: boolean
   maxFileBytes?: number
   onCancel: () => void
-  onConfirm: (files: File[], targetDir: string, strategy: UploadConflictStrategy) => void
+  onConfirm: (files: File[], targetDir: string, strategy: UploadConflictStrategy, sidecars: readonly File[]) => void
 }): ReactElement {
   const [strategy, setStrategy] = useState<UploadConflictStrategy>('rename')
   const [targetDir, setTargetDir] = useState(initialTargetDir)
@@ -105,7 +105,7 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
           <Button variant="secondary" onClick={onCancel}>{musicText('music.common.cancel')}</Button>
           <Button
             disabled={plan.accepted.length === 0}
-            onClick={() => onConfirm(plan.accepted, targetDir.trim(), strategy)}
+            onClick={() => onConfirm(plan.accepted, targetDir.trim(), strategy, plan.sidecars.files)}
           >
             {musicText('music.cloud.preflight_confirm', { count: plan.accepted.length })}
           </Button>
@@ -117,6 +117,11 @@ export function UploadPreflightDialog({ open, files, existingNames, capacityRema
           {musicText('music.cloud.preflight_summary', { count: plan.accepted.length, size: formatBytes(plan.totalBytes) })}
         </p>
         <p className="text-xs text-[var(--text-tertiary)]">{musicText('music.cloud.preflight_upload_hint')}</p>
+        {plan.sidecars.files.length > 0 ? (
+          <p className="text-xs text-[var(--text-secondary)]">
+            {musicText('music.cloud.preflight_sidecars', { count: plan.sidecars.files.length })}
+          </p>
+        ) : null}
         {typeof capacityRemainingBytes === 'number' ? (
           <p className="text-xs text-[var(--text-secondary)]">
             {musicText('music.cloud.preflight_quota_hint', { quota: formatBytes(capacityRemainingBytes), size: formatBytes(plan.totalBytes) })}

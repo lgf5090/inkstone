@@ -260,6 +260,9 @@ describe('music player store', () => {
     await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/music/media/stream/gapless-b' })))
     await Promise.resolve()
     await Promise.resolve()
+    for (let position = 500; position <= 30_500; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: 180_000, bufferedFraction: 0.5 })
+    }
     useMusicPlayer.setState({ positionMs: 179_600, durationMs: 180_000 })
     engineMock.emit('timeupdate', { positionMs: 179_600, durationMs: 180_000, bufferedFraction: 1 })
 
@@ -281,6 +284,9 @@ describe('music player store', () => {
     await vi.waitFor(() => expect(engineMock.preload).toHaveBeenCalled())
     await Promise.resolve()
     await Promise.resolve()
+    for (let position = 500; position <= 30_500; position += 500) {
+      engineMock.emit('timeupdate', { positionMs: position, durationMs: 180_000, bufferedFraction: 0.5 })
+    }
     useMusicPlayer.setState({ positionMs: 178_500, durationMs: 180_000 })
     engineMock.emit('timeupdate', { positionMs: 178_500, durationMs: 180_000, bufferedFraction: 1 })
 
@@ -744,7 +750,7 @@ describe('music settings store', () => {
     useMusicSettings.getState().setVolume(2)
     expect(useMusicSettings.getState().local.volume).toBe(1)
     useMusicSettings.getState().setRate(99)
-    expect(useMusicSettings.getState().local.rate).toBe(3)
+    expect(useMusicSettings.getState().local.rate).toBe(4)
   })
 })
 

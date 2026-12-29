@@ -29,8 +29,10 @@ export function formatPlayCount(count: number | null | undefined, locale?: strin
   return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(count)
 }
 
-export function musicQualityLabelKey(quality: MusicQuality): string {
-  return `music.quality.${quality}`
+import type { MusicMessageKey } from './i18n-keys'
+
+export function musicQualityLabelKey(quality: MusicQuality): MusicMessageKey {
+  return quality === 'original' ? 'music.quality.original' : `music.quality.${quality}`
 }
 
 const QUALITY_ORDER: MusicQuality[] = [

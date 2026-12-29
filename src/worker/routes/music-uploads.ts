@@ -25,10 +25,10 @@ import {
   musicPartLength,
   readMusicUpload,
   startMusicUpload,
-  storeMusicCover,
   uploadMusicPart,
   MusicUploadStore,
 } from '../music/upload-store'
+import { storeMusicCover, storeMusicCoverThumb } from '../music/upload-cover-store'
 import { normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 
 const UPLOAD_INIT_LIMIT = 30
@@ -66,6 +66,8 @@ musicUploadRoutes.post('/', async (c) => {
     size: body.size,
     format: body.format,
     metadata: body.metadata,
+    sha256: body.sha256,
+    clientToken: body.clientToken,
   })
   return c.json(init, 201)
 })
@@ -95,6 +97,25 @@ musicUploadRoutes.put('/:id/cover', async (c) => {
   assertDeclaredBodySize(c.req, MUSIC_LIMITS.coverMaxBytes)
   const bytes = await readBytesWithinLimit(c.req.raw.body, MUSIC_LIMITS.coverMaxBytes)
   const result = await storeMusicCover(
+    c.env,
+    c.get('userId'),
+    id,
+    bytes,
+    c.req.header('content-type') ?? '',
+  )
+  return c.json(result)
+})
+
+musicUploadRoutes.put('/:id/cover/thumb', async (c) => {
+  const id = uploadId(c.req.param('id'))
+  const snapshot = await readMusicUpload(c.env, c.get('userId'), id)
+  if (!snapshot) throw ApiError.notFound('Upload not found')
+  if (snapshot.upload.status !== 'uploading') throw uploadClosed()
+
+  const maxBytes = 512 * 1024
+  assertDeclaredBodySize(c.req, maxBytes)
+  const bytes = await readBytesWithinLimit(c.req.raw.body, maxBytes)
+  const result = await storeMusicCoverThumb(
     c.env,
     c.get('userId'),
     id,

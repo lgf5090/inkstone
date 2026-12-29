@@ -24,6 +24,7 @@ import { ApiError } from '../../lib/errors'
 import { uploadBodyInit } from './request-body'
 import { decodeHrefPath, isMediaEntry, parseMultistatus, type WebdavPropfindEntry } from './webdav-xml'
 import { logger } from '../../lib/logger'
+import { withBodyIdleTimeout } from '../body-idle'
 
 const PROPFIND_MAX_BYTES = 512 * 1024
 const MAX_PATH = 1024
@@ -373,5 +374,7 @@ export async function fetchMusicObject(
     await discardBody(response.body)
     throw storageFailure(response, 'reading that file')
   }
-  return response
+  return response.body
+    ? new Response(withBodyIdleTimeout(response.body), { status: response.status, headers: response.headers })
+    : response
 }

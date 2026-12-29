@@ -41,13 +41,14 @@ describe('podcast cloud progress', () => {
     })
     vi.spyOn(musicApi, 'subscriptions').mockResolvedValue({ items: [] })
     vi.spyOn(musicApi, 'podcastWatch').mockResolvedValue({ items: [] })
+    vi.spyOn(musicApi, 'podcastLater').mockResolvedValue({ items: [] })
     vi.spyOn(musicApi, 'podcastProgress').mockResolvedValue({ progress: { programId: 'show-1', positionMs: 30_000, durationMs: 60_000, listened: false, updatedAt: 1 } })
     const save = vi.spyOn(musicApi, 'savePodcastProgress').mockResolvedValue({ progress: { programId: 'show-1', positionMs: 30_000, durationMs: 60_000, listened: false, updatedAt: 2 } })
-    vi.spyOn(useMusicPlayer.getState(), 'playTrack').mockImplementation(async (track) => {
-      useMusicPlayer.setState({ queue: { tracks: [track], index: 0, mode: 'order', original: null }, status: 'playing', positionMs: 0, durationMs: track.durationMs })
+    const playTrack = vi.spyOn(useMusicPlayer.getState(), 'playTrack').mockImplementation(async (track, options) => {
+      useMusicPlayer.setState({ queue: { tracks: [track], index: 0, mode: 'order', original: null }, status: 'playing', positionMs: options?.startAtMs ?? 0, durationMs: track.durationMs })
       return true
     })
-    vi.spyOn(useMusicPlayer.getState(), 'seek').mockImplementation((positionMs) => {
+    const seek = vi.spyOn(useMusicPlayer.getState(), 'seek').mockImplementation((positionMs) => {
       useMusicPlayer.setState({ positionMs })
     })
 
@@ -57,10 +58,15 @@ describe('podcast cloud progress', () => {
     })
     const row = rendered!.container.querySelector<HTMLButtonElement>('.music-row__main')!
     await act(async () => { row.click() })
-    expect(musicApi.podcastProgress).toHaveBeenCalledWith('show-1')
-    expect(useMusicPlayer.getState().positionMs).toBe(30_000)
+    expect(playTrack).toHaveBeenCalledWith(expect.objectContaining({ id: 'episode-row' }), expect.objectContaining({ queue: [episode] }))
+    expect(seek).not.toHaveBeenCalled()
+    expect(useMusicPlayer.getState().positionMs).toBe(0)
 
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-    expect(save).toHaveBeenCalledWith('show-1', 30_000, 60_000)
+    await act(async () => {
+      useMusicPlayer.setState({ positionMs: 30_000 })
+      useMusicPlayer.setState({ positionMs: 30_500 })
+      useMusicPlayer.setState({ status: 'paused' })
+    })
+    expect(save).toHaveBeenLastCalledWith('show-1', 30_500, 60_000, expect.objectContaining({ id: 'episode-row' }))
   })
 })

@@ -6,6 +6,10 @@
  * Cross-origin redirects never forward credentials.
  */
 import { MusicProviderError } from './types'
+import { ApiError } from '../../lib/errors'
+import { logger } from '../../lib/logger'
+import { assertMusicOutboundTarget, stripSubsonicRedirectAuth } from '../outbound-guard'
+import { currentProviderBudget, spendScopedProviderBudget, type ProviderBudgetContext } from './budget'
 
 const DEFAULT_TIMEOUT_MS = 8_000
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -20,6 +24,10 @@ export interface ProviderFetchOptions {
   userAgent?: string
   signal?: AbortSignal
   maxBytes?: number
+  /** Exact origins from server config allowed to use HTTP for an explicitly configured endpoint. */
+  allowedOrigins?: string
+  /** Explicit caller budget identity; overrides the ambient provider context when set. */
+  budgetContext?: ProviderBudgetContext
 }
 
 export const MOBILE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
@@ -42,16 +50,48 @@ function strippedCredentials(headers: Record<string, string>): Record<string, st
   return next
 }
 
+function durationBucket(ms: number): string {
+  if (ms < 100) return 'lt100ms'
+  if (ms < 500) return 'lt500ms'
+  if (ms < 2_000) return 'lt2s'
+  return 'gte2s'
+}
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return 'invalid'
+  }
+}
+
+function logUpstream(options: ProviderFetchOptions, url: string, status: number | null, redirects: number, startedAt: number): void {
+  const context = options.budgetContext ?? currentProviderBudget()
+  logger.info('music/provider', 'music.provider.upstream', {
+    source: context?.source ?? 'unknown',
+    host: safeHost(url),
+    status: status ?? 0,
+    outcome: status !== null && status < 400 ? 'ok' : 'error',
+    durationBucket: durationBucket(Date.now() - startedAt),
+    redirects,
+  })
+}
+
 async function fetchWithRedirects(
   url: string,
   options: ProviderFetchOptions,
   signal: AbortSignal,
-): Promise<Response> {
+): Promise<{ response: Response; redirects: number }> {
   let current = url
   let headers = requestHeaders(options)
   let method = options.method ?? 'GET'
   let body = options.body
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    try {
+      await assertMusicOutboundTarget(current, { allowedOrigins: options.allowedOrigins })
+    } catch (error) {
+      throw new MusicProviderError(502, 'upstream_error', error instanceof Error ? error.message : 'Outbound target rejected')
+    }
     const response = await fetch(current, {
       method,
       headers,
@@ -76,6 +116,7 @@ async function fetchWithRedirects(
       }
       if (next.origin !== new URL(current).origin) {
         headers = strippedCredentials(headers)
+        stripSubsonicRedirectAuth(next)
       }
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'GET')) {
         method = 'GET'
@@ -84,7 +125,7 @@ async function fetchWithRedirects(
       current = next.toString()
       continue
     }
-    return response
+    return { response, redirects }
   }
   throw new MusicProviderError(502, 'upstream_error', 'Provider redirected too many times')
 }
@@ -146,14 +187,27 @@ function withBodyCleanup(response: Response, cleanup: () => void): Response {
   })
 }
 
+async function spendRequestBudget(options: ProviderFetchOptions): Promise<void> {
+  // One logical provider read costs one unit; internal 302 hops are bounded by MAX_REDIRECTS and
+  // per-hop SSRF checks rather than charging the user again for a CDN redirect.
+  const context = options.budgetContext ?? currentProviderBudget()
+  if (context) await spendScopedProviderBudget(context)
+}
+
 export async function providerFetch(url: string, options: ProviderFetchOptions = {}): Promise<Response> {
   const { signal, cleanup } = timeoutSignal(options)
+  const startedAt = Date.now()
+  let redirects = 0
   try {
-    const response = await fetchWithRedirects(url, options, signal)
-    return withBodyCleanup(response, cleanup)
+    await spendRequestBudget(options)
+    const result = await fetchWithRedirects(url, options, signal)
+    redirects = result.redirects
+    logUpstream(options, url, result.response.status, redirects, startedAt)
+    return withBodyCleanup(result.response, cleanup)
   } catch (error) {
     cleanup()
-    if (error instanceof MusicProviderError) throw error
+    logUpstream(options, url, null, redirects, startedAt)
+    if (error instanceof MusicProviderError || error instanceof ApiError) throw error
     throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
   }
 }
@@ -198,11 +252,17 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 
 async function providerRead(url: string, options: ProviderFetchOptions): Promise<string> {
   const { signal, cleanup } = timeoutSignal(options)
+  const startedAt = Date.now()
+  let redirects = 0
   try {
-    const response = await fetchWithRedirects(url, options, signal)
-    return await readBoundedText(response, options.maxBytes ?? MAX_RESPONSE_BYTES)
+    await spendRequestBudget(options)
+    const result = await fetchWithRedirects(url, options, signal)
+    redirects = result.redirects
+    logUpstream(options, url, result.response.status, redirects, startedAt)
+    return await readBoundedText(result.response, options.maxBytes ?? MAX_RESPONSE_BYTES)
   } catch (error) {
-    if (error instanceof MusicProviderError) throw error
+    logUpstream(options, url, null, redirects, startedAt)
+    if (error instanceof MusicProviderError || error instanceof ApiError) throw error
     throw new MusicProviderError(502, 'network_error', error instanceof Error ? error.message : 'Provider request failed')
   } finally {
     cleanup()

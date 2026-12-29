@@ -36,7 +36,7 @@ export function KaraokeLine({
   useEffect(() => {
     if (!playing) {
       const engine = musicAudioEngine.currentTimeMs()
-      setLiveMs(Number.isFinite(engine) && engine > 0 ? engine + offsetMs : fallback.current)
+      setLiveMs(musicAudioEngine.hasSource() && Number.isFinite(engine) && engine >= 0 ? engine + offsetMs : fallback.current)
       return
     }
     if (reduced) {
@@ -45,7 +45,7 @@ export function KaraokeLine({
     let frame = 0
     const tick = (): void => {
       const engine = musicAudioEngine.currentTimeMs()
-      setLiveMs(Number.isFinite(engine) && engine > 0 ? engine + offsetMs : fallback.current)
+      setLiveMs(musicAudioEngine.hasSource() && Number.isFinite(engine) && engine >= 0 ? engine + offsetMs : fallback.current)
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)

@@ -229,25 +229,23 @@ function WebdavToolbar({ listing, path, uploading, inputRef, folderInputRef, onU
 }): ReactElement {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-      <button
-        type="button"
-        className="rounded-[var(--r-sm)] px-1.5 py-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        onClick={() => onNavigate('')}
-      >
+      <Button size="sm" variant="ghost" className="min-h-11 sm:min-h-8" aria-current={path ? undefined : 'page'} onClick={() => onNavigate('')}>
         {listing.dir || '/'}
-      </button>
+      </Button>
       {path.split('/').filter(Boolean).map((segment, index, all) => {
         const target = all.slice(0, index + 1).join('/')
         return (
           <span key={target} className="flex items-center gap-1">
             <span aria-hidden>/</span>
-            <button
-              type="button"
-              className="rounded-[var(--r-sm)] px-1.5 py-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11 sm:min-h-8"
+              aria-current={index === all.length - 1 ? 'page' : undefined}
               onClick={() => onNavigate(target)}
             >
               {segment}
-            </button>
+            </Button>
           </span>
         )
       })}
@@ -288,7 +286,7 @@ function WebdavFileRow({ entry, selected, busy, onToggle, onNavigate, onImport, 
         <Checkbox
           checked={selected}
           label={<span className="sr-only">{musicText('music.cloud.select_file', { name: entry.name })}</span>}
-          className="size-8 min-h-0 justify-center"
+          className="w-10 shrink-0 justify-center"
           onChange={onToggle}
         />
       )}

@@ -1,4 +1,4 @@
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
 import { usePresentation } from '../../store/presentation'

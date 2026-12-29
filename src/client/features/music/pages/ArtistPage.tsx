@@ -223,29 +223,11 @@ export function ArtistPage({ id, source }: ArtistPageProps): ReactElement {
           setAlbumPage(1)
         }}
         label={musicText('music.artist.tabs.label')}
+        idPrefix="music-artist-tabs"
+        panelId="music-artist-panel"
       />
 
-      {similarArtistResults.length > 0 && (
-        <section aria-label={musicText('music.similar.artists.title')} className="flex flex-col gap-[var(--sp-3)]">
-          <SectionHeader
-            title={musicText('music.similar.artists.title')}
-            description={musicText('music.similar.artists.description')}
-          />
-          <div className="music-card-grid">
-            {similarArtistResults.map(({ item, reason }) => (
-              <MusicCard
-                key={item.id || item.name}
-                coverSrc={item.coverUrl}
-                title={item.name}
-                meta={musicText(reason)}
-                round
-                onOpen={() => navigateToAddress(musicPathFor({ kind: 'artist', id: item.id }))}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
+      <div role="tabpanel" id="music-artist-panel" aria-labelledby={`music-artist-tabs-tab-${tab}`}>
       {tab === 'songs' ? (
         <section aria-label={musicText('music.artist.tab.songs')}>
           {hotTracks.length === 0 ? (
@@ -330,6 +312,29 @@ export function ArtistPage({ id, source }: ArtistPageProps): ReactElement {
               <Pager page={albumPage} pageCount={albumPageCount} onChange={setAlbumPage} />
             </>
           )}
+        </section>
+      )}
+      </div>
+
+      {similarArtistResults.length > 0 && (
+        <section aria-label={musicText('music.similar.artists.title')} className="flex flex-col gap-[var(--sp-3)]">
+          <SectionHeader
+            title={musicText('music.similar.artists.title')}
+            description={musicText('music.similar.artists.description')}
+          />
+          <div className="music-card-grid">
+            {similarArtistResults.map(({ item, reason }) => (
+              <MusicCard
+                key={item.id || item.name}
+                coverSrc={item.coverUrl}
+                title={item.name}
+                meta={musicText(reason)}
+                round
+                href={item.id ? musicPathFor({ kind: 'artist', id: item.id }) : undefined}
+                onOpen={() => navigateToAddress(musicPathFor({ kind: 'artist', id: item.id }))}
+              />
+            ))}
+          </div>
         </section>
       )}
     </MusicPageBody>

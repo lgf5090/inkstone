@@ -7,6 +7,7 @@ export class ApiError extends Error {
     readonly code: ApiErrorCode,
     message: string,
     readonly details?: unknown,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -51,8 +52,10 @@ export function errorLogContext(err: unknown): { name: string, message: string, 
 
 export function errorResponse(c: Context, err: unknown): Response {
   if (err instanceof ApiError) {
-    const retryAfter = err.status === 429 && typeof err.details === 'object' && err.details !== null
-      ? (err.details as { retryAfter?: unknown }).retryAfter
+    const retryAfter = err.status === 429
+      ? err.retryAfterSeconds ?? (typeof err.details === 'object' && err.details !== null
+        ? (err.details as { retryAfter?: unknown }).retryAfter
+        : undefined)
       : undefined
     return c.json(
       { error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } },

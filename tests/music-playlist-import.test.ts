@@ -8,12 +8,18 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('playlist text import', () => {
   it('parses numbered lines and common title-artist separators', () => {
-    expect(parsePlaylistText('1. First - Artist\n2、Second — Another\n# comment\nThird')).toEqual([
-      { title: 'First', artist: 'Artist' },
-      { title: 'Second', artist: 'Another' },
-      { title: 'Third', artist: '' },
-    ])
-    expect(parsePlaylistText('a - b\nc - d', 1)).toEqual([{ title: 'a', artist: 'b' }])
+    expect(parsePlaylistText('1. First - Artist\n2、Second — Another\n# comment\nThird')).toEqual({
+      entries: [
+        { title: 'First', artist: 'Artist' },
+        { title: 'Second', artist: 'Another' },
+        { title: 'Third', artist: '' },
+      ],
+      truncated: false,
+    })
+    expect(parsePlaylistText('a - b\nc - d', 1)).toEqual({
+      entries: [{ title: 'a', artist: 'b' }],
+      truncated: true,
+    })
   })
 
   it('imports only exact title and artist matches and reports skipped rows', async () => {
@@ -33,6 +39,9 @@ describe('playlist text import', () => {
     vi.spyOn(musicApi, 'search').mockResolvedValue({ type: 'song', tracks: [matched], albums: [], artists: [], playlists: [], users: [], mvs: [], radios: [], total: 1, hasMore: false })
     const result = await importPlaylistText('First - Artist\nMissing - Nobody', 'Text')
     expect(result).toMatchObject({ imported: 1, skipped: 1 })
+    expect(result.skippedDetails).toEqual([
+      { index: 1, query: { title: 'Missing', artist: 'Nobody' }, reason: 'not_found' },
+    ])
     expect(musicApi.addPlaylistItems).toHaveBeenCalledWith('playlist-1', [matched])
   })
 })

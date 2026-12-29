@@ -18,6 +18,7 @@ import { readZip } from '@shared/zip'
 import { buildObsidianAssetIndex } from '../lib/obsidian-import'
 import { requireAuth } from '../middleware/auth'
 import { importBackupFileBatch, parsePostedBackupManifest, parsePostedBackupPaths } from './transfer-import-backup'
+import { previewMusicBackup } from '../music/backup'
 import { importBundle } from './transfer-import-bundle'
 import { importMarkdown, primeFolderCache } from './transfer-import-notes'
 import { addWarning, collectAttachmentArchivePaths, isBackupControlPath, isExportBundlePath, isImportableEntryPath, isInkstoneBackupManifest, isMarkdownBackupControlPath, isMarkdownPath, mapBundleAttachmentEntries, parseImportConflict, selectCompleteZipBackup } from './transfer-import-support'
@@ -151,6 +152,8 @@ transferRoutes.post('/import', async (c) => {
   }
   const backupManifest = parsePostedBackupManifest(form.get('backupManifest'))
   const backupPaths = parsePostedBackupPaths(form.get('backupPaths'), files.length)
+  const dryRun = form.get('dryRun') === '1'
+  const restoreMusicSettings = form.get('restoreMusicSettings') !== '0'
   const selectedFiles = files.map((file, index) => ({
     file,
     path: backupPaths?.[index] ?? file.name,
@@ -164,6 +167,29 @@ transferRoutes.post('/import', async (c) => {
     createdAttachments: 0,
     skippedAttachments: 0,
     warnings: [],
+  }
+
+  if (dryRun) {
+    if (backupManifest?.music) {
+      const musicPath = backupManifest.music.path.toLowerCase()
+      const musicItem = selectedFiles.find((item) => item.path.replaceAll('\\', '/').toLowerCase() === musicPath)
+        ?? selectedFiles.find((item) => item.path.toLowerCase().endsWith('.json'))
+      if (musicItem) {
+        try {
+          const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(new Uint8Array(await musicItem.file.arrayBuffer()))
+          const preview = await previewMusicBackup(c.env.DB, userId, text, {
+            role: c.get('user')?.role,
+            env: c.env,
+            restoreSettings: restoreMusicSettings,
+          })
+          return c.json({ ...result, dryRun: true, musicPreview: preview, warnings: preview.warnings })
+        } catch (error) {
+          if (error instanceof ApiError) throw error
+          throw ApiError.badRequest(error instanceof Error ? error.message : String(error))
+        }
+      }
+    }
+    return c.json({ ...result, dryRun: true })
   }
 
   const byId = new Map<string, ExistingNoteIndex | null>()
@@ -182,6 +208,7 @@ transferRoutes.post('/import', async (c) => {
         folderCache,
         result,
         ftsEnabled,
+        restoreMusicSettings,
       })
     } catch (error) {
       if (error instanceof ApiError) throw error
@@ -286,7 +313,7 @@ transferRoutes.post('/import', async (c) => {
               path: entry.path.slice(backup.rootPrefix.length),
             })),
             backup.manifest,
-            { store, conflict, byId, folderCache, result, ftsEnabled },
+            { store, conflict, byId, folderCache, result, ftsEnabled, restoreMusicSettings },
           )
           continue
         }

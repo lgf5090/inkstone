@@ -265,6 +265,8 @@ export interface ImportContext {
    * account-level lease for its duration, so re-counting per note is pure overhead.
    */
   quota?: NoteQuotaBudget
+  /** Whether a music backup may overwrite the account's current settings. */
+  restoreMusicSettings?: boolean
 }
 
 export interface SelectedImportFile {

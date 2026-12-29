@@ -41,6 +41,17 @@
         "application/zip": [".zip"],
         "application/x-tar": [".jex"]
       }
+    },
+    {
+      "action": "/music/local-open",
+      "accept": {
+        "audio/mpeg": [".mp3"],
+        "audio/flac": [".flac"],
+        "audio/mp4": [".m4a"],
+        "audio/ogg": [".ogg"],
+        "audio/opus": [".opus"],
+        "audio/wav": [".wav"]
+      }
     }
   ],
   "icons": [

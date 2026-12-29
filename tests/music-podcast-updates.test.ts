@@ -68,7 +68,10 @@ beforeEach(async () => {
   app.onError((error, c) => errorResponse(c, error))
   app.use('/api/music/*', async (c, next) => {
     c.set('userId', USER)
-    c.set('user', { id: USER, username: 'listener', role: 'member' } as never)
+    c.set('user', {
+      id: USER, username: 'listener', login: 'listener', name: 'Listener', avatarUrl: '',
+      role: 'member', createdAt: 0, settingsRaw: '',
+    })
     await next()
   })
   app.route('/api/music', musicRoutes)

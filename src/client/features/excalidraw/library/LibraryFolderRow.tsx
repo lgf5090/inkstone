@@ -32,7 +32,7 @@ import { isImeComposing, isEnterKey } from '../../../lib/ime'
 import { treeIndent, treeItemProps, useTreeChildrenMount, useTreeKeyboard, type MoveMenuFolder } from '../../../lib/tree'
 import { useMediaQuery } from '../../../lib/hooks'
 import { FolderMotionIcon } from '../../../components/FolderMotionIcon'
-import { FolderMoveMenu } from '../../folders/FolderMoveMenu'
+import { FolderMoveMenu } from "@/features/folders/FolderMoveMenu"
 import { getAllFolderDescendants, useExcalidrawLibraryStore } from './library-store'
 import {
   beginFolderDrag,

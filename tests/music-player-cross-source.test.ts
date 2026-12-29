@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MusicSearchResult } from '../src/shared/music/api'
 import type { MusicTrack } from '../src/shared/music/model'
 import { musicApi } from '../src/client/features/music/api'
 import { clearStreamProbeCache, runStreamProbe } from '../src/client/features/music/player/source-resolve'
@@ -53,8 +54,9 @@ describe('ENG-03 probe TTL cache and FG-05 cross-source fallback', () => {
     const weak = makeTrack('weak', { id: 'kugou:weak', provider: 'kugou', providerId: 'weak', title: 'Different Song', durationMs: 250_000 })
     const best = makeTrack('best', { id: 'kuwo:best', provider: 'kuwo', providerId: 'best', title: 'Sunny Day' })
     const searchSpy = vi.spyOn(musicApi, 'search').mockResolvedValue({
-      type: 'song', tracks: [live, best, weak], total: 3, page: 1, pageSize: 10, hasMore: false,
-    } as never)
+      type: 'song', tracks: [live, best, weak], artists: [], albums: [], playlists: [], users: [], mvs: [], radios: [],
+      total: 3, hasMore: false,
+    } as MusicSearchResult)
 
     const found = await findCrossSourceFallback(origin, new Set())
     expect(found?.id).toBe('kuwo:best')

@@ -57,9 +57,51 @@ function unwrap<T>(body: SubsonicEnvelope<T>, allowError = false): T & { status?
   const response = body['subsonic-response']
   if (!response) throw new MusicProviderError(502, 'upstream_error', 'Subsonic server answered an unexpected payload')
   if (response.status !== 'ok' && !allowError) {
-    throw new MusicProviderError(502, 'upstream_error', response.error?.message || 'Subsonic request failed')
+    // Never forward arbitrary upstream error sentences to clients; keep the public code stable.
+    throw new MusicProviderError(502, 'upstream_error', 'Subsonic request failed')
   }
   return response as T & { status?: string; error?: { message?: string } }
+}
+
+const MAX_CREDENTIAL_USERNAME = 120
+const MAX_CREDENTIAL_PASSWORD = 4 * 1024
+
+/** Parse and validate a decrypted mount secret, tolerating a legacy `{ token: '<json>' }` inner wrapper. */
+export function parseSubsonicCredential(raw: string): { username: string; password: string } {
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is malformed')
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>
+    if (record.username === undefined && typeof record.token === 'string') {
+      try {
+        value = JSON.parse(record.token)
+      } catch {
+        throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is malformed')
+      }
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is malformed')
+  }
+  const { username, password } = value as Record<string, unknown>
+  if (typeof username !== 'string' || !username.trim() || username.length > MAX_CREDENTIAL_USERNAME
+    || typeof password !== 'string' || !password || password.length > MAX_CREDENTIAL_PASSWORD) {
+    throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is incomplete')
+  }
+  return { username, password }
+}
+
+/** Live Subsonic `ping.view` check; SSRF, redirect and timeout guards come from providerJson. */
+export async function pingSubsonic(config: SubsonicConfig): Promise<void> {
+  const body = await providerJson<SubsonicEnvelope<Record<string, never>>>(
+    endpoint(config, 'ping.view', {}),
+    { timeoutMs: 10_000 },
+  )
+  unwrap(body)
 }
 
 function itemIdOf(config: SubsonicConfig, providerId: string): string {
@@ -161,12 +203,32 @@ export function createSubsonicProvider(config: SubsonicConfig): MusicProvider {
   return unsupportedProvider('subsonic', {
     fetchCoverArt: async (coverId: string) => {
       const url = endpoint(config, 'getCoverArt', { id: coverId, size: '300' })
-      const upstream = await providerFetch(url, { timeoutMs: 15_000 })
-      if (!upstream.ok) throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover request failed')
-      const contentType = upstream.headers.get('content-type') || 'image/jpeg'
-      if (!contentType.startsWith('image/')) throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover returned non-image content')
+      const rasterTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+      let upstream: Response
+      try {
+        upstream = await providerFetch(url, { timeoutMs: 15_000 })
+      } catch (error) {
+        throw error instanceof MusicProviderError ? error : new MusicProviderError(502, 'upstream_error', 'Subsonic cover request failed')
+      }
+      if (!upstream.ok) {
+        await upstream.body?.cancel().catch(() => undefined)
+        throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover request failed')
+      }
+      const rawType = (upstream.headers.get('content-type') || 'image/jpeg').split(';')[0]!.trim().toLowerCase()
+      const contentType = rawType === 'image/jpg' ? 'image/jpeg' : rawType
+      if (!rasterTypes.has(contentType)) {
+        await upstream.body?.cancel().catch(() => undefined)
+        throw new MusicProviderError(502, 'upstream_error', 'Subsonic cover returned unsupported image content')
+      }
       const bytes = await readBoundedBytes(upstream, 8 * 1024 * 1024)
-      return new Response(bytes, { status: 200, headers: { 'Content-Type': contentType, 'Cache-Control': 'private, max-age=3600' } })
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
     },
     search: async (query) => {
       if (query.type !== 'song') return searchResult(query.type)

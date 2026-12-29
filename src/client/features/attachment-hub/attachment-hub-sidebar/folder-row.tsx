@@ -16,7 +16,7 @@ import { t } from '../../../lib/i18n'
 import { treeIndent } from '../../../lib/tree/indent'
 import type { FolderNode } from '../../../store/notes'
 import { Menu, confirm, useContextMenu, type MenuItem } from '../../../components/overlay'
-import { FolderColorMenu, FolderIconMenu } from '../../folders/FolderAppearanceMenus'
+import { FolderColorMenu, FolderIconMenu } from "@/features/folders/FolderAppearanceMenus"
 import { HUB_ATTACHMENT_DRAG_TYPE, parseDroppedFileIds } from '../attachment-helpers'
 import type { HubOrganizerState } from '../attachment-store'
 

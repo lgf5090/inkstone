@@ -2,7 +2,7 @@
 // so use-calendar-handlers.ts can consume them without importing the main hook
 // module (which imports the handlers back — a module cycle).
 import type { DateRangeFilter } from '@shared/types'
-import { latestEditOutsideWindow } from '../../features/list/gap-indicator'
+import { latestEditOutsideWindow } from "@/features/list/gap-indicator"
 import type { WeekCell } from './strip'
 import type { YearGridColumns } from '../calendar-grids'
 

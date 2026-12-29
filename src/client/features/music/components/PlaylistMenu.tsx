@@ -21,6 +21,7 @@ import { useMusicPlayer } from '../store/player'
 import { buildM3U } from '../m3u'
 import { M3UActions } from './M3UActions'
 import { PlaylistCollaboratorsDialog } from './PlaylistCollaboratorsDialog'
+import { PlaylistShareControls } from './PlaylistShareControls'
 import { musicText } from './labels'
 import { toastFailure } from '../pages/parts/P2QueryState'
 
@@ -286,6 +287,7 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
   const [name, setName] = useState(playlist.name)
   const [description, setDescription] = useState(playlist.description)
   const [folderId, setFolderId] = useState(playlist.folderId ?? '')
+  const [tags, setTags] = useState('')
   const [coverUrl, setCoverUrl] = useState('')
   const [coverFile, setCoverFile] = useState<File | null>(null)
   const [coverRemoved, setCoverRemoved] = useState(false)
@@ -302,11 +304,12 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setName(playlist.name)
     setDescription(playlist.description)
     setFolderId(playlist.folderId ?? '')
+    setTags((playlist.tags ?? []).join(', '))
     setCoverUrl(initialCoverUrl)
     setCoverFile(null)
     setCoverRemoved(false)
     setError(null)
-  }, [open, playlist.name, playlist.description, playlist.folderId, initialCoverUrl])
+  }, [open, playlist.name, playlist.description, playlist.folderId, playlist.tags, initialCoverUrl])
 
   useEffect(() => {
     if (!coverFile) {
@@ -348,10 +351,20 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
     setSaving(true)
     setError(null)
     try {
-      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null } = {
+      const splitTags = (raw: string): string[] => raw.split(/[,\uFF0C]/)
+        .map((tag) => tag.trim())
+        .filter(Boolean)
+        .filter((tag, index, list) => list.indexOf(tag) === index)
+        .slice(0, 20)
+      const nextTags = splitTags(tags)
+      const initialTags = splitTags((playlist.tags ?? []).join(','))
+      const patch: { name: string; description: string; coverUrl?: string; folderId: string | null; tags?: string[] } = {
         name: value,
         description: description.trim(),
         folderId: folderId || null,
+      }
+      if (nextTags.length !== initialTags.length || nextTags.some((tag, index) => tag !== initialTags[index])) {
+        patch.tags = nextTags
       }
       if (!coverFile && !coverRemoved && coverUrl.trim() !== initialCoverUrl) {
         patch.coverUrl = coverUrl.trim()
@@ -398,6 +411,14 @@ function EditPlaylistDialog({ playlist, open, onClose }: {
             maxLength={2_000}
             placeholder={musicText('music.playlist.description_placeholder')}
             onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+        <Field label={musicText('music.playlist.tags')} hint={musicText('music.playlist.tags_hint')}>
+          <Input
+            value={tags}
+            maxLength={400}
+            placeholder={musicText('music.playlist.tags_placeholder')}
+            onChange={(event) => setTags(event.target.value)}
           />
         </Field>
         <Field label={musicText('music.playlist.cover')} hint={musicText('music.playlist.cover_hint')}>
@@ -466,21 +487,22 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
   playlist: MusicPlaylist
   open: boolean
   onClose: () => void
-  sharePlaylist: (id: string, shared: boolean) => Promise<string | null>
+  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }) => Promise<string | null>
 }): ReactElement {
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const toast = useUi((state) => state.toast)
+  const livePlaylist = useMusicLibrary((state) => state.playlists.find((entry) => entry.id === playlist.id)) ?? playlist
 
   useEffect(() => {
     if (!open) return
-    setUrl(playlist.shareSlug ? `${window.location.origin}/m/${playlist.shareSlug}` : '')
-  }, [open, playlist.shareSlug])
+    setUrl(livePlaylist.shareSlug ? `${window.location.origin}/m/${livePlaylist.shareSlug}` : '')
+  }, [open, livePlaylist.shareSlug])
 
-  const create = async (): Promise<void> => {
+  const applyShare = async (options: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }): Promise<void> => {
     setBusy(true)
     try {
-      const next = await sharePlaylist(playlist.id, true)
+      const next = await sharePlaylist(playlist.id, true, options)
       setUrl(next ?? '')
     } catch (error) {
       toastFailure(musicText('music.playlist.share_create_failed'), error)
@@ -502,6 +524,16 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
     }
   }
 
+  const rotate = async (): Promise<void> => {
+    const approved = await confirm({
+      title: musicText('music.playlist.share_rotate_title'),
+      description: musicText('music.playlist.share_rotate_hint'),
+      confirmLabel: musicText('music.playlist.share_rotate'),
+      tone: 'danger',
+    })
+    if (approved) await applyShare({ rotate: true })
+  }
+
   const copy = async (): Promise<void> => {
     const copied = await copyText(url)
     toast({
@@ -520,25 +552,17 @@ function SharePlaylistDialog({ playlist, open, onClose, sharePlaylist }: {
       dismissible={!busy}
     >
       <div className="flex flex-col gap-3">
-        {url ? (
-          <>
-            <Input value={url} readOnly aria-label={musicText('music.playlist.share')} onFocus={(event) => event.target.select()} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void stop() }}>
-                {musicText('music.playlist.share_stop')}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => { void copy() }}>
-                {musicText('music.playlist.share_copy')}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <div className="flex justify-end">
-            <Button size="sm" variant="primary" loading={busy} onClick={() => { void create() }}>
-              {musicText('music.playlist.share_create')}
-            </Button>
-          </div>
-        )}
+        <PlaylistShareControls
+          playlist={livePlaylist}
+          url={url}
+          busy={busy}
+          onCreate={(expiresInDays, options) => { void applyShare({ expiresInDays, ...options }) }}
+          onUpdateExpiry={(expiresInDays) => { void applyShare({ expiresInDays }) }}
+          onUpdateOptions={(options) => { void applyShare(options) }}
+          onRotate={() => { void rotate() }}
+          onStop={() => { void stop() }}
+          onCopy={() => { void copy() }}
+        />
       </div>
     </Modal>
   )

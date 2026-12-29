@@ -16,6 +16,7 @@ import {
   scoreCandidatesForEntry,
 } from '../src/client/features/music/playlist-import'
 import type { MusicTrack } from '../src/shared/music/model'
+import { ApiError } from '../src/client/lib/api'
 
 function track(id: string, title: string, artist: string, extra: Partial<MusicTrack> = {}): MusicTrack {
   return {
@@ -36,8 +37,8 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('FG-06 playlist link and text parsing', () => {
   it('supports title-artist and artist-title order while preserving default shape', () => {
-    expect(parsePlaylistText('Artist - Title')).toEqual([{ title: 'Artist', artist: 'Title' }])
-    expect(parsePlaylistText('Artist - Title', 200, 'artist-title')).toEqual([{ title: 'Title', artist: 'Artist' }])
+    expect(parsePlaylistText('Artist - Title')).toEqual({ entries: [{ title: 'Artist', artist: 'Title' }], truncated: false })
+    expect(parsePlaylistText('Artist - Title', 200, 'artist-title')).toEqual({ entries: [{ title: 'Title', artist: 'Artist' }], truncated: false })
   })
 
   it('recognizes NetEase and QQ playlist links distinctly', () => {
@@ -77,7 +78,7 @@ describe('FG-06 multi-source match thresholds and commit', () => {
       .mockResolvedValueOnce({ type: 'song', tracks: [], albums: [], artists: [], playlists: [], users: [], mvs: [], radios: [], total: 0, hasMore: false })
     const createSpy = vi.spyOn(musicApi, 'createPlaylist').mockResolvedValue(playlist)
     const addSpy = vi.spyOn(musicApi, 'addPlaylistItems').mockResolvedValue({ items: [autoTrack] })
-    const deleteSpy = vi.spyOn(musicApi, 'deletePlaylist').mockResolvedValue(undefined as never)
+    const deleteSpy = vi.spyOn(musicApi, 'deletePlaylist').mockResolvedValue({ ok: true })
 
     const items = await matchPlaylistTextEntries([
       { title: 'Alpha', artist: 'One' },
@@ -106,8 +107,41 @@ describe('FG-06 multi-source match thresholds and commit', () => {
     const csv = playlistMatchCsv(items, { 0: autoTrack.id })
     expect(csv.startsWith('index,query_title')).toBe(true)
     expect(csv).toContain('Alpha')
-    const json = JSON.parse(playlistMatchJson(items, { 0: autoTrack.id })) as Array<{ index: number; status: string }>
+    const json = JSON.parse(playlistMatchJson(items, { 0: autoTrack.id })) as Array<{ index: number; status: string; matched: { title: string } | null }>
     expect(json).toHaveLength(2)
     expect(json[0]!.index).toBe(1)
+  })
+
+  it('retries rate-limited searches with backoff and adds tracks in batches of 100', async () => {
+    const autoTrack = track('a1', 'Alpha', 'One')
+    const empty = { type: 'song' as const, tracks: [], albums: [], artists: [], playlists: [], users: [], mvs: [], radios: [], total: 0, hasMore: false }
+    const searchSpy = vi.spyOn(musicApi, 'search')
+      .mockRejectedValueOnce(new ApiError(429, 'rate_limited', 'slow down', undefined, undefined, 1))
+      .mockResolvedValueOnce({ ...empty, tracks: [autoTrack], total: 1 })
+    const items = await matchPlaylistTextEntries([{ title: 'Alpha', artist: 'One' }])
+    expect(searchSpy).toHaveBeenCalledTimes(2)
+    expect(items[0]!.status).toBe('auto')
+
+    const createSpy = vi.spyOn(musicApi, 'createPlaylist').mockResolvedValue(playlist)
+    const addSpy = vi.spyOn(musicApi, 'addPlaylistItems').mockResolvedValue({ items: [autoTrack] })
+    const many = Array.from({ length: 205 }, (_, index) => ({
+      index,
+      query: { title: `Song ${index}`, artist: 'Artist' },
+      status: 'auto' as const,
+      best: track(`t${index}`, `Song ${index}`, 'Artist'),
+      score: 100,
+      candidates: [],
+    }))
+    const created = await commitMatchedPlaylist('Many', many, {})
+    expect(created.imported).toBe(205)
+    expect(addSpy).toHaveBeenCalledTimes(3)
+    expect(addSpy.mock.calls.map((call) => call[1].length)).toEqual([100, 100, 5])
+    expect(createSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks parse truncation only when more valid entries remain', () => {
+    const parsed = parsePlaylistText('a - b\nc - d', 1)
+    expect(parsed.truncated).toBe(true)
+    expect(parsePlaylistText('a - b\n# ignored', 1).truncated).toBe(false)
   })
 })

@@ -17,7 +17,7 @@ import { disposeScriptSandbox } from './lib/script-sandbox'
 import { AppToolbar, type ToolbarDialog } from './components/AppToolbar'
 import { TabBar } from './components/TabBar'
 import { ConflictBanner, ReadOnlyBanner } from './components/ConflictBanner'
-import { Resizer } from '../../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { EnvironmentDialog } from './components/EnvironmentDialog'
 import { WorkspaceManagerDialog } from './components/WorkspaceManagerDialog'
 import { HistoryDialog } from './components/HistoryDialog'

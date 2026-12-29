@@ -14,7 +14,7 @@
  * command and the file-creation trigger cannot give the same template four different answers.
  */
 import { detectEngine } from '../../lib/templater/detection'
-import type { TemplateOrigin } from '../templater/run-shell'
+import type { TemplateOrigin } from "@/features/templater/run-shell"
 import type { Note, NoteTemplate } from '@shared/types'
 import { renderNewNoteTemplate } from '@shared/note-template-render'
 
@@ -57,7 +57,7 @@ export function bodyHasAiSlots(content: string): boolean {
  * a gallery row used without importing runs read-only, whatever syntax it is written in.
  */
 export async function createNoteWithEngine(template: NoteTemplate, folderId: string | null, origin: TemplateOrigin = 'library'): Promise<boolean> {
-  const shell = await import('../templater/run-shell')
+  const shell = await import("@/features/templater/run-shell")
   // An empty title means "whatever the template's own name says", which is upstream's behaviour for
   // `create_new` and this app's behaviour for the picker; a caller that knows the name passes it in.
   return shell.createNoteFromTemplate(template, { folderId, title: '' }, origin)
@@ -65,7 +65,7 @@ export async function createNoteWithEngine(template: NoteTemplate, folderId: str
 
 /** Splice one library template into the note the reader is looking at. */
 export async function insertNoteWithEngine(template: NoteTemplate, origin: TemplateOrigin = 'library'): Promise<boolean> {
-  const shell = await import('../templater/run-shell')
+  const shell = await import("@/features/templater/run-shell")
   return shell.insertTemplateIntoActiveNote(template, origin)
 }
 
@@ -82,6 +82,6 @@ export async function renderTemplaterBody(
   target: Note | null,
   frozenTitle: string,
 ): Promise<{ text: string; cursor: number | null } | null> {
-  const shell = await import('../templater/run-shell')
+  const shell = await import("@/features/templater/run-shell")
   return shell.renderTemplateBodyText(template, target, frozenTitle)
 }

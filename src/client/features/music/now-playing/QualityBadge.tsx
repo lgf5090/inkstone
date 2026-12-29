@@ -32,8 +32,7 @@ export function NowPlayingQualityBadge(): ReactElement | null {
   const requested = useMusicUi((state) => state.quality)
   const accountQuality = useMusicSettings((state) => state.server.quality)
   if (!quality || !track) return null
-  const key = BADGED.has(quality) ? musicQualityLabelKey(quality as MusicQuality) : quality.toUpperCase()
-  const actualLabel = BADGED.has(quality) ? musicText(key) : qualityLabel(quality)
+  const actualLabel = BADGED.has(quality) ? musicText(musicQualityLabelKey(quality as MusicQuality)) : qualityLabel(quality)
   const requestedValue = track.provider === 'netease' ? requested : (track.sourceQuality || accountQuality)
 
   return (

@@ -36,7 +36,7 @@ import {
   clearQuickAddDrafts,
   type PromptAnswers,
   type PromptGroup,
-} from '../../../features/quickadd/prompt-queue'
+} from "@/features/quickadd/prompt-queue"
 import type { PromptAnswer, PromptRequest } from '../../../lib/quickadd/format'
 import { promptRequest } from '../../../lib/quickadd/session'
 import {

@@ -26,8 +26,8 @@ import { templaterCompletion, type TemplaterScriptSource } from './templater-com
 import { tabCompletionExtension, type TabCompletionOptions } from './tab-completion';
 import { DEFAULT_SETTINGS } from '@shared/constants';
 import { linkHoverExtension, linkHoverFacet } from './link-hover-plugin';
-import { runRenderedLinkGesture, runSourceLinkGesture } from '../features/links/use-link-editor';
-import { registerLinkEditorNote } from '../features/links/store';
+import { runRenderedLinkGesture, runSourceLinkGesture } from "@/features/links/use-link-editor";
+import { registerLinkEditorNote } from "@/features/links/store";
 import type { EditorContext } from "@/features/workspace/context-menu/types";
 import { detectEditorContext } from "@/features/workspace/context-menu/detect-editor";
 import { takePendingEditorCursor } from '../store/new-note';

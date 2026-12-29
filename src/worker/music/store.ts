@@ -44,8 +44,24 @@ export class MusicStore implements MusicStoreContract {
   }
 
   /** Edit the display snapshot only; provider identity and storage columns stay untouched. */
-    async updateTrackMetadata(id: string, patch: { title?: string; artists?: MusicArtist[]; album?: string; coverUrl?: string }): Promise<MusicTrack | null> {
+    async updateTrackMetadata(id: string, patch: {
+      title?: string
+      artists?: MusicArtist[]
+      album?: string
+      coverUrl?: string
+      albumArtist?: string
+      discNo?: number | null
+      trackNo?: number | null
+      genre?: string
+      year?: number | null
+      composer?: string
+      rating?: number | null
+    }): Promise<MusicTrack | null> {
     return tracksRepo.updateTrackMetadata(this, id, patch)
+  }
+
+    async setTrackCover(id: string, coverKey: string, coverUrl: string): Promise<MusicTrack | null> {
+    return tracksRepo.setTrackCover(this, id, coverKey, coverUrl)
   }
 
   /**
@@ -63,6 +79,15 @@ export class MusicStore implements MusicStoreContract {
       gainDb?: number
       peak?: number
       loudnessSource?: 'replaygain' | 'r128'
+      albumArtist?: string
+      genre?: string
+      year?: number | null
+      discNo?: number | null
+      trackNo?: number | null
+      composer?: string
+      rating?: number | null
+      onlyMissing?: boolean
+      scanError?: string
     }): Promise<MusicTrack | null> {
     return tracksRepo.attachEmbeddedMetadata(this, id, patch)
   }
@@ -100,6 +125,10 @@ export class MusicStore implements MusicStoreContract {
 
   async findTrackByProviderId(providerId: string): Promise<MusicTrack | null> {
     return tracksRepo.findTrackByProviderId(this, providerId)
+  }
+
+  async backfillTrackSearchIndex(limit = 200): Promise<number> {
+    return tracksRepo.backfillTrackSearchIndex(this, limit)
   }
 
   /**
@@ -192,8 +221,8 @@ export class MusicStore implements MusicStoreContract {
     return playlistsRepo.createPlaylist(this, input)
   }
 
-    async updatePlaylist(id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
-    return playlistsRepo.updatePlaylist(this, id, patch)
+    async updatePlaylist(id: string, patch: MusicPlaylistPatch, expectedUpdatedAt?: number): Promise<MusicPlaylist | null> {
+    return playlistsRepo.updatePlaylist(this, id, patch, expectedUpdatedAt)
   }
 
     async setPlaylistFolder(id: string, folderId: string | null): Promise<MusicPlaylist | null> {
@@ -209,8 +238,24 @@ export class MusicStore implements MusicStoreContract {
   }
 
   /** Set or clear the public slug. The caller generates it; this row is the only copy. */
-    async setPlaylistShare(id: string, slug: string | null): Promise<MusicPlaylist | null> {
-    return playlistsRepo.setPlaylistShare(this, id, slug)
+    async setPlaylistShare(id: string, slug: string | null, expiresAt?: number | null): Promise<MusicPlaylist | null> {
+    return playlistsRepo.setPlaylistShare(this, id, slug, expiresAt)
+  }
+
+  /** Replace the public slug and bump share_version in one UPDATE; old links stop answering immediately. */
+    async rotatePlaylistShare(id: string, slug: string, expiresAt?: number | null): Promise<MusicPlaylist | null> {
+    return playlistsRepo.rotatePlaylistShare(this, id, slug, expiresAt)
+  }
+
+  async setPlaylistShareOptions(
+    id: string,
+    options: { mode?: 'catalog' | 'stream'; passwordHash?: string },
+  ): Promise<MusicPlaylist | null> {
+    return playlistsRepo.setPlaylistShareOptions(this, id, options)
+  }
+
+  async playlistSharePasswordHash(id: string): Promise<string> {
+    return playlistsRepo.getPlaylistSharePasswordHash(this, id)
   }
 
   /** Resolve a public address to its owner and playlist. No session is involved. */
@@ -354,8 +399,12 @@ export class MusicStore implements MusicStoreContract {
     return settingsRepo.getSettings(this)
   }
 
-    async saveSettings(settings: MusicSettings): Promise<MusicSettings> {
-    return settingsRepo.saveSettings(this, settings)
+    async getSettingsUpdatedAt(): Promise<number | null> {
+    return settingsRepo.getSettingsUpdatedAt(this)
+  }
+
+    async saveSettings(settings: MusicSettings, expectedUpdatedAt?: number): Promise<MusicSettings> {
+    return settingsRepo.saveSettings(this, settings, expectedUpdatedAt)
   }
 
   // Netease account ----------------------------------------------------------------------------
@@ -387,21 +436,17 @@ export class MusicStore implements MusicStoreContract {
     return lyricsRepo.saveLyric(this, input)
   }
 
-  /** A cache entry older than the TTL is a miss: the caller may refetch and overwrite it. */
-    async getLyric(trackKey: string, options: { now?: number; maxAgeMs?: number } = {}): Promise<MusicLyric | null> {
+  /** Persistent track lyrics never expire; only online cache entries follow the TTL. */
+  async getLyric(trackKey: string, options: { now?: number; maxAgeMs?: number } = {}): Promise<MusicLyric | null> {
     return lyricsRepo.getLyric(this, trackKey, options)
-  }
-
-    async pruneLyrics(now = Date.now()): Promise<number> {
-    return lyricsRepo.pruneLyrics(this, now)
-  }
-
-    async clearLyrics(): Promise<number> {
-    return lyricsRepo.clearLyrics(this)
   }
 
   async deleteLyric(trackKey: string): Promise<boolean> {
     return lyricsRepo.deleteLyric(this, trackKey)
+  }
+
+  async restoreEmbeddedLyric(trackKey: string): Promise<MusicLyric | null> {
+    return lyricsRepo.restoreEmbeddedLyric(this, trackKey)
   }
 
   // AI lyric cache -----------------------------------------------------------------------------
@@ -582,6 +627,28 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.removeObject(this, r2Key)
   }
 
+  /**
+   * One aggregate revision for every personalisation input: connected accounts, settings, blocklist
+   * and Subsonic mounts. Discovery cache keys include it so a single round trip replaces four reads.
+   */
+  async discoveryRevision(): Promise<string> {
+    const row = await this.db.prepare(
+      `SELECT
+         (SELECT COALESCE(GROUP_CONCAT(provider || ':' || account_id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT provider, account_id, status, updated_at FROM music_account WHERE user_id = ?1 ORDER BY provider)) AS accounts,
+         (SELECT COALESCE(updated_at, 0) FROM music_setting WHERE user_id = ?2) AS settings_at,
+         (SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) FROM music_blocklist WHERE user_id = ?3) AS blocklist,
+         (SELECT COALESCE(GROUP_CONCAT(id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT id, status, updated_at FROM music_mount WHERE user_id = ?4 ORDER BY id)) AS mounts`,
+    ).bind(this.userId, this.userId, this.userId, this.userId).first<{
+      accounts: string
+      settings_at: number
+      blocklist: string
+      mounts: string
+    }>()
+    return [row?.accounts ?? '', row?.settings_at ?? 0, row?.blocklist ?? '0:0', row?.mounts ?? ''].join(';')
+  }
+
   // Internals ----------------------------------------------------------------------------------
 
   async trackRow(id: string, includeDeleted = false): Promise<TrackRow | null> {
@@ -599,9 +666,10 @@ export class MusicStore implements MusicStoreContract {
   async playlistRow(id: string): Promise<PlaylistRow | null> {
     return this.db.prepare(
       `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
-              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
+              p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.share_expires_at, p.share_version, p.share_mode, p.share_password_hash, p.tags, p.created_at,
               p.updated_at,
               (SELECT COUNT(*) FROM music_playlist_item i
+                JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
                 WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
          FROM music_playlist p WHERE p.user_id = ?1 AND p.id = ?2`,
     ).bind(this.userId, id).first<PlaylistRow>()

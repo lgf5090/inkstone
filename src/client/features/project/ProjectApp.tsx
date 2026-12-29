@@ -8,7 +8,7 @@ import { Button, IconButton } from '../../components/primitives'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { confirm, Drawer, Menu, Modal, prompt, type MenuItem } from '../../components/overlay'
 import type { SkinTone } from '@shared/types'
-import { EmojiPicker } from '../emoji/EmojiPicker'
+import { EmojiPicker } from "@/features/emoji/EmojiPicker"
 import { useUi } from '../../store/ui'
 import { projectBoardExportUrl, saveBoardAsTemplate } from './api'
 import { useProjectStore } from './store'

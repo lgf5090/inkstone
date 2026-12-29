@@ -27,6 +27,9 @@ export interface MediaSessionHandlers {
 
 export type MediaSessionPlaybackState = 'none' | 'paused' | 'playing'
 
+/** Some Safari versions throw when position equals duration; keeping a margin keeps lock-screen progress live. */
+const POSITION_END_MARGIN_MS = 50
+
 function session(): MediaSession | null {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return null
   return navigator.mediaSession ?? null
@@ -56,7 +59,7 @@ export function updateMediaSessionMetadata(metadata: MediaSessionMetadata | null
       title: metadata.title,
       artist: metadata.artist,
       album: metadata.album,
-      artwork: artworkUrl ? [{ src: artworkUrl, sizes: '512x512' }] : [],
+      artwork: artworkUrl ? [{ src: artworkUrl }] : [],
     })
   } catch {
     // Some engines reject artwork or the constructor itself. The track keeps playing; the lock
@@ -82,7 +85,8 @@ export function updateMediaSessionPosition(positionMs: number, durationMs: numbe
       target.setPositionState()
       return
     }
-    const position = Math.min(durationMs, Math.max(0, Number.isFinite(positionMs) ? positionMs : 0)) / 1000
+    const maxPositionMs = Math.max(0, durationMs - POSITION_END_MARGIN_MS)
+    const position = Math.max(0, Math.min(maxPositionMs, Number.isFinite(positionMs) ? positionMs : 0)) / 1000
     const duration = durationMs / 1000
     target.setPositionState({
       duration,

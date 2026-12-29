@@ -33,13 +33,13 @@ import { usePinyinVersion } from '../../lib/pinyin'
 import { folderPathLabel } from '../../lib/folders'
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
-import { createUserScript } from '../templater/user-script-seed'
+import { createUserScript } from "@/features/templater/user-script-seed"
 import { useSession } from '../../store/session'
 import { useTemplaterDevicePrefs, setTemplaterDevicePrefs } from '../../lib/templater/device-prefs'
-import type { TemplaterChordClaim, TemplaterHotkeyClaimant } from '../templater/hotkeys'
-import { normaliseTemplaterCombo, planTemplaterHotkeys, templaterChordClaims } from '../templater/hotkeys'
+import type { TemplaterChordClaim, TemplaterHotkeyClaimant } from "@/features/templater/hotkeys"
+import { normaliseTemplaterCombo, planTemplaterHotkeys, templaterChordClaims } from "@/features/templater/hotkeys"
 import { TemplaterTriggers, useTemplaterLibrary } from './TemplaterTriggers'
-import { TemplateReferenceButton } from '../templater/reference-entry'
+import { TemplateReferenceButton } from "@/features/templater/reference-entry"
 
 /** The five documentation levels, in the order upstream numbers them, each named by what it adds. */
 const INTELLISENSE_LABELS: Record<TemplaterIntellisenseRender, MessageKey> = {
@@ -470,7 +470,7 @@ function HotkeyGroup({
     let alive = true
     // Read lazily on purpose: the table lives in the editor's own graph, and this panel is the only place
     // that needs it. A failed read leaves the chords as the eager list already described them.
-    void import('../../editor/shortcuts')
+    void import("@/editor/shortcuts")
       .then((module) => {
         if (!alive) return
         setEditorClaims(module.EDITOR_SHORTCUTS

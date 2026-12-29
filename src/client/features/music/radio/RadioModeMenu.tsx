@@ -10,7 +10,7 @@ import { cn } from '../../../lib/cn'
 import { musicText } from '../components/labels'
 import './radio.css'
 
-export const RADIO_MODE_LABEL_KEYS: Record<MusicFmMode, string> = {
+export const RADIO_MODE_LABEL_KEYS: Record<MusicFmMode, import('../components/labels').MusicMessageKey> = {
   DEFAULT: 'music.radio.mode.default',
   FAMILIAR: 'music.radio.mode.familiar',
   EXPLORE: 'music.radio.mode.explore',

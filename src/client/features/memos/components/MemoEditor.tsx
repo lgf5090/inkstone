@@ -41,8 +41,8 @@ import {
   Strikethrough,
   Table,
 } from 'lucide-react'
-import { emojiSource, tagSource } from '../../../editor/completion'
-import { editorTheme } from '../../../editor/theme'
+import { emojiSource, tagSource } from "@/editor/completion"
+import { editorTheme } from "@/editor/theme"
 import { Field, Input, Segmented } from '../../../components/form'
 import { Menu, Modal, type MenuItem } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'

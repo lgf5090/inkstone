@@ -151,6 +151,8 @@ function NowPlayingLayer(): ReactElement {
               onChange={selectTab}
               label={musicText('music.nowplaying.panes')}
               className="music-np__tabs"
+              idPrefix="music-nowplaying-tabs"
+              panelId="music-nowplaying-panel"
             />
           )}
           <IconButton className="music-np__close" size="sm" label={musicText('common.close')} onClick={close}>
@@ -167,6 +169,8 @@ function NowPlayingLayer(): ReactElement {
         ) : immersive ? (
           <div
             role="tabpanel"
+            id="music-nowplaying-panel"
+            aria-labelledby={`music-nowplaying-tabs-tab-${tab}`}
             aria-label={musicText(tab === 'stage' ? 'music.stage.title' : 'music.wall.title')}
             className="music-np__immersive"
           >
@@ -178,6 +182,8 @@ function NowPlayingLayer(): ReactElement {
             <NowPlayingSidebar onClose={close} />
             <div
               role="tabpanel"
+              id="music-nowplaying-panel"
+              aria-labelledby={`music-nowplaying-tabs-tab-${tab}`}
               aria-label={musicText(
                 tab === 'lyrics'
                   ? 'music.lyrics.title'

@@ -9,8 +9,8 @@ import { useUi } from '../../store/ui';
 import { useNotes } from '../../store/notes';
 import { useNavigationCounts } from '../../store/notes-selectors';
 import { isBlogPublished, useBlogNoteStatus } from '../../store/blog-note-status';
-import { FolderSection } from '../sidebar/Sidebar';
-import { SidebarTags } from '../tags/SidebarTags';
+import { FolderSection } from "@/features/sidebar/Sidebar";
+import { SidebarTags } from "@/features/tags/SidebarTags";
 
 export function MobileLibraryFilters() {
     const [open, setOpen] = useState<'menu' | 'tag' | 'folder' | null>(null);

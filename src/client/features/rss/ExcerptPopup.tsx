@@ -21,7 +21,7 @@ import type { RssEntry } from '@shared/rss/model'
 import { findEntry } from '@shared/rss/reading'
 import { appendToDailyNote, saveArticleAsNote } from './notes'
 import { runExcerptAi } from './ai'
-import { useAssistant } from '../chat/assistant-store'
+import { useAssistant } from "@/features/chat/assistant-store"
 import { useRss } from './store'
 
 interface Placed {

@@ -19,8 +19,9 @@ import { ApiError } from '../lib/errors'
 import { readJson } from '../lib/request'
 import { requireOwner } from '../middleware/auth'
 import { MusicStore } from '../music/store'
-import { markMusicRouteDeprecated } from '../music/deprecation'
-import { normalizeMusicSettings, recordOf } from '../music/settings'
+import { redactUrlForLog } from '../music/redact'
+import { mergeSettingsForRole, normalizeMusicSettings, recordOf } from '../music/settings'
+import { integer } from './music-library-shared'
 
 const SETTINGS_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
 const SOURCES_BODY_LIMIT = MUSIC_LIMITS.settingsMaxBytes
@@ -77,7 +78,7 @@ export const musicSettingsRoutes = new Hono<AppBindings>()
 
 musicSettingsRoutes.get('/', async (c) => {
   const store = new MusicStore(c.env.DB, c.get('userId'))
-  return c.json({ settings: await loadSettings(store) })
+  return c.json({ settings: await loadSettings(store), updatedAt: await store.getSettingsUpdatedAt() })
 })
 
 musicSettingsRoutes.put('/', async (c) => {
@@ -87,7 +88,8 @@ musicSettingsRoutes.put('/', async (c) => {
   const settings = normalizeMusicSettings(body.settings ?? body)
   // The resolver makes the worker fetch an arbitrary endpoint. The dedicated /sources route is
   // owner-only; this general document must not become the side door around that guard.
-  if (c.get('user')?.role !== 'owner') {
+  const role = c.get('user')?.role
+  if (role !== 'owner') {
     const requestedResolver = JSON.stringify([
       settings.customResolverEnabled,
       settings.customResolverUrl,
@@ -109,17 +111,14 @@ musicSettingsRoutes.put('/', async (c) => {
     if (requestedResolver !== currentResolver) {
       throw ApiError.forbidden('Only the owner can modify custom music resolver settings')
     }
-    settings.customResolverEnabled = current.customResolverEnabled
-    settings.customResolverUrl = current.customResolverUrl
-    settings.customResolverMethod = current.customResolverMethod
-    settings.customResolverParams = current.customResolverParams
-    settings.customResolverResponsePath = current.customResolverResponsePath
-    settings.customResolverQualityMap = current.customResolverQualityMap
-    settings.customResolverProfiles = current.customResolverProfiles
   }
-  const saved = await store.saveSettings(settings)
+  const expectedUpdatedAt = body.expectedUpdatedAt === undefined
+    ? undefined
+    : integer(body.expectedUpdatedAt, 0, Number.MAX_SAFE_INTEGER, 0, 'expectedUpdatedAt')
+  const saved = await store.saveSettings(mergeSettingsForRole(current, settings, role), expectedUpdatedAt)
   return c.json({
     settings: { ...saved, storageQuotaBytes: MUSIC_LIMITS.quotaBytes },
+    updatedAt: await store.getSettingsUpdatedAt(),
   })
 })
 
@@ -177,7 +176,7 @@ musicSettingsRoutes.post('/sources/test', requireOwner, async (c) => {
   } catch (error) {
     const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : 'source_unavailable'
     const rawMessage = error instanceof Error ? error.message : String(error)
-    const message = rawMessage.replace(/https?:\/\/[^\s?]+\?\S+/g, '$1').slice(0, 200)
+    const message = redactUrlForLog(rawMessage, 200)
     return c.json({ ok: false, code, message, elapsedMs: Date.now() - started })
   }
 })
@@ -222,7 +221,6 @@ musicSettingsRoutes.put('/source-overrides/:trackKey', async (c) => {
 })
 
 musicSettingsRoutes.delete('/source-overrides/:trackKey', async (c) => {
-  markMusicRouteDeprecated(c, '/api/music/settings/source-overrides/{trackKey}')
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const removed = await store.deleteSourceOverride(sourceOverrideKey(c.req.param('trackKey')))
   return c.json({ removed })

@@ -14,6 +14,9 @@ import { musicApi } from '../api'
 export type MusicCoverSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero'
 export type MusicCoverRadius = 'sm' | 'md' | 'lg' | 'full'
 
+/** Card-sized art asks the server for the 192 px thumbnail and falls back to the full cover. */
+const THUMB_SIZES = new Set<MusicCoverSize>(['xs', 'sm', 'md'])
+
 export interface MusicCoverProps {
   /** The library track whose cover route is used when `src` is omitted. */
   trackId?: string
@@ -45,7 +48,7 @@ export function Cover({
       ? `${musicApi.providerCoverUrl(src)}${version === undefined ? '' : `&v=${encodeURIComponent(String(version))}`}`
       : src)
     : (trackId
-      ? `${musicApi.coverUrl(trackId)}${version === undefined ? '' : `?v=${encodeURIComponent(String(version))}`}`
+      ? `${musicApi.coverUrl(trackId)}${THUMB_SIZES.has(size) ? '?w=thumb' : ''}${version === undefined ? '' : `${THUMB_SIZES.has(size) ? '&' : '?'}v=${encodeURIComponent(String(version))}`}`
       : '')
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -54,6 +57,17 @@ export function Cover({
     setFailed(false)
     setAttempt(0)
   }, [resolved])
+
+  // After both inline attempts fail, allow a slow cooldown retry so a server-side cover that
+  // appears later (metadata scrape, manual upload) recovers without remounting the row.
+  useEffect(() => {
+    if (!failed) return
+    const timer = window.setTimeout(() => {
+      setFailed(false)
+      setAttempt(0)
+    }, 30_000)
+    return () => window.clearTimeout(timer)
+  }, [failed, resolved])
 
   const srcWithAttempt = attempt > 0
     ? `${resolved}${resolved.includes('?') ? '&' : '?'}_retry=${attempt}`

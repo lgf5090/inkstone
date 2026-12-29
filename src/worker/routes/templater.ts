@@ -36,7 +36,7 @@ templaterRoutes.use('*', requireAuth)
 /**
  * How many proxied fetches one account may start per minute.
  *
- * `createMinuteBudget` counts per wall-clock minute, so this is the per-minute number rather than an hourly
+ * `createMinuteBudget` uses a sliding minute window, so this is the per-minute number rather than an hourly
  * one. The brief's sixty-an-hour would be one call a minute here, and a template that reads one record per
  * note in a list — the ordinary shape of `tp.web.request` in a daily-note template — would stop at the
  * second note. What has to be bounded is a runaway loop, since the interpreter lets one run make two

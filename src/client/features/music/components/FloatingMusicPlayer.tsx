@@ -626,16 +626,8 @@ export function FloatingMusicPlayer(): ReactElement | null {
                       <Input
                         value={queueFilter}
                         leading={<Search size={13} aria-hidden="true" />}
-                        trailing={queueFilter ? (
-                          <button
-                            type="button"
-                            aria-label={musicText('music.local.clear_filter')}
-                            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                            onClick={() => setQueueFilter('')}
-                          >
-                            <X size={12} aria-hidden="true" />
-                          </button>
-                        ) : undefined}
+                        onClear={() => setQueueFilter('')}
+                        clearLabel={musicText('music.local.clear_filter')}
                         placeholder={musicText('music.queue.search')}
                         aria-label={musicText('music.queue.search')}
                         onChange={(event) => setQueueFilter(event.target.value)}

@@ -13,7 +13,7 @@ import { t } from '../../lib/i18n'
 import { formatBytes } from '../../lib/time'
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Spinner } from '../../components/primitives'
-import { FilePreviewModal, type FilePreviewTarget } from '../file-preview'
+import { FilePreviewModal, type FilePreviewTarget } from "@/features/file-preview/index"
 import { attachFilesToTask } from './task-attachments'
 
 type AttachmentState =

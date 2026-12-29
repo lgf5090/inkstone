@@ -2,12 +2,12 @@ import { lazy, Suspense } from 'react'
 import type { NoteSummary } from '@shared/types'
 import type { WorkspacePane } from '../../store/ui'
 
-import { ExcalidrawStandaloneEditor } from '../excalidraw/ExcalidrawStandaloneEditor'
-import { MindmapStandaloneEditor } from '../mindmap/MindmapStandaloneEditor'
+import { ExcalidrawStandaloneEditor } from "@/features/excalidraw/ExcalidrawStandaloneEditor"
+import { MindmapStandaloneEditor } from "@/features/mindmap/MindmapStandaloneEditor"
 import { isMindmapDocumentTitle } from '../../lib/markdown/mindmap/document'
 import { isInkNoteTitle } from '../../lib/inkpad/document'
 
-const InkNoteEditor = lazy(() => import('../inkpad/InkNoteEditor').then((m) => ({ default: m.InkNoteEditor })))
+const InkNoteEditor = lazy(() => import("@/features/inkpad/InkNoteEditor").then((m) => ({ default: m.InkNoteEditor })))
 
 export type StandaloneNoteKind = 'excalidraw' | 'inknote' | 'mindmap'
 

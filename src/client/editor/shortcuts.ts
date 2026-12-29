@@ -9,7 +9,7 @@ import { outlinerFoldKey, outlinerMoveDown, outlinerMoveUp, outlinerUnfoldKey } 
 import { draggerMoveDown, draggerMoveUp } from './dragger';
 import { toggleUnderline } from './text-format';
 import { pasteAsLinkFromClipboard } from './paste-link';
-import { openLinkAtCursor } from '../features/links/use-link-editor';
+import { openLinkAtCursor } from "@/features/links/use-link-editor";
 
 interface EditorShortcut {
     id: string;

@@ -10,7 +10,7 @@ import { HeatLegend } from './legend'
 import { TodayCard } from './today-card'
 import { CalendarStatsBar } from './stats-bar'
 import { monthTotalsOf, streaksOf } from '../../lib/calendar-stats'
-export { latestEditOutsideWindow } from '../../features/list/gap-indicator'
+export { latestEditOutsideWindow } from "@/features/list/gap-indicator"
 export { buildStripWeeks, buildYearHeatMeta, yearHeatLevel, HEAT_PERCENTS } from './strip'
 export { heatCell } from './heat-cell'
 export { DAY_NOTE_LIMIT } from './weeks-strip'

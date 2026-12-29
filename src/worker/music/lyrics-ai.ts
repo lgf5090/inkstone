@@ -10,9 +10,9 @@
  * This is an explicit action from the reader, never a background step: the lyric text leaves the
  * worker for the reader's own model provider only when they ask for a translation.
  */
-import { isOnlineMusicProvider, musicTrackKey, type OnlineMusicProviderId } from '@shared/music/model'
-import type { MusicLyric } from '@shared/music/model'
-import { parseLyrics } from '@shared/music/lyrics'
+import { isOnlineMusicProvider, musicTrackKey } from '@shared/music/model'
+import type { MusicLyric, MusicTrack } from '@shared/music/model'
+import { isInstrumentalLyrics, parseLyrics } from '@shared/music/lyrics'
 import {
   MUSIC_AI_LYRICS_MAX_CHARS,
   MUSIC_AI_LYRICS_MAX_LINES,
@@ -42,16 +42,20 @@ export interface TranslateMusicLyricsInput {
   force?: boolean
 }
 
-/** The provider's own text, read from the lyric cache or fetched once and cached beside it. */
+/** The track's stored lyric (persistent layer first, then online cache), or an online upstream fetch. */
 async function lyricDocument(
   env: Env,
   store: MusicStore,
   trackKey: string,
   providerId: string,
-  source: OnlineMusicProviderId,
+  source: MusicTrack['provider'],
 ): Promise<MusicLyric> {
   const cached = await store.getLyric(trackKey)
   if (cached) return cached
+  if (!isOnlineMusicProvider(source)) {
+    // Uploads and cloud-drive references have no online lyric endpoint to refetch from.
+    throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')
+  }
   const provider = await musicProviderFor(env, store.userId, { source })
   try {
     const payload = await provider.lyrics(providerId)
@@ -140,9 +144,6 @@ export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Pr
   const trackStore = access.ownerId === input.userId ? store : new MusicStore(input.env.DB, access.ownerId)
   const track = await trackStore.getTrack(input.trackId) ?? await trackStore.findTrackByProviderId(input.trackId)
   if (!track) throw ApiError.notFound('That track does not exist')
-  if (!isOnlineMusicProvider(track.provider)) {
-    throw ApiError.notFound('No lyrics are available for this track')
-  }
   const trackKey = musicTrackKey(track.provider, track.providerId)
   const lyric = await lyricDocument(
     input.env,
@@ -151,6 +152,10 @@ export async function translateMusicLyrics(input: TranslateMusicLyricsInput): Pr
     track.providerId,
     track.provider,
   )
+  const parsedLyric = parseLyrics(lyric.yrc.trim() ? lyric.yrc : lyric.lrc)
+  if (parsedLyric.ok && isInstrumentalLyrics(parsedLyric.data.lines)) {
+    throw new ApiError(404, 'music_lyrics_unavailable', 'Pure music has no lyrics to translate')
+  }
   const source = lyricSourceLines(lyric)
   if (!source.length) {
     throw new ApiError(404, 'music_lyrics_unavailable', 'No lyrics are available for this track')

@@ -70,9 +70,10 @@ function video(id: string, title: string, viewCount: number, publishedAt: string
   }
 }
 
+const DAY_MS = 86_400_000
 const popular = [
-  video('vid00000001', 'Older popular', 100, '2026-11-01T00:00:00Z'),
-  video('vid00000002', 'Newer popular', 50, '2026-11-28T00:00:00Z'),
+  video('vid00000001', 'Older popular', 100, new Date(Date.now() - 2 * DAY_MS).toISOString()),
+  video('vid00000002', 'Newer popular', 50, new Date(Date.now() - DAY_MS).toISOString()),
 ]
 
 function saved(entry: YouTubeVideo, tagIds: string[] = []): SavedYouTubeVideo {

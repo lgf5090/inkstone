@@ -3,8 +3,8 @@
  * surface that can show one — so a result either lands the caret in the source or says nothing at all.
  */
 import { EditorView } from '@codemirror/view'
-import { getActiveEditorView } from '../../editor/commands'
-import { noteIdForView } from '../links/store'
+import { getActiveEditorView } from "@/editor/commands"
+import { noteIdForView } from "@/features/links/store"
 
 const REVEAL_WAIT_MS = 1800
 const REVEAL_POLL_MS = 60

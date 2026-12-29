@@ -15,12 +15,12 @@ import { createKugouProvider } from './kugou/client'
 import { createKuwoProvider } from './kuwo/client'
 import { createMiguProvider } from './migu/client'
 import { createBilibiliProvider } from './bilibili/client'
-import { createSubsonicProvider } from './subsonic/client'
+import { createSubsonicProvider, parseSubsonicCredential } from './subsonic/client'
 import { musicSourceEnabled, type MusicSourceId } from './capabilities'
-import { spendProviderRead } from './budget'
+import { spendProviderRead, withProviderBudgetContext } from './budget'
 import { MusicProviderError, type MusicProvider } from './types'
 import { logger } from '../../lib/logger'
-import { decryptMusicMountToken } from '../../lib/crypto'
+import { decryptMusicMountSecret, decryptMusicMountToken } from '../../lib/crypto'
 
 export interface MusicProviderOptions {
   spendBudget?: boolean
@@ -47,7 +47,10 @@ export async function musicProviderFor(
   if (!musicSourceEnabled(env, source)) {
     throw new MusicProviderError(403, 'source_disabled', `Music source ${source} is disabled on this deployment`)
   }
-  if (source === 'subsonic') return await subsonicProviderFor(env, userId, options.mountId)
+  if (source === 'subsonic') {
+    const provider = await subsonicProviderFor(env, userId, options.mountId)
+    return options.spendBudget === false ? provider : withProviderBudgetContext(provider, { userId, source, env })
+  }
 
   const supportsCookie = source === 'netease' || source === 'qq' || source === 'kugou' || source === 'bilibili'
   const stored = options.anonymous || !supportsCookie
@@ -63,16 +66,20 @@ export async function musicProviderFor(
       logger.warn('music/providers/account', '[inkstone] Music account cookie could not be decrypted; reading anonymously:', error)
     }
   }
-  if (source === 'qq') return createQqProvider(cookie)
-  if (source === 'kugou') return createKugouProvider(cookie)
-  if (source === 'kuwo') return createKuwoProvider()
-  if (source === 'migu') return createMiguProvider()
-  if (source === 'bilibili') return createBilibiliProvider(cookie)
-  return createNeteaseProvider({
+  let provider: MusicProvider
+  if (source === 'qq') provider = createQqProvider(cookie)
+  else if (source === 'kugou') provider = createKugouProvider(cookie)
+  else if (source === 'kuwo') provider = createKuwoProvider()
+  else if (source === 'migu') provider = createMiguProvider()
+  else if (source === 'bilibili') provider = createBilibiliProvider(cookie)
+  else return createNeteaseProvider({
     ...(cookie ? { cookie } : {}),
     ...(env.MUSIC_UPSTREAM_API ? { upstreamBaseUrl: env.MUSIC_UPSTREAM_API } : {}),
     ...(options.spendBudget === false ? {} : { beforeRequest: () => spendProviderRead(userId) }),
   })
+  // Non-Netease sources issue requests through http.ts; the context attaches (userId, source) to
+  // every HTTP helper call they make without changing factory signatures used in tests.
+  return options.spendBudget === false ? provider : withProviderBudgetContext(provider, { userId, source, env })
 }
 
 async function subsonicProviderFor(env: Env, userId: string, mountId?: string): Promise<MusicProvider> {
@@ -88,17 +95,12 @@ async function subsonicProviderFor(env: Env, userId: string, mountId?: string): 
   }
   const stored = await store.getMountSecret(mount.id)
   if (!stored) throw new MusicProviderError(409, 'mount_required', 'The Subsonic mount has no stored credential')
-  const raw = await decryptMusicMountToken(env, mount.id, stored)
+  // Legacy per-mount ciphertexts open in one step; new user-scoped secrets return null from the
+  // legacy scope and then open under the owning user id with the exact JSON string.
+  const raw = (await decryptMusicMountToken(env, mount.id, stored))
+    ?? (await decryptMusicMountSecret(env, userId, stored))
   if (!raw) throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential could not be decrypted')
-  let credential: { username?: string; password?: string }
-  try {
-    credential = JSON.parse(raw) as { username?: string; password?: string }
-  } catch {
-    throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is malformed')
-  }
-  if (!credential.username || !credential.password) {
-    throw new MusicProviderError(409, 'mount_required', 'The Subsonic credential is incomplete')
-  }
+  const credential = parseSubsonicCredential(raw)
   return createSubsonicProvider({
     mountId: mount.id,
     baseUrl: mount.baseUrl,

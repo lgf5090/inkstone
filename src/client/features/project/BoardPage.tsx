@@ -10,7 +10,7 @@ import { PROJECT_OUTBOX_CHANGED_EVENT, PROJECT_OUTBOX_FLUSHED_EVENT } from '../.
 import { discardProjectWriteConflict, pendingProjectWrites, projectWriteConflicts } from './offline-outbox'
 import type { OutboxItem } from '../../lib/db'
 
-import { AssistantDock, useAssistant, useAssistantToolRefresh } from '../assistant-client'
+import { AssistantDock, useAssistant, useAssistantToolRefresh } from "@/features/assistant-client/index"
 import { useUi } from '../../store/ui'
 import { Button, IconButton, Avatar } from '../../components/primitives'
 import { Input } from '../../components/form'

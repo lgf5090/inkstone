@@ -105,7 +105,7 @@ export function NoteProperties({ noteId, onLightbox, readOnly: forcedReadOnly = 
             return;
         setPublishing(true);
         try {
-            const { publishNoteToBlog } = await import('../blog/publish');
+            const { publishNoteToBlog } = await import("@/features/blog/publish");
             await publishNoteToBlog(noteId, !published);
         }
         finally {

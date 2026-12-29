@@ -70,7 +70,7 @@ import {
 
 /** The phone's hold-to-carry mode, offered as a checkable row where a handle cannot be reached. */
 export type DraggerDragModeRow = { enabled: boolean; onToggle: () => void }
-import { openLinkAtCursor } from '../features/links/use-link-editor'
+import { openLinkAtCursor } from "@/features/links/use-link-editor"
 
 /**
  * The editor's command lists in one place.

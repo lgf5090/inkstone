@@ -7,8 +7,8 @@ import { confirm } from '../../components/overlay';
 import { useSession } from '../../store/session';
 import { t } from "../../lib/i18n";
 import { formatBytes } from '../../lib/time';
-import { omnisearchIndexer, useOmnisearchStatus } from '../omnisearch/indexer';
-import { clearHistory } from '../omnisearch/history';
+import { omnisearchIndexer, useOmnisearchStatus } from "@/features/omnisearch/indexer";
+import { clearHistory } from "@/features/omnisearch/history";
 function WeightSlider({ label, value, onChange }: {
     label: string;
     value: number;

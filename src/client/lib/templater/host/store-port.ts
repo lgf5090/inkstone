@@ -28,7 +28,7 @@ import { findNoteByTitle, noteById } from '../../../store/notes-selectors'
 import { useUi } from '../../../store/ui'
 import { useNoteTemplates } from '../../../store/note-templates'
 import { syncTitleIntoFrontMatter } from '../../../store/new-note'
-import { getActiveEditorView, insertText } from '../../../editor/commands'
+import { getActiveEditorView, insertText } from "@/editor/commands"
 import { createNoteIndexCache, libraryVersion } from './note-index-cache'
 import { joinVirtualPath } from '../context/file-wrapper'
 import { folderPathsOf } from '../context/snapshot'

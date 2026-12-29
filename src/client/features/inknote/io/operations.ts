@@ -197,7 +197,7 @@ async function pdfPageText(page: PdfTextPage): Promise<string> {
 
 export async function insertPdf(file: File, notebookId: string, options: PdfImportOptions = {}): Promise<PdfImportResult> {
   if (file.size > PDF_IMPORT_MAX_BYTES) throw new Error(t('inknote.error.pdf_too_large'))
-  const { openPdfDocument } = await import('../../reading/engine/pdf')
+  const { openPdfDocument } = await import("@/features/reading/engine/pdf")
   const bytes = new Uint8Array(await file.arrayBuffer())
   const opened = await openPdfDocument(bytes)
   let noteId: string | null = null

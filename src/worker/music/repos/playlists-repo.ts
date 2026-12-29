@@ -10,7 +10,9 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicPage } from '@shared/music/api'
 import { ApiError } from '../../lib/errors'
 import { newId } from '../../lib/id'
-import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
+import { TRACK_COLUMNS_T, normalizeMusicPage, normalizeMusicLimit, musicPageOffset, pageOf, playlistTagsJson, toTrack, toPlaylist, toPlaylistFolder } from '../store-shared'
+import { normalizePinyinQuery } from '@shared/pinyin-keys'
+
 import type { MusicListOptions, MusicPlaylistInput, MusicPlaylistPatch, MusicPlaylistItemEntry, PlaylistFolderRow, PlaylistRow, PlaylistItemTrackRow } from '../store-shared'
 
 export async function listPlaylistFolders(store: MusicStore): Promise<MusicPlaylistFolder[]> {
@@ -64,6 +66,8 @@ export async function deletePlaylistFolder(store: MusicStore, id: string): Promi
 }
 
 export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]> {
+  // `m` matches at most one accepted membership row per (user, playlist) by its primary key, and `ic`
+  // groups by the playlist owner's (user_id, playlist_id), so neither join multiplies playlist rows.
   const { results } = await store.db.prepare(
     `SELECT p.user_id AS owner_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind,
@@ -71,25 +75,34 @@ export async function listPlaylists(store: MusicStore): Promise<MusicPlaylist[]>
             p.sort_order,
             CASE WHEN p.user_id = ?1 THEN p.pinned_at ELSE NULL END AS pinned_at,
             CASE WHEN p.user_id = ?1 THEN p.share_slug ELSE NULL END AS share_slug,
+            CASE WHEN p.user_id = ?1 THEN p.share_expires_at ELSE NULL END AS share_expires_at,
+            CASE WHEN p.user_id = ?1 THEN p.share_version ELSE NULL END AS share_version,
+            CASE WHEN p.user_id = ?1 THEN p.share_mode ELSE NULL END AS share_mode,
+            CASE WHEN p.user_id = ?1 THEN p.share_password_hash ELSE NULL END AS share_password_hash,
+            p.tags,
             p.created_at,
             p.updated_at,
             CASE WHEN p.user_id = ?1 THEN 'owner' ELSE m.role END AS role,
-            (SELECT COUNT(*) FROM music_playlist_item i
-              WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
+            COALESCE(ic.track_count, 0) AS track_count
        FROM music_playlist p
        LEFT JOIN music_playlist_member m
          ON m.owner_user_id = p.user_id AND m.playlist_id = p.id
         AND m.user_id = ?1 AND m.status = 'accepted'
+       LEFT JOIN (
+         SELECT i.user_id, i.playlist_id, COUNT(*) AS track_count
+           FROM music_playlist_item i
+           JOIN music_track t
+             ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
+          WHERE i.user_id = ?1 OR i.user_id IN (
+            SELECT owner_user_id FROM music_playlist_member WHERE user_id = ?1 AND status = 'accepted'
+          )
+          GROUP BY i.user_id, i.playlist_id
+       ) ic ON ic.user_id = p.user_id AND ic.playlist_id = p.id
       WHERE p.user_id = ?1 OR m.user_id IS NOT NULL
       ORDER BY CASE WHEN p.user_id = ?1 THEN 0 ELSE 1 END,
                (p.pinned_at IS NULL), p.pinned_at DESC, p.sort_order, p.created_at, p.id`,
   ).bind(store.userId).all<PlaylistRow>()
-  const seen = new Set<string>()
-  return results.filter((row) => {
-    if (seen.has(row.id)) return false
-    seen.add(row.id)
-    return true
-  }).map(toPlaylist)
+  return results.map(toPlaylist)
 }
 
 export async function resolvePlaylistAccess(store: MusicStore, id: string): Promise<{ ownerId: string; role: 'owner' | 'editor' } | null> {
@@ -105,7 +118,9 @@ export async function resolvePlaylistAccess(store: MusicStore, id: string): Prom
       LIMIT 1`,
   ).bind(store.userId, id).first<{ owner_id: string; role: string }>()
   if (!row) return null
-  return { ownerId: row.owner_id, role: row.role === 'editor' ? 'editor' : 'owner' }
+  // Whitelist only roles this deployment writes; an unknown member row never falls back to owner.
+  if (row.role !== 'owner' && row.role !== 'editor') return null
+  return { ownerId: row.owner_id, role: row.role }
 }
 
 export async function resolveTrackAccess(store: MusicStore, id: string): Promise<{ ownerId: string } | null> {
@@ -145,8 +160,8 @@ export async function createPlaylist(store: MusicStore, input: MusicPlaylistInpu
   const id = newId()
   await store.db.prepare(
     `INSERT INTO music_playlist
-       (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,
+       (user_id, id, name, description, cover_url, provider, provider_id, kind, folder_id, sort_order, tags, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)`,
   ).bind(
     store.userId,
     id,
@@ -158,12 +173,18 @@ export async function createPlaylist(store: MusicStore, input: MusicPlaylistInpu
     input.kind ?? 'manual',
     folderId,
     sortOrder,
+    playlistTagsJson(input.tags) ?? '[]',
     now,
   ).run()
   return (await store.getPlaylist(id))!
 }
 
-export async function updatePlaylist(store: MusicStore, id: string, patch: MusicPlaylistPatch): Promise<MusicPlaylist | null> {
+export async function updatePlaylist(
+  store: MusicStore,
+  id: string,
+  patch: MusicPlaylistPatch,
+  expectedUpdatedAt?: number,
+): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
     `UPDATE music_playlist SET
        name = COALESCE(?3, name),
@@ -171,8 +192,9 @@ export async function updatePlaylist(store: MusicStore, id: string, patch: Music
        cover_url = COALESCE(?5, cover_url),
        cover_key = COALESCE(?6, cover_key),
        sort_order = COALESCE(?7, sort_order),
-       updated_at = ?8
-     WHERE user_id = ?1 AND id = ?2`,
+       updated_at = ?8,
+       tags = COALESCE(?10, tags)
+     WHERE user_id = ?1 AND id = ?2 AND (?9 IS NULL OR updated_at = ?9)`,
   ).bind(
     store.userId,
     id,
@@ -182,8 +204,15 @@ export async function updatePlaylist(store: MusicStore, id: string, patch: Music
     patch.coverKey ?? null,
     patch.sortOrder ?? null,
     Date.now(),
+    expectedUpdatedAt ?? null,
+    playlistTagsJson(patch.tags),
   ).run()
-  if (!(result.meta.changes ?? 0)) return null
+  if (!(result.meta.changes ?? 0)) {
+    if (expectedUpdatedAt !== undefined && await store.playlistExists(id)) {
+      throw new ApiError(409, 'conflict', 'The playlist changed since it was loaded')
+    }
+    return null
+  }
   return store.getPlaylist(id)
 }
 
@@ -210,11 +239,66 @@ export async function setPlaylistPinned(store: MusicStore, id: string, pinned: b
   return store.getPlaylist(id)
 }
 
-export async function setPlaylistShare(store: MusicStore, id: string, slug: string | null): Promise<MusicPlaylist | null> {
+export async function setPlaylistShare(
+  store: MusicStore,
+  id: string,
+  slug: string | null,
+  expiresAt: number | null = null,
+): Promise<MusicPlaylist | null> {
   const result = await store.db.prepare(
-    `UPDATE music_playlist SET share_slug = ?3, updated_at = ?4
+    `UPDATE music_playlist SET share_slug = ?3, share_expires_at = ?4, updated_at = ?5
       WHERE user_id = ?1 AND id = ?2`,
-  ).bind(store.userId, id, slug, Date.now()).run()
+  ).bind(store.userId, id, slug, slug === null ? null : expiresAt, Date.now()).run()
+  if (!(result.meta.changes ?? 0)) return null
+  return store.getPlaylist(id)
+}
+
+export async function getPlaylistSharePasswordHash(store: MusicStore, id: string): Promise<string> {
+  const row = await store.db.prepare(
+    `SELECT share_password_hash FROM music_playlist WHERE id = ?1 AND share_slug IS NOT NULL LIMIT 1`,
+  ).bind(id).first<{ share_password_hash: string }>()
+  return row?.share_password_hash ?? ''
+}
+
+export async function setPlaylistShareOptions(
+  store: MusicStore,
+  id: string,
+  options: { mode?: 'catalog' | 'stream'; passwordHash?: string },
+): Promise<MusicPlaylist | null> {
+  const updates: string[] = []
+  const binds: unknown[] = [store.userId, id]
+  if (options.mode !== undefined) {
+    binds.push(options.mode)
+    updates.push(`share_mode = ?${binds.length}`)
+  }
+  if (options.passwordHash !== undefined) {
+    binds.push(options.passwordHash)
+    updates.push(`share_password_hash = ?${binds.length}`)
+  }
+  if (updates.length === 0) return store.getPlaylist(id)
+  binds.push(Date.now())
+  const result = await store.db.prepare(
+    `UPDATE music_playlist SET ${updates.join(', ')}, updated_at = ?${binds.length}
+      WHERE user_id = ?1 AND id = ?2`,
+  ).bind(...binds).run()
+  if (!(result.meta.changes ?? 0)) return null
+  return store.getPlaylist(id)
+}
+
+export async function rotatePlaylistShare(
+  store: MusicStore,
+  id: string,
+  slug: string,
+  expiresAt?: number | null,
+): Promise<MusicPlaylist | null> {
+  const result = await store.db.prepare(
+    `UPDATE music_playlist SET
+       share_slug = ?3,
+       share_version = COALESCE(share_version, 1) + 1,
+       share_expires_at = CASE WHEN ?4 THEN ?5 ELSE share_expires_at END,
+       updated_at = ?6
+     WHERE user_id = ?1 AND id = ?2`,
+  ).bind(store.userId, id, slug, expiresAt !== undefined ? 1 : 0, expiresAt ?? null, Date.now()).run()
   if (!(result.meta.changes ?? 0)) return null
   return store.getPlaylist(id)
 }
@@ -223,8 +307,9 @@ export async function findPlaylistByShareSlug(store: MusicStore, slug: string): 
   const row = await store.db.prepare(
     `SELECT p.user_id, p.id, p.name, p.description, p.cover_url, p.cover_key, p.provider,
             p.provider_id, p.kind, p.folder_id, p.sort_order, p.pinned_at, p.share_slug, p.created_at,
-            p.updated_at,
+            p.share_expires_at, p.share_version, p.share_mode, p.share_password_hash, p.updated_at,
             (SELECT COUNT(*) FROM music_playlist_item i
+              JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
               WHERE i.user_id = p.user_id AND i.playlist_id = p.id) AS track_count
        FROM music_playlist p WHERE p.share_slug = ?1`,
   ).bind(slug).first<PlaylistRow>()
@@ -239,8 +324,9 @@ export async function getSharedPlaylistMeta(store: MusicStore, slug: string): Pr
   coverKey: string
 } | null> {
   const row = await store.db.prepare(
-    `SELECT name, description, cover_url, cover_key FROM music_playlist WHERE share_slug = ?1`,
-  ).bind(slug).first<{ name: string; description: string; cover_url: string; cover_key: string }>()
+    `SELECT name, description, cover_url, cover_key FROM music_playlist
+      WHERE share_slug = ?1 AND (share_expires_at IS NULL OR share_expires_at > ?2)`,
+  ).bind(slug, Date.now()).first<{ name: string; description: string; cover_url: string; cover_key: string }>()
   return row
     ? { name: row.name, description: row.description, coverUrl: row.cover_url, coverKey: row.cover_key }
     : null
@@ -286,20 +372,51 @@ export async function listPlaylistItems(store: MusicStore,
   const page = normalizeMusicPage(options.page)
   const limit = normalizeMusicLimit(options.limit)
   const offset = musicPageOffset(page, limit)
+  const rawQuery = typeof options.q === 'string' ? options.q.trim().slice(0, 128) : ''
+  // `~` escapes LIKE's own wildcards so a typed % or _ matches literally; every value stays bound.
+  const literalPattern = rawQuery ? `%${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
+  if (literalPattern && new TextEncoder().encode(literalPattern).byteLength > 50) {
+    throw ApiError.badRequest('The playlist search is too long')
+  }
+  const literalPrefix = rawQuery ? `${rawQuery.replace(/[~%_]/g, '~$&')}%` : ''
+  const pinyinQuery = normalizePinyinQuery(rawQuery)
+  const pinyinPattern = pinyinQuery ? `%${pinyinQuery}%` : ''
+  const pinyinPrefix = pinyinQuery ? `${pinyinQuery}%` : ''
+  const literalMatches = (index: string) => `(t.title LIKE ?${index} ESCAPE '~' OR t.album LIKE ?${index} ESCAPE '~'
+    OR EXISTS (SELECT 1 FROM json_each(t.artists) AS artist
+                WHERE json_extract(artist.value, '$.name') LIKE ?${index} ESCAPE '~'))`
+  const pinyinMatches = (index: string) => `(t.search_pinyin LIKE ?${index} ESCAPE '~'
+    OR t.search_initials LIKE ?${index} ESCAPE '~')`
+  const matches = (literalIndex: string, pinyinIndex: string) => `(?${literalIndex} = '' OR ${literalMatches(literalIndex)}
+    OR (?${pinyinIndex} <> '' AND ${pinyinMatches(pinyinIndex)}))`
   const totalRow = await store.db.prepare(
     `SELECT COUNT(*) AS count FROM music_playlist_item i
       JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
-     WHERE i.user_id = ?1 AND i.playlist_id = ?2`,
-  ).bind(store.userId, playlistId).first<{ count: number }>()
+     WHERE i.user_id = ?1 AND i.playlist_id = ?2 AND ${matches('3', '4')}`,
+  ).bind(store.userId, playlistId, literalPattern, pinyinPattern).first<{ count: number }>()
   const total = totalRow?.count ?? 0
   const { results } = await store.db.prepare(
     `SELECT i.playlist_id, i.track_id, i.position, i.added_at, ${TRACK_COLUMNS_T}
        FROM music_playlist_item i
        JOIN music_track t ON t.user_id = i.user_id AND t.id = i.track_id AND t.deleted_at IS NULL
-      WHERE i.user_id = ?1 AND i.playlist_id = ?2
-      ORDER BY i.position, i.track_id
+      WHERE i.user_id = ?1 AND i.playlist_id = ?2 AND ${matches('5', '6')}
+      ORDER BY CASE
+                 WHEN ?7 <> '' AND ${literalMatches('7')} THEN 0
+                 WHEN ?8 <> '' AND ${pinyinMatches('8')} THEN 1
+                 ELSE 2
+               END,
+               i.position, i.track_id
       LIMIT ?3 OFFSET ?4`,
-  ).bind(store.userId, playlistId, limit, offset).all<PlaylistItemTrackRow>()
+  ).bind(
+    store.userId,
+    playlistId,
+    limit,
+    offset,
+    literalPattern,
+    pinyinPattern,
+    literalPrefix,
+    pinyinPrefix,
+  ).all<PlaylistItemTrackRow>()
   const items = results.map((row) => ({
     playlistId: row.playlist_id,
     trackId: row.track_id,
@@ -332,7 +449,10 @@ export async function addPlaylistItem(store: MusicStore, playlistId: string, tra
   }
   await store.db.prepare(
     `INSERT INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
-     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`,
+     SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM music_playlist WHERE user_id = ?1 AND id = ?2)
+        AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+     ON CONFLICT DO NOTHING`,
   ).bind(store.userId, playlistId, trackId, item.position, item.addedAt).run()
   return item
 }
@@ -367,7 +487,10 @@ export async function addPlaylistItems(store: MusicStore, playlistId: string, tr
   const addedAt = Date.now()
   const statements = toAdd.map((trackId, index) => store.db.prepare(
     `INSERT INTO music_playlist_item (user_id, playlist_id, track_id, position, added_at)
-     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`,
+     SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE EXISTS (SELECT 1 FROM music_playlist WHERE user_id = ?1 AND id = ?2)
+        AND EXISTS (SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?3 AND deleted_at IS NULL)
+     ON CONFLICT DO NOTHING`,
   ).bind(store.userId, playlistId, trackId, base + index + 1, addedAt))
   return store.runStatements(statements)
 }

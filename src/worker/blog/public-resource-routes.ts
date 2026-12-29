@@ -16,7 +16,7 @@ import { uploadMedia } from './media'
 import { canReadBlogAsset } from './asset-access'
 import { listPublicCollection } from './collections'
 import { applyFriend, listPublicFriends, resolveFriendIcon } from './friends'
-import { verifyBlogMediaToken } from './music-library'
+import { verifyBlogMediaToken, blogMusicPublicScope, isTrackInBlogMusicScope } from './music-library'
 import { findPublishedPostByAlias } from './public-store'
 import { loadBlogSettings } from './settings-store'
 import { aliasTarget, ownerId } from './public-route-utils'
@@ -225,8 +225,14 @@ blogPublicResourceRoutes.get('/friends/qr', async (c) => {
 async function publicMusicTrack(c: Context<AppBindings>, kind: 'audio' | 'cover') {
   const userId = await ownerId(c)
   const trackId = c.req.param('trackId') ?? ''
-  if (!trackId || !(await verifyBlogMediaToken(c.env, kind, userId, trackId, c.req.query('t')))) {
+  const settings = await loadBlogSettings(c.env.DB, userId)
+  const scope = blogMusicPublicScope(settings.music)
+  if (!scope.active) throw ApiError.notFound('Blog music library is not enabled')
+  if (!trackId || !(await verifyBlogMediaToken(c.env, kind, userId, trackId, c.req.query('t'), Date.now(), scope.version))) {
     throw ApiError.forbidden('The music link is invalid or has expired')
+  }
+  if (!(await isTrackInBlogMusicScope(c.env.DB, userId, trackId, scope))) {
+    throw ApiError.notFound('Track is not in the public music scope')
   }
   const track = await new MusicStore(c.env.DB, userId).getTrack(trackId)
   if (!track || !track.r2Key) throw ApiError.notFound('Track not found')
@@ -253,7 +259,11 @@ blogPublicResourceRoutes.get('/music/cover/:trackId', async (c) => {
   const extension = track.coverKey.split('.').pop()?.toLowerCase() ?? ''
   const etag = object.etag
   if (etag && c.req.header('if-none-match')?.split(',').some((tag) => tag.trim() === etag)) {
-    return c.body(null, 304, { ETag: etag })
+    return c.body(null, 304, {
+      ETag: etag,
+      'Cache-Control': MUSIC_COVER_CACHE_CONTROL,
+      'X-Content-Type-Options': 'nosniff',
+    })
   }
   return new Response(object.body, {
     status: 200,

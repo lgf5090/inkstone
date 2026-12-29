@@ -7,7 +7,7 @@
  * over. What it produces is JSON: a list of descriptors the main thread draws.
  */
 
-import { hardenWorkerScope, runUserCode } from '../../features/preview/js-runner-core'
+import { hardenWorkerScope, runUserCode } from "@/features/preview/js-runner-core"
 import { createDv, type DvNode, type DvReply, type DvRequest } from './js-api'
 
 interface WorkerScope {

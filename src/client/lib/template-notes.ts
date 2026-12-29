@@ -39,7 +39,7 @@ export async function createNoteFromTemplate(template: NoteTemplate, options: { 
     // module is loaded on demand: a template without slots never pays for it. The run is started rather
     // than awaited — the note is already made and open, and its passages arrive as the card says they do.
     if (rendered.aiSlots.length > 0) {
-      const { startTemplateSlotFill } = await import('../features/chat/template-fill')
+      const { startTemplateSlotFill } = await import("@/features/chat/template-fill")
       startTemplateSlotFill(id, rendered.aiSlots, rendered.ai.tools)
     }
   }

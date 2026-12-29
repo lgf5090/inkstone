@@ -15,7 +15,7 @@
 import { useEffect } from 'react'
 import { isMusicClientEffect, type MusicClientEffect, type ToolActivity } from '@shared/assistant'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
-import { useAssistant } from '../chat/assistant-store'
+import { useAssistant } from "@/features/chat/public-contract"
 import { useUi } from '../../store/ui'
 import { navigateToAddress } from '../../lib/app-history'
 import { musicApi } from './api'

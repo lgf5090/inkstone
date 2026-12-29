@@ -18,7 +18,7 @@ import { titleFromMessage, type AssistantMessage, type ChatAttachment } from '@s
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { isChatEmbedId } from '../../lib/markdown/chat-embed'
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { openNote } from './note-links'

@@ -17,6 +17,7 @@ import {
 } from './queue'
 import { sanitizeRadio } from '../radio/radio-feed'
 import { clamp, streamUrlFor, syncMediaSession } from './runtime'
+import { revokeLocalDeviceUrl } from '../local-device/blob-urls'
 import type { PersistedPlayer } from './persistence'
 import type { MusicPlayerState } from './types'
 import { useMusicSettings } from '../store/settings'
@@ -74,6 +75,7 @@ export function createQueueActions(deps: QueueActionsDeps): QueueActions {
       }
       const track = currentTrack(removal.queue)
       if (removal.removedCurrent) {
+        revokeLocalDeviceUrl(state.sourceUrl)
         deps.bumpGeneration()
         deps.scrobbleFinish(false)
         deps.finishListen(false)
@@ -108,6 +110,7 @@ export function createQueueActions(deps: QueueActionsDeps): QueueActions {
       if (removal.removedIds.length === 0) return 0
       deps.cancelTransition()
       if (!removal.queue.tracks.length) {
+        revokeLocalDeviceUrl(state.sourceUrl)
         deps.bumpGeneration()
         deps.scrobbleFinish(false)
         deps.finishListen(false)
@@ -129,6 +132,7 @@ export function createQueueActions(deps: QueueActionsDeps): QueueActions {
       const removedCurrent = Boolean(current && removal.removedIds.includes(current.id))
       const track = currentTrack(removal.queue)
       if (removedCurrent) {
+        revokeLocalDeviceUrl(state.sourceUrl)
         deps.bumpGeneration()
         deps.scrobbleFinish(false)
         deps.finishListen(false)

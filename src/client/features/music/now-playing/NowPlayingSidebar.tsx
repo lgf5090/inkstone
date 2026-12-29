@@ -78,7 +78,10 @@ export function NowPlayingSidebar({ onClose }: { onClose: () => void }): ReactEl
                     <button
                       type="button"
                       className="music-np__artist"
-                      onClick={() => navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}`)}
+                      onClick={() => {
+                        onClose()
+                        navigateToAddress(`/music/artist/${encodeURIComponent(artist.id)}?source=${encodeURIComponent(current.provider)}`)
+                      }}
                     >
                       {artist.name}
                     </button>

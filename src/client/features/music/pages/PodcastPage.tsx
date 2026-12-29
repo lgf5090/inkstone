@@ -1,38 +1,42 @@
 /** Podcasts and radio: category shelves, recommended shows, a show page with episodes, and subscriptions. */
-import { useEffect, useId, useState, type ReactElement } from 'react'
-import { Bell, BellOff, ChevronLeft } from 'lucide-react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
+import { Bell, Check, ChevronLeft } from 'lucide-react'
 import { formatPlayCount } from '@shared/music/format'
 import type { MusicPage, MusicRadioCategory, MusicRadioSummary } from '@shared/music/api'
 import type { MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { Switch } from '../../../components/form'
+import { navigateToAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage as MusicAddress } from '../music-address'
 import { useMusicQuery, type MusicQueryState } from '../query'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { useUi } from '../../../store/ui'
-import { Cover } from '../components/Cover'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
 import { SongList } from '../components/SongList'
-import { MusicTabs, type MusicTabItem } from '../components/Tabs'
+import { MusicFilterChips, type MusicTabItem } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton } from './parts/P2MediaCard'
+import { DetailHero } from './parts/Hero'
 import {
-  PAGE_STACK,
   QueryError,
   formatCount,
   onMusicLink,
   toastFailure,
 } from './parts/P2QueryState'
-import { logger } from '../logger'
+import { MusicPageBody } from './parts/PageState'
+import { PodcastStatsPage } from './PodcastStatsPage'
 
 const PAGE_SIZE = 30
 const DISCOVER_TAB = 'discover'
+const UNFINISHED_TAB = 'unfinished'
+const LATER_TAB = 'later'
 
 export function PodcastPage({ page }: { page: MusicAddress }): ReactElement {
+  if (page.kind === 'podcastStats') return <PodcastStatsPage />
   if (page.kind === 'podcastDetail') return <PodcastDetailPage key={page.id} id={page.id} />
   return <PodcastListPage />
 }
@@ -45,28 +49,35 @@ function PodcastListPage(): ReactElement {
   const recommended = useMusicQuery(() => musicApi.radioRecommend(), [], {
     enabled: tab === DISCOVER_TAB,
   })
+  const categoryTab = tab !== DISCOVER_TAB && tab !== UNFINISHED_TAB && tab !== LATER_TAB
   const hot = useMusicQuery(
     () => musicApi.radioHot(tab, pageIndex, PAGE_SIZE),
     [tab, pageIndex],
-    { enabled: tab !== DISCOVER_TAB },
+    { enabled: categoryTab },
   )
   const categoryItems: MusicRadioCategory[] = categories.data?.items ?? []
   const tabs: MusicTabItem<string>[] = [
     { value: DISCOVER_TAB, label: musicText('music.common.discover') },
+    { value: UNFINISHED_TAB, label: musicText('music.podcast.tab.unfinished') },
+    { value: LATER_TAB, label: musicText('music.podcast.tab.later') },
     ...categoryItems.map((category) => ({ value: category.id, label: category.name })),
   ]
   const selectedName = categoryItems.find((category) => category.id === tab)?.name ?? ''
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader
         level={1}
         id={headingId}
         title={musicText('music.page.podcast')}
         description={musicText('music.podcast.list_description')}
+        action={{
+          label: musicText('music.podcast.stats_link'),
+          onClick: () => navigateToAddress(musicPathFor({ kind: 'podcastStats' })),
+        }}
       />
 
-      <MusicTabs
+      <MusicFilterChips
         value={tab}
         items={tabs}
         label={musicText('music.podcast.categories_label')}
@@ -121,6 +132,10 @@ function PodcastListPage(): ReactElement {
             </>
           )}
         </section>
+      ) : tab === UNFINISHED_TAB ? (
+        <PodcastUnfinishedShelf />
+      ) : tab === LATER_TAB ? (
+        <PodcastLaterShelf />
       ) : (
         <PodcastCategoryShelf
           name={selectedName}
@@ -128,6 +143,118 @@ function PodcastListPage(): ReactElement {
           pageIndex={pageIndex}
           onPage={setPageIndex}
         />
+      )}
+    </MusicPageBody>
+  )
+}
+
+function PodcastUnfinishedShelf(): ReactElement {
+  const query = useMusicQuery(() => musicApi.podcastUnfinished(), [])
+  const items = query.data?.items ?? []
+  const tracks = useMemo(() => items.map((item) => item.track), [items])
+
+  const play = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
+    void useMusicPlayer.getState().playTrack(track, { queue }).catch((error: unknown) => {
+      toastFailure(musicText('music.player.error.playback'), error)
+    })
+  }
+
+  return (
+    <section aria-label={musicText('music.podcast.unfinished.title')} className="flex flex-col gap-[var(--sp-4)]">
+      <SectionHeader
+        title={musicText('music.podcast.unfinished.title')}
+        description={musicText('music.podcast.unfinished.description', { count: items.length })}
+      />
+      {query.status === 'error' && !query.data ? (
+        <QueryError
+          title={musicText('music.podcast.unfinished.empty')}
+          detail={query.error}
+          onRetry={query.reload}
+        />
+      ) : query.status === 'loading' && !query.data ? (
+        <SongList loading onPlay={() => undefined} />
+      ) : tracks.length === 0 ? (
+        <Empty
+          art="subscriptions"
+          title={musicText('music.podcast.unfinished.empty')}
+          description={musicText('music.podcast.unfinished.empty_hint')}
+        />
+      ) : (
+        <>
+          {query.status === 'error' && (
+            <QueryError
+              title={musicText('music.podcast.unfinished.empty')}
+              detail={query.error}
+              onRetry={query.reload}
+            />
+          )}
+          <SongList tracks={tracks} onPlay={play} />
+        </>
+      )}
+    </section>
+  )
+}
+
+function PodcastLaterShelf(): ReactElement {
+  const query = useMusicQuery(() => musicApi.podcastLater(), [])
+  const items = query.data?.items ?? []
+  const tracks = useMemo(() => items.map((item) => item.track), [items])
+
+  const play = (track: MusicTrack, queue: readonly MusicTrack[]): void => {
+    void useMusicPlayer.getState().playTrack(track, { queue }).catch((error: unknown) => {
+      toastFailure(musicText('music.player.error.playback'), error)
+    })
+  }
+
+  const remove = (track: MusicTrack): void => {
+    const programId = track.programId ?? track.id
+    void musicApi.removePodcastLater(programId).then(() => {
+      useUi.getState().toast({ title: musicText('music.podcast.later.removed'), tone: 'success' })
+      void query.reload()
+    }).catch((error: unknown) => {
+      toastFailure(musicText('music.podcast.later.remove_failed'), error)
+    })
+  }
+
+  return (
+    <section aria-label={musicText('music.podcast.later.title')} className="flex flex-col gap-[var(--sp-4)]">
+      <SectionHeader
+        title={musicText('music.podcast.later.title')}
+        description={musicText('music.podcast.later.description', { count: items.length })}
+      />
+      {query.status === 'error' && !query.data ? (
+        <QueryError
+          title={musicText('music.podcast.later.empty')}
+          detail={query.error}
+          onRetry={query.reload}
+        />
+      ) : query.status === 'loading' && !query.data ? (
+        <SongList loading onPlay={() => undefined} />
+      ) : tracks.length === 0 ? (
+        <Empty
+          art="subscriptions"
+          title={musicText('music.podcast.later.empty')}
+          description={musicText('music.podcast.later.empty_hint')}
+        />
+      ) : (
+        <>
+          {query.status === 'error' && (
+            <QueryError
+              title={musicText('music.podcast.later.empty')}
+              detail={query.error}
+              onRetry={query.reload}
+            />
+          )}
+          <SongList
+            tracks={tracks}
+            onPlay={play}
+            extraMenuItemsFor={(track) => [{
+              id: 'podcast-later-remove',
+              label: musicText('music.podcast.later.remove'),
+              onSelect: () => remove(track),
+            }]}
+          />
+        </>
       )}
     </section>
   )
@@ -208,12 +335,13 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
   const [saving, setSaving] = useState(false)
   const [watchSaving, setWatchSaving] = useState(false)
   const query = useMusicQuery(async () => {
-    const [detail, subscriptions, watches] = await Promise.all([
+    const [detail, subscriptions, watches, later] = await Promise.all([
       musicApi.radio(id, pageIndex, PAGE_SIZE),
       musicApi.subscriptions(),
       musicApi.podcastWatch(),
+      musicApi.podcastLater(),
     ])
-    return { detail, subscriptions, watches }
+    return { detail, subscriptions, watches, later }
   }, [id, pageIndex])
 
   useEffect(() => {
@@ -279,20 +407,7 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
   }
 
   const playProgram = async (track: MusicTrack, queue: readonly MusicTrack[]): Promise<void> => {
-    const player = useMusicPlayer.getState()
-    const programId = track.programId ?? track.id
-    let resumeMs = 0
-    try {
-      const answer = await musicApi.podcastProgress(programId)
-      if (answer.progress && answer.progress.positionMs > 1_000) {
-        const duration = answer.progress.durationMs || track.durationMs
-        if (duration <= 0 || answer.progress.positionMs < duration - 5_000) resumeMs = answer.progress.positionMs
-      }
-    } catch (error) {
-      logger.warn('music/pages/PodcastPage', '[inkstone] Podcast progress could not be read; starting from the beginning:', error)
-    }
-    await player.playTrack(track, { queue })
-    if (resumeMs > 0) player.seek(resumeMs)
+    await useMusicPlayer.getState().playTrack(track, { queue })
     if (radio) {
       void useMusicLibrary.getState().touchRecent({
         kind: 'radio',
@@ -303,29 +418,28 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
     }
   }
 
-  const currentTrack = useMusicPlayer((state) => state.queue.tracks[state.queue.index] ?? null)
-  const playerStatus = useMusicPlayer((state) => state.status)
-  useEffect(() => {
-    if (!currentTrack || currentTrack.kind !== 'podcast' || playerStatus !== 'playing') return
-    const programId = currentTrack.programId ?? currentTrack.id
-    const save = (): void => {
-      const state = useMusicPlayer.getState()
-      if (state.queue.tracks[state.queue.index]?.id !== currentTrack.id) return
-      void musicApi.savePodcastProgress(programId, state.positionMs, state.durationMs).catch((error: unknown) => {
-        logger.warn('music/pages/PodcastPage', '[inkstone] Podcast progress could not be saved:', error)
+  const laterItems = query.data?.later.items ?? []
+  const toggleLater = (track: MusicTrack): void => {
+    const programId = track.programId ?? track.id
+    const saved = laterItems.some((item) => item.programId === programId)
+    const request = saved
+      ? musicApi.removePodcastLater(programId)
+      : musicApi.addPodcastLater(programId, track)
+    void request.then(() => {
+      useUi.getState().toast({
+        title: musicText(saved ? 'music.podcast.later.removed' : 'music.podcast.later.added'),
+        tone: 'success',
       })
-    }
-    const timer = window.setInterval(save, 10_000)
-    return () => {
-      window.clearInterval(timer)
-      save()
-    }
-  }, [currentTrack?.id, playerStatus])
+      void query.reload()
+    }).catch((error: unknown) => {
+      toastFailure(musicText(saved ? 'music.podcast.later.remove_failed' : 'music.podcast.later.add_failed'), error)
+    })
+  }
 
   const backHref = musicPathFor({ kind: 'podcast' })
 
   return (
-    <section aria-label={musicText('music.page.podcast_detail')} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-label={musicText('music.page.podcast_detail')}>
       <div>
         <a
           href={backHref}
@@ -361,54 +475,48 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
             <QueryError title={musicText('music.podcast.detail_error')} detail={query.error} onRetry={query.reload} />
           )}
 
-          <header className="music-hero">
-            <Cover src={radio.coverUrl || undefined} size="lg" radius="lg" />
-            <div className="music-hero__text">
-              <h1 className="music-hero__title">{radio.name}</h1>
-              {radio.description && (
-                <p className="music-hero__description line-clamp-4">{radio.description}</p>
-              )}
-              <p className="flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
+          <DetailHero
+            coverSrc={radio.coverUrl}
+            coverShape="round"
+            eyebrow={musicText('music.page.podcast')}
+            title={radio.name}
+            description={radio.description}
+            meta={(
+              <>
                 <span>{musicText('music.podcast.program_count', { count: total || radio.programCount })}</span>
                 <span aria-hidden="true">·</span>
-                <span>
-                  {musicText('music.podcast.subscriber_count', {
-                    count: formatPlayCount(radio.subscriberCount),
-                  })}
+                <span>{musicText('music.podcast.subscriber_count', { count: formatPlayCount(radio.subscriberCount) })}</span>
+              </>
+            )}
+            actions={(
+              <Button
+                variant={isSubscribed ? 'secondary' : 'primary'}
+                loading={saving}
+                icon={isSubscribed ? <Check size={14} /> : <Bell size={14} />}
+                onClick={() => { void toggleSubscription() }}
+              >
+                {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
+              </Button>
+            )}
+          />
+          {isSubscribed && subscription && (
+            <section aria-label={musicText('music.podcast.notify_updates')} className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]">
+              <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                <span className="min-w-0">
+                  <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.notify_updates')}</span>
+                  <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.notify_updates_hint')}</span>
                 </span>
-              </p>
-              <div>
-                <Button
-                  variant={isSubscribed ? 'secondary' : 'primary'}
-                  loading={saving}
-                  icon={isSubscribed ? <BellOff size={14} /> : <Bell size={14} />}
-                  onClick={() => {
-                    void toggleSubscription()
-                  }}
-                >
-                  {musicText(isSubscribed ? 'music.podcast.unsubscribe' : 'music.podcast.subscribe')}
-                </Button>
+                <Switch checked={notifyEnabled} disabled={watchSaving} label={musicText('music.podcast.notify_updates')} onChange={(next) => { void toggleWatch({ notifyEnabled: next }) }} />
               </div>
-              {isSubscribed && subscription && (
-                <div className="flex flex-col gap-[var(--sp-2)]">
-                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
-                    <span className="min-w-0">
-                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.notify_updates')}</span>
-                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.notify_updates_hint')}</span>
-                    </span>
-                    <Switch checked={notifyEnabled} disabled={watchSaving} label={musicText('music.podcast.notify_updates')} onChange={(next) => { void toggleWatch({ notifyEnabled: next }) }} />
-                  </div>
-                  <div className="flex items-center justify-between gap-[var(--sp-3)]">
-                    <span className="min-w-0">
-                      <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.auto_cache')}</span>
-                      <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.auto_cache_hint')}</span>
-                    </span>
-                    <Switch checked={autoCache} disabled={watchSaving} label={musicText('music.podcast.auto_cache')} onChange={(next) => { void toggleWatch({ autoCache: next }) }} />
-                  </div>
-                </div>
-              )}
-            </div>
-          </header>
+              <div className="flex items-center justify-between gap-[var(--sp-3)]">
+                <span className="min-w-0">
+                  <span className="block text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">{musicText('music.podcast.auto_cache')}</span>
+                  <span className="block text-[length:var(--text-11)] text-[var(--text-tertiary)]">{musicText('music.podcast.auto_cache_hint')}</span>
+                </span>
+                <Switch checked={autoCache} disabled={watchSaving} label={musicText('music.podcast.auto_cache')} onChange={(next) => { void toggleWatch({ autoCache: next }) }} />
+              </div>
+            </section>
+          )}
 
           <section aria-label={musicText('music.podcast.programs')} className="flex flex-col gap-[var(--sp-3)]">
             <SectionHeader
@@ -427,6 +535,15 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
                 <SongList
                   tracks={programs}
                   loading={query.status === 'loading'}
+                  extraMenuItemsFor={(track) => {
+                    const programId = track.programId ?? track.id
+                    const saved = laterItems.some((item) => item.programId === programId)
+                    return [{
+                      id: 'podcast-later-toggle',
+                      label: musicText(saved ? 'music.podcast.later.remove' : 'music.podcast.later.add'),
+                      onSelect: () => toggleLater(track),
+                    }]
+                  }}
                   onPlay={(track, queue) => {
                     void playProgram(track, queue).catch((error: unknown) => {
                       toastFailure(musicText('music.player.error.playback'), error)
@@ -445,6 +562,6 @@ function PodcastDetailPage({ id }: { id: string }): ReactElement {
           description={musicText('music.podcast.detail_empty_hint')}
         />
       )}
-    </section>
+    </MusicPageBody>
   )
 }

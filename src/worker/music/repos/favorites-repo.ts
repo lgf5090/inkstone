@@ -21,7 +21,7 @@ export async function addFavorite(store: MusicStore, trackId: string): Promise<b
   const result = await store.db.prepare(
     `INSERT INTO music_favorite (user_id, track_id, created_at)
      SELECT ?1, ?2, ?3 WHERE EXISTS (
-       SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?2
+       SELECT 1 FROM music_track WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL
      )
      ON CONFLICT DO NOTHING`,
   ).bind(store.userId, trackId, Date.now()).run()

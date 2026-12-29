@@ -2,10 +2,10 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Button, Spinner } from '../../components/primitives'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
-import { useNavStore } from '../nav/nav-store'
+import { useNavStore } from "@/features/nav/nav-store"
 import { AdminError, AdminLoading, useAdminResource } from './shared'
 
-const NavApp = lazy(() => import('../nav/NavApp').then((module) => ({ default: module.NavApp })))
+const NavApp = lazy(() => import("@/features/nav/NavApp").then((module) => ({ default: module.NavApp })))
 
 type FriendsView = 'friends' | 'applications'
 

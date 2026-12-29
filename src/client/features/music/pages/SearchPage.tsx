@@ -10,7 +10,7 @@
  * card grid. Both keep the same Play and card semantics as the pages they open.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
-import { Search, X } from 'lucide-react'
+import { Mic, Search, X } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
 import { MUSIC_SEARCH_TYPES, type MusicSearchType, type MusicTrack } from '@shared/music/model'
@@ -22,6 +22,7 @@ import { confirm } from '../../../components/overlay'
 import { navigateToAddress, replaceAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { MusicSearchBox } from '../components/MusicSearchBox'
+import { RecognizeMusicDialog } from '../components/RecognizeMusicDialog'
 import { MusicTabs } from '../components/Tabs'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
@@ -37,7 +38,7 @@ import { createPagedQueueContinuation } from '../player/queue-continuation'
 
 const DEBOUNCE_MS = 250
 const PAGE_SIZE = 30
-const PROVIDER_LABEL_KEYS: Record<string, string> = {
+const PROVIDER_LABEL_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
   kugou: 'music.provider.kugou',
@@ -53,7 +54,7 @@ function providerLabel(id: string): string {
   return key ? musicText(key) : id.toUpperCase()
 }
 
-const SEARCH_TYPE_KEYS: Record<MusicSearchType, string> = {
+const SEARCH_TYPE_KEYS: Record<MusicSearchType, import('../components/labels').MusicMessageKey> = {
   song: 'music.search.type.song',
   lyric: 'music.search.type.lyric',
   artist: 'music.search.type.artist',
@@ -126,6 +127,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
   )
   const activeSources = sources.length > 0 ? sources : ['netease']
   const [onlyPlayable, setOnlyPlayable] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
   const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
     const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
     const info = providersQuery.data?.items.find((entry) => entry.id === provider)
@@ -461,7 +463,19 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
         <Button type="submit" variant="primary" icon={<Search size={14} />}>
           {musicText('music.search.submit')}
         </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          icon={<Mic size={14} />}
+          title={musicText('music.recognize.ambient_only')}
+          aria-description={musicText('music.recognize.humming_unavailable')}
+          onClick={() => setRecognizeOpen(true)}
+        >
+          {musicText('music.recognize.open')}
+        </Button>
       </form>
+
+      <RecognizeMusicDialog open={recognizeOpen} onClose={() => setRecognizeOpen(false)} />
 
       {providerOptions.length > 1 && (
         <div role="group" aria-label={musicText('music.search.sources.label')} className="flex flex-wrap items-center gap-2">
@@ -499,6 +513,8 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
               replaceAddress(searchAddressOf(term, next, 1, sources))
             }}
             label={musicText('music.search.tabs.label')}
+            idPrefix="music-search-tabs"
+            panelId="music-search-panel"
           />
           {failedSources.length > 0 && (
             <div
@@ -513,7 +529,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
               </Button>
             </div>
           )}
-          <section aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
+          <section role="tabpanel" id="music-search-panel" aria-labelledby={`music-search-tabs-tab-${type}`} aria-label={resultLabel} aria-busy={resultQuery.status === 'loading'}>
             {renderResults()}
           </section>
         </>
@@ -564,8 +580,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
                       {item}
                     </button>
                     <IconButton
-                      size="xs"
-                      className="mr-1"
+                      size="sm"
                       label={musicText('music.search.history.remove', { term: item })}
                       onClick={() => removeSearchHistory(item)}
                     >

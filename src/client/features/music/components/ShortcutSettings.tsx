@@ -44,6 +44,11 @@ export function ShortcutSettings(): ReactElement {
     if (!recording) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
+      if (event.key === 'Tab') {
+        // Never trap focus while recording: Tab cancels recording and keeps normal focus traversal.
+        setRecording(null)
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
       if (event.key === 'Escape') {
@@ -66,7 +71,11 @@ export function ShortcutSettings(): ReactElement {
             ? 'music.settings.shortcuts.conflict'
             : result.reason === 'empty'
               ? 'music.settings.shortcuts.empty'
-              : 'music.settings.shortcuts.invalid',
+              : result.reason === 'reserved'
+                ? 'music.settings.shortcuts.reserved'
+                : result.reason === 'global_conflict'
+                  ? 'music.settings.shortcuts.global_conflict'
+                  : 'music.settings.shortcuts.invalid',
           action: result.conflictId ? t(SHORTCUT_LABEL_KEYS[result.conflictId]) : undefined,
         })
         setRecording(null)

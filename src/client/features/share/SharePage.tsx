@@ -9,8 +9,8 @@ import { Avatar, Button, Logo } from '../../components/primitives';
 import { Input } from '../../components/form';
 import { LoadingBlock } from '../../components/feedback';
 import { Tooltip } from '../../components/overlay';
-import { AudienceView } from '../presentation/audience-view';
-import { MarkdownBody } from '../preview/MarkdownBody';
+import { AudienceView } from "@/features/presentation/audience-view";
+import { MarkdownBody } from "@/features/preview/MarkdownBody";
 import { prepareShareMarkup, prepareShareSource } from './share-markdown';
 import { t } from "../../lib/i18n";
 

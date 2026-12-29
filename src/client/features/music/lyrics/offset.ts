@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { musicTrackKey, type MusicTrack } from '@shared/music/model'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import { useMusicSettings } from '../store/settings'
+import { logger } from '../logger'
 
 export const MUSIC_LYRIC_OFFSET_LIMIT_MS = 10_000
 export const MUSIC_LYRIC_OFFSET_STEP_MS = 1_000
@@ -16,6 +18,26 @@ const OFFSET_STORAGE_PREFIX = IS_DEMO_MODE
 export function clampLyricOffset(offsetMs: number): number {
   if (!Number.isFinite(offsetMs)) return 0
   return Math.min(MUSIC_LYRIC_OFFSET_LIMIT_MS, Math.max(-MUSIC_LYRIC_OFFSET_LIMIT_MS, Math.round(offsetMs)))
+}
+
+/**
+ * Move `trackKey` to the end of the map (most recently written) and keep at most MAX_LYRIC_OFFSETS.
+ *
+ * Track keys contain a `:` so they are never integer-index keys: JavaScript and JSON round-trips both
+ * preserve this insertion order. Truncation always drops from the front (oldest write).
+ */
+export function updateLyricOffsetMap(
+  current: Readonly<Record<string, number>>,
+  trackKey: string,
+  offsetMs: number,
+): Record<string, number> {
+  if (!trackKey) return { ...current }
+  const reordered: Record<string, number> = {}
+  for (const [key, value] of Object.entries(current)) {
+    if (key !== trackKey) reordered[key] = value
+  }
+  reordered[trackKey] = clampLyricOffset(offsetMs)
+  return Object.fromEntries(Object.entries(reordered).slice(-MAX_LYRIC_OFFSETS))
 }
 
 export function lyricOffsetStorageKey(trackKey: string): string {
@@ -34,10 +56,31 @@ export function clearAllLyricOffsets(): number {
         removed += 1
       }
     }
-  } catch {
+  } catch (error) {
     // Storage can be denied; there is nothing to clear in that case.
+    logger.debug('music/lyrics/offset', '[inkstone] Saved lyric offsets could not be cleared:', error)
   }
   return removed
+}
+
+/** Clear per-track offsets from this device and from the synced account settings row. */
+export function clearSavedLyricOffsets(): number {
+  const serverCount = Object.keys(useMusicSettings.getState().server.lyricOffsets ?? {}).length
+  const removedLocal = clearAllLyricOffsets()
+  useMusicSettings.setState((state) => ({ server: { ...state.server, lyricOffsets: {} } }))
+  useMusicSettings.getState().saveServer({ lyricOffsets: {} })
+  return Math.max(removedLocal, serverCount)
+}
+
+/** Persist one track's offset locally and to the LRU-ordered account map, returning the new map. */
+export function saveLyricOffset(trackKey: string, offsetMs: number): Record<string, number> {
+  const current = useMusicSettings.getState().server.lyricOffsets ?? {}
+  if (!trackKey) return current
+  const clamped = clampLyricOffset(offsetMs)
+  writeLyricOffset(trackKey, clamped)
+  const next = updateLyricOffsetMap(current, trackKey, clamped)
+  useMusicSettings.getState().saveServer({ lyricOffsets: next })
+  return next
 }
 
 export function readLyricOffset(trackKey: string): number {
@@ -47,8 +90,9 @@ export function readLyricOffset(trackKey: string): number {
     if (!raw) return 0
     const parsed = Number(raw)
     return Number.isFinite(parsed) ? clampLyricOffset(parsed) : 0
-  } catch {
+  } catch (error) {
     // Storage can be denied or full; an offset that does not persist is still usable this session.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset could not be read:', error)
     return 0
   }
 }
@@ -57,8 +101,9 @@ export function writeLyricOffset(trackKey: string, offsetMs: number): void {
   if (!trackKey || typeof localStorage === 'undefined') return
   try {
     localStorage.setItem(lyricOffsetStorageKey(trackKey), String(clampLyricOffset(offsetMs)))
-  } catch {
+  } catch (error) {
     // Private mode and a full quota land here. The lyric still moves for this session.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset could not be written:', error)
   }
 }
 
@@ -73,8 +118,9 @@ function hasLocalLyricOffset(trackKey: string): boolean {
   if (!trackKey || typeof localStorage === 'undefined') return false
   try {
     return localStorage.getItem(lyricOffsetStorageKey(trackKey)) !== null
-  } catch {
+  } catch (error) {
     // Storage access can be denied in private mode; treat it as having no saved local offset.
+    logger.debug('music/lyrics/offset', '[inkstone] Local lyric offset presence could not be checked:', error)
     return false
   }
 }
@@ -103,11 +149,7 @@ export function useLyricOffset(track: MusicTrack | null): [number, (next: number
     const clamped = clampLyricOffset(next)
     localWrittenRef.current = true
     setOffsetState(clamped)
-    writeLyricOffset(trackKey, clamped)
-    if (trackKey) {
-      const current = useMusicSettings.getState().server.lyricOffsets ?? {}
-      useMusicSettings.getState().saveServer({ lyricOffsets: { ...current, [trackKey]: clamped } })
-    }
+    saveLyricOffset(trackKey, clamped)
   }, [trackKey])
 
   return [offset, setOffset]

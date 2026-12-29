@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Menu as MenuIcon, Paperclip, Plus, RefreshCw, Sparkles, StickyNote } from 'lucide-react'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { MEMOS_APP_PATH } from '@shared/memos/constants'
 import { MEMOS_MESSAGE_KEYS } from '@shared/memos/keys'
 import type { Memo, MemoDisplayPreferences, MemoState } from '@shared/memos/types'
@@ -11,7 +11,7 @@ import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { navigateToPath, usePathname } from '../../lib/app-history'
 import { t, type MessageKey } from '../../lib/i18n'
 import { MemoDetail } from './components/MemoDetail'
-import { AssistantDock } from '../chat'
+import { AssistantDock } from "@/features/chat/index"
 import { buildMemoPageContext } from './assistant-context'
 import { useRevision } from './events'
 import { MemoFeedPage } from './pages/MemoFeedPage'

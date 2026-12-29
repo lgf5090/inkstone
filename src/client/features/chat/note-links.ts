@@ -7,14 +7,14 @@
  * place. A title the vault does not have yet is offered as a new note rather than a dead word, which is
  * what the preview pane does when the reader clicks one there.
  */
-import { appTab } from '../shell/app-tabs'
+import { appTab } from "@/features/shell/app-tabs"
 import { navigateToPath } from '../../lib/app-history'
 import { api } from '../../lib/api'
 import { t } from '../../lib/i18n'
 import { useNotes } from '../../store/notes'
 import { findNoteByTitle } from '../../store/notes-selectors'
 import { useUi, type WorkspacePane } from '../../store/ui'
-import type { MarkdownLinks } from '../preview/MarkdownBody'
+import type { MarkdownLinks } from "@/features/preview/MarkdownBody"
 
 /**
  * Whether the note is still there to be read.
@@ -98,7 +98,7 @@ function openSubscriptionMention(name: string): void {
         useUi.getState().toast({ title: t('assistant.chat.subscription_gone'), tone: 'warning' })
         return
       }
-      void import('../subscriptions/open-subscription').then((module) => module.openSubscriptionInApp(item))
+      void import("@/features/subscriptions/open-subscription").then((module) => module.openSubscriptionInApp(item))
     })
     .catch(() => {
       useUi.getState().toast({ title: t('omnisearch.subscriptions_failed'), tone: 'warning' })

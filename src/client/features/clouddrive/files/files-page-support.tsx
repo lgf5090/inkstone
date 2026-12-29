@@ -10,7 +10,7 @@ import './files.css'
  * Most folders have no note at all, so the module is fetched when a note exists rather than when the
  * drive opens.
  */
-export const MarkdownBody = lazy(() => import('../../preview/MarkdownBody').then((module) => ({ default: module.MarkdownBody })))
+export const MarkdownBody = lazy(() => import("@/features/preview/MarkdownBody").then((module) => ({ default: module.MarkdownBody })))
 
 /** The private `dataTransfer` type that marks an in-app move, as opposed to a file dropped from the OS. */
 export const DRAG_MIME = 'application/x-inkstone-clouddrive'

@@ -9,7 +9,7 @@ import { useSession } from '../../store/session'
 import { usePinnedWindows } from '../../store/pinned-windows'
 import { withPinnedWindowSize } from '../../lib/pinned-window-size'
 import { useLinkHover } from './link-hover'
-import { useLinkEditor } from '../links/store'
+import { useLinkEditor } from "@/features/links/store"
 import type { WikiLinkHoverCardState } from '../../types/hover-card'
 
 /** The note a copied direct link of this deployment points at, when it points at one the reader can open. */

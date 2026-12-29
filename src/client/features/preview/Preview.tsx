@@ -454,7 +454,7 @@ export const Preview = memo(function Preview({
           const host = hostRef.current
           // The body the reader is looking at, not the one on the server: a run reads the note as rendered.
           const file = { ...row, content: debounced }
-          void import('../templater/dynamic-commands')
+          void import("@/features/templater/dynamic-commands")
             .then((module) => module.processDynamicCommands(host, file))
             .catch((error: unknown) => {
               console.warn('[templater] the preview could not run its dynamic commands', error)

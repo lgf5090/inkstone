@@ -13,7 +13,7 @@ import { create } from 'zustand'
 import type { MusicTrack } from '@shared/music/model'
 import { useSession } from '../../../store/session'
 import { musicApi } from '../api'
-import { revokeOfflineUrls } from '../offline/store'
+import { musicProgressPersistence } from '../player/progress-persistence'
 import { musicText } from '../components/labels'
 import { clearQueueContinuation, queueContinuationFor } from '../player/queue-continuation'
 import { useUi } from '../../../store/ui'
@@ -31,6 +31,10 @@ import {
   type QueueReason,
 } from '../player/queue'
 import { musicAudioEngine } from '../player/engine'
+import { effectsAreActive } from '../player/effects'
+import { beatAlignedCrossfadeMs } from '../player/beat-analysis'
+import { analyzeTrackBeats } from '../player/beat-analysis-client'
+import { loadBeatAnalysis } from '../player/beat-analysis-cache'
 import { MUSIC_RATE_RANGE, MUSIC_VOLUME_RANGE, useMusicSettings } from './settings'
 import { useMusicLibrary } from './library'
 import { notifyMusicPlayer as notify } from '../player/notices'
@@ -38,13 +42,13 @@ import { logger } from '../logger'
 import { MUSIC_RADIO_ERROR_KEYS, type MusicPlayerState } from '../player/types'
 import { createPlayerPersistence } from '../player/persistence'
 import { createListenTracker } from '../player/listen-tracker'
+import { bindPodcastProgressSync, fetchPodcastResumeMs } from '../player/podcast-progress-sync'
 import { createRadioFeed } from '../player/radio-feed'
 import { bindPlayerEngine } from '../player/engine-bindings'
 import { createQueueActions } from '../player/queue-actions'
 import {
-  NORMALIZATION_PREAMP_DB,
   clamp,
-  normalizationGainFrom,
+  normalizationGainFor,
   streamUrlFor,
   syncMediaSession,
   type ResolvedTrackLoad,
@@ -53,22 +57,46 @@ import {
 
 import { resolvePlaybackSource, runStreamProbe } from '../player/source-resolve'
 import { createFailureHandler } from '../player/failure-handler'
+import { replaceTrackAt, stripFallbackFromQueue } from '../player/cross-source-fallback'
+import { revokeLocalDeviceUrl } from '../local-device/blob-urls'
+import { LOCAL_DEVICE_SOURCE } from '../local-device/types'
 
 export * from '../player/types'
 
 export {
   NORMALIZATION_PREAMP_DB,
   normalizationGainFrom,
+  normalizationGainFor,
   selectCurrentTrack,
 } from '../player/runtime'
 
-const { persistPlayer, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
+const { persistPlayer: persistPlayerSnapshot, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
+const fallbackOriginalsByTrack = new Map<string, MusicTrack>()
+
+function persistPlayer(queue: MusicQueue, positionMs: number): void {
+  const stripped = stripFallbackFromQueue(queue, fallbackOriginalsByTrack)
+  const tracks = stripped.tracks.filter((track) => track.source !== LOCAL_DEVICE_SOURCE)
+  if (tracks.length === stripped.tracks.length) {
+    persistPlayerSnapshot(stripped, positionMs)
+    return
+  }
+  // Device-local tracks only exist with their in-memory file handles; a reload cannot restore them.
+  const currentId = stripped.tracks[stripped.index]?.id
+  const index = Math.max(0, tracks.findIndex((track) => track.id === currentId))
+  persistPlayerSnapshot({
+    ...stripped,
+    tracks,
+    index,
+    original: stripped.original ? stripped.original.filter((track) => track.source !== LOCAL_DEVICE_SOURCE) : null,
+  }, positionMs)
+}
 
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   /** Increments whenever the track the element should hold changes; stale loads compare against it. */
   let generation = 0
-let queueContinuationBusy = false
+  let queueContinuationBusy = false
   let refreshedStreamTrackId: string | null = null
+  const fallbackOriginals = fallbackOriginalsByTrack
   const listen = createListenTracker({
     state: () => ({
       queue: get().queue,
@@ -106,6 +134,7 @@ let queueContinuationBusy = false
       scrobble.finish(false)
       finishListen(false)
     },
+    fallbackOriginals,
     getGeneration: () => generation,
   })
 
@@ -121,7 +150,7 @@ let queueContinuationBusy = false
     offline = false,
   ): Promise<ResolvedTrackLoad | null> => {
     const prefs = useMusicSettings.getState().local
-    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize || effectsAreActive(prefs.effects)
     if (graphWanted) musicAudioEngine.prepareEqualizer()
     if (!offline && track.updatedAt === 0) {
       try {
@@ -160,9 +189,7 @@ let queueContinuationBusy = false
         rate: get().rate,
         equalizer: graphWanted,
         graphAllowed,
-        normalizationGain: prefs.normalize
-          ? normalizationGainFrom(gainDb, peak, track.loudnessSource ? 0 : NORMALIZATION_PREAMP_DB)
-          : 1,
+        normalizationGain: normalizationGainFor({ gainDb, peak, loudnessSource: track.loudnessSource }, prefs.normalize),
       },
       quality,
       gainDb,
@@ -196,6 +223,18 @@ let queueContinuationBusy = false
       request: null,
     }
     transitionCandidate = candidate
+    const preferences = useMusicSettings.getState().local
+    if (preferences.transitionMode === 'crossfade' && preferences.experimentalBeatTransition) {
+      const outgoing = currentTrack(state.queue)
+      if (outgoing) {
+        void analyzeTrackBeats(outgoing).catch((error: unknown) => {
+          logger.debug('music/store/player', '[inkstone] Outgoing beat analysis skipped:', error)
+        })
+      }
+      void analyzeTrackBeats(track).catch((error: unknown) => {
+        logger.debug('music/store/player', '[inkstone] Next beat analysis skipped:', error)
+      })
+    }
     void resolvePlaybackSource(track).then(async (source) => {
       if (transitionCandidate !== candidate || candidate.generation !== generation) return
       candidate.sourceUrl = source.url
@@ -235,15 +274,26 @@ let queueContinuationBusy = false
       muted: get().muted,
       rate: get().rate,
     }
-    const crossfadeMs = transitionMode === 'crossfade'
+    const settings = useMusicSettings.getState().local
+    let crossfadeMs = transitionMode === 'crossfade'
       ? Math.min(
-        useMusicSettings.getState().local.crossfadeSeconds * 1_000,
+        settings.crossfadeSeconds * 1_000,
         Math.max(0, get().durationMs - get().positionMs),
       )
       : 0
+    if (transitionMode === 'crossfade' && settings.experimentalBeatTransition && crossfadeMs > 0) {
+      const outgoing = currentTrack(get().queue)
+      const [outgoingAnalysis, incomingAnalysis] = await Promise.all([
+        outgoing ? loadBeatAnalysis(outgoing.id, outgoing.updatedAt) : Promise.resolve(null),
+        loadBeatAnalysis(candidate.track.id, candidate.track.updatedAt),
+      ])
+      crossfadeMs = beatAlignedCrossfadeMs(crossfadeMs, outgoingAnalysis, incomingAnalysis).ms
+    }
     let committed = false
     const commit = (): boolean => {
       if (candidate.generation !== generation || get().queue !== candidate.sourceQueue || get().status !== 'playing') return false
+      const previousSourceUrl = get().sourceUrl
+      if (previousSourceUrl !== candidate.sourceUrl) revokeLocalDeviceUrl(previousSourceUrl)
       generation++
       scrobble.finish(crossfadeMs === 0)
       finishListen(crossfadeMs === 0)
@@ -302,6 +352,8 @@ let queueContinuationBusy = false
     }
     if (request !== generation) return false
     const sourceUrl = source.url
+    const previousSourceUrl = get().sourceUrl
+    if (previousSourceUrl && previousSourceUrl !== sourceUrl) revokeLocalDeviceUrl(previousSourceUrl)
     set({
       status: 'loading',
       sourceUrl,
@@ -317,13 +369,14 @@ let queueContinuationBusy = false
     const resolved = await resolveTrackLoad(track, sourceUrl, request, source.offline)
     if (!resolved || request !== generation) return false
     const prefs = useMusicSettings.getState().local
-    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize
+    const graphWanted = prefs.eq.enabled || prefs.eq.leveling || prefs.normalize || effectsAreActive(prefs.effects)
     if (graphWanted) musicAudioEngine.prepareEqualizer()
     set({ streamQuality: resolved.quality, streamGain: resolved.gainDb, streamPeak: resolved.peak, preview: resolved.preview })
     try {
       await musicAudioEngine.play({ ...resolved.request, startAtMs })
       if (request !== generation) return false
-      set({ status: 'playing', consecutiveFailures: 0, error: null, errorDetail: null })
+      // Only manual intent resets consecutiveFailures; an auto fallback or playCurrent must not zero it.
+      set({ status: 'playing', error: null, errorDetail: null })
       listen.startTrack(track, startAtMs ?? get().positionMs)
       scrobble.begin(track)
       syncMediaSession(get())
@@ -346,10 +399,12 @@ let queueContinuationBusy = false
     scrobble.finish(false)
     finishListen(false)
     cancelTransition()
+    revokeLocalDeviceUrl(get().sourceUrl)
     musicAudioEngine.stop(true, true)
     refreshedStreamTrackId = null
     set({
       queue: step.queue,
+      fallbackOriginal: null,
       status: 'loading',
       positionMs: 0,
       durationMs: 0,
@@ -403,6 +458,7 @@ let queueContinuationBusy = false
     consecutiveFailures: 0,
     awaitingGesture: false,
     preview: false,
+    fallbackOriginal: null,
     streamQuality: '',
     streamGain: 0,
     streamPeak: 0,
@@ -424,13 +480,16 @@ let queueContinuationBusy = false
       })
       const track = currentTrack(queue)
       generation++
+      handleFailure.resetBudget()
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
       musicAudioEngine.stop(false, Boolean(track && options.autoplay))
+      revokeLocalDeviceUrl(get().sourceUrl)
       refreshedStreamTrackId = null
       set({
         queue,
+        fallbackOriginal: null,
         status: track ? (options.autoplay ? 'loading' : 'paused') : 'idle',
         positionMs: 0,
         durationMs: track?.durationMs ?? 0,
@@ -457,13 +516,18 @@ let queueContinuationBusy = false
 
     async playTrack(track, options = {}) {
       if (!track || !track.id) return false
+      const resumeGeneration = generation
+      let startAtMs = options.startAtMs === undefined
+        ? undefined
+        : clamp(options.startAtMs, 0, track.durationMs > 0 ? track.durationMs : Number.MAX_SAFE_INTEGER)
+      if (startAtMs === undefined && track.kind === 'podcast') {
+        startAtMs = await fetchPodcastResumeMs(track)
+        if (generation !== resumeGeneration) return false
+      }
       const state = get()
       radioFeed.invalidate()
       const preferences = useMusicSettings.getState().server
       const autoplay = options.autoplay ?? preferences.autoPlay
-      const startAtMs = options.startAtMs === undefined
-        ? undefined
-        : clamp(options.startAtMs, 0, track.durationMs > 0 ? track.durationMs : Number.MAX_SAFE_INTEGER)
       let queue: MusicQueue
       if (options.queue) {
         // A page can hand the list it rendered with a track that arrived later (a recommendation,
@@ -485,12 +549,17 @@ let queueContinuationBusy = false
         queue = createQueue({ tracks: [track], mode: state.queue.mode, trackId: track.id })
       }
       generation++
+      handleFailure.resetBudget()
       scrobble.finish(false)
       finishListen(false)
       cancelTransition()
-      if (!autoplay || musicAudioEngine.remotePlaybackActive()) musicAudioEngine.stop(false, autoplay)
+      if (!autoplay || musicAudioEngine.remotePlaybackActive()) {
+        musicAudioEngine.stop(false, autoplay)
+        revokeLocalDeviceUrl(get().sourceUrl)
+      }
       set({
         queue,
+        fallbackOriginal: null,
         status: autoplay ? 'loading' : 'paused',
         positionMs: startAtMs ?? 0,
         durationMs: track.durationMs,
@@ -540,7 +609,10 @@ let queueContinuationBusy = false
     async next(reason = 'user') {
       const state = get()
       if (state.queue.tracks.length === 0) return false
-      if (reason === 'user') set({ consecutiveFailures: 0 })
+      if (reason === 'user') {
+        handleFailure.resetBudget()
+        set({ consecutiveFailures: 0 })
+      }
       const queueReason: QueueReason = reason === 'ended' ? 'auto' : reason
       const step = nextInQueue(state.queue, queueReason)
       if (step.at === 'end') {
@@ -594,6 +666,7 @@ let queueContinuationBusy = false
         get().seek(0)
         return true
       }
+      handleFailure.resetBudget()
       set({ consecutiveFailures: 0 })
       return applyStep(previousInQueue(state.queue), true)
     },
@@ -611,6 +684,7 @@ let queueContinuationBusy = false
         persistPlayer(get().queue, get().positionMs)
         return true
       }
+      handleFailure.resetBudget()
       set({ consecutiveFailures: 0, error: null, errorDetail: null })
       // A restored queue is paused with its position saved but no element source yet; pressing play
       // has to start where the reader left off, not at zero.
@@ -618,14 +692,44 @@ let queueContinuationBusy = false
       return playCurrent(resumeAt)
     },
 
-    pause() {
+    pause(options?: { immediate?: boolean; skipFade?: boolean }) {
       if (!currentTrack(get().queue)) return
       generation++
       cancelTransition()
-      musicAudioEngine.pause()
+      if (options?.immediate || options?.skipFade) musicAudioEngine.pause({ immediate: true })
+      else musicAudioEngine.pause()
       set({ status: 'paused', awaitingGesture: false })
       syncMediaSession(get())
       persistPlayer(get().queue, get().positionMs)
+    },
+
+    clearFallbackOverride() {
+      const state = get()
+      const current = currentTrack(state.queue)
+      const original = current?.fallbackOfId ? fallbackOriginals.get(current.fallbackOfId) : undefined
+      if (!current || !original || current.id === original.id) return
+      const queue = replaceTrackAt(state.queue, original)
+      set({ queue, fallbackOriginal: null })
+      persistPlayer(queue, state.positionMs)
+    },
+
+    async restoreOriginalTrack() {
+      const state = get()
+      const current = currentTrack(state.queue)
+      const original = current?.fallbackOfId
+        ? fallbackOriginals.get(current.fallbackOfId) ?? state.fallbackOriginal
+        : state.fallbackOriginal
+      if (!current || !original) return false
+      generation++
+      scrobble.finish(false)
+      finishListen(false)
+      cancelTransition()
+      const queue = replaceTrackAt(state.queue, original)
+      set({ queue, fallbackOriginal: null, consecutiveFailures: 0 })
+      handleFailure.resetBudget()
+      persistPlayer(queue, 0)
+      syncMediaSession(get())
+      return playCurrent(0)
     },
 
     seek(positionMs) {
@@ -635,6 +739,7 @@ let queueContinuationBusy = false
       const target = duration > 0 ? clamp(positionMs, 0, duration) : Math.max(0, positionMs)
       musicAudioEngine.seek(target)
       set({ positionMs: target })
+      musicProgressPersistence.persistNow(target)
       syncMediaSession(get())
     },
 
@@ -695,6 +800,39 @@ let queueContinuationBusy = false
       useMusicSettings.getState().setRate(next)
     },
 
+    async switchCurrentTrack(nextTrack) {
+      const state = get()
+      const current = currentTrack(state.queue)
+      if (!current) return false
+      if (current.id === nextTrack.id) return true
+      generation++
+      scrobble.finish(false)
+      finishListen(false)
+      cancelTransition()
+      handleFailure.resetBudget()
+      const queue = replaceTrackAt(state.queue, nextTrack)
+      const position = Math.min(state.positionMs, Math.max(0, nextTrack.durationMs || state.positionMs))
+      const wasActive = state.status === 'playing' || state.status === 'loading'
+      musicAudioEngine.stop(false, wasActive)
+      revokeLocalDeviceUrl(state.sourceUrl)
+      set({
+        queue,
+        positionMs: position,
+        durationMs: nextTrack.durationMs,
+        status: wasActive ? 'loading' : 'paused',
+        sourceUrl: streamUrlFor(nextTrack),
+        error: null,
+        errorDetail: null,
+        consecutiveFailures: 0,
+        preview: false,
+        fallbackOriginal: null,
+      })
+      persistPlayer(queue, position)
+      syncMediaSession(get())
+      if (wasActive) return playCurrent(position)
+      return true
+    },
+
     ...queueActions,
   }
 })
@@ -706,14 +844,32 @@ let queueContinuationBusy = false
  * why it exists, and the pagehide event has no other place to persist a position in flight.
  */
 function persistOnPageHide(): void {
-  const state = useMusicPlayer.getState()
-  persistPlayer(state.queue, musicAudioEngine.currentTimeMs() || state.positionMs)
-  revokeOfflineUrls(useSession.getState().user?.id)
+  musicProgressPersistence.persistNow(musicAudioEngine.currentTimeMs() || undefined)
 }
+
+function restoreOnPageshow(event: Event): void {
+  if (!(event as PageTransitionEvent).persisted) return
+  void musicProgressPersistence.restoreAfterBfcache()
+}
+
+musicProgressPersistence.configure({
+  readState: () => {
+    const state = useMusicPlayer.getState()
+    return { queue: state.queue, positionMs: state.positionMs, status: state.status, sourceUrl: state.sourceUrl }
+  },
+  persist: persistPlayer,
+  getUserId: () => useSession.getState().user?.id ?? null,
+  getTrackId: () => currentTrack(useMusicPlayer.getState().queue)?.id ?? null,
+  getAudio: () => musicAudioEngine.audio,
+  onSourceChange: (url) => useMusicPlayer.setState({ sourceUrl: url }),
+})
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', persistOnPageHide)
+  window.addEventListener('pageshow', restoreOnPageshow)
 }
+
+bindPodcastProgressSync(useMusicPlayer)
 
 /** The number the player uses to stop a queue of dead tracks, re-exported for panels. */
 export { MAX_CONSECUTIVE_FAILURES }

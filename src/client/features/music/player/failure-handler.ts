@@ -4,7 +4,7 @@
  * Extracted from `store/player.ts` so failure policy and cross-source fallback share one module
  * without growing the store past its line budget.
  */
-import type { MusicTrack } from '@shared/music/model'
+import { isOnlineMusicProvider, type MusicTrack } from '@shared/music/model'
 import { MusicPlaybackError, isAudioUnavailableError, isAutoplayBlockedError, musicAudioEngine } from './engine'
 import { OfflineStorageError } from '../offline/store'
 import { useUi } from '../../../store/ui'
@@ -22,11 +22,18 @@ import {
 import { playbackErrorKey, streamUrlFor, syncMediaSession } from './runtime'
 import { describe } from './runtime'
 import { logger } from '../logger'
-import { findCrossSourceFallback, replaceTrackAt } from './cross-source-fallback'
+import { revokeLocalDeviceUrl } from '../local-device/blob-urls'
+import {
+  fallbackTrackFingerprint,
+  findCrossSourceFallback,
+  isFallbackCandidateSafe,
+  replaceTrackAt,
+} from './cross-source-fallback'
 
-const MAX_FALLBACK_CANDIDATES_PER_TRACK = 3
+/** One user playback intent may swap in at most this many cross-source alternatives before stopping. */
+export const MAX_FALLBACK_CHAIN_ATTEMPTS = 3
 
-const SOURCE_LABEL_KEYS: Record<string, string> = {
+const SOURCE_LABEL_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   netease: 'music.provider.netease',
   qq: 'music.provider.qq',
   kugou: 'music.provider.kugou',
@@ -42,16 +49,60 @@ export interface FailureHandlerDeps {
   resolvePlaybackSource: (track: MusicTrack) => Promise<{ url: string; offline: boolean }>
   playCurrent: (positionMs?: number) => Promise<boolean>
   persistPlayer: (queue: MusicQueue, positionMs: number) => void
+  fallbackOriginals: Map<string, MusicTrack>
   getRefreshedStreamTrackId: () => string | null
   setRefreshedStreamTrackId: (id: string | null) => void
   onBeforeSkip: () => void
   getGeneration: () => number
 }
 
-export function createFailureHandler(deps: FailureHandlerDeps): (error: unknown) => Promise<boolean> {
-  const fallbackTried = new Map<string, Set<string>>()
+export interface FailureHandler {
+  (error: unknown): Promise<boolean>
+  resetBudget: () => void
+}
 
-  return async function handleFailure(error: unknown): Promise<boolean> {
+interface FallbackChainBudget {
+  fingerprint: string
+  rootTrack: MusicTrack
+  triedIds: Set<string>
+  triedProviderFingerprints: Set<string>
+  applied: number
+}
+
+function providerKey(track: MusicTrack): string {
+  return `${track.provider}:${track.providerId}`
+}
+
+function providerFingerprintKey(track: MusicTrack): string {
+  return `${track.provider}#${fallbackTrackFingerprint(track)}`
+}
+
+export function createFailureHandler(deps: FailureHandlerDeps): FailureHandler {
+  let activeChain: FallbackChainBudget | null = null
+
+  const chainFor = (current: MusicTrack): FallbackChainBudget => {
+    const fingerprint = fallbackTrackFingerprint(current)
+    if (activeChain && (
+      (current.fallbackOfId !== undefined && current.fallbackOfId === activeChain.rootTrack.id)
+      || activeChain.fingerprint === fingerprint
+    )) {
+      return activeChain
+    }
+    const rootTrack = current.fallbackOfId
+      ? deps.fallbackOriginals.get(current.fallbackOfId) ?? current
+      : current
+    const chain: FallbackChainBudget = {
+      fingerprint: fallbackTrackFingerprint(rootTrack),
+      rootTrack,
+      triedIds: new Set([rootTrack.id, providerKey(rootTrack), current.id, providerKey(current)]),
+      triedProviderFingerprints: new Set([providerFingerprintKey(current)]),
+      applied: 0,
+    }
+    activeChain = chain
+    return chain
+  }
+
+  const handler = async function handleFailure(error: unknown): Promise<boolean> {
     deps.cancelTransition()
     const state = deps.get()
     const detail = describe(error)
@@ -85,46 +136,77 @@ export function createFailureHandler(deps: FailureHandlerDeps): (error: unknown)
       return deps.playCurrent(state.positionMs)
     }
 
-    // Cross-source automatic fallback: up to three non-trap candidates from other platforms.
-    if (current && current.kind === 'song' && (code === null || code === 2 || code === 4 || code === 5)) {
-      const tried = fallbackTried.get(current.id) ?? new Set<string>()
-      if (tried.size < MAX_FALLBACK_CANDIDATES_PER_TRACK) {
+    // Automatic cross-source fallback only applies to online platform songs with no local file copy.
+    const autoFallbackAllowed = current
+      && current.kind === 'song'
+      && isOnlineMusicProvider(current.provider)
+      && !current.r2Key
+      && (code === null || code === 2 || code === 4 || code === 5)
+
+    if (autoFallbackAllowed) {
+      const chain = chainFor(current)
+      if (chain.applied < MAX_FALLBACK_CHAIN_ATTEMPTS) {
         const gen = deps.getGeneration()
-        const found = await findCrossSourceFallback(current, tried).catch((reason: unknown) => {
+        const found = await findCrossSourceFallback(current, chain.triedIds, undefined, {
+          excludeCandidate: (candidate) => (
+            chain.triedIds.has(providerKey(candidate))
+            || chain.triedProviderFingerprints.has(providerFingerprintKey(candidate))
+            || !isFallbackCandidateSafe(chain.rootTrack, candidate)
+          ),
+        }).catch((reason: unknown) => {
           logger.warn('music/store/player', '[inkstone] Cross-source fallback search failed:', reason)
           return null
         })
-        if (found && deps.getGeneration() === gen) {
-          tried.add(found.id)
-          fallbackTried.delete(current.id)
-          fallbackTried.set(current.id, tried)
-          while (fallbackTried.size > 20) {
-            const oldest = fallbackTried.keys().next().value
-            if (oldest === undefined) break
-            fallbackTried.delete(oldest)
-          }
-          const nextQueue = replaceTrackAt(state.queue, found)
-          const source = await deps.resolvePlaybackSource(found)
-          if (deps.getGeneration() !== gen) return false
+        if (deps.getGeneration() !== gen) return false
+        if (found) {
+          chain.applied += 1
+          chain.triedIds.add(found.id)
+          chain.triedIds.add(providerKey(found))
+          chain.triedProviderFingerprints.add(providerFingerprintKey(found))
+          const rootTrack = chain.rootTrack
+          deps.fallbackOriginals.set(rootTrack.id, rootTrack)
+          const fallbackTrack: MusicTrack = { ...found, fallbackOfId: rootTrack.id }
+          const nextQueue = replaceTrackAt(state.queue, fallbackTrack)
+          revokeLocalDeviceUrl(state.sourceUrl)
+          // Session override lives in state.queue; persistPlayer strips it back to the original track.
+          // Never reset consecutiveFailures here: only manual intent or sustained playback may clear it.
           deps.set({
             queue: nextQueue,
+            fallbackOriginal: rootTrack,
             status: 'loading',
             positionMs: 0,
-            durationMs: 0,
-            consecutiveFailures: 0,
-            sourceUrl: source.offline ? source.url : `${source.url}?xsrc=${Date.now()}`,
+            durationMs: fallbackTrack.durationMs,
+            sourceUrl: streamUrlFor(found),
             error: null,
             errorDetail: null,
           })
           deps.persistPlayer(nextQueue, 0)
           syncMediaSession(deps.get())
-          const sourceKey = SOURCE_LABEL_KEYS[found.provider] ?? found.provider.toUpperCase()
+          const sourceKey = SOURCE_LABEL_KEYS[found.provider]
+          logger.info('music/player', 'music.playback.cross_source_fallback', {
+            provider: found.provider,
+            fromProvider: current?.provider ?? 'unknown',
+          })
           useUi.getState().toast({
-            title: musicText('music.player.cross_source_fallback', { source: musicText(sourceKey) }),
+            title: musicText('music.player.cross_source_fallback', { source: sourceKey ? musicText(sourceKey) : found.provider.toUpperCase() }),
             tone: 'default',
           })
           return deps.playCurrent(0)
         }
+      }
+      if (chain.applied > 0) {
+        // Cross-source candidates already failed in this chain: stop at a terminal error, never
+        // walk the queue forever or spin another fallback round.
+        const failures = state.consecutiveFailures + 1
+        deps.set({
+          status: 'error',
+          error: playbackErrorKey(error),
+          errorDetail: detail,
+          consecutiveFailures: failures,
+        })
+        deps.persistPlayer(state.queue, 0)
+        syncMediaSession(deps.get())
+        return false
       }
     }
 
@@ -146,8 +228,10 @@ export function createFailureHandler(deps: FailureHandlerDeps): (error: unknown)
     }
     const nextTrack = currentTrack(step.queue)
     deps.onBeforeSkip()
+    revokeLocalDeviceUrl(state.sourceUrl)
     deps.set({
       queue: step.queue,
+      fallbackOriginal: null,
       status: 'loading',
       positionMs: 0,
       durationMs: 0,
@@ -159,4 +243,10 @@ export function createFailureHandler(deps: FailureHandlerDeps): (error: unknown)
     syncMediaSession(deps.get())
     return deps.playCurrent()
   }
+
+  const failureHandler = handler as FailureHandler
+  failureHandler.resetBudget = (): void => {
+    activeChain = null
+  }
+  return failureHandler
 }

@@ -20,7 +20,7 @@ import { Input } from '../../components/form'
 
 import { Menu, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
 import { SelectMenu } from '../../components/select-menu'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import { useUi } from '../../store/ui'
 import { useScriptsHub, folderPathOf } from './store'
 import { asNotebookFolders } from './sidebar'

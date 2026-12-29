@@ -77,3 +77,40 @@ export function rankLyricCandidates(
     }))
     .sort((left, right) => right.score - left.score || left.title.localeCompare(right.title))
 }
+
+/** Score floor on the rank scale (exact title 60 + partial artist 22 + close duration 10 = 92). */
+export const LYRIC_AUTO_MATCH_MIN_SCORE = 80
+/** Both sides must report durations within this window before an auto-match may write. */
+export const LYRIC_AUTO_MATCH_DURATION_TOLERANCE_MS = 3_000
+
+/**
+ * Hard gates for automatic writes; manual candidate selection never calls this.
+ * Requires an exact normalized title (which also rejects Live/DJ bracket variants), artist overlap
+ * unless the local track has no artist metadata, close durations when both are known, and the score floor.
+ */
+export function isConfidentLyricMatch(
+  track: Pick<MusicTrack, 'title' | 'artists' | 'durationMs'>,
+  candidate: LyricCandidate,
+): boolean {
+  const title = normalizeLyricMatchText(track.title)
+  if (!title || normalizeLyricMatchText(candidate.title) !== title) return false
+  if (candidate.score < LYRIC_AUTO_MATCH_MIN_SCORE) return false
+
+  const localArtists = lyricMatchArtists(track)
+  if (localArtists.size > 0) {
+    const candidateArtists = new Set(candidate.artists.map((name) => normalizeLyricMatchText(name)).filter(Boolean))
+    if (![...localArtists].some((artist) => candidateArtists.has(artist))) return false
+  }
+
+  if (track.durationMs > 0 && candidate.durationMs > 0) {
+    if (Math.abs(track.durationMs - candidate.durationMs) > LYRIC_AUTO_MATCH_DURATION_TOLERANCE_MS) return false
+  }
+  return true
+}
+
+export function rankConfidentLyricCandidates(
+  track: Pick<MusicTrack, 'title' | 'artists' | 'durationMs'>,
+  ranked: readonly LyricCandidate[],
+): LyricCandidate[] {
+  return ranked.filter((candidate) => isConfidentLyricMatch(track, candidate))
+}

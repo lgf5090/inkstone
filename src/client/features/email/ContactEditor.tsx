@@ -16,7 +16,7 @@ import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { emailErrorText } from './errors'
 
-const AvatarPicker = lazy(() => import('../settings/AvatarPicker').then((module) => ({ default: module.AvatarPicker })))
+const AvatarPicker = lazy(() => import("@/features/settings/AvatarPicker").then((module) => ({ default: module.AvatarPicker })))
 
 function contactSaveError(reason: unknown): string {
   if (reason instanceof ApiError && reason.code === 'email_contact_exists') return t('email.contacts.error_exists')

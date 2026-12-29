@@ -3,7 +3,7 @@ import type { EditorView } from '@codemirror/view'
 import type { EmailAccount } from '@shared/email/model'
 import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TOTAL_MAX_BYTES } from '@shared/email/model'
 import { t } from '../../lib/i18n'
-import { attachmentHubApi } from '../attachment-hub/api'
+import { attachmentHubApi } from "@/features/attachment-hub/api"
 import { composeService } from './compose-service'
 import type { ComposeAttachment } from './compose-fields'
 import { INLINE_IMAGE_TYPES, inlineImageAlt } from './compose-fields'

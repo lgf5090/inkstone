@@ -13,10 +13,10 @@ import { t } from '../../lib/i18n'
 import { IS_DEMO_MODE } from '../../lib/runtime'
 import { useSession } from '../../store/session'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
-import { AssistantDock } from '../chat/AssistantDock'
-import { NotificationsBell } from '../chat/NotificationCenter'
+import { AssistantDock } from "@/features/chat/AssistantDock"
+import { NotificationsBell } from "@/features/chat/NotificationCenter"
 import { Button, IconButton } from '../../components/primitives'
 import { LoadingBlock } from '../../components/feedback'
 import { Drawer, Modal, Tooltip, confirm, hasOpenLayer } from '../../components/overlay'

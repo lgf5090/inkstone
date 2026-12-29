@@ -13,7 +13,7 @@
  * that opened one of those in the notebook would be a link to nothing.
  */
 
-import type { MarkdownLinks } from '../preview/MarkdownBody'
+import type { MarkdownLinks } from "@/features/preview/MarkdownBody"
 
 /** The tools whose payload describes notes, by name. */
 const NOTE_TOOLS = new Set(['search_notes', 'list_notes', 'count_notes', 'read_note', 'create_note', 'update_note', 'delete_note'])

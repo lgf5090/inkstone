@@ -11,7 +11,7 @@ import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { emailErrorText } from './errors'
 
-const AvatarPicker = lazy(() => import('../settings/AvatarPicker').then((module) => ({ default: module.AvatarPicker })))
+const AvatarPicker = lazy(() => import("@/features/settings/AvatarPicker").then((module) => ({ default: module.AvatarPicker })))
 
 const SEARCH_DEBOUNCE_MS = 200
 

@@ -63,7 +63,7 @@ export type MusicPlayMode = (typeof MUSIC_PLAY_MODES)[number]
 export const MUSIC_DOWNLOAD_STATUSES = ['queued', 'running', 'paused', 'done', 'failed', 'canceled'] as const
 export type MusicDownloadStatus = (typeof MUSIC_DOWNLOAD_STATUSES)[number]
 
-export const MUSIC_UPLOAD_STATUSES = ['uploading', 'completed', 'failed', 'aborted'] as const
+export const MUSIC_UPLOAD_STATUSES = ['uploading', 'completing', 'completed', 'failed', 'aborted'] as const
 export type MusicUploadStatus = (typeof MUSIC_UPLOAD_STATUSES)[number]
 
 export const MUSIC_SUBSCRIPTION_KINDS = ['radio', 'artist', 'album'] as const
@@ -112,6 +112,22 @@ export interface MusicProviderMeta {
   quality?: string
 }
 
+export type MusicTrackVariantKind = 'instrumental' | 'transcode'
+
+export interface MusicTrackVariant {
+  trackId: string
+  kind: MusicTrackVariantKind
+  quality: string
+  targetTrackId: string
+  status: 'ready' | 'pending' | 'processing' | 'failed'
+  format: string
+  r2Key: string
+  size: number | null
+  error: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface MusicTrack {
   id: string
   provider: MusicProviderId
@@ -121,6 +137,20 @@ export interface MusicTrack {
   artists: MusicArtist[]
   album: string
   albumId: string
+  /** Optional album-level artist tag (classical / compilation albums); distinct from track artists. */
+  albumArtist?: string
+  /** Disc number inside a multi-disc album, 1-based; absent or null when unspecified. */
+  discNo?: number | null
+  /** Track number inside its disc, 1-based; absent or null when unspecified. */
+  trackNo?: number | null
+  /** Genre tag; absent when unknown. */
+  genre?: string
+  /** Release year; absent or null when unknown. */
+  year?: number | null
+  /** Composer tag; absent when unknown. */
+  composer?: string
+  /** Personal rating from 0 to 5 stars; absent or null when unrated. */
+  rating?: number | null
   coverUrl: string
   coverKey: string
   durationMs: number
@@ -141,6 +171,12 @@ export interface MusicTrack {
   programId?: string
   /** The provider's description of a podcast episode; absent for every other kind. */
   description?: string
+  /** Epoch ms when an import's tag scan last finished (success or failure); null/undefined = not scanned. */
+  metadataScannedAt?: number | null
+  /** Short error code from the last tag scan; empty or undefined when it succeeded. */
+  metadataScanError?: string
+  /** Session-only cross-source marker: id of the original queue track this snapshot substitutes for. */
+  fallbackOfId?: string
   createdAt: number
   updatedAt: number
 }
@@ -188,9 +224,46 @@ export interface MusicPlaylist {
   pinnedAt: number | null
   /** The public address segment while the playlist is shared, or null. */
   shareSlug: string | null
+  /** Optional UTC ms expiry of the public link; null or omitted means it never expires. */
+  shareExpiresAt?: number | null
+  /** Incremented on slug rotation and revocation; omitted rows predate share versioning. */
+  shareVersion?: number
+  /** Public share mode: catalog lists metadata only; stream explicitly opts into public audio. */
+  shareMode?: 'catalog' | 'stream'
+  /** Whether a public share password is set; the hash itself never leaves the Worker. */
+  sharePasswordProtected?: boolean
+  /** Optional classification tags; omitted when the playlist has no tags. */
+  tags?: string[]
   trackCount: number
   createdAt: number
   updatedAt: number
+}
+
+export type SmartPlaylistRuleField =
+  | 'title' | 'artist' | 'album' | 'genre' | 'format'
+  | 'durationMs' | 'bitrate' | 'size' | 'year'
+  | 'playCount' | 'lastPlayedAt' | 'createdAt' | 'favorite'
+
+export type SmartPlaylistRuleOp =
+  | 'eq' | 'neq' | 'contains' | 'notContains'
+  | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
+  | 'isTrue' | 'isFalse'
+
+export interface SmartPlaylistCondition {
+  field: SmartPlaylistRuleField
+  op: SmartPlaylistRuleOp
+  value: string | number | boolean | [number, number]
+}
+
+export interface SmartPlaylistRulesV2 {
+  version: 2
+  match: 'all' | 'any'
+  query: string
+  source: string
+  favoritesOnly: boolean
+  conditions: SmartPlaylistCondition[]
+  sort: 'manual' | 'recent' | 'title' | 'duration' | 'random' | 'playCount' | 'lastPlayed'
+  limit: number
 }
 
 export interface MusicSmartPlaylistRules {
@@ -203,7 +276,7 @@ export interface MusicSmartPlaylistRules {
 export interface MusicSmartPlaylist {
   id: string
   name: string
-  rules: MusicSmartPlaylistRules
+  rules: SmartPlaylistRulesV2
   createdAt: number
   updatedAt: number
 }
@@ -269,6 +342,8 @@ export interface MusicUpload {
   mime: string
   size: number
   format: string
+  /** SHA-256 of the complete uploaded file, computed by the browser before init. */
+  sha256?: string
   status: MusicUploadStatus
   r2Key: string | null
   trackId: string | null
@@ -377,8 +452,12 @@ export interface CustomResolverProfile {
   timeoutMs?: number
 }
 
+export type MusicTranscodeQuality = 'off' | 'compact' | 'standard' | 'high'
+
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
+  /** Network playback preference: serve a ready transcoded rendition when available. */
+  transcodeQuality: MusicTranscodeQuality
   downloadQuality: Exclude<MusicQuality, 'original'>
   /** Per-source playback quality override; missing entries fall back to `quality`. */
   sourceQuality: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
@@ -399,7 +478,7 @@ export interface MusicSettings {
   customResolverResponsePath: string
   customResolverQualityMap: Record<string, string>
   customResolverProfiles?: CustomResolverProfile[]
-  /** Per-track lyric offset in milliseconds, synced through user settings. */
+  /** Per-track lyric offset in ms, synced through user settings; recency-ordered keys capped at MAX_LYRIC_OFFSETS (last N kept). */
   lyricOffsets?: Record<string, number>
   downloadIncludeLyrics?: boolean
   downloadIncludeCover?: boolean
@@ -413,6 +492,7 @@ export interface MusicSettings {
 
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   quality: 'exhigh',
+  transcodeQuality: 'off',
   downloadQuality: 'exhigh',
   sourceQuality: {},
   downloadQualityBySource: {},

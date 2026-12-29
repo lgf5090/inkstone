@@ -17,7 +17,7 @@ import { useNoteTemplates } from '../../store/note-templates'
 import { useQuickAdd } from '../../store/quickadd'
 import { api } from '../../lib/api'
 import { folderPath, folderPathLabel } from '../../lib/folders'
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { extractHeadings, frontMatterEnd, lineSlot } from './insertion'
 import { planEditorAction } from './editor-actions'
 import { parseFrontMatter, setFrontMatterValue } from '@shared/markdown-utils'
@@ -25,7 +25,7 @@ import { runTemplateChoice } from './template'
 import { runCaptureChoice } from './capture'
 import { runMacroChoice } from './macro'
 import { t } from '../../lib/i18n'
-import { runAppCommand } from '../../features/command/registry'
+import { runAppCommand } from "@/features/command/registry"
 import type { RunOptions } from './session'
 import type { QuickAddCaptureChoice, QuickAddChoice, QuickAddMacroChoice, QuickAddSettings, QuickAddTemplateChoice } from '@shared/quickadd'
 
@@ -253,7 +253,7 @@ export const notePort: NotePort = {
     // The engine's syntax decision and the run both live in `features/templates`, which is the one place
     // allowed to reach the sandbox; this module reaches it the same way the gallery does — on demand, so a
     // QuickAdd choice is never the reason a reader downloads the interpreter.
-    const engine = await import('../../features/templates/template-engine')
+    const engine = await import("@/features/templates/template-engine")
     const row = templateRow(templateId)
     // No row, or a body the engine has nothing to do with: the older `{{ … }}` formatter stays in charge.
     if (row === null || !engine.bodyRunsCode(row.content)) return { kind: 'not-templater' }

@@ -20,7 +20,7 @@ import { useNoteTemplates } from '../../store/note-templates'
 import { useQuickAdd } from '../../store/quickadd'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { QuickAddChoiceList } from '../quickadd/choice-list'
+import { QuickAddChoiceList } from "@/features/quickadd/choice-list"
 
 const PERIODS: QuickAddPeriod[] = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly']
 

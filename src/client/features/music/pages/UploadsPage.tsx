@@ -22,14 +22,17 @@ import {
   MUSIC_FORMAT_EXTENSIONS,
   MUSIC_LIMITS,
 } from '@shared/music/constants'
+import { normalizeFolderPath } from '@shared/music/folder-path'
 import { formatBytes } from '@shared/music/format'
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { Field, Input, Select } from '../../../components/form'
 import { useUi } from '../../../store/ui'
+import { isImeComposing } from '../../../lib/ime'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { commitFolderScanFiles } from '../player/folder-scan'
+import { SIDE_CAR_ACCEPT } from '../upload-sidecars'
 import { collectDroppedFiles, DropFolderLimitError } from '../player/drop-folder'
 import {
   isQueueItemBusy,
@@ -40,10 +43,10 @@ import type { UploadConflictStrategy } from '../upload-preflight'
 import { musicText } from '../components/labels'
 import { Pager } from '../components/Pager'
 import {
-  PAGE_STACK,
   QueryError,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 import {
   FolderRescanPreviewDialog,
   MetadataDialog,
@@ -54,9 +57,10 @@ import {
   type FolderRescanPreview,
 } from './parts/UploadsPageParts'
 
-const ACCEPT = MUSIC_ALL_FORMATS
+const AUDIO_ACCEPT = MUSIC_ALL_FORMATS
   .flatMap((format) => MUSIC_FORMAT_EXTENSIONS[format].map((extension) => `.${extension}`))
   .join(',')
+const ACCEPT = `${AUDIO_ACCEPT},${SIDE_CAR_ACCEPT}`
 
 const PART_LABEL = `${Math.round(MUSIC_LIMITS.uploadPartBytes / (1024 * 1024))} MiB`
 
@@ -91,6 +95,7 @@ export function UploadsPage(): ReactElement {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [folderPreview, setFolderPreview] = useState<FolderRescanPreview | null>(null)
   const [serverPage, setServerPage] = useState(1)
+  const [showAllCloudTasks, setShowAllCloudTasks] = useState(false)
   const uploadsQuery = useMusicQuery(
     () => musicApi.uploads(serverPage, MUSIC_LIMITS.taskListMax),
     [serverPage],
@@ -128,6 +133,8 @@ export function UploadsPage(): ReactElement {
   const readyCount = items.filter((item) => item.status === 'ready' || item.status === 'parsing').length
   const failedCount = items.filter((item) => item.status === 'failed' || item.status === 'aborted').length
   const finishedCount = items.filter((item) => item.status === 'done' || item.status === 'failed' || item.status === 'aborted').length
+  const targetDirInvalid = normalizeFolderPath(targetDir, true) === null
+  const visibleCloudTasks = showAllCloudTasks ? cloudTasks : cloudTasks.slice(0, 8)
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
   const activeCloudTasks = cloudTasks.filter((task) => task.status === 'uploading' || task.status === 'queued')
 
@@ -166,7 +173,7 @@ export function UploadsPage(): ReactElement {
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" width="narrow" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -180,7 +187,7 @@ export function UploadsPage(): ReactElement {
           variant="primary"
           icon={<Upload size={14} />}
           loading={bulkRunning}
-          disabled={readyCount === 0 || uploading}
+          disabled={readyCount === 0 || uploading || targetDirInvalid}
           onClick={() => {
             void uploadAll()
           }}
@@ -189,10 +196,43 @@ export function UploadsPage(): ReactElement {
         </Button>
       </header>
 
+      <section
+        aria-label={musicText('music.upload.target_dir_label')}
+        className="grid gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)] p-[var(--sp-3)] md:grid-cols-[minmax(0,1fr)_220px]"
+      >
+        <Field
+          label={musicText('music.upload.target_dir_label')}
+          error={targetDirInvalid ? musicText('music.upload.target_dir_invalid') : undefined}
+        >
+          <Input
+            value={targetDir}
+            placeholder={musicText('music.upload.target_dir_placeholder')}
+            invalid={targetDirInvalid}
+            onChange={(event) => setTargetDir(event.target.value)}
+          />
+        </Field>
+        <Field label={musicText('music.upload.conflict_label')}>
+          <Select
+            value={conflictStrategy}
+            onChange={(event) => setConflictStrategy(event.target.value as UploadConflictStrategy)}
+          >
+            <option value="rename">{musicText('music.upload.conflict_rename')}</option>
+            <option value="skip">{musicText('music.upload.conflict_skip')}</option>
+          </Select>
+        </Field>
+      </section>
+
       <div
         role="group"
+        tabIndex={0}
         aria-label={musicText('music.upload.drop')}
         aria-describedby={constraintsId}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || isImeComposing(event)) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          fileInputRef.current?.click()
+        }}
         onDragEnter={(event) => {
           event.preventDefault()
           setDragging(true)
@@ -207,13 +247,14 @@ export function UploadsPage(): ReactElement {
         }}
         onDrop={onDrop}
         className={[
-          'flex flex-col items-center justify-center gap-[var(--sp-2)] rounded-[var(--r-lg)] border border-dashed p-[var(--sp-6)] text-center transition-colors duration-[var(--dur-fast)]',
+          'flex flex-col items-center justify-center gap-[var(--sp-1-5)] rounded-[var(--r-lg)] border border-dashed px-4 py-5 text-center transition-colors duration-[var(--dur-fast)]',
+          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
           dragging
             ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
             : 'border-[var(--border-default)] bg-[var(--bg-sunken)]',
         ].join(' ')}
       >
-        <FileAudio size={28} aria-hidden="true" className="text-[var(--text-quaternary)]" />
+        <FileAudio size={22} aria-hidden="true" className="text-[var(--text-quaternary)]" />
         <p className="text-[length:var(--text-13-5)] font-medium text-[var(--text-secondary)]">
           {musicText('music.upload.drop')}
         </p>
@@ -266,34 +307,15 @@ export function UploadsPage(): ReactElement {
         />
       </div>
 
-      <div className="grid gap-[var(--sp-3)] rounded-[var(--r-md)] border border-[var(--border-subtle)] p-[var(--sp-3)] md:grid-cols-2">
-        <Field label={musicText('music.upload.target_dir_label')}>
-          <Input
-            value={targetDir}
-            placeholder={musicText('music.upload.target_dir_placeholder')}
-            onChange={(event) => setTargetDir(event.target.value)}
-          />
-        </Field>
-        <Field label={musicText('music.upload.conflict_label')}>
-          <Select
-            value={conflictStrategy}
-            onChange={(event) => setConflictStrategy(event.target.value as UploadConflictStrategy)}
-          >
-            <option value="rename">{musicText('music.upload.conflict_rename')}</option>
-            <option value="skip">{musicText('music.upload.conflict_skip')}</option>
-          </Select>
-        </Field>
-      </div>
-
       <UploadPreflightSummaryPanel skipped={preflightSkipped} onClear={clearPreflightSkipped} />
 
       {cloudTasks.length > 0 && (
         <section aria-label={musicText('music.upload.cloud_queue_section')} className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] p-[var(--sp-3)]">
-          <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <h2 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {musicText('music.upload.cloud_queue_section')} ({activeCloudTasks.length}/{cloudTasks.length})
-          </h3>
+          </h2>
           <ul className="flex flex-col gap-[var(--sp-1)]">
-            {cloudTasks.slice(0, 8).map((task) => (
+            {visibleCloudTasks.map((task) => (
               <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--text-11-5)] text-[var(--text-secondary)]">
                 <span className="truncate">{task.name}</span>
                 <span className="tabular-nums">
@@ -302,14 +324,21 @@ export function UploadsPage(): ReactElement {
               </li>
             ))}
           </ul>
+          {cloudTasks.length > 8 && (
+            <Button size="sm" variant="ghost" onClick={() => setShowAllCloudTasks((value) => !value)}>
+              {showAllCloudTasks
+                ? musicText('music.upload.cloud_queue_less')
+                : musicText('music.upload.cloud_queue_more', { count: cloudTasks.length })}
+            </Button>
+          )}
         </section>
       )}
 
       <section aria-label={musicText('music.upload.queue')} className="flex flex-col gap-[var(--sp-3)]">
         <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
-          <h3 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
+          <h2 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
             {musicText('music.upload.queue')}
-          </h3>
+          </h2>
           <div className="flex flex-wrap gap-[var(--sp-2)]">
             {failedCount > 0 && (
               <Button size="sm" variant="secondary" disabled={bulkRunning} onClick={() => void retryAllFailed()}>
@@ -352,9 +381,9 @@ export function UploadsPage(): ReactElement {
       </section>
 
       <section aria-label={musicText('music.upload.existing')} className="flex flex-col gap-[var(--sp-3)]">
-        <h3 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
+        <h2 className="font-[family-name:var(--font-display)] text-[length:var(--text-16)] font-semibold text-[var(--text-primary)]">
           {musicText('music.upload.existing')}
-        </h3>
+        </h2>
         {uploadsQuery.status === 'error' && !uploadsQuery.data ? (
           <QueryError
             title={musicText('music.upload.existing_error')}
@@ -368,9 +397,11 @@ export function UploadsPage(): ReactElement {
             ))}
           </div>
         ) : serverUploads.length === 0 ? (
-          <p className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
-            {musicText('music.upload.existing_empty_hint')}
-          </p>
+          <Empty
+            art="folder"
+            compact
+            title={musicText('music.upload.existing_empty_hint')}
+          />
         ) : (
           <ul className="flex flex-col gap-[var(--sp-1)]">
             {serverUploads.map((upload) => (
@@ -433,6 +464,6 @@ export function UploadsPage(): ReactElement {
           {musicText('music.upload.uploading_status')}
         </p>
       )}
-    </section>
+    </MusicPageBody>
   )
 }

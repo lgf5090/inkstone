@@ -11,7 +11,7 @@
  */
 import { toPlainText } from '@shared/markdown-utils'
 import { navigateToPath } from '../../lib/app-history'
-import { useTodos, type TaskDraft } from '../todos/store'
+import { useTodos, type TaskDraft } from "@/features/todos/store"
 
 /** The longest title a task may take, matching what the server keeps. */
 const MAX_TITLE = 80

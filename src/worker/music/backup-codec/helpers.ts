@@ -4,7 +4,7 @@
  * Every value in an uploaded document passes through one of these bounded readers, and the stored
  * JSON columns use the matching read helpers so an export and a restore agree on shape.
  */
-import { type MusicArtist, type MusicSettings } from '@shared/music/model'
+import { DEFAULT_MUSIC_SETTINGS, type MusicArtist, type MusicSettings } from '@shared/music/model'
 import { utf8ByteLength } from '@shared/text-utils'
 import { ApiError } from '../../lib/errors'
 import { URL_MAX, OBJECT_KEY_MAX, SOURCE_CONFIG_MAX_BYTES, TIMESTAMP_MAX } from './types'
@@ -180,19 +180,20 @@ export function trackIdentity(provider: string, providerId: string): string {
 /**
  * The preferences a backup may carry.
  *
- * The custom resolver coordinates are deliberately blanked: the URL and its parameters are arbitrary
- * text a reader typed in, and the settings page itself warns that they must not hold credentials. A
- * backup is copied to buckets and mailed around, so a resolver that did hold a key must not travel
- * with it; the restoring account re-enters the URL, which is the same "not configured" state the app
- * already renders.
+ * The custom resolver coordinates, profiles and enabled flag are deliberately cleared: URLs and
+ * parameter templates are arbitrary text a reader typed in and can hold tokens or keys. A backup is
+ * copied to buckets and mailed around, so none of that configuration may travel with it. Source
+ * priority is reset to the default order so a restored document never prefers the custom source.
  */
 export function sanitizeResolverSettings(settings: MusicSettings): MusicSettings {
-  const copy = { ...settings }
-  // Only blank coordinates the document actually carries, so a minimal settings object restores
-  // exactly as written instead of growing two fields the caller never mentioned.
-  if ('customResolverUrl' in copy) copy.customResolverUrl = ''
-  if ('customResolverParams' in copy) copy.customResolverParams = {}
-  return copy
+  return {
+    ...settings,
+    customResolverEnabled: false,
+    customResolverUrl: '',
+    customResolverParams: {},
+    customResolverProfiles: [],
+    sourcePriority: [...DEFAULT_MUSIC_SETTINGS.sourcePriority],
+  }
 }
 
 export function readStoredArtists(raw: string): MusicArtist[] {

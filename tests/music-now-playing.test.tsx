@@ -217,7 +217,8 @@ describe('the compact doors into Now Playing', () => {
     const open = vi.fn()
     rendered = renderElement(createElement(MiniPlayer, { onOpenNowPlaying: open }))
 
-    const body = buttonByLabel(rendered.container, musicText('music.miniplayer.expand'))
+    const body = [...rendered.container.querySelectorAll('button')]
+      .find((button) => (button.getAttribute('aria-label') ?? '').startsWith(musicText('music.miniplayer.expand')))
     expect(body, 'the MiniPlayer body has no accessible name').toBeTruthy()
     act(() => body!.click())
     expect(open).toHaveBeenCalledTimes(1)

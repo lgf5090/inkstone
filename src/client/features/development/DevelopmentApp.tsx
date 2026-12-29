@@ -6,7 +6,7 @@ import { usePathname } from '../../lib/app-history'
 import { Drawer, Tooltip } from '../../components/overlay'
 import { IconButton } from '../../components/primitives'
 import { LoadingBlock } from '../../components/feedback'
-import { Resizer } from '../shell/Resizer'
+import { Resizer } from "@/features/shell/Resizer"
 import { DevelopmentSidebar } from './DevelopmentSidebar'
 import { DEVELOPMENT_NAV_WIDTH, developmentModuleForPath, useDevelopmentStore } from './store'
 

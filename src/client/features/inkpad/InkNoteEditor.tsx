@@ -46,7 +46,7 @@ import { InkFilePicker } from './ink-file-picker'
 import { InkHud } from './ink-hud'
 import { InkToolbar, type InkSaveState } from './ink-toolbar'
 import { inkAutoSaveDelayMs, useInkSettingsStore } from '../../store/ink-settings-store'
-import { NotePicker } from '../notes/NotePicker'
+import { NotePicker } from "@/features/notes/NotePicker"
 
 interface Props {
     note: NoteSummary

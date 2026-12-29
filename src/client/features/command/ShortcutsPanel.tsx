@@ -3,8 +3,8 @@ import { Modal } from '../../components/overlay';
 import { hotkeyText, listHotkeys, prettyCombo } from '../../lib/hotkeys';
 import { NOTE_LIST_SHORTCUTS } from '../../lib/shortcuts';
 import { t } from "../../lib/i18n";
-import { EDITOR_SHORTCUTS } from "../../editor/shortcuts";
-import { CHAT_SHORTCUT_PANEL } from "../chat/chat-shortcuts";
+import { EDITOR_SHORTCUTS } from "@/editor/shortcuts";
+import { CHAT_SHORTCUT_PANEL } from "@/features/chat/chat-shortcuts";
 
 const INPUT_HINTS: {
     keys: string[];

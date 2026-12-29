@@ -1,5 +1,5 @@
-import { MarkdownBody } from '../preview/MarkdownBody'
-import { prepareShareMarkup } from '../share/share-markdown'
+import { MarkdownBody } from "@/features/preview/MarkdownBody"
+import { prepareShareMarkup } from "@/features/share/share-markdown"
 
 export function EmailMarkdownBody({ source }: { source: string }) {
   return (

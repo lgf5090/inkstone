@@ -2,7 +2,7 @@ import { useState, type Dispatch, type SetStateAction } from 'react'
 import type { ProjectCard, ProjectComment, ProjectContent } from '@shared/project/model'
 import { t } from '../../lib/i18n'
 import type { ToastInput } from '../../store/ui'
-import { sendForAnswerDetailed } from '../assistant-client'
+import { sendForAnswerDetailed } from "@/features/assistant-client/index"
 import { createCardComment, createProjectCard } from './api'
 
 const AI_SPLIT_LIMIT = 10

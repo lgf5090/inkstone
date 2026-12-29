@@ -20,12 +20,14 @@ export const MUSIC_PAGE_LIMIT_MAX = 100
 
 export const TRACK_COLUMNS = `user_id, id, provider, provider_id, kind, title, artists, album, album_id,
   cover_url, cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-  fee, provider_meta, gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
+  fee, provider_meta, gain_db, peak, loudness_source, program_id, description, created_at, updated_at, album_artist,
+  metadata_scanned_at, metadata_scan_error, genre, year, disc_no, track_no, composer, rating`
 
 export const TRACK_COLUMNS_T = `t.user_id, t.id, t.provider, t.provider_id, t.kind, t.title, t.artists,
   t.album, t.album_id, t.cover_url, t.cover_key, t.duration_ms, t.format, t.bitrate, t.size,
   t.sha256, t.r2_key, t.source, t.source_quality, t.fee, t.provider_meta, t.gain_db, t.peak,
-  t.loudness_source, t.program_id, t.description, t.created_at, t.updated_at`
+  t.loudness_source, t.program_id, t.description, t.created_at, t.updated_at, t.album_artist,
+  t.metadata_scanned_at, t.metadata_scan_error, t.genre, t.year, t.disc_no, t.track_no, t.composer, t.rating`
 
 export function toInteger(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
@@ -75,6 +77,13 @@ export interface MusicTrackInput {
   artists?: MusicArtist[]
   album?: string
   albumId?: string
+  albumArtist?: string
+  discNo?: number | null
+  trackNo?: number | null
+  genre?: string
+  year?: number | null
+  composer?: string
+  rating?: number | null
   coverUrl?: string
   coverKey?: string
   durationMs?: number
@@ -105,6 +114,7 @@ export interface MusicPlaylistInput {
   kind?: MusicPlaylist['kind']
   folderId?: string | null
   sortOrder?: number
+  tags?: string[]
 }
 
 export interface MusicPlaylistPatch {
@@ -113,6 +123,7 @@ export interface MusicPlaylistPatch {
   coverUrl?: string
   coverKey?: string
   sortOrder?: number
+  tags?: string[]
 }
 
 export interface MusicHistoryInput {
@@ -276,6 +287,15 @@ export interface TrackRow {
   description: string
   created_at: number
   updated_at: number
+  album_artist?: string
+  metadata_scanned_at?: number | null
+  metadata_scan_error?: string
+  genre?: string
+  year?: number | null
+  disc_no?: number | null
+  track_no?: number | null
+  composer?: string
+  rating?: number | null
 }
 
 export interface ObjectRow {
@@ -316,6 +336,11 @@ export interface PlaylistRow {
   sort_order: number
   pinned_at: number | null
   share_slug: string | null
+  share_expires_at?: number | null
+  share_version?: number
+  share_mode?: string | null
+  share_password_hash?: string | null
+  tags?: string | null
   created_at: number
   updated_at: number
   track_count?: number
@@ -488,12 +513,46 @@ export function toTrack(row: TrackRow): MusicTrack {
       : undefined,
     ...(row.program_id ? { programId: row.program_id } : {}),
     ...(row.description ? { description: row.description } : {}),
+    ...(row.album_artist ? { albumArtist: row.album_artist } : {}),
+    ...(row.genre ? { genre: row.genre } : {}),
+    ...(row.year !== null && row.year !== undefined ? { year: row.year } : {}),
+    ...(row.disc_no !== null && row.disc_no !== undefined ? { discNo: row.disc_no } : {}),
+    ...(row.track_no !== null && row.track_no !== undefined ? { trackNo: row.track_no } : {}),
+    ...(row.composer ? { composer: row.composer } : {}),
+    ...(row.rating !== null && row.rating !== undefined ? { rating: row.rating } : {}),
+    metadataScannedAt: row.metadata_scanned_at ?? null,
+    metadataScanError: row.metadata_scan_error ?? '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
 }
 
+function parsePlaylistTags(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+      .map((value) => value.trim().slice(0, 40))
+      .filter((value, index, list) => list.indexOf(value) === index)
+      .slice(0, 20)
+  } catch (error) {
+    throw new Error('Stored playlist tags are not valid JSON', { cause: error })
+  }
+}
+
+export function playlistTagsJson(tags: readonly string[] | undefined): string | null {
+  if (tags === undefined) return null
+  const normalized = tags
+    .map((value) => value.trim().slice(0, 40))
+    .filter((value) => value !== '')
+    .filter((value, index, list) => list.indexOf(value) === index)
+    .slice(0, 20)
+  return JSON.stringify(normalized)
+}
+
 export function toPlaylist(row: PlaylistRow): MusicPlaylist {
+  const tags = parsePlaylistTags(row.tags)
   return {
     id: row.id,
     ownerId: row.owner_id ?? row.user_id,
@@ -508,6 +567,11 @@ export function toPlaylist(row: PlaylistRow): MusicPlaylist {
     sortOrder: row.sort_order,
     pinnedAt: row.pinned_at,
     shareSlug: row.share_slug,
+    shareExpiresAt: row.share_expires_at ?? null,
+    shareVersion: row.share_version ?? 1,
+    ...(row.share_mode === 'stream' ? { shareMode: 'stream' as const } : {}),
+    ...(row.share_password_hash ? { sharePasswordProtected: true } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
     trackCount: row.track_count ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

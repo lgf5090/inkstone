@@ -9,11 +9,17 @@
 import { create } from 'zustand'
 import { MUSIC_DRIVE_UPLOAD_MAX_BYTES } from '@shared/music/api'
 import { MUSIC_MIME_BY_FORMAT, formatFromFilename } from '@shared/music/constants'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import { useUi } from '../../../store/ui'
 import { ApiError } from '../../../lib/api'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { resolveCloudTargetDir, suffixedUploadName } from '../upload-preflight'
+import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
+import type { UploadMetadata } from '../upload-metadata'
+import { prepareUploadCover } from '../upload-cover'
+import { canUseUploadWorker, hashInWorker } from '../upload-worker-client'
+import { sha256HexOfBlob } from '../upload-hash'
 import { logger } from '../logger'
 
 export type CloudUploadTarget =
@@ -42,6 +48,8 @@ export interface CloudUploadTask {
 export interface CloudUploadAddOptions {
   preserveRelativePath?: boolean
   conflictStrategy?: 'rename' | 'skip'
+  /** Companion `.lrc` and cover files selected with the audio batch, paired by folder and stem. */
+  sidecars?: readonly File[]
 }
 
 interface CloudUploadsState {
@@ -64,6 +72,7 @@ const CONCURRENCY_LIMIT = 2
 const MAX_CONFLICT_ATTEMPTS = 5
 
 const files = new Map<string, File>()
+const sidecarsByTask = new Map<string, { coverFile: File | null; lyricFile: File | null }>()
 const controllers = new Map<string, AbortController>()
 const running = new Set<string>()
 const speedSamples = new Map<string, { loaded: number; at: number; bps: number }>()
@@ -114,7 +123,11 @@ function isActive(status: CloudUploadStatus): boolean {
 }
 
 function isConflictError(error: unknown): boolean {
-  return error instanceof ApiError ? error.status === 409 : (error as { status?: number } | null)?.status === 409
+  if (error instanceof ApiError) {
+    if (error.code === 'music_upload_busy') return false
+    return error.status === 409
+  }
+  return (error as { status?: number } | null)?.status === 409
 }
 
 export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
@@ -139,8 +152,14 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
     }))
   }
 
-  const uploadR2Task = async (id: string, file: File, dir: string, signal: AbortSignal): Promise<void> => {
-    let uploadId: string | null = null
+  const uploadR2Task = async (
+    id: string,
+    file: File,
+    dir: string,
+    signal: AbortSignal,
+    resumeUploadId?: string | null,
+  ): Promise<void> => {
+    let uploadId: string | null = resumeUploadId ?? null
     let finished = false
     try {
       const format = formatFromFilename(file.name)
@@ -148,36 +167,57 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
       const { parseUploadMetadata } = await import('../upload-metadata')
       const parsed = await parseUploadMetadata(file)
       if (signal.aborted) throw new DOMException('Upload cancelled', 'AbortError')
-      const metadata = parsed.ok
+      const sidecarPair = sidecarsByTask.get(id)
+      let metadata: UploadMetadata = parsed.ok
         ? parsed.data
         : {
             title: file.name.replace(/\.[^.]+$/, ''),
             artists: [],
             album: '',
             durationMs: 0,
+            format,
             bitrate: null,
             lyrics: '',
+            tlyric: '',
             cover: null,
+            gainDb: 0,
+            peak: 0,
+            loudnessSource: null,
           }
-      const init = await musicApi.initUpload({
-        filename: file.name,
-        mime: MUSIC_MIME_BY_FORMAT[format],
-        size: file.size,
-        format,
-        metadata: {
-          title: metadata.title,
-          artists: metadata.artists,
-          album: metadata.album,
-          durationMs: metadata.durationMs,
-          bitrate: metadata.bitrate,
-          lyrics: metadata.lyrics,
-        },
-      }, signal)
-      uploadId = init.uploadId
-      patchTask(id, { uploadId })
-      const partSize = init.partSize > 0 ? init.partSize : file.size
+      if (sidecarPair?.lyricFile) {
+        const sidecarLyrics = await loadSidecarLyricText(sidecarPair.lyricFile)
+        metadata = { ...metadata, lyrics: mergeSidecarLyrics(metadata.lyrics, sidecarLyrics) }
+      }
+      const sidecarCoverBlob = sidecarPair?.coverFile ? sidecarImageBlob(sidecarPair.coverFile) : null
+      const sha256 = canUseUploadWorker() ? await hashInWorker(file) : await sha256HexOfBlob(file)
+      let partSize = file.size
+      let uploadedParts = new Set<number>()
+      if (uploadId) {
+        const snapshot = await musicApi.uploadSnapshot(uploadId, signal).catch(() => null)
+        if (!snapshot || (snapshot.upload.status !== 'uploading' && snapshot.upload.status !== 'completed')) {
+          uploadId = null
+        } else if (snapshot.upload.status === 'uploading') {
+          uploadedParts = new Set(snapshot.uploadedParts)
+        }
+      }
+      if (!uploadId) {
+        const init = await musicApi.initUpload({
+          filename: file.name,
+          mime: MUSIC_MIME_BY_FORMAT[format],
+          size: file.size,
+          format,
+          metadata: buildUploadInitMetadata(metadata),
+          sha256,
+          clientToken: localId(),
+        }, signal)
+        uploadId = init.uploadId
+        partSize = init.partSize > 0 ? init.partSize : file.size
+        uploadedParts = new Set(init.uploadedParts)
+        patchTask(id, { uploadId })
+      }
       const totalParts = Math.max(1, Math.ceil(file.size / partSize))
       for (let partNumber = 1; partNumber <= totalParts; partNumber += 1) {
+        if (uploadedParts.has(partNumber)) continue
         if (signal.aborted) throw new DOMException('Upload cancelled', 'AbortError')
         const start = (partNumber - 1) * partSize
         const end = Math.min(start + partSize, file.size)
@@ -190,22 +230,63 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         )
         patchLoaded(id, end)
       }
-      if (metadata.cover) await musicApi.uploadCover(uploadId, metadata.cover, undefined, signal)
+      const coverCandidates = [metadata.cover, sidecarCoverBlob].filter((blob): blob is Blob => blob !== null)
+      let uploadedCover = false
+      for (const candidate of coverCandidates) {
+        if (uploadedCover) break
+        try {
+          const prepared = await prepareUploadCover(candidate)
+          if (!prepared.blob) continue
+          await musicApi.uploadCover(uploadId, prepared.blob, undefined, signal)
+          uploadedCover = true
+          if (prepared.thumb) {
+            try {
+              await musicApi.uploadCoverThumb(uploadId, prepared.thumb, signal)
+            } catch (thumbError) {
+              if (signal.aborted || (thumbError instanceof Error && thumbError.name === 'AbortError')) throw thumbError
+              logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cover thumbnail failed:', thumbError)
+            }
+          }
+        } catch (coverError) {
+          if (signal.aborted || (coverError instanceof Error && coverError.name === 'AbortError')) throw coverError
+          logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cover was rejected; trying the next cover source:', coverError)
+        }
+      }
       if (signal.aborted) throw new DOMException('Upload cancelled', 'AbortError')
-      const completed = await musicApi.completeUpload(uploadId, signal)
+      let completed: Awaited<ReturnType<typeof musicApi.completeUpload>>
+      try {
+        completed = await musicApi.completeUpload(uploadId, signal)
+      } catch (completeError) {
+        if (signal.aborted || (completeError instanceof Error && completeError.name === 'AbortError')) throw completeError
+        const snapshot = await musicApi.uploadSnapshot(uploadId).catch(() => null)
+        if (snapshot && (snapshot.upload.status === 'completed' || snapshot.upload.status === 'uploading')) {
+          completed = await musicApi.completeUpload(uploadId, signal)
+        } else {
+          throw completeError
+        }
+      }
       finished = true
       const r2Key = completed.track.r2Key
       if (dir && r2Key) {
-        const moved = await musicApi.driveR2Move([r2Key], dir)
-        if (!moved.moved.includes(r2Key)) {
-          throw new Error(musicText('music.cloud.move_skip.conflict'))
+        try {
+          const moved = await musicApi.driveR2Move([r2Key], dir)
+          if (!moved.moved.includes(r2Key)) {
+            logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload finished but the folder move was skipped:', { uploadId, r2Key, dir })
+          }
+        } catch (moveError) {
+          // The audio is already committed; a folder-move failure is a post-action, never a task failure.
+          logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload finished but the folder move failed:', { uploadId, r2Key, dir, error: moveError })
         }
       }
     } finally {
       if (uploadId && !finished) {
-        await musicApi.abortUpload(uploadId).catch((abortError: unknown) => {
-          logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cleanup failed:', { uploadId, error: abortError })
-        })
+        // Only abort while the server still owns an active uploading session; completed rows reject abort.
+        const snapshot = await musicApi.uploadSnapshot(uploadId).catch(() => null)
+        if (!snapshot || snapshot.upload.status === 'uploading') {
+          await musicApi.abortUpload(uploadId).catch((abortError: unknown) => {
+            logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cleanup failed:', { uploadId, error: abortError })
+          })
+        }
       }
     }
   }
@@ -230,7 +311,7 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         }
         try {
           if (task.target.kind === 'r2') {
-            await uploadR2Task(id, candidate, task.target.dir ?? '', controller.signal)
+            await uploadR2Task(id, candidate, task.target.dir ?? '', controller.signal, task.uploadId)
           } else if (task.target.kind === 'webdav') {
             await musicApi.driveWebdavUpload(task.target.dir, candidate, {
               signal: controller.signal,
@@ -241,6 +322,9 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
               signal: controller.signal,
               onProgress: (sent) => patchLoaded(id, sent),
             })
+          }
+          if (task.target.kind !== 'r2') {
+            await uploadTaskSidecars(id, task.target, controller.signal)
           }
           patchTask(id, { status: 'done', loaded: task.size, etaSeconds: null }, true)
           return
@@ -262,6 +346,33 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
     } finally {
       controllers.delete(id)
       speedSamples.delete(id)
+    }
+  }
+
+  const uploadTaskSidecars = async (
+    id: string,
+    target: Exclude<CloudUploadTarget, { kind: 'r2' }>,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const pair = sidecarsByTask.get(id)
+    const sidecars = [pair?.coverFile, pair?.lyricFile].filter((file): file is File => Boolean(file))
+    for (const sidecar of sidecars) {
+      if (signal.aborted) throw new DOMException('Upload cancelled', 'AbortError')
+      try {
+        if (target.kind === 'webdav') {
+          await musicApi.driveWebdavUpload(target.dir, sidecar, { signal })
+        } else {
+          await musicApi.alistUpload(target.mountId, target.dir, sidecar, { signal })
+        }
+      } catch (error) {
+        if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+        if (error instanceof ApiError && error.status === 409) {
+          logger.info('music/store/cloud-uploads', '[inkstone] Cloud upload sidecar already exists; keeping the remote file:', { name: sidecar.name })
+          continue
+        }
+        // The audio upload already succeeded; a companion sidecar failure must not hide that.
+        logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload sidecar failed:', { name: sidecar.name, error })
+      }
     }
   }
 
@@ -315,6 +426,7 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
       }
       const created: CloudUploadTask[] = []
       let duplicates = 0
+      const sidecarIndex = buildSidecarIndex(options?.sidecars ?? [])
       for (const file of valid) {
         const fileTarget: CloudUploadTarget = options?.preserveRelativePath
           ? { ...target, dir: resolveCloudTargetDir(taskTargetDir(target), file.webkitRelativePath) ?? taskTargetDir(target) } as CloudUploadTarget
@@ -327,6 +439,10 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         existing.add(key)
         const id = localId()
         files.set(id, file)
+        const pair = pairSidecars(file, sidecarIndex)
+        if (pair.coverFile || pair.lyricFile) {
+          sidecarsByTask.set(id, { coverFile: pair.coverFile, lyricFile: pair.lyricFile })
+        }
         created.push({
           id,
           name: file.name,
@@ -378,13 +494,17 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
       const task = get().tasks.find((entry) => entry.id === id)
       if (!task || task.status === 'uploading') return
       files.delete(id)
+      sidecarsByTask.delete(id)
       set({ tasks: get().tasks.filter((entry) => entry.id !== id) })
     },
     clearFinished: () => {
       const kept: CloudUploadTask[] = []
       for (const task of get().tasks) {
         if (isActive(task.status)) kept.push(task)
-        else files.delete(task.id)
+        else {
+          files.delete(task.id)
+          sidecarsByTask.delete(task.id)
+        }
       }
       set({ tasks: kept })
     },

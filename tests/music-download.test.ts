@@ -51,6 +51,7 @@ for (let index = 0; index < PAYLOAD.length; index++) PAYLOAD[index] = index % 25
  * account's cookie and constructs a Netease client, which must never reach the network in a test.
  */
 const providerStub = vi.hoisted(() => ({ current: null as unknown }))
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
 vi.mock('../src/worker/music/providers/netease/client', () => ({
   createNeteaseProvider: () => providerStub.current,
 }))
@@ -384,7 +385,7 @@ describe('music download slices', () => {
     expect(downloadUrl).toHaveBeenCalledTimes(1)
 
     const row = await downloads.get(id)
-    const key = `music/mp3/${USER_A}/${trackId}-exhigh.mp3`
+    const key = `music/mp3/${USER_A}/${trackId}-exhigh-${id}.mp3`
     expect(row).toMatchObject({
       status: 'done',
       progress: 100,
@@ -417,7 +418,7 @@ describe('music download slices', () => {
       size: PAYLOAD.length,
     })
     await expect(store.getTrack(trackId)).resolves.toMatchObject({
-      r2Key: `music/mp3/${USER_A}/${trackId}-exhigh.mp3`,
+      r2Key: `music/mp3/${USER_A}/${trackId}-exhigh-${id}.mp3`,
       sourceQuality: 'exhigh',
     })
   })
@@ -471,7 +472,7 @@ describe('music download slices', () => {
     expect((await downloads.get(id))?.status).toBe('done')
 
     const bucket = env.FILES as unknown as { objects: Map<string, Uint8Array> }
-    expect(sameBytes(bucket.objects.get(`music/mp3/${USER_A}/${trackId}-exhigh.mp3`), PAYLOAD)).toBe(true)
+    expect(sameBytes(bucket.objects.get(`music/mp3/${USER_A}/${trackId}-exhigh-${id}.mp3`), PAYLOAD)).toBe(true)
   })
 
   it('releases the multipart upload when the task is canceled', async () => {
@@ -843,7 +844,7 @@ describe('music download routes', () => {
     const trackId = await createTrack()
     const id = await enqueue(trackId)
     await drain(fakeProvider())
-    const key = `music/mp3/${USER_A}/${trackId}-exhigh.mp3`
+    const key = `music/mp3/${USER_A}/${trackId}-exhigh-${id}.mp3`
     const bucket = env.FILES as unknown as { objects: Map<string, Uint8Array> }
     expect(bucket.objects.has(key)).toBe(true)
 

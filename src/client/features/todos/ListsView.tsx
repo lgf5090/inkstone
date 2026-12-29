@@ -28,7 +28,7 @@ import { api } from '../../lib/api'
 import { saveFile } from './export-file'
 import { Menu, MenuSubmenuList, type MenuItem } from '../../components/overlay'
 import { useUi } from '../../store/ui'
-import { warmSettingsSection } from '../settings/sections'
+import { warmSettingsSection } from "@/features/settings/sections"
 import { useTodos, type TaskListEntry } from './store'
 import { useSession } from '../../store/session'
 import { DEFAULT_TODO_WORKDAY } from '@shared/constants'

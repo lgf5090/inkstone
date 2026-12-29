@@ -34,7 +34,7 @@ beforeEach(() => {
   app.route('/share-target', shareTargetRoutes)
 })
 
-function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo' | 'nav' | 'memo'): Promise<Response> {
+function request(fields: Record<string, string>, origin = 'http://localhost', contentLength?: number, target?: 'todo' | 'nav' | 'memo' | 'music'): Promise<Response> {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields)) form.set(key, value)
   const headers = new Headers({ origin })
@@ -86,6 +86,28 @@ describe('PWA share target', () => {
     const id = location.slice('/memos/m/'.length)
     expect(sqlite.prepare('SELECT content, user_id FROM memos_items WHERE id = ?').get(id))
       .toMatchObject({ content: 'Captured memo\n\nhttps://example.com/memo', user_id: USER })
+  })
+
+  it('prefills the playlist import dialog for a shared Netease or QQ playlist link', async () => {
+    const netease = await request({
+      text: 'listen to this',
+      url: 'https://music.163.com/#/playlist?id=123456789',
+    }, 'http://localhost', undefined, 'music')
+    expect(netease.status).toBe(303)
+    const neteaseLocation = new URL(netease.headers.get('location')!, 'http://localhost')
+    expect(neteaseLocation.pathname).toBe('/music/user')
+    expect(neteaseLocation.searchParams.get('import')).toBe('https://music.163.com/#/playlist?id=123456789')
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 0 })
+
+    const qq = await request({
+      text: '分享歌单 https://y.qq.com/n/ryqq/playlist/7890123456',
+    }, 'http://localhost', undefined, 'music')
+    expect(qq.status).toBe(303)
+    const qqLocation = new URL(qq.headers.get('location')!, 'http://localhost')
+    expect(qqLocation.pathname).toBe('/music/user')
+    expect(qqLocation.searchParams.get('import')).toBe('https://y.qq.com/n/ryqq/playlist/7890123456')
+
+    expect((await request({ text: 'no playlist here', url: 'https://example.com' }, 'http://localhost', undefined, 'music')).status).toBe(400)
   })
 
   it('uses a shared URL as the title when no title or text is supplied', async () => {

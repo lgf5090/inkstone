@@ -5,15 +5,15 @@
  * restore and the library's first load. The screen itself is chosen by `page.kind`; pages below own
  * their own loading, empty, error and ready answers.
  */
-import { lazy, Suspense, useEffect, useMemo, type ComponentType, type ReactElement } from 'react'
-import { CalendarDays, Cloud, Compass, Disc3, Download, HardDrive, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
-import type { MessageKey } from '@shared/locales/en-US'
+import { lazy, Suspense, useEffect, useMemo, useRef, type ReactElement } from 'react'
+import { Sparkles } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { navigateToAddress, replaceAddress, usePathname, useSearch } from '../../lib/app-history'
-import { t } from '../../lib/i18n'
+import { navigateToAddress, usePathname, useSearch } from '../../lib/app-history'
 import { useUi } from '../../store/ui'
 import { parseMusicAddress, type MusicPage } from './music-address'
 import { LoadingBlock } from '../../components/feedback'
+import { Button } from '../../components/primitives'
+import { MUSIC_NAV_ITEMS, isMusicNavActive, type MusicNavItem } from './music-nav'
 import './pages/music-pages.css'
 
 const AlbumPage = lazy(() => import('./pages/AlbumPage').then((module) => ({ default: module.AlbumPage })))
@@ -37,10 +37,11 @@ const SearchPage = lazy(() => import('./pages/SearchPage').then((module) => ({ d
 const ToplistPage = lazy(() => import('./pages/ToplistPage').then((module) => ({ default: module.ToplistPage })))
 const UploadsPage = lazy(() => import('./pages/UploadsPage').then((module) => ({ default: module.UploadsPage })))
 const UserPage = lazy(() => import('./pages/UserPage').then((module) => ({ default: module.UserPage })))
-import { AssistantDock } from '../chat/AssistantDock'
 import { CloudUploadPanel } from './components/CloudUploadPanel'
 import { SessionSyncBanner } from './components/SessionSyncBanner'
+import { DrivingMode } from './components/DrivingMode'
 import { MusicGlobalOverlays } from './components/MusicCommandPalette'
+import { FileOpenHandler } from '@/features/shell/FileOpenHandler'
 import { startPlaybackSessionSync } from './player/session-sync'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
@@ -49,57 +50,15 @@ import { NowPlaying } from './components/NowPlaying'
 import { PlayBar } from './components/PlayBar'
 import { QueueDrawer } from './components/QueueDrawer'
 import { useMusicLibrary } from './store/library'
-import { normalizationGainFrom, useMusicPlayer } from './store/player'
+import { normalizationGainFor, useMusicPlayer } from './store/player'
+import { currentTrack } from './player/queue'
 import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
-import { useMusicAssistantContext } from './assistant-surface'
 import { useMusicUi } from './store/ui'
+import { musicText } from './components/labels'
 
-/**
- * The music catalog arrives in its own locale fragment later. Until it does, `t` answers with the key
- * itself, which is readable in development and cannot drift into copy that would need translating
- * twice. The cast is the seam that fragment removes.
- */
-function musicText(key: string): string {
-  return t(key as MessageKey)
-}
-
-interface NavItem {
-  path: string
-  labelKey: string
-  icon: ComponentType<{ size?: number; className?: string }>
-}
-
-const NAV_ITEMS: readonly NavItem[] = [
-  { path: '/music', labelKey: 'music.nav.discover', icon: Compass },
-  { path: '/music/search', labelKey: 'music.nav.search', icon: Search },
-  { path: '/music/favorites', labelKey: 'music.page.favorites', icon: Library },
-  { path: '/music/cloud', labelKey: 'music.nav.drive', icon: Cloud },
-  { path: '/music/local', labelKey: 'music.page.local', icon: HardDrive },
-  { path: '/music/uploads', labelKey: 'music.page.uploads', icon: Upload },
-  { path: '/music/downloads', labelKey: 'music.page.downloads', icon: Download },
-  { path: '/music/history', labelKey: 'music.page.history', icon: CalendarDays },
-  { path: '/music/playlists', labelKey: 'music.page.playlists', icon: ListMusic },
-  { path: '/music/albums', labelKey: 'music.page.albums', icon: Disc3 },
-  { path: '/music/toplists', labelKey: 'music.page.toplists', icon: ListOrdered },
-  { path: '/music/mv', labelKey: 'music.page.mv', icon: Video },
-  { path: '/music/podcast', labelKey: 'music.page.podcast', icon: Radio },
-  { path: '/music/user', labelKey: 'music.page.user', icon: UserRound },
-  { path: '/music/settings', labelKey: 'music.nav.settings', icon: Settings },
-]
-
-function normalise(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
-}
-
-function isNavActive(pathname: string, path: string): boolean {
-  const current = normalise(pathname)
-  if (path === '/music') return current === '/music'
-  return current === path || current.startsWith(`${path}/`)
-}
-
-function MusicNavLink({ item, active }: { item: NavItem; active: boolean }): ReactElement {
+function MusicNavLink({ item, active }: { item: MusicNavItem; active: boolean }): ReactElement {
   const Icon = item.icon
   return (
     <a
@@ -167,6 +126,7 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
       return <MvPage page={page} />
     case 'podcast':
     case 'podcastDetail':
+    case 'podcastStats':
       return <PodcastPage page={page} />
     case 'favorites':
       return <FavoritesPage />
@@ -202,8 +162,8 @@ function MusicPageContent({ page }: { page: MusicPage }): ReactElement {
 export function MusicApp(): ReactElement {
   const pathname = usePathname()
   const search = useSearch()
+  const mobileNavRef = useRef<HTMLElement>(null)
   const page = useMemo(() => parseMusicAddress(pathname, search), [pathname, search])
-  const musicContext = useMusicAssistantContext(page)
   const assistantDockOpen = useUi((state) => state.assistantDockOpen)
   const normalize = useMusicSettings((state) => state.local.normalize)
 
@@ -246,12 +206,15 @@ export function MusicApp(): ReactElement {
     }
     const player = useMusicPlayer.getState()
     musicAudioEngine.enableEqualizer()
-    musicAudioEngine.setNormalizationGain(normalizationGainFrom(player.streamGain, player.streamPeak))
+    musicAudioEngine.setNormalizationGain(normalizationGainFor(
+      { gainDb: player.streamGain, peak: player.streamPeak, loudnessSource: currentTrack(player.queue)?.loudnessSource },
+      normalize,
+    ))
   }, [normalize])
 
-  // The old heatmap address still reads as history; move the bar so the active nav matches again.
   useEffect(() => {
-    if (normalise(pathname) === '/music/heatmap') replaceAddress('/music/history')
+    const active = mobileNavRef.current?.querySelector<HTMLElement>('[aria-current="page"]')
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [pathname])
 
   // Favourites and the library shelves are read by rows on many pages, so the first load belongs to
@@ -275,29 +238,23 @@ export function MusicApp(): ReactElement {
   return (
     <section className="flex h-full min-h-0 flex-col bg-[var(--bg-base)]">
       <nav
+        ref={mobileNavRef}
         aria-label={musicText('music.nav.label')}
         className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-base)] p-2 lg:hidden"
       >
-        {NAV_ITEMS.map((item) => (
-          <MusicNavLink key={item.path} item={item} active={isNavActive(pathname, item.path)} />
+        {MUSIC_NAV_ITEMS.map((item) => (
+          <MusicNavLink key={item.path} item={item} active={isMusicNavActive(pathname, item.path)} />
         ))}
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={assistantDockOpen ? 'secondary' : 'ghost'}
           aria-label={musicText('music.nav.assistant')}
           aria-pressed={assistantDockOpen}
           onClick={() => useUi.getState().toggleAssistantDock()}
-          className={cn(
-            'flex shrink-0 items-center gap-2 rounded-[var(--r-md)] px-2 py-2 text-[length:var(--text-12)]',
-            'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-            assistantDockOpen
-              ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-          )}
+          icon={<Sparkles size={15} />}
         >
-          <Sparkles size={15} className="shrink-0" />
           <span className="hidden truncate sm:inline">{musicText('music.nav.assistant')}</span>
-        </button>
+        </Button>
       </nav>
 
       {/* The rail and the dock are both columns only while the row is horizontal. Starting that row
@@ -311,12 +268,11 @@ export function MusicApp(): ReactElement {
             onToggleAssistant={() => useUi.getState().toggleAssistantDock()}
           />
         </div>
-        <main aria-label={musicText('music.nav.label')} className="min-h-0 min-w-0 flex-1 overflow-auto p-3 md:p-4">
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto p-3 md:p-4">
           <Suspense fallback={<LoadingBlock label={musicText('common.loading')} />}>
             <MusicPageContent page={page} />
           </Suspense>
         </main>
-        {assistantDockOpen && <AssistantDock surface="music" music={musicContext} />}
       </div>
 
       <SessionSyncBanner />
@@ -326,7 +282,9 @@ export function MusicApp(): ReactElement {
       <MiniPlayer onOpenNowPlaying={() => useMusicUi.getState().setNowPlayingOpen(true, useMusicSettings.getState().local.preferredLyricsPane)} />
       <QueueDrawer />
       <NowPlaying />
+      <DrivingMode />
       <FullLyrics />
+      <FileOpenHandler />
     </section>
   )
 }

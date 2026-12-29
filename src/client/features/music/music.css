@@ -19,4 +19,5 @@
  * source and size columns before the 767px layout takes over.
  */
 @import './music-shell.css';
+@import './music-player.css';
 @import './music-rows.css';

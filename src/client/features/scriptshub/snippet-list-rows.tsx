@@ -11,7 +11,7 @@ import { Badge, Button } from '../../components/primitives'
 import { Checkbox, Input } from '../../components/form'
 
 import { Menu, MenuSubmenuList, Modal, Tooltip, confirm, useContextMenu, type MenuItem } from '../../components/overlay'
-import { FolderPicker } from '../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 
 import { useUi } from '../../store/ui'
 import { useScriptsHub, folderPathOf } from './store'

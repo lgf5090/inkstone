@@ -4,7 +4,7 @@ import type { GithubMirrorSource, GithubRelease, GithubReleaseAsset, GithubRepo,
 import { assetPlatform } from '@shared/development/github/platforms'
 import { t, type MessageKey } from '../../../../lib/i18n'
 import { navigateToPath } from '../../../../lib/app-history'
-import { useAssistant } from '../../../chat/assistant-store'
+import { useAssistant } from "@/features/chat/assistant-store"
 import { copyText } from '../../../../lib/clipboard'
 import { Button, IconButton, Spinner, buttonClass } from '../../../../components/primitives'
 import { Textarea } from '../../../../components/form'

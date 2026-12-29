@@ -1,100 +1,99 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { clearMusicSessionStorage, onSessionCleared } from './features/music/session-storage'
-import { clearNavSessionStorage } from './features/nav/session-storage'
+import { clearMusicSessionStorage, onSessionCleared } from "@/features/music/session-storage"
+import { MusicRuntimeGate } from "@/features/music/MusicRuntimeGate"
+import { clearNavSessionStorage } from "@/features/nav/session-storage"
 import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { ConfirmHost, PromptHost } from './components/overlay'
-import { QuickAddPromptGate } from './features/quickadd/prompt-gate'
+import { QuickAddPromptGate } from "@/features/quickadd/prompt-gate"
 import { Toaster } from './components/feedback'
 import { Button, Spinner } from './components/primitives'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { LoginPage } from './features/auth/LoginPage'
-import { classifyMemoSurface } from './features/memos/public-route'
+import { LoginPage } from "@/features/auth/LoginPage"
+import { classifyMemoSurface } from "@/features/memos/public-route"
 import { dismissBootScreen } from './lib/boot'
 import { peekPropertyDecoration, subscribePropertyDecoration } from './lib/property-commands'
-import { peekTemplateSlotJob, subscribeTemplateSlotJob } from './features/chat/template-slot-job'
-import { useTemplaterStartup } from './features/templater/startup-bridge'
-import { useTemplaterHotkeys } from './features/templater/hotkeys'
-import { installTemplaterCreationTrigger } from './features/templater/creation-trigger'
+import { peekTemplateSlotJob, subscribeTemplateSlotJob } from "@/features/chat/template-slot-job"
+import { useTemplaterStartup } from "@/features/templater/startup-bridge"
+import { useTemplaterHotkeys } from "@/features/templater/hotkeys"
+import { installTemplaterCreationTrigger } from "@/features/templater/creation-trigger"
 import { t, useLocale } from './lib/i18n'
 import { initializePwa, requestOfflineWarmup, usePwa } from './store/pwa'
 import { usePresentation } from './store/presentation'
 import { useSession, watchSystemTheme } from './store/session'
 import { installNoteLockLifecycle } from './store/note-locks'
-import { NoteLockPasswordHost } from './features/notes/note-lock-actions'
+import { NoteLockPasswordHost } from "@/features/notes/note-lock-actions"
 import { useUi } from './store/ui'
-import { attachmentInsertMarkdown } from './features/attachment-hub/attachment-insert'
+import { attachmentInsertMarkdown } from "@/features/attachment-hub/attachment-insert"
 import type { HubAttachmentWithUsage } from '@shared/attachment-hub'
-import { isImgbedHelpPath, isImgbedPublicPath } from './features/imgbed/help/routes'
+import { isImgbedHelpPath, isImgbedPublicPath } from "@/features/imgbed/help/routes"
 
 const AppTabHost = lazy(() =>
-  import('./features/shell/AppTabHost').then((module) => ({ default: module.AppTabHost })),
+  import("@/features/shell/AppTabHost").then((module) => ({ default: module.AppTabHost })),
 )
 const SharePage = lazy(() =>
-  import('./features/share/SharePage').then((module) => ({ default: module.SharePage })),
+  import("@/features/share/SharePage").then((module) => ({ default: module.SharePage })),
 )
 const ConversationSharePage = lazy(() =>
-  import('./features/share/ConversationSharePage').then((module) => ({ default: module.ConversationSharePage })),
+  import("@/features/share/ConversationSharePage").then((module) => ({ default: module.ConversationSharePage })),
 )
 const CollectionPage = lazy(() =>
-  import('./features/share/CollectionPage').then((module) => ({ default: module.CollectionPage })),
+  import("@/features/share/CollectionPage").then((module) => ({ default: module.CollectionPage })),
 )
 const ProjectSharePage = lazy(() =>
-  import('./features/project/ProjectSharePage').then((module) => ({ default: module.ProjectSharePage })),
+  import("@/features/project/ProjectSharePage").then((module) => ({ default: module.ProjectSharePage })),
 )
 const InknoteSharePage = lazy(() =>
-  import('./features/inknote/InknoteSharePage').then((module) => ({ default: module.InknoteSharePage })),
+  import("@/features/inknote/InknoteSharePage").then((module) => ({ default: module.InknoteSharePage })),
 )
 const MemosPublicApp = lazy(() =>
-  import('./features/memos/MemosPublicApp').then((module) => ({ default: module.MemosPublicApp })),
+  import("@/features/memos/MemosPublicApp").then((module) => ({ default: module.MemosPublicApp })),
 )
 const PublicPlaylistPage = lazy(() =>
-  import('./features/music/pages/PublicPlaylistPage').then((module) => ({ default: module.PublicPlaylistPage })),
+  import("@/features/music/pages/PublicPlaylistPage").then((module) => ({ default: module.PublicPlaylistPage })),
 )
 const WebsshReplayPage = lazy(() =>
-  import('./features/webssh/WebsshReplayPage').then((module) => ({ default: module.WebsshReplayPage })),
+  import("@/features/webssh/WebsshReplayPage").then((module) => ({ default: module.WebsshReplayPage })),
 )
 const ImgbedPublicApp = lazy(() =>
-  import('./features/imgbed/public/PublicApp').then((module) => ({ default: module.ImgbedPublicApp })),
+  import("@/features/imgbed/public/PublicApp").then((module) => ({ default: module.ImgbedPublicApp })),
 )
 const HelpApp = lazy(() =>
-  import('./features/imgbed/help/HelpApp').then((module) => ({ default: module.HelpApp })),
+  import("@/features/imgbed/help/HelpApp").then((module) => ({ default: module.HelpApp })),
 )
 const DriveRequestPage = lazy(() =>
-  import('./features/clouddrive/public').then((module) => ({ default: module.DriveRequestPage })),
+  import("@/features/clouddrive/public/index").then((module) => ({ default: module.DriveRequestPage })),
 )
 const DriveSharePage = lazy(() =>
-  import('./features/clouddrive/public').then((module) => ({ default: module.DriveSharePage })),
+  import("@/features/clouddrive/public/index").then((module) => ({ default: module.DriveSharePage })),
 )
 const SettingsPanel = lazy(() =>
-  import('./features/settings/SettingsPanel').then((module) => ({ default: module.SettingsPanel })),
+  import("@/features/settings/SettingsPanel").then((module) => ({ default: module.SettingsPanel })),
 )
 const NotesWebhooksPanel = lazy(() =>
-  import('./features/notes/NotesWebhooksPanel').then((module) => ({ default: module.NotesWebhooksPanel })),
+  import("@/features/notes/NotesWebhooksPanel").then((module) => ({ default: module.NotesWebhooksPanel })),
 )
 const PresentationOverlay = lazy(() =>
-  import('./features/presentation').then((module) => ({ default: module.PresentationOverlay })),
+  import("@/features/presentation/index").then((module) => ({ default: module.PresentationOverlay })),
 )
 const PresenterWindow = lazy(() =>
-  import('./features/presentation').then((module) => ({ default: module.PresenterWindow })),
+  import("@/features/presentation/index").then((module) => ({ default: module.PresenterWindow })),
 )
 const PropertyDecorationHost = lazy(() =>
-  import('./features/preview/PropertyDecorationHost').then((module) => ({ default: module.PropertyDecorationHost })),
+  import("@/features/preview/PropertyDecorationHost").then((module) => ({ default: module.PropertyDecorationHost })),
 )
 const LintPreviewHost = lazy(() =>
-  import('./features/linter/LintPreview').then((module) => ({ default: module.LintPreviewHost })),
+  import("@/features/linter/LintPreview").then((module) => ({ default: module.LintPreviewHost })),
 )
 const Lightbox = lazy(() =>
-  import('./features/preview/Lightbox').then((module) => ({ default: module.Lightbox })),
+  import("@/features/preview/Lightbox").then((module) => ({ default: module.Lightbox })),
 )
 const AttachmentHub = lazy(() =>
-  import('./features/attachment-hub').then((module) => ({ default: module.AttachmentHub })),
+  import("@/features/attachment-hub/index").then((module) => ({ default: module.AttachmentHub })),
 )
 const TemplateSlotProgress = lazy(() =>
-  import('./features/chat/template-progress').then((module) => ({ default: module.TemplateSlotProgress })),
+  import("@/features/chat/template-progress").then((module) => ({ default: module.TemplateSlotProgress })),
 )
-const FloatingMusicPlayer = lazy(() =>
-  import('./features/music/components/FloatingMusicPlayer').then((module) => ({ default: module.FloatingMusicPlayer })),
-)
+
 
 /**
  * How long the boot screen is allowed to stay up before the app gives up waiting and shows itself.
@@ -396,11 +395,7 @@ export function App() {
       {status === 'authed' && <SlotFillLayer />}
       {status === 'authed' && <DecorationLayer />}
       {/* The floating transport follows every authed app; the music frame keeps its own bar instead. */}
-      {status === 'authed' && !isPresenter && (
-        <Suspense fallback={null}>
-          <FloatingMusicPlayer />
-        </Suspense>
-      )}
+      {status === 'authed' && !isPresenter && <MusicRuntimeGate />}
       <Toaster />
       <UpdateCard />
       <ConfirmHost />

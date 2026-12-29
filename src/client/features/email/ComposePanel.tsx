@@ -13,9 +13,9 @@ import { t } from '../../lib/i18n'
 import { cn } from '../../lib/cn'
 import { formatBytes } from '../../lib/time'
 import { composeService } from './compose-service'
-import { FilePreviewModal } from '../file-preview'
-import { FormatToolbar, ToolButton } from '../../editor/FormatToolbar'
-import { insertLink } from '../../editor/commands'
+import { FilePreviewModal } from "@/features/file-preview/index"
+import { FormatToolbar, ToolButton } from "@/editor/FormatToolbar"
+import { insertLink } from "@/editor/commands"
 import { prompt } from '../../components/overlay'
 import { emailMarkdownToHtml } from './email-markdown'
 import { EmailComposer } from './EmailComposer'

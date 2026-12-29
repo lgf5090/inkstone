@@ -1,6 +1,7 @@
 /** The music app's only door to `/api/music`; pages and stores never call fetch directly. */
 import { ApiError, request, type RequestOptions } from '../../lib/api'
 import { uploadWithProgress } from '../../lib/transfer'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import type {
   MusicAccountStatus,
   MusicAlbumDetail,
@@ -47,6 +48,8 @@ import type {
   MusicTrackDeleteResult,
 } from '@shared/music/api'
 import type { MusicCommentPage } from '@shared/music/comments'
+import { getLocalDeviceLyric, isLocalDeviceTrackId } from './local-device/store'
+import type { MusicRecognizeResponse } from '@shared/music/recognize'
 import type {
   MusicLastfmAuthorization,
   MusicScrobbleAccount,
@@ -72,6 +75,7 @@ import type {
   MusicSettings,
   CustomResolverProfile,
   MusicSmartPlaylist,
+  MusicSmartPlaylistRules,
   MusicSourceOverride,
   MusicSubscription,
   MusicTrack,
@@ -115,12 +119,15 @@ export interface MusicWebdavListing {
 
 export interface MusicPlaybackSessionInfo {
   deviceId: string
+  instanceId?: string
   deviceLabel: string
   track: MusicTrack | null
   queue: MusicTrack[]
   positionMs: number
   playing: boolean
   version: number
+  takeoverByInstanceId?: string
+  takeoverAt?: number
   updatedAt: number
 }
 
@@ -129,6 +136,8 @@ export const musicApi = {
   mediaProbe: (url: string, init: RequestInit = {}): Promise<Response> => fetch(url, init),
 
   health: () => request<MusicHealth>('/api/music/health'),
+  recognizeAudio: (input: { fingerprint: string; durationMs: number }) =>
+    request<MusicRecognizeResponse>('/api/music/recognize', { method: 'POST', body: input }),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
   driveR2: (page = 1, dir = '', options: { q?: string; sort?: 'created' | 'name' | 'size'; order?: 'asc' | 'desc'; limit?: number } = {}) =>
@@ -187,6 +196,16 @@ export const musicApi = {
     }),
   testAlistMount: (id: string) =>
     request<{ ok: true }>(`/api/music/drive/alist/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  subsonicMounts: () => request<{ mounts: MusicMount[] }>('/api/music/drive/subsonic'),
+  createSubsonicMount: (input: { name?: string; baseUrl: string; rootPath?: string; username: string; password: string }) =>
+    request<{ mount: MusicMount }>('/api/music/drive/subsonic', { method: 'POST', body: input }),
+  updateSubsonicMount: (id: string, patch: { name?: string; baseUrl?: string; rootPath?: string; username?: string; password?: string }) =>
+    request<{ mount: MusicMount }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  deleteSubsonicMount: (id: string) =>
+    request<{ removed: true }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testSubsonicMount: (id: string) =>
+    request<{ ok: true; mount?: MusicMount }>(`/api/music/drive/subsonic/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+
   driveWebdav: (path = '') => request<MusicWebdavListing>(`/api/music/drive/webdav${query({ path })}`),
   driveWebdavImport: (paths: string[], targetPlaylistId?: string) =>
     request<MusicDriveImportResult>('/api/music/drive/webdav/import', {
@@ -229,22 +248,47 @@ export const musicApi = {
       bitrate: number | null
       lyrics: string
       cover: Blob | null
+      gainDb?: number
+      peak?: number
+      loudnessSource?: 'replaygain' | 'r128' | null
+      albumArtist?: string
+      genre?: string
+      year?: number | null
+      discNo?: number | null
+      trackNo?: number | null
+      composer?: string
+      rating?: number | null
     },
+    options?: { background?: boolean; force?: boolean; scanError?: string; lyricSource?: 'embedded' | 'sidecar' },
   ) => {
     const form = new FormData()
-    form.append('metadata', JSON.stringify({
-      title: metadata.title,
-      artists: metadata.artists,
-      album: metadata.album,
-      durationMs: metadata.durationMs,
-      bitrate: metadata.bitrate,
-      lyrics: metadata.lyrics,
-    }))
+    form.append('metadata', JSON.stringify(buildUploadInitMetadata(metadata)))
     if (metadata.cover) form.append('cover', metadata.cover, 'cover')
+    const params = new URLSearchParams()
+    if (options?.background) params.set('background', '1')
+    if (options?.force) params.set('force', '1')
+    if (options?.scanError) params.set('scanError', options.scanError)
+    if (options?.lyricSource === 'sidecar') params.set('lyricSource', 'sidecar')
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
     return request<{ track: MusicTrack }>(
-      `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata`,
+      `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata${suffix}`,
       { method: 'POST', formData: form },
     )
+  },
+  importedSidecar: async (trackId: string, kind: 'lrc' | 'cover', path: string, signal?: AbortSignal): Promise<Blob> => {
+    const response = await fetch(
+      `/api/music/drive/imported/${encodeURIComponent(trackId)}/sidecar${query({ kind, path })}`,
+      { credentials: 'same-origin', signal },
+    )
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } | null
+      throw new ApiError(
+        response.status,
+        body?.error?.code ?? 'music_sidecar_failed',
+        body?.error?.message ?? `The remote sidecar could not be loaded (${response.status})`,
+      )
+    }
+    return response.blob()
   },
   transferTrack: (trackId: string, target: 'webdav' | 'alist') =>
     request<{ track: MusicTrack; target: 'webdav' | 'alist'; path: string; mountName?: string }>(
@@ -293,8 +337,24 @@ export const musicApi = {
   playlistSquare: (page = 1, limit = 30, cat = '', order = 'hot', source?: string) =>
     request<MusicPage<MusicPlaylistSummary>>(`/api/music/playlists${query({ page, limit, cat, order, ...(source ? { source } : {}) })}`),
   playlistCategories: (source?: string) => request<{ items: Array<{ name: string; hot: boolean }> }>(`/api/music/playlists/categories${source ? query({ source }) : ''}`),
-  playlist: (id: string, provider: 'netease' | 'local' | 'qq' = 'netease', page = 1, limit = 100, signal?: AbortSignal) =>
-    request<MusicPlaylistDetail>(`/api/music/playlists/${encodeURIComponent(id)}${query({ provider, ...(provider === 'local' ? {} : { source: provider }), page, limit })}`, { signal }),
+  playlist: (
+    id: string,
+    provider: 'netease' | 'local' | 'qq' = 'netease',
+    page = 1,
+    limit = 100,
+    signal?: AbortSignal,
+    q?: string,
+  ) =>
+    request<MusicPlaylistDetail>(
+      `/api/music/playlists/${encodeURIComponent(id)}${query({
+        provider,
+        ...(provider === 'local' ? {} : { source: provider }),
+        page,
+        limit,
+        ...(provider === 'local' && q ? { q } : {}),
+      })}`,
+      { signal },
+    ),
   playlistAll: async (
     id: string,
     provider: 'netease' | 'local' | 'qq' = 'netease',
@@ -318,8 +378,8 @@ export const musicApi = {
     }
     return tracks
   },
-  publicPlaylist: (slug: string) =>
-    request<MusicPublicPlaylistPayload>(`/api/public/music/playlists/${encodeURIComponent(slug)}`),
+  publicPlaylist: (slug: string, password?: string) =>
+    request<MusicPublicPlaylistPayload>(`/api/public/music/playlists/${encodeURIComponent(slug)}${password ? `?password=${encodeURIComponent(password)}` : ''}`),
 
   newAlbums: (area = 'ALL', page = 1, limit = 30) =>
     request<MusicPage<MusicAlbumSummary>>(`/api/music/albums/new${query({ area, page, limit })}`),
@@ -406,8 +466,30 @@ export const musicApi = {
     request<{ items: MusicTrack[]; total?: number; hasMore?: boolean }>(
       `/api/music/library/tracks${query({ provider, page, limit })}`,
     ),
-  updateTrackMetadata: (trackId: string, patch: { title?: string; artists?: Array<{ id: string; name: string }>; album?: string; coverUrl?: string }) =>
+  updateTrackMetadata: (trackId: string, patch: {
+    title?: string
+    artists?: Array<{ id: string; name: string }>
+    album?: string
+    coverUrl?: string
+    albumArtist?: string
+    discNo?: number | null
+    trackNo?: number | null
+    genre?: string
+    year?: number | null
+    composer?: string
+    rating?: number | null
+  }) =>
     request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: patch }),
+  uploadTrackCover: (trackId: string, cover: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
+    uploadWithProgress<{ track: MusicTrack }>(
+      `/api/music/library/tracks/${encodeURIComponent(trackId)}/cover`,
+      cover,
+      cover.size,
+      onProgress,
+      signal,
+    ),
+  deleteTrackCover: (trackId: string) =>
+    request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/cover`, { method: 'DELETE' }),
   upsertTracks: (tracks: MusicTrack[]) =>
     request<{ tracks: MusicTrack[] }>('/api/music/library/tracks', { method: 'POST', body: { tracks } }),
   deleteTracks: (ids: string[]) =>
@@ -450,13 +532,25 @@ export const musicApi = {
   deletePlaylistFolder: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlist-folders/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   smartPlaylists: () => request<{ items: MusicSmartPlaylist[] }>('/api/music/library/smart-playlists'),
-  createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules']) =>
+  createSmartPlaylist: (name: string, rules: MusicSmartPlaylist['rules'] | MusicSmartPlaylistRules) =>
     request<MusicSmartPlaylist>('/api/music/library/smart-playlists', { method: 'POST', body: { name, rules } }),
+  updateSmartPlaylist: (id: string, patch: { name?: string; rules?: MusicSmartPlaylist['rules'] | MusicSmartPlaylistRules }) =>
+    request<MusicSmartPlaylist>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
+  evaluateSmartPlaylist: (id: string, paging?: { page?: number; pageSize?: number }) =>
+    request<{ items: MusicTrack[]; total?: number; page?: number; pageSize?: number; hasMore?: boolean }>(
+      `/api/music/library/smart-playlists/${encodeURIComponent(id)}/evaluate`,
+      { method: 'POST', body: paging ?? {} },
+    ),
+  snapshotSmartPlaylist: (id: string, name: string) =>
+    request<{ playlist: MusicPlaylist; trackCount: number }>(
+      `/api/music/library/smart-playlists/${encodeURIComponent(id)}/snapshot`,
+      { method: 'POST', body: { name } },
+    ),
   deleteSmartPlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/smart-playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  createPlaylist: (name: string, folderId?: string | null) =>
-    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name, folderId } }),
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) =>
+  createPlaylist: (name: string, folderId?: string | null, tags?: string[]) =>
+    request<MusicPlaylist>('/api/music/library/playlists', { method: 'POST', body: { name, folderId, ...(tags ? { tags } : {}) } }),
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean; tags?: string[] }) =>
     request<MusicPlaylist>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deletePlaylist: (id: string) =>
     request<{ ok: true }>(`/api/music/library/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -473,6 +567,25 @@ export const musicApi = {
     request<{ items: MusicTrack[]; total: number; hasMore: boolean }>(
       `/api/music/library/playlists/${encodeURIComponent(id)}/items${query({ page, limit })}`,
     ),
+  instrumentalVariant: (trackId: string) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant | null }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`),
+  saveInstrumentalVariant: (trackId: string, targetTrackId: string) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`, {
+      method: 'PUT',
+      body: { targetTrackId },
+    }),
+  deleteInstrumentalVariant: (trackId: string) =>
+    request<{ removed: boolean }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`, {
+      method: 'DELETE',
+    }),
+  transcodeStatus: () => request<{ configured: boolean }>('/api/music/library/transcode/status'),
+  transcodeVariants: (trackId: string) =>
+    request<{ configured: boolean; variants: import('@shared/music/model').MusicTrackVariant[] }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/transcode`),
+  requestTranscode: (trackId: string, quality: import('@shared/music/model').MusicTranscodeQuality) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/transcode`, {
+      method: 'POST',
+      body: { quality },
+    }),
   addPlaylistItems: (id: string, tracks: MusicTrack[]) =>
     request<{ items: MusicTrack[] }>(`/api/music/library/playlists/${encodeURIComponent(id)}/items`, {
       method: 'POST',
@@ -490,17 +603,37 @@ export const musicApi = {
   historySummary: () => request<MusicHistorySummary>(
     `/api/music/library/history/summary${query({ tzOffset: -new Date().getTimezoneOffset() })}`,
   ),
-  podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  podcastProgress: (programId: string) => request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number; track?: MusicTrack } | null }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`),
+  podcastUnfinished: () =>
+    request<{ items: import('@shared/music/api').MusicPodcastProgressItem[] }>('/api/music/library/podcasts/unfinished'),
+  podcastLater: () =>
+    request<{ items: import('@shared/music/api').MusicPodcastLaterItem[] }>('/api/music/library/podcasts/later'),
+  addPodcastLater: (programId: string, track: MusicTrack) =>
+    request<{ item: import('@shared/music/api').MusicPodcastLaterItem }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/later`, {
+      method: 'PUT',
+      body: { track },
+    }),
+  removePodcastLater: (programId: string) =>
+    request<{ removed: boolean }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/later`, { method: 'DELETE' }),
+  podcastStats: () => request<import('@shared/music/api').MusicPodcastStats>('/api/music/library/podcasts/stats'),
+  subsonicTokens: () => request<import('@shared/music/api').MusicSubsonicTokenList>('/api/music/library/subsonic-tokens'),
+  createSubsonicToken: (name: string) =>
+    request<{ item: import('@shared/music/api').MusicSubsonicTokenCreated }>('/api/music/library/subsonic-tokens', {
+      method: 'POST',
+      body: { name },
+    }),
+  revokeSubsonicToken: (id: string) =>
+    request<{ removed: boolean }>(`/api/music/library/subsonic-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   playbackState: () => request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } | null }>('/api/music/library/playback-state'),
   savePlaybackState: (trackId: string, positionMs: number, durationMs: number) =>
     request<{ state: { track: MusicTrack; positionMs: number; durationMs: number; updatedAt: number } }>('/api/music/library/playback-state', {
       method: 'PUT',
       body: { trackId, positionMs, durationMs },
     }),
-  savePodcastProgress: (programId: string, positionMs: number, durationMs: number) =>
-    request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
+  savePodcastProgress: (programId: string, positionMs: number, durationMs: number, track?: MusicTrack) =>
+    request<{ progress: { programId: string; positionMs: number; durationMs: number; listened: boolean; updatedAt: number; track?: MusicTrack } }>(`/api/music/library/podcasts/${encodeURIComponent(programId)}/progress`, {
       method: 'PUT',
-      body: { positionMs, durationMs },
+      body: { positionMs, durationMs, ...(track ? { track } : {}) },
     }),
   deleteHistory: (id: string) =>
     request<{ ok: true }>(`/api/music/library/history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -527,7 +660,7 @@ export const musicApi = {
     ),
   uploadSnapshot: (uploadId: string, signal?: AbortSignal) =>
     request<MusicUploadSnapshot>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { signal }),
-  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown> }, signal?: AbortSignal) =>
+  initUpload: (input: { filename: string; mime: string; size: number; format: string; metadata?: Record<string, unknown>; sha256?: string; clientToken?: string }, signal?: AbortSignal) =>
     request<MusicUploadInit>('/api/music/uploads', { method: 'POST', body: input, signal }),
   uploadPart: (uploadId: string, partNumber: number, chunk: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
     uploadWithProgress<MusicUploadPartResult>(
@@ -545,12 +678,33 @@ export const musicApi = {
       onProgress,
       signal,
     ),
+  uploadCoverThumb: (uploadId: string, thumb: Blob, signal?: AbortSignal) =>
+    uploadWithProgress<{ key: string }>(
+      `/api/music/uploads/${encodeURIComponent(uploadId)}/cover/thumb`,
+      thumb,
+      thumb.size,
+      undefined,
+      signal,
+    ),
+  uploadTrackCoverThumb: (trackId: string, thumb: Blob) =>
+    uploadWithProgress<{ ok: true; key: string }>(
+      `/api/music/library/tracks/${encodeURIComponent(trackId)}/cover/thumb`,
+      thumb,
+      thumb.size,
+    ),
   completeUpload: (uploadId: string, signal?: AbortSignal) =>
     request<{ track: MusicTrack; upload: MusicUpload }>(`/api/music/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST', signal }),
   abortUpload: (uploadId: string) =>
     request<{ ok: true }>(`/api/music/uploads/${encodeURIComponent(uploadId)}`, { method: 'DELETE' }),
 
-  lyrics: (trackId: string) => request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`),
+  lyrics: async (trackId: string) => {
+    const local = getLocalDeviceLyric(trackId)
+    if (local) return local
+    if (isLocalDeviceTrackId(trackId)) {
+      return { lrc: '', tlyric: '', yrc: '', source: 'local-device', fetchedAt: Date.now() }
+    }
+    return request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`)
+  },
   lyricCandidates: (trackId: string, options: { q?: string; limit?: number } = {}) => {
     const params = new URLSearchParams()
     if (options.q) params.set('q', options.q)
@@ -572,16 +726,19 @@ export const musicApi = {
     }),
   clearLyric: (trackId: string) =>
     request<{ cleared: boolean }>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}`, { method: 'DELETE' }),
-  matchLyrics: async (trackId: string) => {
-    const result = await request<{ items: MusicLyricCandidate[] }>(
-      `/api/music/library/lyrics/${encodeURIComponent(trackId)}/candidates`,
-    )
-    const best = result.items[0]
-    if (!best) throw new ApiError(404, 'music_lyric_match_not_found', 'No lyric candidate was found')
-    return await request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/apply`, {
+  restoreEmbeddedLyric: (trackId: string) =>
+    request<MusicLyricResponse>(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/restore-embedded`, {
       method: 'POST',
-      body: { provider: best.provider, providerId: best.providerId },
-    })
+    }),
+  matchLyrics: async (trackId: string): Promise<MusicLyricResponse> => {
+    const result = await request<
+      { matched: true; lyric: MusicLyricResponse } | { matched: false; reason: string; candidates: MusicLyricCandidate[] }
+    >(`/api/music/library/lyrics/${encodeURIComponent(trackId)}/match`, { method: 'POST', body: {} })
+    if (!result.matched) {
+      const code = result.candidates.length === 0 ? 'music_lyric_match_not_found' : 'music_lyric_match_low_confidence'
+      throw new ApiError(404, code, result.reason || 'No high-confidence lyric match')
+    }
+    return result.lyric
   },
   settings: (options: RequestOptions = {}) => request<{ settings: MusicSettings }>('/api/music/settings', options),
   saveSettings: (settings: MusicSettings) =>
@@ -595,8 +752,14 @@ export const musicApi = {
   addBlocklistKey: (key: string) => request<{ item: { key: string } }>('/api/music/blocklist', { method: 'POST', body: { key } }),
   removeBlocklistKey: (key: string) => request<{ removed: boolean }>(`/api/music/blocklist?key=${encodeURIComponent(key)}`, { method: 'DELETE' }),
   clearServerBlocklist: () => request<{ removed: number }>('/api/music/blocklist/all', { method: 'DELETE' }),
-  playbackSessions: (excludeDevice?: string) => request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${excludeDevice ? `?excludeDevice=${encodeURIComponent(excludeDevice)}` : ''}`),
-  savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean }) =>
+  playbackSessions: (excludeDevice?: string, excludeInstance?: string) =>
+    request<{ sessions: MusicPlaybackSessionInfo[] }>(`/api/music/playback-sessions${query({ excludeDevice, excludeInstance, includeSelf: '1' })}`),
+  claimPlaybackTakeover: (targetDeviceId: string, byInstanceId: string) =>
+    request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(targetDeviceId)}/takeover`, {
+      method: 'POST',
+      body: { byInstanceId },
+    }),
+  savePlaybackSession: (deviceId: string, body: { deviceLabel: string; track: MusicTrack | null; queue: MusicTrack[]; positionMs: number; playing: boolean; instanceId?: string; deviceId?: string; expectedVersion?: number }) =>
     request<{ session: MusicPlaybackSessionInfo }>(`/api/music/playback-sessions/${encodeURIComponent(deviceId)}`, { method: 'PUT', body }),
   saveSourceOverride: (trackKey: string, source: 'official' | 'custom') =>
     request<{ override: MusicSourceOverride }>(`/api/music/settings/source-overrides/${encodeURIComponent(trackKey)}`, {
@@ -617,3 +780,4 @@ export const musicApi = {
   coverUrl: (trackId: string) => `/api/music/media/cover/${encodeURIComponent(trackId)}`,
   providerCoverUrl: (url: string) => `/api/music/media/provider-cover?url=${encodeURIComponent(url)}`,
 }
+

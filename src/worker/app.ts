@@ -150,6 +150,7 @@ import { shareTargetRoutes } from './routes/share-target'
 import { calendarAttachmentRoutes } from './routes/calendar-attachments'
 import { calendarPublicRoutes, calendarSharePageRoutes } from './routes/calendar-public'
 import { musicSharePageRoutes, musicSharePublicRoutes } from './routes/music-share'
+import { subsonicRoutes } from './routes/subsonic'
 import { emailSearchesRoutes } from './routes/email-searches'
 import { emailTemplatesRoutes } from './routes/email-templates'
 import { emailRulesRoutes } from './routes/email-rules'
@@ -466,6 +467,7 @@ export function createApp() {
   app.route('/api/public/music', musicSharePublicRoutes)
   app.route('/api/public/webssh', websshPublicShareRoutes)
   app.route('/api/public', shareRoutes)
+  app.route('/api/subsonic', subsonicRoutes)
   app.route('/api', transferRoutes)
 
   // Outside the API prefix on purpose, and the path is shared with the settings screen that prints it.

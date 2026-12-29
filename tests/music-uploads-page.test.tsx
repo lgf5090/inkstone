@@ -274,4 +274,25 @@ describe('UploadsPage lifecycle', () => {
     expect(useMusicUploads.getState().items).toHaveLength(0)
     expect(useMusicUploads.getState().preflightSkipped).toEqual([{ name: 'notes.txt', reason: 'unsupported' }])
   })
+
+  it('puts archive settings before the dropzone and validates an invalid target folder inline', async () => {
+    rendered = renderElement(createElement(UploadsPage))
+    await flush()
+    await chooseFile(rendered)
+    const folderInput = rendered.container.querySelector<HTMLInputElement>(
+      `input[placeholder="${musicText('music.upload.target_dir_placeholder')}"]`,
+    )!
+    const dropzone = rendered.container.querySelector<HTMLElement>(`[aria-label="${musicText('music.upload.drop')}"]`)!
+    expect(folderInput.compareDocumentPosition(dropzone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(buttonByText(rendered.container, musicText('music.upload.upload_all'))?.disabled).toBe(false)
+
+    act(() => { useMusicUploads.getState().setTargetDir('music/../escape') })
+    await flush()
+
+    expect(folderInput.getAttribute('aria-invalid')).toBe('true')
+    const describedBy = folderInput.getAttribute('aria-describedby')?.split(/\s+/) ?? []
+    const error = describedBy.map((id) => document.getElementById(id)).find((node) => node?.getAttribute('role') === 'alert')
+    expect(error?.textContent).toContain(musicText('music.upload.target_dir_invalid'))
+    expect(buttonByText(rendered.container, musicText('music.upload.upload_all'))?.disabled).toBe(true)
+  })
 })

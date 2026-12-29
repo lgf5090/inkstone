@@ -17,19 +17,69 @@ import { parseMusicAiTranslateBody } from '@shared/music/lyrics-ai'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { readJson } from '../lib/request'
-import { deleteMusicObjects } from '../music/storage'
+import { readBytesWithinLimit, readFormDataWithinLimit, readJson } from '../lib/request'
+import {
+  MUSIC_COVER_CACHE_CONTROL,
+  deleteMusicObjects,
+  headMusicObject,
+  musicCoverContentKeyFor,
+  musicCoverThumbKey,
+  putMusicObject,
+  withMusicQuotaLease,
+} from '../music/storage'
+import { inspectMusicCover } from '../music/metadata'
+import { releaseUnreferencedCover } from '../music/upload-store'
+import { sha256Hex } from '../lib/encoding'
 import { MusicStore, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
 import { MusicPodcastProgressStore, MUSIC_PODCAST_PROGRESS_MAX_MS } from '../music/podcast-progress-store'
+import type { MusicTrack } from '@shared/music/model'
 import { MusicPlaybackStateStore } from '../music/playback-state-store'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import { logger } from '../lib/logger'
-import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, text, integer, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
+import { TITLE_MAX, NAME_MAX, PROVIDER_ID_MAX, TRACK_BATCH_MAX, TRACK_BODY_LIMIT, SMALL_BODY_LIMIT, FAVORITE_BODY_LIMIT, ALBUM_ARTIST_MAX, GENRE_MAX, COMPOSER_MAX, DISPLAY_INDEX_MAX, YEAR_MAX, RATING_MAX, text, integer, optionalPositiveInteger, isSubscriptionKind, coverUrl, artistsOf, trackInputOf, saveTracks } from './music-library-shared'
 
 export const musicLibraryRoutes = new Hono<AppBindings>()
+
+function podcastTrackSnapshot(value: unknown, programId: string): MusicTrack {
+  const input = trackInputOf(value)
+  const now = Date.now()
+  return {
+    id: input.providerId || programId,
+    provider: input.provider,
+    providerId: input.providerId,
+    kind: 'podcast',
+    title: input.title,
+    artists: input.artists ?? [],
+    album: input.album ?? '',
+    albumId: input.albumId ?? '',
+    coverUrl: input.coverUrl ?? '',
+    coverKey: '',
+    durationMs: input.durationMs ?? 0,
+    format: input.format ?? '',
+    bitrate: input.bitrate ?? null,
+    size: input.size ?? null,
+    sha256: '',
+    r2Key: null,
+    source: input.provider,
+    sourceQuality: '',
+    ...(input.fee !== undefined && input.fee !== null ? { fee: input.fee } : {}),
+    ...(input.providerMeta ? { providerMeta: input.providerMeta } : {}),
+    programId: input.programId || programId,
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.albumArtist ? { albumArtist: input.albumArtist } : {}),
+    ...(input.genre ? { genre: input.genre } : {}),
+    ...(input.year && input.year > 0 ? { year: input.year } : {}),
+    ...(input.discNo && input.discNo > 0 ? { discNo: input.discNo } : {}),
+    ...(input.trackNo && input.trackNo > 0 ? { trackNo: input.trackNo } : {}),
+    ...(input.composer ? { composer: input.composer } : {}),
+    ...(input.rating && input.rating > 0 ? { rating: input.rating } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+}
 
 musicLibraryRoutes.post('/tracks', async (c) => {
   const body = await readJson<{ tracks?: unknown }>(c, TRACK_BODY_LIMIT)
@@ -102,16 +152,131 @@ musicLibraryRoutes.get('/tracks/:trackId', async (c) => {
 
 musicLibraryRoutes.patch('/tracks/:trackId', async (c) => {
   const body = await readJson<Record<string, unknown>>(c, SMALL_BODY_LIMIT)
-  const patch: { title?: string; artists?: ReturnType<typeof artistsOf>; album?: string; coverUrl?: string } = {}
+  const patch: {
+    title?: string
+    artists?: ReturnType<typeof artistsOf>
+    album?: string
+    coverUrl?: string
+    albumArtist?: string
+    discNo?: number | null
+    trackNo?: number | null
+    genre?: string
+    year?: number | null
+    composer?: string
+    rating?: number | null
+  } = {}
   if (body.title !== undefined) patch.title = text(body.title, TITLE_MAX, 'Track title', true)
   if (body.artists !== undefined) patch.artists = artistsOf(body.artists)
   if (body.album !== undefined) patch.album = text(body.album, TITLE_MAX, 'Album')
   if (body.coverUrl !== undefined) patch.coverUrl = coverUrl(body.coverUrl)
+  if (body.albumArtist !== undefined) patch.albumArtist = text(body.albumArtist, ALBUM_ARTIST_MAX, 'Album artist')
+  if (body.discNo !== undefined) patch.discNo = optionalPositiveInteger(body.discNo, DISPLAY_INDEX_MAX, 'Disc number')
+  if (body.trackNo !== undefined) patch.trackNo = optionalPositiveInteger(body.trackNo, DISPLAY_INDEX_MAX, 'Track number')
+  if (body.genre !== undefined) patch.genre = text(body.genre, GENRE_MAX, 'Genre')
+  if (body.year !== undefined) patch.year = optionalPositiveInteger(body.year, YEAR_MAX, 'Year')
+  if (body.composer !== undefined) patch.composer = text(body.composer, COMPOSER_MAX, 'Composer')
+  if (body.rating !== undefined) patch.rating = optionalPositiveInteger(body.rating, RATING_MAX, 'Rating')
   if (Object.keys(patch).length === 0) throw ApiError.badRequest('Name at least one field to change')
   const store = new MusicStore(c.env.DB, c.get('userId'))
   const track = await store.updateTrackMetadata(c.req.param('trackId') ?? '', patch)
   if (!track) throw ApiError.notFound('That track does not exist')
   return c.json({ track })
+})
+
+musicLibraryRoutes.put('/tracks/:trackId/cover', async (c) => {
+  const userId = c.get('userId')
+  const trackId = c.req.param('trackId') ?? ''
+  const store = new MusicStore(c.env.DB, userId)
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+
+  let bytes: Uint8Array
+  let reportedMime: string
+  const contentType = c.req.header('content-type') ?? ''
+  if (/^multipart\/form-data(?:\s*;|$)/i.test(contentType)) {
+    const form = await readFormDataWithinLimit(c.req, MUSIC_LIMITS.coverMaxBytes + 1024 * 1024)
+    const file = form.get('cover')
+    if (!(file instanceof File)) throw ApiError.badRequest('Attach one image in the "cover" field.')
+    bytes = new Uint8Array(await file.arrayBuffer())
+    reportedMime = file.type
+  } else {
+    bytes = await readBytesWithinLimit(c.req.raw.body, MUSIC_LIMITS.coverMaxBytes)
+    reportedMime = contentType
+  }
+  if (bytes.byteLength === 0) throw ApiError.badRequest('That image is empty.')
+  if (bytes.byteLength > MUSIC_LIMITS.coverMaxBytes) {
+    throw ApiError.tooLarge(`The cover exceeds the ${MUSIC_LIMITS.coverMaxBytes / (1024 * 1024)} MB limit`)
+  }
+
+  const image = inspectMusicCover(bytes, reportedMime)
+  const sha256 = await sha256Hex(bytes)
+  const key = musicCoverContentKeyFor({ userId, sha256, extension: image.extension })
+  const existing = await store.getObject(key)
+  const reusable = existing !== null && (await headMusicObject(c.env, key)) !== null
+  if (!reusable) {
+    await withMusicQuotaLease(c.env, store, bytes.byteLength, async () => {
+      await putMusicObject(c.env, key, bytes, {
+        contentType: image.mime,
+        cacheControl: MUSIC_COVER_CACHE_CONTROL,
+        userId,
+        trackId,
+        kind: 'cover',
+      })
+      // Covers occupy R2 bytes like audio, so they must be visible to quota accounting.
+      await store.registerObject({
+        r2Key: key,
+        trackId,
+        format: 'cover',
+        quality: 'original',
+        size: bytes.byteLength,
+      })
+    })
+  }
+  await store.dropCleanup(key)
+
+  const coverUrl = `/api/music/media/cover/${encodeURIComponent(trackId)}?v=${Date.now()}`
+  const updated = await store.setTrackCover(trackId, key, coverUrl)
+  if (!updated) {
+    await releaseUnreferencedCover(c.env, store, key)
+    throw ApiError.notFound('That track does not exist')
+  }
+  if (current.coverKey && current.coverKey !== key) {
+    await releaseUnreferencedCover(c.env, store, current.coverKey)
+  }
+  return c.json({ track: updated })
+})
+
+musicLibraryRoutes.put('/tracks/:trackId/cover/thumb', async (c) => {
+  const userId = c.get('userId')
+  const trackId = c.req.param('trackId') ?? ''
+  const store = new MusicStore(c.env.DB, userId)
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+  if (!current.coverKey) throw ApiError.conflict('Upload the main cover before its thumbnail')
+  const maxBytes = 512 * 1024
+  const bytes = await readBytesWithinLimit(c.req.raw.body, maxBytes)
+  if (bytes.byteLength === 0) throw ApiError.badRequest('That image is empty.')
+  const image = inspectMusicCover(bytes, c.req.header('content-type') ?? '')
+  const key = musicCoverThumbKey(current.coverKey)
+  await putMusicObject(c.env, key, bytes, {
+    contentType: image.mime,
+    cacheControl: MUSIC_COVER_CACHE_CONTROL,
+    userId,
+    trackId,
+    kind: 'cover',
+  })
+  return c.json({ ok: true, key })
+})
+
+musicLibraryRoutes.delete('/tracks/:trackId/cover', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const trackId = c.req.param('trackId') ?? ''
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+  const updated = await store.setTrackCover(trackId, '', '')
+  if (!updated) throw ApiError.notFound('That track does not exist')
+  if (current.coverKey) await releaseUnreferencedCover(c.env, store, current.coverKey)
+  return c.json({ track: updated })
 })
 
 /**
@@ -214,11 +379,46 @@ musicLibraryRoutes.get('/podcasts/:programId/progress', async (c) => {
 musicLibraryRoutes.put('/podcasts/:programId/progress', async (c) => {
   const programId = c.req.param('programId') ?? ''
   if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
-  const body = await readJson<{ positionMs?: unknown; durationMs?: unknown }>(c, SMALL_BODY_LIMIT)
+  const body = await readJson<{ positionMs?: unknown; durationMs?: unknown; track?: unknown }>(c, FAVORITE_BODY_LIMIT)
   const positionMs = integer(body.positionMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Playback position')
   const durationMs = integer(body.durationMs, 0, MUSIC_PODCAST_PROGRESS_MAX_MS, 0, 'Episode duration')
+  const track = body.track === undefined || body.track === null
+    ? undefined
+    : podcastTrackSnapshot(body.track, programId)
   const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
-  return c.json({ progress: await store.save(programId, positionMs, durationMs) })
+  return c.json({ progress: await store.save(programId, positionMs, durationMs, track) })
+})
+
+musicLibraryRoutes.get('/podcasts/unfinished', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.listUnfinished() })
+})
+
+musicLibraryRoutes.get('/podcasts/later', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ items: await store.listLater() })
+})
+
+musicLibraryRoutes.put('/podcasts/:programId/later', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const body = await readJson<{ track?: unknown }>(c, FAVORITE_BODY_LIMIT)
+  if (body.track === undefined || body.track === null) throw ApiError.badRequest('A podcast track is required')
+  const track = podcastTrackSnapshot(body.track, programId)
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ item: await store.addLater(programId, track) })
+})
+
+musicLibraryRoutes.delete('/podcasts/:programId/later', async (c) => {
+  const programId = c.req.param('programId') ?? ''
+  if (!programId || programId.length > 128) throw ApiError.badRequest('A valid programme id is required')
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json({ removed: await store.removeLater(programId) })
+})
+
+musicLibraryRoutes.get('/podcasts/stats', async (c) => {
+  const store = new MusicPodcastProgressStore(c.env.DB, c.get('userId'))
+  return c.json(await store.stats())
 })
 
 musicLibraryRoutes.get('/smart-playlists', async (c) => {

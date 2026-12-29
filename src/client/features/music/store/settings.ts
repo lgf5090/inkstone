@@ -12,6 +12,7 @@
  * The endpoints are the planned ones from the port; this module does not implement routes.
  */
 import { create } from 'zustand'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import {
   DEFAULT_MUSIC_SETTINGS,
   type CustomResolverProfile,
@@ -24,6 +25,7 @@ import {
   type MusicStageStyle,
 } from '@shared/music/model'
 import { isDownloadableQuality } from '@shared/music/format'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import type { RequestOptions } from '../../../lib/api'
 import {
@@ -34,13 +36,25 @@ import {
   type EqSettings,
 } from '../player/eq'
 import { musicAudioEngine } from '../player/engine'
+import {
+  defaultEffectsSettings,
+  musicEffects,
+  sanitizeEffectsSettings,
+  type EffectsSettings,
+} from '../player/effects'
+import {
+  defaultNoiseSettings,
+  musicAmbientNoise,
+  sanitizeNoiseSettings,
+  type MusicNoiseSettings,
+} from '../player/ambient-noise'
 import { musicApi } from '../api'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.settings' : 'inkstone.music.settings'
 const SAVE_DELAY_MS = 600
 
 /** The rate ladder the player and the settings panel share. */
-export const MUSIC_RATE_RANGE = { min: 0.5, max: 3, step: 0.25 } as const
+export const MUSIC_RATE_RANGE = { min: 0.25, max: 4, step: 0.05 } as const
 export const MUSIC_VOLUME_RANGE = { min: 0, max: 1 } as const
 export const MUSIC_CROSSFADE_RANGE = { min: 2, max: 12, step: 1 } as const
 export const MUSIC_OFFLINE_LIMITS = [512, 1024, 2048, 4096] as const
@@ -78,8 +92,14 @@ export interface MusicLocalPreferences {
   rate: number
   transitionMode: 'gapless' | 'crossfade' | 'off'
   crossfadeSeconds: number
+  /** Experimental beat/bar-aligned transitions when both tracks have a reliable analysis. */
+  experimentalBeatTransition: boolean
+  /** Whether network transcode variants may be used while the browser reports a cellular connection. */
+  transcodeOnCellular: boolean
   offlineLimitMb: number
   eq: EqSettings
+  effects: EffectsSettings
+  noise: MusicNoiseSettings
   lyrics: MusicLyricPreferences
   stageStyle: MusicStageStyle
   stageSparks: boolean
@@ -98,8 +118,12 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     rate: 1,
     transitionMode: 'gapless',
     crossfadeSeconds: 6,
+    experimentalBeatTransition: false,
+    transcodeOnCellular: false,
     offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
+    effects: defaultEffectsSettings(),
+    noise: defaultNoiseSettings(),
     lyrics: { ...DEFAULT_LYRIC_PREFERENCES },
     stageStyle: 'classic',
     stageSparks: false,
@@ -122,7 +146,7 @@ export interface MusicSettingsState {
   server: MusicSettings
   serverLoaded: boolean
   serverStatus: 'idle' | 'loading' | 'saving' | 'error'
-  serverError: string | null
+  serverError: MusicMessageKey | null
   serverErrorDetail: string | null
   setLocal: (patch: Partial<MusicLocalPreferences>) => void
   setVolume: (volume: number) => void
@@ -130,6 +154,8 @@ export interface MusicSettingsState {
   setMode: (mode: MusicPlayMode) => void
   setRate: (rate: number) => void
   setEq: (patch: Partial<EqSettings>) => void
+  setEffects: (patch: Partial<EffectsSettings>) => void
+  setNoise: (patch: Partial<MusicNoiseSettings>) => void
   setLyrics: (patch: Partial<MusicLyricPreferences>) => void
   resetLocal: () => void
   loadServer: () => Promise<void>
@@ -152,7 +178,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function cloneDefaults(): MusicLocalPreferences {
   const defaults = defaultLocalPreferences()
-  return { ...defaults, eq: { ...defaults.eq, gains: [...defaults.eq.gains] }, lyrics: { ...defaults.lyrics } }
+  return {
+    ...defaults,
+    eq: { ...defaults.eq, gains: [...defaults.eq.gains] },
+    effects: sanitizeEffectsSettings(defaults.effects),
+    noise: sanitizeNoiseSettings(defaults.noise),
+    lyrics: { ...defaults.lyrics },
+  }
 }
 
 function readLyrics(value: unknown): MusicLyricPreferences {
@@ -201,8 +233,12 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_CROSSFADE_RANGE.min,
       MUSIC_CROSSFADE_RANGE.max,
     )),
+    experimentalBeatTransition: booleanOr(value.experimentalBeatTransition, defaults.experimentalBeatTransition),
+    transcodeOnCellular: booleanOr(value.transcodeOnCellular, defaults.transcodeOnCellular),
     offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
+    effects: sanitizeEffectsSettings(value.effects),
+    noise: sanitizeNoiseSettings(value.noise),
     lyrics: readLyrics(value.lyrics),
     stageStyle: oneOf(value.stageStyle, MUSIC_STAGE_STYLES, defaults.stageStyle),
     stageSparks: booleanOr(value.stageSparks, defaults.stageSparks),
@@ -238,11 +274,21 @@ function applyEq(eq: EqSettings): void {
   musicEqualizer.setGains(eq.gains)
 }
 
+function applyEffects(effects: EffectsSettings): void {
+  musicEffects.setSettings(effects)
+  musicEqualizer.refreshEffects()
+}
+
+function applyNoise(noise: MusicNoiseSettings): void {
+  musicAmbientNoise.setSettings(noise)
+}
+
 function mergeLocal(current: MusicLocalPreferences, patch: Partial<MusicLocalPreferences>): MusicLocalPreferences {
   const next: MusicLocalPreferences = {
     ...current,
     ...patch,
     eq: patch.eq ? sanitizeEqSettings({ ...current.eq, ...patch.eq }) : current.eq,
+    noise: patch.noise ? sanitizeNoiseSettings({ ...current.noise, ...patch.noise }) : current.noise,
     lyrics: patch.lyrics ? readLyrics({ ...current.lyrics, ...patch.lyrics }) : current.lyrics,
   }
   next.volume = clamp(next.volume, MUSIC_VOLUME_RANGE.min, MUSIC_VOLUME_RANGE.max)
@@ -283,15 +329,15 @@ function stringMap(value: unknown, maxEntries: number): Record<string, string> {
  * The Worker is the only writer of this row, but a backup restored from another version can hold
  * settings this build does not know. Valid values survive; everything else falls back.
  */
+/** Keep the last MAX_LYRIC_OFFSETS keys (most recently written), never truncating away the tail. */
 function lyricOffsetsOr(raw: unknown): Record<string, number> {
   if (!isRecord(raw)) return {}
-  const out: Record<string, number> = {}
+  const valid: Array<[string, number]> = []
   for (const [key, value] of Object.entries(raw)) {
-    if (Object.keys(out).length >= 500) break
     if (!key || key.length > 200 || typeof value !== 'number' || !Number.isFinite(value)) continue
-    out[key] = Math.min(10_000, Math.max(-10_000, Math.round(value)))
+    valid.push([key, Math.min(10_000, Math.max(-10_000, Math.round(value)))])
   }
-  return out
+  return Object.fromEntries(valid.slice(-MAX_LYRIC_OFFSETS))
 }
 
 function customProfilesOr(raw: unknown): CustomResolverProfile[] {
@@ -346,6 +392,7 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   }
   return {
     quality,
+    transcodeQuality: oneOf(input.transcodeQuality, ['off', 'compact', 'standard', 'high'] as const, defaults.transcodeQuality),
     downloadQuality: isDownloadableQuality(input.downloadQuality as string)
       ? input.downloadQuality as MusicSettings['downloadQuality']
       : defaults.downloadQuality,
@@ -406,7 +453,7 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
   let loadRevision = 0
   let inFlight: Promise<void> | null = null
   let confirmed = defaultServerSettings()
-  let saveFailure: { key: string; detail: string } | null = null
+  let saveFailure: { key: MusicMessageKey; detail: string } | null = null
   const pending: Array<Partial<MusicSettings>> = []
 
   const applyPending = (): MusicSettings => normalizeMusicSettings(
@@ -450,6 +497,8 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
 
   const local = loadLocal()
   applyEq(local.eq)
+  applyEffects(local.effects)
+  applyNoise(local.noise)
 
   return {
     local,
@@ -464,6 +513,8 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       const next = mergeLocal(previous, patch)
       set({ local: next })
       if (next.eq !== previous.eq) applyEq(next.eq)
+      if (next.effects !== previous.effects) applyEffects(next.effects)
+      if (next.noise !== previous.noise) applyNoise(next.noise)
       writeLocal(next)
     },
 
@@ -483,14 +534,31 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
     },
 
     setRate(rate) {
-      get().setLocal({ rate: clamp(rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max) })
+      const next = clamp(rate, MUSIC_RATE_RANGE.min, MUSIC_RATE_RANGE.max)
+      musicAudioEngine.setRate(next)
+      get().setLocal({ rate: next })
     },
 
     setEq(patch) {
       const eq = sanitizeEqSettings({ ...get().local.eq, ...patch })
       set({ local: { ...get().local, eq } })
       applyEq(eq)
-      if (eq.enabled || eq.leveling) musicAudioEngine.enableEqualizer()
+      if (eq.enabled || eq.leveling || get().local.effects.enabled) musicAudioEngine.enableEqualizer()
+      writeLocal(get().local)
+    },
+
+    setEffects(patch) {
+      const effects = sanitizeEffectsSettings({ ...get().local.effects, ...patch })
+      set({ local: { ...get().local, effects } })
+      applyEffects(effects)
+      if (effects.enabled) musicAudioEngine.enableEqualizer()
+      writeLocal(get().local)
+    },
+
+    setNoise(patch) {
+      const noise = sanitizeNoiseSettings({ ...get().local.noise, ...patch })
+      set({ local: { ...get().local, noise } })
+      applyNoise(noise)
       writeLocal(get().local)
     },
 
@@ -504,6 +572,8 @@ export const useMusicSettings = create<MusicSettingsState>((set, get) => {
       const next = cloneDefaults()
       set({ local: next })
       applyEq(next.eq)
+      applyEffects(next.effects)
+      applyNoise(next.noise)
       writeLocal(next)
     },
 

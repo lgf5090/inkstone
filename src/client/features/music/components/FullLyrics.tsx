@@ -31,6 +31,7 @@ import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicSettings } from '../store/settings'
 import { useMusicUi } from '../store/ui'
 import { LyricSettings } from './LyricSettings'
+import { LyricLineActions } from './LyricLineActions'
 import { QuietCommentLayer } from '../comments/QuietCommentLayer'
 import {
   LyricLineContent,
@@ -219,27 +220,40 @@ function FullLyricsLayer(): ReactElement {
             )
             if (line.startTime < 0) {
               return (
-                <p key={`label-${index}`} className={baseClass} style={lineStyle(active)}>
-                  {text}
-                </p>
+                <div key={`label-${index}`} className="group flex items-start gap-2">
+                  <p className={cn(baseClass, 'min-w-0 flex-1')} style={lineStyle(active)}>
+                    {text}
+                  </p>
+                  <LyricLineActions
+                    track={current}
+                    line={line}
+                    className="mt-2 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                  />
+                </div>
               )
             }
             return (
-              <button
-                key={`${line.startTime}-${index}`}
-                type="button"
-                aria-current={active ? 'true' : undefined}
-                data-lyric-active={active || undefined}
-                onClick={() => seekToLine(line.startTime)}
-                className={cn(
-                  baseClass,
-                  'cursor-pointer hover:bg-[var(--bg-hover)]',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-                )}
-                style={lineStyle(active)}
-              >
-                {text}
-              </button>
+              <div key={`${line.startTime}-${index}`} className="group flex items-start gap-2">
+                <button
+                  type="button"
+                  aria-current={active ? 'true' : undefined}
+                  data-lyric-active={active || undefined}
+                  onClick={() => seekToLine(line.startTime)}
+                  className={cn(
+                    baseClass,
+                    'min-w-0 flex-1 cursor-pointer hover:bg-[var(--bg-hover)]',
+                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                  )}
+                  style={lineStyle(active)}
+                >
+                  {text}
+                </button>
+                <LyricLineActions
+                  track={current}
+                  line={line}
+                  className="mt-2 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                />
+              </div>
             )
           })}
         </div>

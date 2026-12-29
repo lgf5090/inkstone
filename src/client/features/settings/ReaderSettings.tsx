@@ -14,11 +14,11 @@ import { confirm } from '../../components/overlay'
 import { t } from '../../lib/i18n'
 import { useUi } from '../../store/ui'
 import { useSession } from '../../store/session'
-import { useLibrary } from '../reading/store/library'
-import { useReaderSettings } from '../reading/store/reader-settings'
-import { dropBookHandle } from '../reading/reader/useEpubHandle'
-import { HIGHLIGHT_COLORS } from '../reading/types'
-import { DEFAULT_HIGHLIGHT_PAINT } from '../reading/themes'
+import { useLibrary } from "@/features/reading/store/library"
+import { useReaderSettings } from "@/features/reading/store/reader-settings"
+import { dropBookHandle } from "@/features/reading/reader/useEpubHandle"
+import { HIGHLIGHT_COLORS } from "@/features/reading/types"
+import { DEFAULT_HIGHLIGHT_PAINT } from "@/features/reading/themes"
 
 export function ReaderSettings() {
   const settings = useReaderSettings()

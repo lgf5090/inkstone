@@ -55,9 +55,9 @@ import {
 import { useNotes } from '../../store/notes';
 import { findNoteByTitle } from '../../store/notes-selectors';
 import { useUi, type WorkspacePane } from '../../store/ui';
-import { WikiLinkHoverCard } from '../preview/wiki-link-hover-card';
-import { useLinkHoverHost } from '../preview/link-hover-host';
-import { NotePicker } from '../notes/NotePicker';
+import { WikiLinkHoverCard } from "@/features/preview/wiki-link-hover-card/index";
+import { useLinkHoverHost } from "@/features/preview/link-hover-host";
+import { NotePicker } from "@/features/notes/NotePicker";
 import { useMindmapSettingsStore } from '../../store/mindmap-settings-store';
 import { useMindmapDocument } from './use-mindmap-document';
 

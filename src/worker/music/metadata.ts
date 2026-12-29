@@ -8,8 +8,7 @@
  */
 import {
   MUSIC_COVER_EXTENSION_BY_MIME,
-  MUSIC_FORMAT_EXTENSIONS,
-  formatFromFilename,
+    formatFromFilename,
   isMusicFormat,
   normalizeMusicCoverMime,
   type MusicFormat,
@@ -31,6 +30,8 @@ const MAX_TITLE_CHARS = 300
 const MAX_ARTIST_CHARS = 120
 const MAX_ARTISTS = 20
 const MAX_ALBUM_CHARS = 300
+const MAX_GENRE_CHARS = 120
+const MAX_COMPOSER_CHARS = 300
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000
 const MAX_BITRATE = 2_000_000
 const MAX_GAIN_DB = 60
@@ -41,6 +42,7 @@ export interface MusicUploadMetadata {
   title: string
   artists: string[]
   album: string
+  albumArtist: string
   durationMs: number
   bitrate: number | null
   gainDb: number
@@ -48,6 +50,14 @@ export interface MusicUploadMetadata {
   loudnessSource: 'replaygain' | 'r128' | null
   /** Embedded lyrics; empty means none. Kept below the lyric cache ceiling. */
   lyrics: string
+  /** Embedded translation lyrics; empty means none. */
+  tlyric: string
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
 }
 
 export interface MusicCoverInfo {
@@ -110,22 +120,44 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     ? Math.trunc(record.bitrate)
     : null
   const lyrics = typeof record.lyrics === 'string' ? record.lyrics.trim().slice(0, 20_000) : ''
+  const tlyric = typeof record.tlyric === 'string' ? record.tlyric.trim().slice(0, 20_000) : ''
   const gainDb = typeof record.gainDb === 'number' && Number.isFinite(record.gainDb) ? record.gainDb : 0
   const peak = typeof record.peak === 'number' && Number.isFinite(record.peak) ? record.peak : 0
   const loudnessSource = record.loudnessSource === 'replaygain' || record.loudnessSource === 'r128'
     ? record.loudnessSource
     : null
+  const genre = typeof record.genre === 'string' ? truncateText(record.genre.trim(), MAX_GENRE_CHARS) : ''
+  const composer = typeof record.composer === 'string' ? truncateText(record.composer.trim(), MAX_COMPOSER_CHARS) : ''
+  const bounded = (value: unknown, min: number, max: number): number | null => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null
+    const parsed = Math.trunc(value)
+    return parsed >= min && parsed <= max ? parsed : null
+  }
+  const year = bounded(record.year, 1, 9999)
+  const discNo = bounded(record.discNo, 1, 999)
+  const trackNo = bounded(record.trackNo, 1, 999)
+  const rating = bounded(record.rating, 1, 5)
 
   return {
     title: truncateText(rawTitle || fallbackTitle, MAX_TITLE_CHARS) || 'Untitled',
     artists,
     album: truncateText(rawAlbum, MAX_ALBUM_CHARS),
+    albumArtist: typeof record.albumArtist === 'string'
+      ? truncateText(record.albumArtist.trim(), MAX_ALBUM_CHARS)
+      : '',
     durationMs: Math.min(MAX_DURATION_MS, Math.max(0, duration)),
     bitrate: bitrate !== null && bitrate >= 0 && bitrate <= MAX_BITRATE ? bitrate : null,
     gainDb: Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, gainDb)),
     peak: Math.max(0, Math.min(MAX_PEAK, peak)),
     loudnessSource,
     lyrics,
+    tlyric,
+    ...(genre ? { genre } : {}),
+    ...(year !== null ? { year } : {}),
+    ...(discNo !== null ? { discNo } : {}),
+    ...(trackNo !== null ? { trackNo } : {}),
+    ...(composer ? { composer } : {}),
+    ...(rating !== null ? { rating } : {}),
   }
 }
 
@@ -196,10 +228,6 @@ export function inspectMusicCover(bytes: Uint8Array, reportedMime: string): Musi
   }
 }
 
-/** The canonical extension for a format, used only when a filename must be synthesised. */
-export function extensionForMusicFormat(format: MusicFormat): string {
-  return MUSIC_FORMAT_EXTENSIONS[format][0] ?? format
-}
 
 function invalidCover(message: string): ApiError {
   return new ApiError(415, 'music_upload_invalid', message)

@@ -58,7 +58,7 @@ export function buildFolderRescanPreview(files: readonly File[]): FolderRescanPr
     if (previous[key]) modifiedCount += 1
     else addedCount += 1
   }
-  return { changed: result.changed, addedCount, modifiedCount, unchangedCount: result.skipped }
+  return { changed: [...result.changed, ...result.sidecars], addedCount, modifiedCount, unchangedCount: result.skipped }
 }
 
 export function UploadQueueRow({
@@ -86,7 +86,11 @@ export function UploadQueueRow({
   return (
     <li className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-3)]">
       <div className="flex items-start gap-[var(--sp-3)]">
-        <BlobCover blob={item.cover} size="sm" />
+        {item.status === 'done' && item.track ? (
+          <Cover trackId={item.track.id} version={`${item.track.updatedAt}:${item.uploadId ?? ''}`} size="sm" />
+        ) : (
+          <BlobCover blob={item.cover} size="sm" />
+        )}
         <div className="min-w-0 flex-1">
           <p className="truncate text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {item.title}
@@ -230,7 +234,12 @@ export function ServerUploadRow({
 
   return (
     <li className="flex flex-wrap items-center gap-[var(--sp-2)] rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-[var(--sp-3)] py-[var(--sp-2)]">
-      <Cover trackId={upload.trackId ?? undefined} size="sm" radius="sm" />
+      <Cover
+        trackId={upload.trackId ?? undefined}
+        version={`${upload.updatedAt}:${upload.coverKey ?? ''}`}
+        size="sm"
+        radius="sm"
+      />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[length:var(--text-12-5)] font-medium text-[var(--text-primary)]">
           {upload.filename}
@@ -243,20 +252,23 @@ export function ServerUploadRow({
         )}
       </div>
       <Badge tone={serverUploadTone(upload.status)}>{serverUploadLabel(upload.status)}</Badge>
-      {upload.status === 'completed' && upload.trackId && (
+      {upload.status === 'completed' && upload.trackId && (() => {
+        const trackId = upload.trackId
+        return (
         <Button
           size="sm"
           variant="ghost"
           icon={<Play size={13} />}
           onClick={() => {
-            void musicApi.track(upload.trackId!).then(({ track }) => {
+            void musicApi.track(trackId).then(({ track }) => {
               void useMusicPlayer.getState().playTrack(track, { queue: [track] })
             }).catch((error: unknown) => toastFailure(musicText('music.upload.play_failed'), error))
           }}
         >
           {musicText('music.upload.play')}
         </Button>
-      )}
+        )
+      })()}
       {resumable && (
         <>
           <Button size="sm" variant="secondary" loading={resuming} onClick={() => fileRef.current?.click()}>
@@ -456,7 +468,7 @@ export function MetadataDialog({
 function serverUploadTone(status: MusicUploadStatus): 'neutral' | 'accent' | 'success' | 'danger' {
   if (status === 'completed') return 'success'
   if (status === 'failed') return 'danger'
-  if (status === 'uploading') return 'accent'
+  if (status === 'uploading' || status === 'completing') return 'accent'
   return 'neutral'
 }
 

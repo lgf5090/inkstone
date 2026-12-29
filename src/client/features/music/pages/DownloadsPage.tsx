@@ -25,24 +25,25 @@ import { useMusicQuery } from '../query'
 import { Cover } from '../components/Cover'
 import { Pager } from '../components/Pager'
 import { musicText } from '../components/labels'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import {
-  PAGE_STACK,
   QueryError,
   toastFailure,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 const POLL_MS = 3000
 
 type DownloadAction = 'pause' | 'resume' | 'retry' | 'cancel'
 
 /** The queue stores a diagnostic in English; the page names the cause and the next step in Chinese. */
-function downloadErrorText(error: string): string {
-  if (/sign in again/i.test(error)) return musicText('music.downloads.error.signin')
-  if (/preview/i.test(error)) return musicText('music.downloads.error.preview')
-  if (/no download source/i.test(error)) return musicText('music.downloads.error.unavailable')
-  if (/could not provide/i.test(error)) return musicText('music.downloads.error.provider')
-  if (/quota/i.test(error)) return musicText('music.downloads.error.quota')
-  return musicText('music.downloads.error.generic')
+function downloadErrorText(error: string): MusicMessageKey {
+  if (/sign in again/i.test(error)) return 'music.downloads.error.signin'
+  if (/preview/i.test(error)) return 'music.downloads.error.preview'
+  if (/no download source/i.test(error)) return 'music.downloads.error.unavailable'
+  if (/could not provide/i.test(error)) return 'music.downloads.error.provider'
+  if (/quota/i.test(error)) return 'music.downloads.error.quota'
+  return 'music.downloads.error.generic'
 }
 
 function errorNeedsAccount(error: string): boolean {
@@ -145,9 +146,24 @@ export function DownloadsPage(): ReactElement {
   }
 
   const discoverHref = musicPathFor({ kind: 'home' })
+  const clearCompleted = async (): Promise<void> => {
+    const done = items.filter((item) => item.status === 'done')
+    if (done.length === 0) return
+    const approved = await confirm({
+      title: musicText('music.downloads.clear_completed'),
+      description: musicText('music.downloads.remove_confirm_body', { title: done[0]?.track?.title ?? done[0]?.trackId ?? '' }),
+      confirmLabel: musicText('music.downloads.clear_completed'),
+      tone: 'danger',
+    })
+    if (!approved) return
+    const results = await Promise.allSettled(done.map((item) => musicApi.removeDownload(item.id)))
+    const removedIds = new Set(done.filter((_, index) => results[index]?.status === 'fulfilled').map((item) => item.id))
+    setItems((current) => current.filter((entry) => !removedIds.has(entry.id)))
+    if (removedIds.size < done.length) toastFailure(musicText('music.downloads.remove_failed'), new Error('partial'))
+  }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <header className="music-section-header">
         <div className="music-section-header__text">
           <h1 id={headingId} className="music-section-header__title">
@@ -163,6 +179,11 @@ export function DownloadsPage(): ReactElement {
         <IconButton label={musicText('common.refresh')} size="sm" onClick={query.reload}>
           <RotateCcw size={14} />
         </IconButton>
+        {items.some((item) => item.status === 'done') && (
+          <Button size="sm" variant="secondary" icon={<Trash2 size={13} />} onClick={() => { void clearCompleted() }}>
+            {musicText('music.downloads.clear_completed')}
+          </Button>
+        )}
       </header>
 
       <section
@@ -170,9 +191,9 @@ export function DownloadsPage(): ReactElement {
         className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-[var(--sp-4)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-[var(--sp-2)]">
-          <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+          <h2 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
             {musicText('music.downloads.quota')}
-          </h3>
+          </h2>
           <span className="text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
             {musicText('music.downloads.quota_used', {
               used: formatBytes(usedBytes),
@@ -202,7 +223,7 @@ export function DownloadsPage(): ReactElement {
       ) : query.status === 'loading' && !query.data ? (
         <div className="flex flex-col gap-[var(--sp-2)]" role="status" aria-busy="true" aria-label={musicText('common.loading')}>
           {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="h-[88px] rounded-[var(--r-md)] bg-[var(--bg-sunken)]" />
+            <div key={index} className="h-[132px] rounded-[var(--r-md)] bg-[var(--bg-sunken)]" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -243,7 +264,7 @@ export function DownloadsPage(): ReactElement {
         </>
       )}
       {pageCount > 1 && <Pager page={page} pageCount={pageCount} onChange={setPage} />}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -288,24 +309,26 @@ function DownloadRow({
         </Badge>
       </div>
 
-      <div className="flex flex-col gap-[var(--sp-1)]">
-        <progress
-          className="h-2 w-full accent-[var(--accent)]"
-          max={100}
-          value={percent}
-          aria-label={musicText('music.downloads.progress_label', {
-            title: track?.title ?? item.trackId,
-          })}
-        />
-        <div className="flex items-center justify-between gap-[var(--sp-2)] text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
-          <span>{musicText('music.downloads.progress', { percent })}</span>
+      {(item.status === 'queued' || item.status === 'running' || item.status === 'paused') && (
+        <div className="flex flex-col gap-[var(--sp-1)]">
+          <progress
+            className="h-2 w-full accent-[var(--accent)]"
+            max={100}
+            value={percent}
+            aria-label={musicText('music.downloads.progress_label', {
+              title: track?.title ?? item.trackId,
+            })}
+          />
+          <div className="flex items-center justify-between gap-[var(--sp-2)] text-[length:var(--text-10-5)] tabular text-[var(--text-tertiary)]">
+            <span>{musicText('music.downloads.progress', { percent })}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {item.error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-[var(--sp-2)] rounded-[var(--r-sm)] bg-[var(--danger)]/6 px-2 py-1.5">
           <p className="min-w-0 flex-1 break-words text-[length:var(--text-11)] leading-relaxed text-[var(--danger)]">
-            {downloadErrorText(item.error)}
+            {musicText(downloadErrorText(item.error))}
           </p>
           {errorNeedsAccount(item.error) && (
             <Button size="sm" variant="secondary" onClick={() => navigateToAddress('/music/login')}>

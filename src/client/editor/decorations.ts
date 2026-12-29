@@ -2,7 +2,7 @@ import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate
 import { RangeSetBuilder, StateEffect } from '@codemirror/state'
 import { encodeDataValue } from '../lib/markdown/data-attr'
 import { syntaxTree } from '@codemirror/language'
-import { collectLinks } from '../features/links/link-syntax'
+import { collectLinks } from "@/features/links/link-syntax"
 
 
 const taskDone = Decoration.mark({ class: 'cm-md-task-done' })

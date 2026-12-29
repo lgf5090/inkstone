@@ -10,9 +10,9 @@
  *
  * Completion is the trust boundary. The declared extension chose the multipart key at init, but the
  * bytes decide the recorded format: the first four kilobytes are sniffed from R2, and a container
- * that does not match its declared family aborts the whole upload. If any write after the multipart
- * merge fails, the object is deleted (or queued for the cleanup sweep) so no unreachable bytes are
- * paid for.
+ * that does not match its declared family aborts the whole upload. Completion claims a `completing`
+ * lease before merging and commits the track, ledger row and `completed` status in one batch; only a
+ * failure still holding that lease discards the merged object.
  */
 import {
   MUSIC_LIMITS,
@@ -24,13 +24,10 @@ import type { MusicUploadPartResult, MusicUploadInit } from '@shared/music/api'
 import type { MusicTrack, MusicUpload, MusicUploadStatus } from '@shared/music/model'
 import type { Env } from '../env'
 import { ApiError } from '../lib/errors'
-import { sha256Hex } from '../lib/encoding'
 import { newId } from '../lib/id'
-import { truncateText } from '@shared/text-utils'
 import {
   declaredUploadFormat,
   formatCompatibleWithContainer,
-  inspectMusicCover,
   MUSIC_MAGIC_HEADER_BYTES,
   parseStoredUploadMetadata,
   sanitizeMusicFilename,
@@ -41,25 +38,30 @@ import {
 } from './metadata'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
-  MUSIC_COVER_CACHE_CONTROL,
   discardMusicObjects,
   headMusicObject,
-  musicCoverContentKeyFor,
   musicObjectKeyFor,
-  putMusicObject,
   readMusicObjectRange,
   requireMusicBucket,
   withMusicQuotaLease,
   type MusicObjectStream,
 } from './storage'
 import { MusicStore } from './store'
+import { toTrack } from './store-shared'
+import {
+  claimCompletionUploadStatement,
+  markAbortedUploadStatement,
+  markCompletedUploadStatement,
+  markFailedUploadStatement,
+  partsCleanupStatement,
+  uploadCompletionBatch,
+} from './upload-statements'
 import { logger } from '../lib/logger'
 
 const MAX_UPLOAD_PARTS = 10_000
-const MAX_STORED_ERROR_CHARS = 300
 const UPLOAD_LIST_LIMIT = MUSIC_LIMITS.taskListMax
 
-const UPLOAD_COLUMNS = `user_id, id, filename, mime, size, format, status, r2_key, track_id,
+const UPLOAD_COLUMNS = `user_id, id, filename, mime, size, format, sha256, client_token, status, r2_key, track_id,
   cover_key, metadata_json, upload_id, parts_json, error, created_at, updated_at`
 
 interface UploadRow {
@@ -69,6 +71,8 @@ interface UploadRow {
   mime: string
   size: number
   format: string
+  sha256: string
+  client_token: string
   status: string
   r2_key: string | null
   track_id: string | null
@@ -100,6 +104,8 @@ export interface MusicUploadInitInput {
   size: unknown
   format: unknown
   metadata: unknown
+  sha256?: unknown
+  clientToken?: unknown
 }
 
 export interface MusicUploadCompletion {
@@ -137,12 +143,7 @@ export class MusicUploadStore {
       `SELECT ${UPLOAD_COLUMNS} FROM music_upload WHERE user_id = ?1 AND id = ?2`,
     ).bind(this.userId, id).first<UploadRow>()
     if (!row) return null
-    return {
-      upload: toUpload(row),
-      r2UploadId: row.upload_id || null,
-      metadata: parseStoredUploadMetadata(row.metadata_json, titleFromFilename(row.filename)),
-      parts: await this.readParts(row),
-    }
+    return this.snapshotFromRow(row)
   }
 
   private async readParts(row: UploadRow): Promise<MusicUploadPart[]> {
@@ -179,12 +180,41 @@ export class MusicUploadStore {
     return { items, total, hasMore: offset + items.length < total }
   }
 
+  async getByClientToken(clientToken: string): Promise<MusicUploadSnapshot | null> {
+    if (!clientToken) return null
+    const row = await this.db.prepare(
+      `SELECT ${UPLOAD_COLUMNS} FROM music_upload WHERE user_id = ?1 AND client_token = ?2`,
+    ).bind(this.userId, clientToken).first<UploadRow>()
+    if (!row) return null
+    return this.snapshotFromRow(row)
+  }
+
+  async findActiveByName(filename: string): Promise<string | null> {
+    const row = await this.db.prepare(
+      `SELECT id FROM music_upload
+        WHERE user_id = ?1 AND status = 'uploading' AND lower(filename) = lower(?2)
+        ORDER BY created_at DESC LIMIT 1`,
+    ).bind(this.userId, filename).first<{ id: string }>()
+    return row?.id ?? null
+  }
+
+  private async snapshotFromRow(row: UploadRow): Promise<MusicUploadSnapshot> {
+    return {
+      upload: toUpload(row),
+      r2UploadId: row.upload_id || null,
+      metadata: parseStoredUploadMetadata(row.metadata_json, titleFromFilename(row.filename)),
+      parts: await this.readParts(row),
+    }
+  }
+
   async insert(input: {
     id: string
     filename: string
     mime: string
     size: number
     format: MusicFormat
+    sha256?: string
+    clientToken?: string
     r2Key: string
     r2UploadId: string
     metadata: MusicUploadMetadata
@@ -192,29 +222,38 @@ export class MusicUploadStore {
     const now = Date.now()
     // Reservation and the active-upload ceiling are one statement: two concurrent starts cannot both
     // observe three free slots and insert a fourth row.
-    const result = await this.db.prepare(
-      `INSERT INTO music_upload
-         (user_id, id, filename, mime, size, format, status, r2_key, upload_id,
-          metadata_json, parts_json, created_at, updated_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'uploading', ?7, ?8, ?9, '[]', ?10, ?10
-        WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?11
-          AND (SELECT COALESCE(SUM(size), 0) FROM music_object WHERE user_id = ?1) + ?5
-              + (SELECT COALESCE(SUM(size), 0) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') <= ?12`,
-    ).bind(
-      this.userId,
-      input.id,
-      input.filename,
-      input.mime,
-      input.size,
-      input.format,
-      input.r2Key,
-      input.r2UploadId,
-      JSON.stringify(input.metadata),
-      now,
-      MUSIC_LIMITS.maxActiveUploads,
-      MUSIC_LIMITS.quotaBytes,
-    ).run()
-    return (result.meta.changes ?? 0) > 0
+    try {
+      const result = await this.db.prepare(
+        `INSERT INTO music_upload
+           (user_id, id, filename, mime, size, format, sha256, client_token, status, r2_key, upload_id,
+            metadata_json, parts_json, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'uploading', ?9, ?10, ?11, '[]', ?12, ?12
+          WHERE (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') < ?13
+            AND (SELECT COALESCE(SUM(size), 0) FROM music_object WHERE user_id = ?1) + ?5
+                + (SELECT COALESCE(SUM(size), 0) FROM music_upload WHERE user_id = ?1 AND status = 'uploading') <= ?14`,
+      ).bind(
+        this.userId,
+        input.id,
+        input.filename,
+        input.mime,
+        input.size,
+        input.format,
+        input.sha256 ?? '',
+        input.clientToken ?? '',
+        input.r2Key,
+        input.r2UploadId,
+        JSON.stringify(input.metadata),
+        now,
+        MUSIC_LIMITS.maxActiveUploads,
+        MUSIC_LIMITS.quotaBytes,
+      ).run()
+      return (result.meta.changes ?? 0) > 0
+    } catch (error) {
+      // A concurrent init with the same client token loses the unique-index race; treat it as the
+      // idempotent duplicate handled by the caller.
+      if (input.clientToken && error instanceof Error && /unique/i.test(error.message)) return false
+      throw error
+    }
   }
 
   async activeSummary(): Promise<{ count: number; reservedBytes: number }> {
@@ -263,64 +302,43 @@ export class MusicUploadStore {
     return (result.meta.changes ?? 0) > 0
   }
 
-  async clearCover(id: string): Promise<void> {
-    await this.db.prepare(
-      `UPDATE music_upload SET cover_key = NULL, updated_at = ?3
-        WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id, Date.now()).run()
-  }
-
   async markCompleted(
     id: string,
     input: { trackId: string; format: MusicFormat; size: number },
   ): Promise<void> {
-    await this.db.batch([
-      this.db.prepare(
-        `UPDATE music_upload SET status = 'completed', track_id = ?3, format = ?4, size = ?5,
-           error = '', updated_at = ?6
-          WHERE user_id = ?1 AND id = ?2 AND status = 'uploading' AND upload_id = ''`,
-      ).bind(this.userId, id, input.trackId, input.format, input.size, Date.now()),
-      this.partsCleanup(id),
+    const results = await this.db.batch([
+      markCompletedUploadStatement(this.db, this.userId, id, input),
+      partsCleanupStatement(this.db, this.userId, id),
     ])
+    if ((results[0]?.meta.changes ?? 0) !== 1) {
+      throw new Error('music_upload_complete_claim_lost')
+    }
   }
 
-  async markFailed(id: string, error: string): Promise<void> {
-    await this.db.batch([
-      this.db.prepare(
-        `UPDATE music_upload SET status = 'failed', error = ?3, updated_at = ?4
-          WHERE user_id = ?1 AND id = ?2 AND status = 'uploading'`,
-      ).bind(this.userId, id, truncateText(error, MAX_STORED_ERROR_CHARS), Date.now()),
-      this.partsCleanup(id),
+  async markFailed(id: string, error: string): Promise<boolean> {
+    const results = await this.db.batch([
+      markFailedUploadStatement(this.db, this.userId, id, error),
+      partsCleanupStatement(this.db, this.userId, id),
     ])
+    return (results[0]?.meta.changes ?? 0) === 1
   }
 
   /**
-   * Take the one completion slot for an upload. Clearing `upload_id` is the claim: a second request
-   * that read the same snapshot can no longer find a multipart session to complete, and a request
-   * that arrives after the claim sees the empty id. This is what keeps two retries from racing.
+   * Take the one completion slot for an upload by moving it from `uploading` to `completing` and
+   * clearing `upload_id` in the same UPDATE. Until the final batch commits, parts, cover writes and
+   * aborts all refuse to touch a row in `completing`.
    */
   async claimCompletion(id: string): Promise<boolean> {
-    const result = await this.db.prepare(
-      `UPDATE music_upload SET upload_id = '', updated_at = ?3
-        WHERE user_id = ?1 AND id = ?2 AND status = 'uploading' AND upload_id <> ''`,
-    ).bind(this.userId, id, Date.now()).run()
-    return (result.meta.changes ?? 0) > 0
+    const result = await claimCompletionUploadStatement(this.db, this.userId, id).run()
+    return (result.meta.changes ?? 0) === 1
   }
 
-  async markAborted(id: string): Promise<void> {
-    await this.db.batch([
-      this.db.prepare(
-        `UPDATE music_upload SET status = 'aborted', cover_key = NULL, error = '', updated_at = ?3
-          WHERE user_id = ?1 AND id = ?2`,
-      ).bind(this.userId, id, Date.now()),
-      this.partsCleanup(id),
-    ])
-  }
-
-  private partsCleanup(id: string): D1PreparedStatement {
-    return this.db.prepare(
-      `DELETE FROM music_upload_part WHERE user_id = ?1 AND upload_id = ?2`,
-    ).bind(this.userId, id)
+  /** Atomically move `uploading` to `aborted`; false means another transition won the row. */
+  async markAborted(id: string): Promise<boolean> {
+    const result = await markAbortedUploadStatement(this.db, this.userId, id).run()
+    if ((result.meta.changes ?? 0) !== 1) return false
+    await partsCleanupStatement(this.db, this.userId, id).run()
+    return true
   }
 }
 
@@ -349,10 +367,26 @@ export async function startMusicUpload(
   if (size > MUSIC_LIMITS.uploadMaxBytes) {
     throw ApiError.tooLarge(`The file exceeds the ${MUSIC_LIMITS.uploadMaxBytes / (1024 * 1024)} MB limit`)
   }
+  const sha256 = typeof input.sha256 === 'string' ? input.sha256.trim().toLowerCase() : ''
+  if (sha256 && !/^[0-9a-f]{64}$/.test(sha256)) throw invalidUpload('The file checksum is invalid')
+  const clientToken = typeof input.clientToken === 'string' ? input.clientToken.trim().slice(0, 120) : ''
 
   const musicStore = new MusicStore(env.DB, userId)
   const uploads = new MusicUploadStore(env.DB, userId)
   const metadata = sanitizeUploadMetadata(input.metadata, titleFromFilename(filename))
+
+  if (clientToken) {
+    const existing = await uploads.getByClientToken(clientToken)
+    if (existing) {
+      const partSize = existing.upload.size <= MUSIC_LIMITS.uploadSinglePartBytes
+        ? existing.upload.size
+        : MUSIC_LIMITS.uploadPartBytes
+      return { uploadId: existing.upload.id, partSize, uploadedParts: existing.parts.map((part) => part.partNumber) }
+    }
+  }
+  if (await uploads.findActiveByName(filename)) {
+    throw new ApiError(409, 'music_upload_name_conflict', `An upload named ${filename} is already in progress`)
+  }
 
   const id = newId()
   const r2Key = musicObjectKeyFor({ format, userId, trackId: id, quality: 'original' })
@@ -363,17 +397,28 @@ export async function startMusicUpload(
     mime: MUSIC_MIME_BY_FORMAT[format],
     size,
     format,
+    sha256,
+    clientToken,
     r2Key,
     r2UploadId: '',
     metadata,
   }))) {
+    if (clientToken) {
+      const raced = await uploads.getByClientToken(clientToken)
+      if (raced) {
+        const partSize = raced.upload.size <= MUSIC_LIMITS.uploadSinglePartBytes
+          ? raced.upload.size
+          : MUSIC_LIMITS.uploadPartBytes
+        return { uploadId: raced.upload.id, partSize, uploadedParts: raced.parts.map((part) => part.partNumber) }
+      }
+    }
     const [usage, active] = await Promise.all([musicStore.quotaUsage(), uploads.activeSummary()])
     if (usage.bytes + active.reservedBytes + size > MUSIC_LIMITS.quotaBytes) {
       throw new ApiError(413, 'music_quota_exceeded', 'The account music storage quota would be exceeded')
     }
     throw new ApiError(
       409,
-      'conflict',
+      'music_upload_busy',
       `Finish or cancel an active upload first; at most ${MUSIC_LIMITS.maxActiveUploads} may run at once`,
     )
   }
@@ -454,70 +499,30 @@ export async function uploadMusicPart(
   return { partNumber: uploaded.partNumber, etag: uploaded.etag }
 }
 
-async function releaseUnreferencedCover(env: Env, musicStore: MusicStore, key: string): Promise<void> {
-  if (await musicStore.objectReferenceCount(key) > 0) return
+/**
+ * Release a cover's bytes only when no track, playlist, download or upload task references it.
+ *
+ * Referenced covers also drop any stale cleanup-queue entry left from an earlier owner, so a queued
+ * sweep cannot race a shared object. Callers run this after removing their own reference from the
+ * row that held it (abort NULLs `cover_key`, setCoverKey replaces it, playlist updates clear it).
+ */
+export async function releaseUnreferencedCover(env: Env, musicStore: MusicStore, key: string): Promise<void> {
+  if (await musicStore.objectReferenceCount(key) > 0) {
+    await musicStore.dropCleanup(key)
+    return
+  }
   if (await discardMusicObjects(env, musicStore, [key])) {
     await musicStore.unregisterObject(key)
+    await musicStore.dropCleanup(key)
   }
-}
-
-/** Store the extracted cover under its own immutable key and remember it on the task row. */
-export async function storeMusicCover(
-  env: Env,
-  userId: string,
-  id: string,
-  bytes: Uint8Array,
-  reportedMime: string,
-): Promise<{ key: string }> {
-  const musicStore = new MusicStore(env.DB, userId)
-  const uploads = new MusicUploadStore(env.DB, userId)
-  const snapshot = await uploads.get(id)
-  if (!snapshot) throw uploadNotFound()
-  if (snapshot.upload.status !== 'uploading') throw uploadClosed()
-  if (bytes.byteLength === 0) throw invalidUpload('The cover is empty')
-  if (bytes.byteLength > MUSIC_LIMITS.coverMaxBytes) {
-    throw ApiError.tooLarge(`The cover exceeds the ${MUSIC_LIMITS.coverMaxBytes / (1024 * 1024)} MB limit`)
-  }
-
-  const cover = inspectMusicCover(bytes, reportedMime)
-  const sha256 = await sha256Hex(bytes)
-  const key = musicCoverContentKeyFor({ userId, sha256, extension: cover.extension })
-  const existing = await musicStore.getObject(key)
-  if (!existing) {
-    await putMusicObject(env, key, bytes, {
-      contentType: cover.mime,
-      cacheControl: MUSIC_COVER_CACHE_CONTROL,
-      userId,
-      trackId: id,
-      kind: 'cover',
-    })
-    // Covers occupy R2 bytes like audio; without a ledger row the quota would silently exclude them.
-    await musicStore.registerObject({
-      r2Key: key,
-      trackId: id,
-      format: 'cover',
-      quality: 'original',
-      size: bytes.byteLength,
-    })
-  }
-
-  if (!(await uploads.setCoverKey(id, key))) {
-    await releaseUnreferencedCover(env, musicStore, key)
-    throw uploadClosed()
-  }
-  const previous = snapshot.upload.coverKey
-  if (previous && previous !== key) {
-    await releaseUnreferencedCover(env, musicStore, previous)
-  }
-  return { key }
 }
 
 /**
  * Merge the parts, verify the bytes, then publish the track and its ledger row.
  *
- * The quota lease is taken before the merge and held until the ledger row exists. If anything after
- * the merge fails, the object is discarded and the task is marked failed; a failed task is not
- * resumable because its multipart session is gone.
+ * The quota lease is taken before the merge. `claimCompletion` moves the task to `completing`, after
+ * which parts, cover writes and aborts are refused. The track, object ledger and `completed` row then
+ * commit in one `db.batch`; only a failure still owned by that lease discards the merged R2 object.
  */
 export async function completeMusicUpload(
   env: Env,
@@ -531,7 +536,7 @@ export async function completeMusicUpload(
 
   if (snapshot.upload.status === 'completed') {
     const track = snapshot.upload.trackId ? await musicStore.getTrack(snapshot.upload.trackId) : null
-    if (track && snapshot.upload.r2Key) return { track, upload: snapshot.upload }
+    if (track) return { track, upload: snapshot.upload }
     throw uploadClosed()
   }
   if (snapshot.upload.status !== 'uploading') throw uploadClosed()
@@ -553,9 +558,9 @@ export async function completeMusicUpload(
       const latest = await uploads.get(id)
       if (latest?.upload.status === 'completed') {
         const track = latest.upload.trackId ? await musicStore.getTrack(latest.upload.trackId) : null
-        if (track && latest.upload.r2Key) return { track, upload: latest.upload }
+        if (track) return { track, upload: latest.upload }
       }
-      throw new ApiError(409, 'music_upload_invalid', 'The upload is already being completed. Try again shortly.')
+      throw new ApiError(409, 'music_upload_invalid', 'The upload is already being completed or is no longer active.')
     }
     const bucket = requireMusicBucket(env)
     try {
@@ -569,7 +574,7 @@ export async function completeMusicUpload(
       throw new ApiError(502, 'music_storage_unavailable', 'The upload could not be completed')
     }
 
-    let track: MusicTrack | null = null
+    let published: MusicTrack | null = null
     try {
       const head = await headMusicObject(env, r2Key)
       if (!head) throw invalidUpload('The completed object is missing')
@@ -588,78 +593,99 @@ export async function completeMusicUpload(
         throw new ApiError(415, 'music_upload_invalid', 'The file content does not match its extension')
       }
 
-      track = await musicStore.upsertTrack({
-        id: snapshot.upload.id,
-        provider: 'upload',
-        providerId: snapshot.upload.id,
-        kind: 'song',
-        title: snapshot.metadata.title,
-        artists: snapshot.metadata.artists.map((name) => ({ id: '', name })),
-        album: snapshot.metadata.album,
-        durationMs: snapshot.metadata.durationMs,
+      const now = Date.now()
+      const batch = uploadCompletionBatch(env.DB, userId, id, snapshot.metadata, {
         format,
-        bitrate: snapshot.metadata.bitrate,
         size: head.size,
         r2Key,
-        coverKey: snapshot.upload.coverKey ?? undefined,
-        source: 'upload',
-        sourceQuality: 'original',
-        gainDb: snapshot.metadata.gainDb,
-        peak: snapshot.metadata.peak,
-        loudnessSource: snapshot.metadata.loudnessSource ?? undefined,
+        coverKey: snapshot.upload.coverKey,
+        sha256: snapshot.upload.sha256 ?? '',
+        now,
       })
-      await musicStore.registerObject({
-        r2Key,
-        trackId: track.id,
-        format,
-        quality: 'original',
-        size: head.size,
-      })
+      const results = await env.DB.batch(batch.statements)
+      if ((results[batch.markCompletedIndex]?.meta.changes ?? 0) !== 1) {
+        throw new Error('music_upload_complete_claim_lost')
+      }
+
       if (snapshot.metadata.lyrics) {
-        // The uploaded bytes own this lyric; a provider lookup is neither needed nor possible for an
-        // upload. A cache write failure must not throw away a finished upload, so it is reported low.
+        // Lyrics stay best-effort after commit so their cache writer remains compatible with other
+        // lyric flows; a cache miss never invalidates an already committed upload.
         await musicStore.saveLyric({
           trackKey: `upload:${snapshot.upload.id}`,
           source: 'embedded',
           lrc: snapshot.metadata.lyrics,
-          tlyric: '',
+          tlyric: snapshot.metadata.tlyric ?? '',
           yrc: '',
         }).catch((error: unknown) => {
           logger.warn('music/upload-store', '[inkstone] Embedded music lyrics could not be cached:', error)
         })
       }
-      await uploads.markCompleted(id, { trackId: track.id, format, size: head.size })
-
-      const saved = await uploads.get(id)
-      if (!saved) throw new Error('music_upload_completion_not_saved')
-      return { track, upload: saved.upload }
+      published = toTrack(batch.row)
     } catch (error) {
-      await discardMusicObjects(env, musicStore, [r2Key])
-      if (track) {
-        await musicStore.deleteTrack(track.id).catch((cleanupError) => {
-          logger.warn('music/upload-store', '[inkstone] A failed music upload left its track row to be cleaned up:', cleanupError)
+      // Only a row this request moved into `failed` (or a pre-existing aborted row from an external
+      // transition) may be cleaned up. A `completed` row is kept with its track and R2 bytes.
+      const markedFailed = await uploads.markFailed(id, failureMessage(error))
+      const current = markedFailed ? null : await uploads.get(id).catch((readError: unknown) => {
+        logger.warn('music/upload-store', '[inkstone] Music upload status could not be read after failure:', readError)
+        return null
+      })
+      const effectiveStatus = markedFailed ? 'failed' : current?.upload.status
+      if (effectiveStatus === 'completed') {
+        const committedTrack = await musicStore.getTrack(snapshot.upload.id)
+        if (committedTrack && current) return { track: committedTrack, upload: current.upload }
+      } else if (effectiveStatus === 'failed' || effectiveStatus === 'aborted') {
+        if (await musicStore.getTrack(snapshot.upload.id)) {
+          await musicStore.deleteTrack(snapshot.upload.id).catch((cleanupError: unknown) => {
+            logger.warn('music/upload-store', '[inkstone] A failed music upload left its track row to be cleaned up:', cleanupError)
+          })
+        }
+        await musicStore.unregisterObject(r2Key).catch((cleanupError: unknown) => {
+          logger.warn('music/upload-store', '[inkstone] A failed music upload left its ledger row to be cleaned up:', cleanupError)
         })
+        await discardMusicObjects(env, musicStore, [r2Key])
       }
-      if (snapshot.upload.coverKey) {
-        await uploads.clearCover(id)
-        await releaseUnreferencedCover(env, musicStore, snapshot.upload.coverKey)
-      }
-      await uploads.markFailed(id, failureMessage(error))
       if (error instanceof ApiError) throw error
       logger.warn('music/upload-store', '[inkstone] Music upload completion failed:', error)
       throw new ApiError(500, 'internal', 'The upload could not be completed')
     }
+
+    if (!published) throw new ApiError(500, 'internal', 'The upload could not be completed')
+    try {
+      const saved = await uploads.get(id)
+      if (saved?.upload.status === 'completed') return { track: published, upload: saved.upload }
+    } catch (error) {
+      // The batch already committed the track and `completed` row; a read-back outage must not undo them.
+      logger.warn('music/upload-store', '[inkstone] Music upload committed; returning committed result after read-back failed:', error)
+    }
+    return {
+      track: published,
+      upload: {
+        ...snapshot.upload,
+        status: 'completed',
+        trackId: published.id,
+        coverKey: null,
+        format: published.format,
+        size: published.size ?? snapshot.upload.size,
+        error: '',
+      },
+    }
   })
 }
 
-/** Abort the multipart session and release the cover. Repeating the call is harmless. */
+/** Claim the row as `aborted` first, then abort the multipart session and release the cover. */
 export async function abortMusicUpload(env: Env, userId: string, id: string): Promise<void> {
   const musicStore = new MusicStore(env.DB, userId)
   const uploads = new MusicUploadStore(env.DB, userId)
   const snapshot = await uploads.get(id)
   if (!snapshot) throw uploadNotFound()
-  if (snapshot.upload.status === 'completed') throw uploadClosed()
   if (snapshot.upload.status === 'aborted') return
+  if (snapshot.upload.status !== 'uploading') throw uploadClosed()
+
+  if (!(await uploads.markAborted(id))) {
+    const latest = await uploads.get(id)
+    if (latest?.upload.status === 'aborted') return
+    throw uploadClosed()
+  }
 
   if (snapshot.upload.r2Key && snapshot.r2UploadId) {
     await abortMultipart(env, snapshot.upload.r2Key, snapshot.r2UploadId)
@@ -667,7 +693,6 @@ export async function abortMusicUpload(env: Env, userId: string, id: string): Pr
   if (snapshot.upload.coverKey) {
     await releaseUnreferencedCover(env, musicStore, snapshot.upload.coverKey)
   }
-  await uploads.markAborted(id)
 }
 
 export async function readMusicUpload(
@@ -723,6 +748,7 @@ function toUpload(row: UploadRow): MusicUpload {
     mime: row.mime,
     size: row.size,
     format: row.format,
+    sha256: row.sha256,
     status: row.status as MusicUploadStatus,
     r2Key: row.r2_key,
     trackId: row.track_id,

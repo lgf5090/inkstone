@@ -41,7 +41,7 @@ export function PagesPanel() {
     if (creating) return
     setCreating(true)
     try {
-      const { createBlogDraft } = await import('../blog/publish')
+      const { createBlogDraft } = await import("@/features/blog/publish")
       const id = await createBlogDraft('page', t('blog.admin.untitled_page'))
       if (id) navigateToPath(`/blog-admin/pages/note/${encodeURIComponent(id)}`)
       else toast({ title: t('blog.admin.create_failed'), tone: 'danger' })

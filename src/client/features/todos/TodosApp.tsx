@@ -26,10 +26,10 @@ import { Menu, type MenuItem } from '../../components/overlay'
 import { Empty, LoadingBlock } from '../../components/feedback'
 import { useSession } from '../../store/session'
 import { DEFAULT_LAYOUT, PANEL_WIDTHS, useUi } from '../../store/ui'
-import { Resizer } from '../shell/Resizer'
-import { useAssistant } from '../chat/assistant-store'
-import { AssistantDock } from '../chat/AssistantDock'
-import { useAssistantToolRefresh } from '../chat/tool-refresh'
+import { Resizer } from "@/features/shell/Resizer"
+import { useAssistant } from "@/features/chat/assistant-store"
+import { AssistantDock } from "@/features/chat/AssistantDock"
+import { useAssistantToolRefresh } from "@/features/chat/tool-refresh"
 import { readsOwnRows, useTodos } from './store'
 import { buildTodoAssistantContext } from './assistant-context'
 import { BatchBar } from './BatchBar'

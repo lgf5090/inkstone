@@ -15,6 +15,11 @@ import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { planBatchUpload, suffixedUploadName, type UploadConflictStrategy, type UploadPreflightSkip } from '../upload-preflight'
+import { prepareUploadCover } from '../upload-cover'
+import { canUseUploadWorker, hashInWorker } from '../upload-worker-client'
+import { sha256HexOfBlob } from '../upload-hash'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
+import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
 import { computeUploadEtaSeconds } from './cloud-uploads'
 import { useMusicLibrary } from './library'
 import { logger } from '../logger'
@@ -32,6 +37,16 @@ export interface QueueItem {
   bitrate: number | null
   cover: Blob | null
   lyrics: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128' | null
+  albumArtist?: string
+  genre?: string
+  year?: number | null
+  discNo?: number | null
+  trackNo?: number | null
+  composer?: string
+  rating?: number | null
   status: QueueStatus
   progress: number
   loadedBytes: number
@@ -42,6 +57,8 @@ export interface QueueItem {
   note: string | null
   duplicate: boolean
   uploadId: string | null
+  clientToken?: string | null
+  sha256?: string | null
   targetDir: string
   track: MusicTrack | null
   controller: AbortController | null
@@ -91,10 +108,13 @@ export function acceptableUploadCover(blob: Blob | null): { blob: Blob | null; n
   return { blob, note: null }
 }
 
-const UPLOAD_ERROR_KEYS: Record<string, string> = {
+const UPLOAD_ERROR_KEYS: Record<string, import('../components/labels').MusicMessageKey> = {
   music_quota_exceeded: 'music.upload.error.quota',
+  music_upload_match_mismatch: 'music.upload.error.bad_format',
   music_upload_mime_mismatch: 'music.upload.error.bad_format',
   music_upload_invalid_size: 'music.upload.error.invalid_size',
+  music_upload_busy: 'music.upload.error.busy',
+  music_upload_name_conflict: 'music.upload.error.name_conflict',
   source_disabled: 'music.upload.error.source_disabled',
 }
 
@@ -224,6 +244,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
     const files = Array.from(fileList)
     if (files.length === 0) return
     const plan = planBatchUpload({ files, maxFileBytes: MUSIC_LIMITS.uploadMaxBytes })
+    const sidecarIndex = buildSidecarIndex(plan.sidecars.files)
     const skipped: UploadPreflightSkip[] = [...plan.skipped]
     const seen = new Set(get().items.map((item) => fileKey(item.file)))
     const parseQueue: Array<{ id: string; file: File; format: MusicFormat }> = []
@@ -284,6 +305,16 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
+        const preparedCover = cover.blob ? await prepareUploadCover(cover.blob) : { blob: null, note: null, thumb: null }
+        const sidecarPair = pairSidecars(entry.file, sidecarIndex)
+        const sidecarCover = sidecarPair.coverFile
+          ? acceptableUploadCover(sidecarImageBlob(sidecarPair.coverFile))
+          : { blob: null, note: null }
+        const preparedSidecar = sidecarCover.blob && !preparedCover.blob
+          ? await prepareUploadCover(sidecarCover.blob)
+          : { blob: null, note: null, thumb: null }
+        const coverNote = cover.note ?? (preparedCover.note ? musicText(preparedCover.note) : null)
+        const sidecarLyrics = sidecarPair.lyricFile ? await loadSidecarLyricText(sidecarPair.lyricFile) : ''
         const nextFormat = (['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'mp4'] as const)
           .find((format) => format === parsed.data.format) ?? entry.format
         const formatNote = parsed.data.formatMismatch
@@ -300,9 +331,19 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           album: parsed.data.album,
           durationMs: parsed.data.durationMs,
           bitrate: parsed.data.bitrate,
-          cover: cover.blob,
-          lyrics: parsed.data.lyrics,
-          note: cover.note ?? formatNote,
+          cover: preparedCover.blob ?? preparedSidecar.blob,
+          lyrics: mergeSidecarLyrics(parsed.data.lyrics, sidecarLyrics),
+          gainDb: parsed.data.gainDb,
+          peak: parsed.data.peak,
+          loudnessSource: parsed.data.loudnessSource,
+          albumArtist: parsed.data.albumArtist ?? '',
+          genre: parsed.data.genre ?? '',
+          year: parsed.data.year ?? null,
+          discNo: parsed.data.discNo ?? null,
+          trackNo: parsed.data.trackNo ?? null,
+          composer: parsed.data.composer ?? '',
+          rating: parsed.data.rating ?? null,
+          note: coverNote ?? sidecarCover.note ?? formatNote,
         })
       } catch (error) {
         get().patchItem(entry.id, {
@@ -375,6 +416,12 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       if (!uploadId) {
         let filename = item.file.name
         const conflictStrategy = get().conflictStrategy
+        const clientToken = item.clientToken || (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        get().patchItem(id, { clientToken })
+        const sha256 = item.sha256 || (canUseUploadWorker() ? await hashInWorker(item.file) : await sha256HexOfBlob(item.file))
+        get().patchItem(id, { sha256 })
         for (let attempt = 0; ; attempt += 1) {
           try {
             const init = await musicApi.initUpload({
@@ -382,14 +429,9 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
               mime: MUSIC_MIME_BY_FORMAT[item.format],
               size: item.file.size,
               format: item.format,
-              metadata: {
-                title: item.title,
-                artists: item.artists,
-                album: item.album,
-                durationMs: item.durationMs,
-                bitrate: item.bitrate,
-                lyrics: item.lyrics,
-              },
+              metadata: buildUploadInitMetadata(item),
+              sha256,
+              clientToken,
             }, controller.signal)
             uploadId = init.uploadId
             partSize = init.partSize > 0 ? init.partSize : partSize
@@ -397,7 +439,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
             get().patchItem(id, { uploadId })
             break
           } catch (error) {
-            if (error instanceof ApiError && error.status === 409 && attempt < 5) {
+            if (error instanceof ApiError && error.code === 'music_upload_name_conflict' && attempt < 5) {
               if (conflictStrategy === 'skip') {
                 throw new Error(musicText('music.upload.error.conflict_skip', { name: filename }))
               }
@@ -465,12 +507,44 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         const fresh = get().items.find((entry) => entry.id === id)
         if (fresh?.cover && !coverStored) {
           get().patchItem(id, { status: 'cover' })
-          await musicApi.uploadCover(uploadId, fresh.cover, undefined, controller.signal)
+          try {
+            const preparedCover = await prepareUploadCover(fresh.cover)
+            const prepared = preparedCover.blob ?? fresh.cover
+            await musicApi.uploadCover(uploadId, prepared, undefined, controller.signal)
+            if (preparedCover.thumb) {
+              try {
+                await musicApi.uploadCoverThumb(uploadId, preparedCover.thumb, controller.signal)
+              } catch (thumbError) {
+                if (controller.signal.aborted || isAbort(thumbError)) throw thumbError
+                // The main cover is already saved; a failed thumbnail only costs image weight.
+                logger.warn('music/store/uploads', '[inkstone] Music upload cover thumbnail failed:', thumbError)
+              }
+            }
+          } catch (coverError) {
+            if (controller.signal.aborted || isAbort(coverError)) throw coverError
+            // A rejected cover must not discard an already-uploaded audio object: drop the rejected
+            // blob locally so retries never resend it, and finish the audio upload.
+            logger.warn('music/store/uploads', '[inkstone] Music upload cover was rejected; continuing with audio only:', coverError)
+            get().patchItem(id, { cover: null, note: musicText('music.upload.cover_skipped') })
+          }
         }
         get().patchItem(id, { status: 'completing', progress: 100, speedBps: 0, etaSeconds: null })
       }
 
-      const completed = await musicApi.completeUpload(uploadId, controller.signal)
+      let completed: Awaited<ReturnType<typeof musicApi.completeUpload>>
+      try {
+        completed = await musicApi.completeUpload(uploadId, controller.signal)
+      } catch (completeError) {
+        if (controller.signal.aborted || isAbort(completeError)) throw completeError
+        // The response may have been lost after the server committed. Read the durable task state
+        // before retrying; never start a fresh upload or abort a task whose status is unknown.
+        const snapshot = await musicApi.uploadSnapshot(uploadId).catch(() => null)
+        if (snapshot && (snapshot.upload.status === 'completed' || snapshot.upload.status === 'uploading')) {
+          completed = await musicApi.completeUpload(uploadId, controller.signal)
+        } else {
+          throw completeError
+        }
+      }
       useMusicLibrary.getState().upsertUpload(completed.upload)
       const finalItem = get().items.find((entry) => entry.id === id) ?? item
       const dirNote = await moveToTargetDir(finalItem, completed.track)
@@ -669,16 +743,49 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       useUi.getState().toast({ title: musicText('music.upload.resume_mismatch'), tone: 'warning' })
       return false
     }
+    if (upload.sha256) {
+      const localHash = canUseUploadWorker() ? await hashInWorker(file) : await sha256HexOfBlob(file)
+      if (localHash !== upload.sha256) {
+        useUi.getState().toast({ title: musicText('music.upload.resume_mismatch'), tone: 'warning' })
+        return false
+      }
+    }
     const format = formatFromFilename(file.name) ?? 'mp3'
     let item = get().items.find(
       (entry) => entry.file.size === file.size && entry.file.name.toLocaleLowerCase() === file.name.toLocaleLowerCase() && entry.status !== 'done',
     )
     if (item && isQueueItemBusy(item)) return false
     if (!item) {
-      item = { ...parsingItem(localId(), file, format, false, get().targetDir), status: 'ready', uploadId: upload.id }
+      item = { ...parsingItem(localId(), file, format, false, get().targetDir), status: 'ready', uploadId: upload.id, sha256: upload.sha256 ?? null }
       set((state) => ({ items: [...state.items, item!] }))
     } else {
-      get().patchItem(item.id, { status: 'ready', error: null, errorCode: null, note: null })
+      get().patchItem(item.id, { status: 'ready', error: null, errorCode: null, note: null, sha256: upload.sha256 ?? item.sha256 })
+    }
+    // Fill metadata (cover, lyrics) missing from a local restore without overwriting server-side assets.
+    const current = get().items.find((entry) => entry.id === item!.id)
+    if (current && (!current.cover || !current.lyrics)) {
+      try {
+        const { parseUploadMetadata } = await import('../upload-metadata')
+        const parsed = await parseUploadMetadata(file)
+        if (parsed.ok) {
+          const prepared = current.cover ? { blob: null, note: null, thumb: null } : await prepareUploadCover(parsed.data.cover)
+          get().patchItem(current.id, {
+            title: current.title || parsed.data.title,
+            artists: current.artists.length ? current.artists : parsed.data.artists,
+            album: current.album || parsed.data.album,
+            durationMs: current.durationMs || parsed.data.durationMs,
+            bitrate: current.bitrate ?? parsed.data.bitrate,
+            cover: current.cover ?? prepared.blob,
+            lyrics: current.lyrics || parsed.data.lyrics,
+            gainDb: current.gainDb ?? parsed.data.gainDb,
+            peak: current.peak ?? parsed.data.peak,
+            loudnessSource: current.loudnessSource ?? parsed.data.loudnessSource,
+            albumArtist: current.albumArtist || (parsed.data.albumArtist ?? ''),
+          })
+        }
+      } catch (error) {
+        logger.warn('music/store/uploads', '[inkstone] Metadata could not be reparsed while resuming:', error)
+      }
     }
     await get().uploadItem(item.id, upload.id)
     return true

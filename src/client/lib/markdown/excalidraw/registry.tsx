@@ -13,15 +13,15 @@ import {
 import { t } from '../../i18n';
 import { useUi } from '../../../store/ui';
 import { useNotes } from '../../../store/notes';
-import { ExcalidrawToolsPanel } from '../../../features/excalidraw/ExcalidrawToolsPanel';
-import { ExcalidrawFloatingCapsule } from '../../../features/excalidraw/ExcalidrawFloatingCapsule';
-import { ExcalidrawLibraryPortal } from '../../../features/excalidraw/library/ExcalidrawLibraryTree';
+import { ExcalidrawToolsPanel } from "@/features/excalidraw/ExcalidrawToolsPanel";
+import { ExcalidrawFloatingCapsule } from "@/features/excalidraw/ExcalidrawFloatingCapsule";
+import { ExcalidrawLibraryPortal } from "@/features/excalidraw/library/ExcalidrawLibraryTree";
 import {
     promptAndInsertLatex,
     promptAndInsertLink,
     promptAndInsertNoteCard,
     zoomToFitScene,
-} from '../../../features/excalidraw/excalidraw-canvas-actions';
+} from "@/features/excalidraw/excalidraw-canvas-actions";
 import { autoSaveDelayMs, useExcalidrawSettingsStore } from '../../../store/excalidraw-settings-store';
 import { parseExcalidrawBody, serializeExcalidrawBody } from './body';
 import { loadExcalidrawLib, registerExcalidrawActionHandler, restoreSceneElements } from './loader';

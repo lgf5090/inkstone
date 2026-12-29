@@ -1,4 +1,4 @@
-import { Resizer } from '../shell/Resizer';
+import { Resizer } from "@/features/shell/Resizer";
 import { OUTLINE_MAX_WIDTH, OUTLINE_MIN_WIDTH } from "@/features/preview/outline-width";
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { EditorView } from '@codemirror/view';
@@ -20,7 +20,7 @@ import type { UiState } from '../../store/ui-types';
 import { EditorContextMenu } from './context-menu/EditorContextMenu';
 import type { ContextMenuHost, EditorContext } from './context-menu/types';
 import { isImeComposing } from '../../lib/ime';
-import { SaveIndicator } from '../shell/SaveIndicator';
+import { SaveIndicator } from "@/features/shell/SaveIndicator";
 import { openFolderView } from '../../lib/folders';
 import { fullTime } from '../../lib/time';
 import { readingMinutes } from '@shared/markdown-utils';

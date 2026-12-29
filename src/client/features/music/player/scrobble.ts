@@ -1,6 +1,7 @@
 import type { MusicTrack } from '@shared/music/model'
 import type { MusicScrobbleEventInput, MusicScrobbleKind } from '@shared/music/scrobble'
 import { randomLocalId } from '../../../lib/random-id'
+import { ListenDeltaAccumulator } from './listen-delta'
 
 export const SCROBBLE_MIN_LISTEN_MS = 30_000
 export const SCROBBLE_MAX_DURATION_MS = 24 * 60 * 60 * 1000
@@ -10,20 +11,24 @@ interface ScrobblePlayback {
   trackId: string
   playedAt: number
   durationMs: number
-  positionMs: number
 }
 
 export class MusicScrobbleTracker {
   private playback: ScrobblePlayback | null = null
+  private readonly accumulator = new ListenDeltaAccumulator()
 
   constructor(private readonly deps: {
     durationMs: () => number
     currentTrack: () => MusicTrack | null
+    playing?: () => boolean
     postEvent: (input: MusicScrobbleEventInput) => Promise<unknown>
   }) {}
 
   begin(track: MusicTrack): void {
     this.playback = null
+    this.accumulator.reset(0)
+    // Device-local files have no server library identity and never publish listen events.
+    if (track.kind === 'podcast' || track.source === 'local-device') return
     const durationMs = Math.floor(this.deps.durationMs() || track.durationMs)
     if (!Number.isSafeInteger(durationMs) || durationMs <= 0 || durationMs > SCROBBLE_MAX_DURATION_MS) return
     this.playback = {
@@ -31,14 +36,13 @@ export class MusicScrobbleTracker {
       trackId: track.id,
       playedAt: Date.now(),
       durationMs,
-      positionMs: 0,
     }
     this.queue('now-playing')
   }
 
   updatePosition(trackId: string, positionMs: number): void {
     if (this.playback?.trackId === trackId) {
-      this.playback.positionMs = Math.max(this.playback.positionMs, positionMs)
+      this.accumulator.advance(positionMs, this.deps.playing?.() ?? true)
     }
   }
 
@@ -54,9 +58,12 @@ export class MusicScrobbleTracker {
 
   finish(completed = false): void {
     const playback = this.playback
+    const listenedMs = this.accumulator.listenedMs
     this.playback = null
-    if (!playback || (!completed && playback.positionMs < SCROBBLE_MIN_LISTEN_MS)) return
-    if (this.deps.currentTrack()?.id !== playback.trackId) return
+    this.accumulator.reset(null)
+    if (!playback || (!completed && listenedMs < SCROBBLE_MIN_LISTEN_MS)) return
+    const current = this.deps.currentTrack()
+    if (current?.id !== playback.trackId || current.kind === 'podcast') return
     this.queue('scrobble', playback)
   }
 

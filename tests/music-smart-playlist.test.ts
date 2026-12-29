@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MUSIC_SCHEMA_STATEMENTS } from '../src/worker/music/schema'
 import { MusicSmartPlaylistStore } from '../src/worker/music/smart-playlist-store'
 import { makeD1 } from './doubles/d1-sqlite'
-import type { MusicTrack } from '../src/shared/music/model'
-import { evaluateSmartPlaylist } from '../src/client/features/music/smart-playlists'
+import type { SmartPlaylistRulesV2 } from '../src/shared/music/model'
 
 let sqlite: DatabaseSync
 let store: MusicSmartPlaylistStore
@@ -18,16 +17,17 @@ beforeEach(() => {
 
 afterEach(() => sqlite.close())
 
-describe('smart playlist evaluation', () => {
-  it('filters by source, keyword and favourites before sorting', () => {
-    const base: MusicTrack = {
-      id: 'a', provider: 'upload', providerId: 'a', kind: 'song', title: 'Rain', artists: [{ id: 'x', name: 'Artist' }],
-      album: 'Album', albumId: '', coverUrl: '', coverKey: '', durationMs: 200_000, format: 'mp3', bitrate: null,
-      size: 100, sha256: '', r2Key: null, source: 'upload', sourceQuality: '', createdAt: 0, updatedAt: 1,
-    }
-    const tracks = [base, { ...base, id: 'b', title: 'Sun', updatedAt: 2 }, { ...base, id: 'c', source: 'webdav', title: 'Rain webdav' }]
-    const result = evaluateSmartPlaylist(tracks, { query: 'rain', source: 'upload', favoritesOnly: true, sort: 'duration' }, new Set(['a']))
-    expect(result.map((track) => track.id)).toEqual(['a'])
+describe('smart playlist rules normalization', () => {
+  it('converts legacy four-field rules into canonical V2 rules without dropping filters', async () => {
+    const created = await store.create({ name: 'Legacy', rules: { query: 'rain', source: 'upload', favoritesOnly: true, sort: 'duration' } })
+    const v2 = created.rules as SmartPlaylistRulesV2
+    expect(v2.version).toBe(2)
+    expect(v2.query).toBe('rain')
+    expect(v2.source).toBe('upload')
+    expect(v2.favoritesOnly).toBe(true)
+    expect(v2.sort).toBe('duration')
+    expect(v2.conditions).toEqual([])
+    expect(v2.limit).toBe(100)
   })
 })
 

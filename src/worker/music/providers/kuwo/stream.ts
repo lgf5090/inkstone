@@ -7,6 +7,7 @@
  */
 import { providerFetch, providerJson } from '../http'
 import { MusicProviderError, type MusicStreamSource } from '../types'
+import { logger } from '../../../lib/logger'
 
 const KUWO_REFERER = 'https://www.kuwo.cn/'
 const SIGNED_ENDPOINT = 'https://nmobi.kuwo.cn/mobi.s'
@@ -67,7 +68,8 @@ async function probeKuwoAudioLink(url: string): Promise<boolean> {
     await reader.cancel().catch(() => undefined)
     const bytes = value?.subarray(0, 64) ?? new Uint8Array()
     return audioHeaderMatches(bytes)
-  } catch {
+  } catch (error) {
+    logger.debug('music/providers/kuwo', '[inkstone] Kuwo stream probe failed:', error)
     return false
   }
 }
@@ -112,7 +114,8 @@ export async function resolveKuwoStream(providerId: string, quality = 'standard'
           userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
           timeoutMs: 8_000,
         })
-      } catch {
+      } catch (error) {
+        logger.debug('music/providers/kuwo', '[inkstone] Kuwo stream response could not be decoded:', error)
         continue
       }
       const rawLink = body.data?.url?.trim() ?? ''
@@ -122,7 +125,8 @@ export async function resolveKuwoStream(providerId: string, quality = 'standard'
       let link: URL
       try {
         link = new URL(rawLink.replace(/^http:\/\//i, 'https://'))
-      } catch {
+      } catch (error) {
+        logger.debug('music/providers/kuwo', '[inkstone] Kuwo stream link was rejected:', error)
         continue
       }
       if (link.protocol !== 'https:' || !/(^|\.)kuwo\.cn$/i.test(link.hostname)) continue

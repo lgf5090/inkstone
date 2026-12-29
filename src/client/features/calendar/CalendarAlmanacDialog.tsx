@@ -22,7 +22,7 @@ import { Modal } from '../../components/overlay'
 import { dayAlmanac } from './almanac'
 import { auspiciousHours, loadAlmanacDetail, type AlmanacDetail } from './huangli'
 import { renewalsOn, todosDueOn, type LinkedRenewal, type LinkedTodo } from './linked'
-import { openTaskInTodo } from '../todos/open-task'
+import { openTaskInTodo } from "@/features/todos/open-task"
 
 interface CalendarAlmanacDialogProps {
   open: boolean

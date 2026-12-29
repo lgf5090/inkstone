@@ -125,6 +125,9 @@ describe('the manifest', () => {
     expect(handler?.accept['text/markdown']).toEqual(['.md', '.markdown'])
     expect(handler?.accept['application/zip']).toEqual(['.zip'])
     expect(handler?.accept['application/x-tar']).toEqual(['.jex'])
+    const musicHandler = manifest.file_handlers?.find((entry) => entry.action === '/music/local-open')
+    const musicExtensions = Object.values(musicHandler?.accept ?? {}).flat()
+    expect(musicExtensions).toEqual(expect.arrayContaining(['.mp3', '.flac', '.m4a', '.ogg', '.opus', '.wav']))
   })
 
   it('ships the icons it claims, at the sizes it claims', () => {

@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client')
-const features = ['workspace', 'preview', 'notes', 'list', 'tags', 'sidebar']
+const features = fs.readdirSync(path.join(root, 'features'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name)
+  .sort()
 const core = ['editor', ...features.map((feature) => `features/${feature}`)]
 const violations = []
 let checked = 0

@@ -86,18 +86,21 @@ function HeaderCell({
   onSort?: (key: MusicTrackSortKey) => void
   className?: string
 }): ReactElement {
-  if (!sortKey || !onSort) return <span className={className} role="columnheader">{label}</span>
+  if (!sortKey || !onSort) return <span className={className}>{label}</span>
   const active = sort?.key === sortKey
   const direction = active ? sort?.direction : null
+  const sortState = direction === 'asc'
+    ? musicText('music.songlist.sort_asc', { label })
+    : direction === 'desc'
+      ? musicText('music.songlist.sort_desc', { label })
+      : musicText('music.songlist.sort_none', { label })
   return (
-    <span
-      className={className}
-      role="columnheader"
-      aria-sort={direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none'}
-    >
+    <span className={className}>
       <button
         type="button"
         className="music-songlist__sort"
+        aria-label={sortState}
+        aria-pressed={direction !== null}
         title={musicText('music.songlist.sort_hint')}
         onClick={() => onSort(sortKey)}
       >
@@ -185,7 +188,6 @@ export function SongList({
   return (
     <div
       className={cn('music-songlist__frame', className)}
-      role={library ? 'table' : undefined}
       aria-label={library ? musicText('music.nav.library') : undefined}
     >
       {buckets.map((bucket, bucketIndex) => {
@@ -204,11 +206,12 @@ export function SongList({
             {variant === 'list' && (
               <div
                 className={cn('music-songlist__head', library && 'music-songlist__head--library')}
-                role={library ? 'row' : undefined}
+                role={library ? 'group' : undefined}
+                aria-label={library ? musicText('music.songlist.columns') : undefined}
                 aria-hidden={library ? undefined : true}
               >
                 {library && <span className="music-songlist__head-grip" aria-hidden="true" />}
-                <span className="music-songlist__head-state" role="columnheader">{musicText('music.songlist.number')}</span>
+                <span className="music-songlist__head-state">{musicText('music.songlist.number')}</span>
                 <span className="music-songlist__head-cover" aria-hidden="true" />
                 <HeaderCell label={musicText('music.songlist.title')} sortKey="title" sort={sort} onSort={onSort} />
                 <HeaderCell
@@ -252,7 +255,7 @@ export function SongList({
             )}
             <ul
               className={cn('music-songlist', variant === 'card' && 'music-songlist--card')}
-              role={library ? 'rowgroup' : 'list'}
+              role="list"
               aria-label={library ? undefined : bucket.title || musicText('music.common.track_count', { count: bucket.tracks.length })}
             >
               {bucket.tracks.map((track, index) => (

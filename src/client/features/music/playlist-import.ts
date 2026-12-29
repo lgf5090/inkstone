@@ -1,11 +1,17 @@
 /** Import a Netease playlist into the local library through the public playlist endpoints. */
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
+import { parseNeteasePlaylistId, parseQqPlaylistId } from '@shared/music/playlist-link'
 import { PLAYLIST_IMPORT_AUTO_THRESHOLD, PLAYLIST_IMPORT_CONFIRM_THRESHOLD, evaluateTrackCandidate, scoreTrackCandidate } from '@shared/music/track-match'
 import { musicApi } from './api'
+import { ApiError } from '../../lib/api'
 import { logger } from './logger'
 
 const IMPORT_PAGE_SIZE = 100
 const IMPORT_MAX_PAGES = 10
+const MATCH_CONCURRENCY = 4
+const SEARCH_MAX_ATTEMPTS = 3
+const SEARCH_RETRY_BASE_MS = 500
+const PLAYLIST_ADD_BATCH = 100
 
 export class PlaylistImportError extends Error {
   constructor(readonly reason: 'invalid' | 'empty' | 'qq_unavailable', detail: string = reason) {
@@ -13,11 +19,20 @@ export class PlaylistImportError extends Error {
   }
 }
 
+export type PlaylistTextSkipReason = 'not_found' | 'duplicate' | 'search_failed'
+
+export interface PlaylistTextSkippedEntry {
+  index: number
+  query: PlaylistTextEntry
+  reason: PlaylistTextSkipReason
+}
+
 export interface PlaylistImportResult {
   playlist: MusicPlaylist
   imported: number
   truncated: boolean
   skipped?: number
+  skippedDetails?: PlaylistTextSkippedEntry[]
 }
 
 export interface PlaylistTextEntry {
@@ -25,10 +40,16 @@ export interface PlaylistTextEntry {
   artist: string
 }
 
+export interface PlaylistTextParseResult {
+  entries: PlaylistTextEntry[]
+  truncated: boolean
+}
+
 export type PlaylistTextOrder = 'title-artist' | 'artist-title'
 
-export function parsePlaylistText(input: string, limit = 200, order: PlaylistTextOrder = 'title-artist'): PlaylistTextEntry[] {
+export function parsePlaylistText(input: string, limit = 200, order: PlaylistTextOrder = 'title-artist'): PlaylistTextParseResult {
   const entries: PlaylistTextEntry[] = []
+  let truncated = false
   for (const raw of input.split(/\r?\n/)) {
     const line = raw.trim().replace(/^(?:\[\d+\]|\d+[.\u3001)\uff09])\s*/, '')
     if (!line || line.startsWith('#')) continue
@@ -37,42 +58,104 @@ export function parsePlaylistText(input: string, limit = 200, order: PlaylistTex
     const second = artistPart?.trim() ?? ''
     const entry = order === 'artist-title' ? { title: second, artist: first } : { title: first, artist: second }
     if (!entry.title) continue
+    if (entries.length >= limit) {
+      truncated = true
+      break
+    }
     entries.push(entry)
-    if (entries.length >= limit) break
   }
-  return entries
+  return { entries, truncated }
 }
 
 function normalized(value: string): string {
   return value.trim().toLocaleLowerCase()
 }
 
+function abortableDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function searchWithBackoff(
+  query: string,
+  sources?: readonly string[],
+): Promise<Awaited<ReturnType<typeof musicApi.search>>> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await musicApi.search('song', query, 1, 10, undefined, sources)
+    } catch (error) {
+      const retryable = error instanceof ApiError && error.status === 429 && attempt < SEARCH_MAX_ATTEMPTS - 1
+      if (!retryable) throw error
+      const delay = error.retryAfterMs ?? SEARCH_RETRY_BASE_MS * 2 ** attempt
+      await abortableDelay(delay)
+    }
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const run = async (): Promise<void> => {
+    while (true) {
+      const index = next
+      next += 1
+      if (index >= items.length) return
+      results[index] = await worker(items[index] as T, index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()))
+  return results
+}
+
+async function addInBatches(playlistId: string, tracks: readonly MusicTrack[]): Promise<void> {
+  for (let start = 0; start < tracks.length; start += PLAYLIST_ADD_BATCH) {
+    await musicApi.addPlaylistItems(playlistId, tracks.slice(start, start + PLAYLIST_ADD_BATCH))
+  }
+}
+
 export async function importPlaylistText(
   input: string,
   fallbackName: string,
 ): Promise<PlaylistImportResult> {
-  const entries = parsePlaylistText(input)
-  if (entries.length === 0) throw new PlaylistImportError('empty')
+  const parsed = parsePlaylistText(input)
+  if (parsed.entries.length === 0) throw new PlaylistImportError('empty')
   const playlist = await musicApi.createPlaylist(fallbackName)
   const seen = new Set<string>()
-  let imported = 0
-  let skipped = 0
+  const chosen: MusicTrack[] = []
+  const skippedDetails: PlaylistTextSkippedEntry[] = []
   try {
-    for (const entry of entries) {
-      const answer = await musicApi.search('song', `${entry.title} ${entry.artist}`.trim(), 1, 10)
-      const match = answer.tracks.find((track) => {
-        if (normalized(track.title) !== normalized(entry.title)) return false
-        return !entry.artist || track.artists.some((artist) => normalized(artist.name).includes(normalized(entry.artist)))
-      })
-      if (!match) {
-        skipped += 1
+    const matches = await mapWithConcurrency(parsed.entries, MATCH_CONCURRENCY, async (entry) => {
+      try {
+        const answer = await searchWithBackoff(`${entry.title} ${entry.artist}`.trim())
+        return {
+          match: answer.tracks.find((track) => {
+            if (normalized(track.title) !== normalized(entry.title)) return false
+            return !entry.artist || track.artists.some((artist) => normalized(artist.name).includes(normalized(entry.artist)))
+          }) ?? null,
+          failed: false,
+        }
+      } catch (error) {
+        logger.warn('music/playlist-import', '[inkstone] Text playlist search failed:', error)
+        return { match: null, failed: true }
+      }
+    })
+    for (const [index, result] of matches.entries()) {
+      const entry = parsed.entries[index] as PlaylistTextEntry
+      if (!result.match) {
+        skippedDetails.push({ index, query: entry, reason: result.failed ? 'search_failed' : 'not_found' })
         continue
       }
-      if (seen.has(match.id)) continue
-      seen.add(match.id)
-      await musicApi.addPlaylistItems(playlist.id, [match])
-      imported += 1
+      if (seen.has(result.match.id)) {
+        skippedDetails.push({ index, query: entry, reason: 'duplicate' })
+        continue
+      }
+      seen.add(result.match.id)
+      chosen.push(result.match)
     }
+    await addInBatches(playlist.id, chosen)
   } catch (error) {
     try {
       await musicApi.deletePlaylist(playlist.id)
@@ -81,21 +164,21 @@ export async function importPlaylistText(
     }
     throw error
   }
-  if (imported === 0) {
+  if (chosen.length === 0) {
     await musicApi.deletePlaylist(playlist.id)
     throw new PlaylistImportError('empty')
   }
-  return { playlist, imported, truncated: false, skipped }
+  return {
+    playlist,
+    imported: chosen.length,
+    truncated: parsed.truncated,
+    skipped: skippedDetails.length,
+    skippedDetails,
+  }
 }
 
 /** A share link, a playlist URL or a bare id; only the digits become the provider id. */
-export function parseNeteasePlaylistId(input: string): string | null {
-  const value = input.trim()
-  if (/^\d{3,20}$/.test(value)) return value
-  const match = value.match(/[?&#](?:id|playlistId)=(\d{3,20})/i)
-    ?? value.match(/\/playlist\/(\d{3,20})/i)
-  return match?.[1] ?? null
-}
+export { parseNeteasePlaylistId, parsePlaylistLinkSource } from '@shared/music/playlist-link'
 
 export async function importNeteasePlaylist(
   input: string,
@@ -122,7 +205,7 @@ export async function importNeteasePlaylist(
         fresh.push(track)
       }
       if (fresh.length > 0) {
-        await musicApi.addPlaylistItems(playlist.id, fresh)
+        await addInBatches(playlist.id, fresh)
         imported += fresh.length
       }
       if (!detail.hasMore) break
@@ -165,20 +248,7 @@ export interface PlaylistMatchStats {
   missing: number
 }
 
-/** Extract a QQ playlist numeric id from a y.qq.com or music.qq.com URL. */
-export function parseQqPlaylistId(input: string): string | null {
-  const value = input.trim()
-  if (!/qq\.com/i.test(value)) return null
-  const match = value.match(/[?&#]id=(\d{4,20})/i) ?? value.match(/\/playlist\/(\d{4,20})/i)
-  return match?.[1] ?? null
-}
-
-export function parsePlaylistLinkSource(input: string): { provider: 'netease' | 'qq'; id: string } | null {
-  const qqId = parseQqPlaylistId(input)
-  if (qqId) return { provider: 'qq', id: qqId }
-  const neteaseId = parseNeteasePlaylistId(input)
-  return neteaseId ? { provider: 'netease', id: neteaseId } : null
-}
+export { parseQqPlaylistId } from '@shared/music/playlist-link'
 
 /**
  * Read a QQ playlist from the upstream provider. QQ private playlists commonly reject with 4000 or
@@ -228,26 +298,24 @@ export async function matchPlaylistTextEntries(
   entries: readonly PlaylistTextEntry[],
   sources: readonly string[] = [],
 ): Promise<PlaylistMatchItem[]> {
-  const out: PlaylistMatchItem[] = []
-  for (const [index, entry] of entries.entries()) {
+  return mapWithConcurrency(entries, MATCH_CONCURRENCY, async (entry, index) => {
     let tracks: MusicTrack[] = []
     try {
-      const answer = await musicApi.search('song', (entry.title + ' ' + entry.artist).trim(), 1, 10, undefined, sources)
+      const answer = await searchWithBackoff((entry.title + ' ' + entry.artist).trim(), sources)
       tracks = answer.tracks
     } catch (error) {
       logger.warn('music/playlist-import', '[inkstone] Cross-source playlist match search failed for entry:', index, error)
     }
     const scored = scoreCandidatesForEntry(entry, tracks)
-    out.push({
+    return {
       index,
       query: entry,
       status: scored.status,
       best: scored.best,
       score: scored.score,
       candidates: scored.candidates,
-    })
-  }
-  return out
+    }
+  })
 }
 
 export function playlistMatchStats(items: readonly PlaylistMatchItem[]): PlaylistMatchStats {
@@ -289,7 +357,7 @@ export async function commitMatchedPlaylist(
   if (chosen.length === 0) throw new PlaylistImportError('empty')
   const playlist = await musicApi.createPlaylist(name.trim() || 'Imported')
   try {
-    await musicApi.addPlaylistItems(playlist.id, chosen)
+    await addInBatches(playlist.id, chosen)
   } catch (error) {
     try {
       await musicApi.deletePlaylist(playlist.id)

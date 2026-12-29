@@ -32,7 +32,7 @@ import { channelKey, feedShelfOrder, tagCounts, unreadCounts, type RssChannel } 
 import { type RssFeed } from '@shared/rss/model'
 
 import { RssContextMenu } from './rssMenus'
-import { useLongPress } from '../workspace/context-menu/use-long-press'
+import { useLongPress } from "@/features/workspace/context-menu/use-long-press"
 import { useNotes } from '../../store/notes'
 import { vaultChannels } from './vault'
 

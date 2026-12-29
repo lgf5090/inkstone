@@ -30,7 +30,7 @@ export function ToolsPanel() {
     setRebuilding(true)
     setProgress({ done: 0, total: items.length, failed: 0 })
     try {
-      const { refreshBlogSnapshot } = await import('../blog/publish')
+      const { refreshBlogSnapshot } = await import("@/features/blog/publish")
       let failed = 0
       for (const item of items) {
         const ok = await refreshBlogSnapshot(item.noteId)

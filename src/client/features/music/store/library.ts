@@ -10,6 +10,7 @@
  * need while the backend catches up.
  */
 import { create } from 'zustand'
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { MusicDownloadListPayload } from '@shared/music/api'
 import type { MusicDownload, MusicFavorite, MusicFavoriteTrack, MusicHistoryEntry, MusicPlaylist, MusicPlaylistFolder, MusicPlaylistInvite, MusicRecentEntry, MusicSettings, MusicTrack, MusicUpload } from '@shared/music/model'
@@ -22,7 +23,7 @@ export * from './library-shared'
 
 export interface MusicLibraryState {
   status: 'idle' | 'loading' | 'ready' | 'error'
-  error: string | null
+  error: MusicMessageKey | null
   errorDetail: string | null
   favorites: MusicFavoriteTrack[]
   /** The server's total, so a page knows whether the loaded window is the whole list. */
@@ -50,12 +51,12 @@ export interface MusicLibraryState {
   recordHistory: (input: MusicHistoryInput) => Promise<void>
   touchRecent: (input: MusicRecentInput) => Promise<void>
   createPlaylist: (input: MusicLibraryPlaylistInput) => Promise<MusicPlaylist>
-  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean }) => Promise<boolean>
+  updatePlaylist: (id: string, patch: { name?: string; description?: string; coverUrl?: string; folderId?: string | null; pinned?: boolean; tags?: string[] }) => Promise<boolean>
   createPlaylistFolder: (name: string) => Promise<MusicPlaylistFolder>
   updatePlaylistFolder: (id: string, name: string) => Promise<boolean>
   deletePlaylistFolder: (id: string) => Promise<boolean>
   deletePlaylist: (id: string) => Promise<boolean>
-  sharePlaylist: (id: string, shared: boolean) => Promise<string | null>
+  sharePlaylist: (id: string, shared: boolean, options?: { expiresInDays?: number | null; rotate?: boolean; mode?: 'catalog' | 'stream'; password?: string | null }) => Promise<string | null>
   uploadPlaylistCover: (id: string, cover: Blob, filename?: string) => Promise<void>
   removePlaylistCover: (id: string) => Promise<void>
   invitePlaylistMember: (id: string, username: string) => Promise<boolean>
@@ -305,6 +306,8 @@ export const useMusicLibrary = create<MusicLibraryState>((set, get) => ({
   },
 
   async recordHistory(input) {
+    // Device-local files have no server-library row and never publish history.
+    if (input.track.source === 'local-device') return
     const now = Date.now()
     const previous = lastHistoryWrite.get(input.track.id) ?? 0
     if (now - previous < HISTORY_WRITE_WINDOW_MS) return

@@ -31,7 +31,7 @@ import type { NoteTemplate, TemplaterHotkey } from '@shared/types'
 import type { CreateDestination } from './run-shell'
 import { IS_MAC, listHotkeys, registerAll, type Hotkey } from '../../lib/hotkeys'
 import { APP_SHORTCUTS, NOTE_LIST_SHORTCUTS } from '../../lib/shortcuts'
-import { CHAT_SHORTCUTS } from '../chat/chat-shortcuts'
+import { CHAT_SHORTCUTS } from "@/features/chat/chat-shortcuts"
 import { t } from '../../lib/i18n'
 import { templaterErrorText } from '../../lib/templater/errors'
 import { useNotes } from '../../store/notes'

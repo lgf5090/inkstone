@@ -21,7 +21,7 @@ import { t } from '../../../lib/i18n'
 import { formatBytes } from '../../../lib/time'
 import { IconButton } from '../../../components/primitives'
 import { Tooltip, prompt } from '../../../components/overlay'
-import { FolderPicker } from '../../folders/FolderPicker'
+import { FolderPicker } from "@/features/folders/FolderPicker"
 import { useHubScope } from '../hub-scope'
 import { useHubFolderTree, useHubOrganizer, useHubTagTree } from '../attachment-store'
 import { DEFAULT_QUOTA_BYTES, hubFolderToNoteFolder, type HubCategory } from '../attachment-helpers'

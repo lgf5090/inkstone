@@ -15,12 +15,12 @@ import { Button, IconButton, Spinner } from '../../components/primitives'
 import { FilterInput } from '../../components/FilterInput'
 import { Input } from '../../components/form'
 import { Menu, Modal, confirm, prompt, submenuFor, type MenuItem } from '../../components/overlay'
-import { FolderMoveMenu } from '../folders/FolderMoveMenu'
+import { FolderMoveMenu } from "@/features/folders/FolderMoveMenu"
 import { ConversationTabStrip, ConversationTaxonomyPanel, moveMenuTree } from './ChatTaxonomy'
 import { useAssistant, type WriteFailure } from './assistant-store'
 import { saveConversationAsNote } from './save-to-note'
 import { writeConversationDrag } from './conversation-drag'
-import { ConversationSharePanel } from '../share/ConversationSharePanel'
+import { ConversationSharePanel } from "@/features/share/ConversationSharePanel"
 import { NOTHING_EXCLUDED, exportConversation, exportConversationJson } from './ChatViewSupport'
 /**
  * Exported so a test can pin the conversation box to the shared filter box. `ChatView` mounts one copy at a
@@ -357,7 +357,7 @@ export function ConversationRow({
             if (!name?.trim()) return
             // Brought in on the click rather than with the row: the tags module's own graph reaches the
             // note store and the drawing editors, and none of that is something this menu needs to draw.
-            const { createTag } = await import('../tags/tagMutations')
+            const { createTag } = await import("@/features/tags/tagMutations")
             // The tags feature's own entry point, which is the part that can say what went wrong: it
             // refuses a name a tag cannot be called, answers a name already taken with the tag that
             // exists, and toasts either way. Nothing here catches the server's answer and hides it.

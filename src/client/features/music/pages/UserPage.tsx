@@ -2,14 +2,15 @@
  * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay
  * visible even before a Netease account is connected, because the Inkstone library is still theirs.
  */
-import { useId, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Clock3, Heart, ListMusic, ListPlus, Play, UserRound } from 'lucide-react'
 import { formatPlayCount, musicArtistNames } from '@shared/music/format'
 import type { MusicHistorySummary, MusicUserProfile } from '@shared/music/api'
 import type { MusicAccount, MusicPlaylist, MusicTrack } from '@shared/music/model'
 import { Empty } from '../../../components/feedback'
-import { Button, IconButton } from '../../../components/primitives'
-import { navigateToAddress } from '../../../lib/app-history'
+import { Button } from '../../../components/primitives'
+import { Select } from '../../../components/form'
+import { navigateToAddress, useSearch } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
 import { useMusicQuery } from '../query'
@@ -22,9 +23,9 @@ import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton, RemoteAvatar } from './parts/P2MediaCard'
 import { MusicStatCard } from './parts/StatCard'
 import {
-  PAGE_STACK,
   QueryError,
 } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 interface UserPageData {
   connected: boolean
@@ -37,7 +38,12 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
   const isMe = page.kind === 'me'
   const id = page.kind === 'user' ? page.id : ''
   const headingId = useId()
-  const [importOpen, setImportOpen] = useState(false)
+  const search = useSearch()
+  const importLink = useMemo(() => new URLSearchParams(search).get('import')?.trim() ?? '', [search])
+  const [importOpen, setImportOpen] = useState(() => importLink !== '')
+  useEffect(() => {
+    if (importLink) setImportOpen(true)
+  }, [importLink])
   const favorites = useMusicLibrary((state) => state.favorites)
   const playlists = useMusicLibrary((state) => state.playlists)
   const summaryQuery = useMusicQuery(() => musicApi.historySummary(), [], { enabled: isMe })
@@ -72,7 +78,7 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
     : remoteAvatarUrl
   if (!isMe && data && !connected) {
     return (
-      <section aria-label={musicText('music.page.user')} className={PAGE_STACK}>
+      <MusicPageBody as="section" aria-label={musicText('music.page.user')}>
         <h1 className="sr-only">{musicText('music.page.user')}</h1>
         <Empty
           art="subscriptions"
@@ -84,12 +90,12 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
             </Button>
           )}
         />
-      </section>
+      </MusicPageBody>
     )
   }
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <h1 id={headingId} className="sr-only">
         {musicText(isMe ? 'music.user.me' : 'music.page.user')}
       </h1>
@@ -225,13 +231,17 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
           {isMe && (
             <PlaylistImportDialog
               open={importOpen}
-              onClose={() => setImportOpen(false)}
+              initialValue={importLink}
+              onClose={() => {
+                setImportOpen(false)
+                if (importLink) navigateToAddress(musicPathFor({ kind: 'me' }))
+              }}
               onImported={(playlistId) => navigateToAddress(musicPathFor({ kind: 'playlist', id: playlistId }))}
             />
           )}
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -258,6 +268,15 @@ function UserCentre({
 }): ReactElement {
   const top = summary?.topTracks ?? []
   const queue = top.map((row) => row.track)
+  const [playlistTag, setPlaylistTag] = useState('')
+  const playlistTags = useMemo(
+    () => [...new Set(playlists.flatMap((playlist) => playlist.tags ?? []))].sort((left, right) => left.localeCompare(right)),
+    [playlists],
+  )
+  const visiblePlaylists = useMemo(
+    () => playlistTag ? playlists.filter((playlist) => playlist.tags?.includes(playlistTag)) : playlists,
+    [playlists, playlistTag],
+  )
   return (
     <>
       <section aria-label={musicText('music.user.stats')} className="flex flex-col gap-[var(--sp-3)]">
@@ -312,9 +331,23 @@ function UserCentre({
               {musicText('music.user.count_playlists', { count: playlists.length })}
             </p>
           </div>
-          <Button variant="secondary" size="sm" icon={<ListPlus size={14} />} onClick={onImport}>
-            {musicText('music.user.import_playlist')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
+            {playlistTags.length > 0 && (
+              <Select
+                density="sm"
+                aria-label={musicText('music.playlist.filter_tag')}
+                value={playlistTag}
+                wrapperClassName="w-auto min-w-[120px]"
+                onChange={(event) => setPlaylistTag(event.target.value)}
+              >
+                <option value="">{musicText('music.playlist.all_tags')}</option>
+                {playlistTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+              </Select>
+            )}
+            <Button variant="secondary" size="sm" icon={<ListPlus size={14} />} onClick={onImport}>
+              {musicText('music.user.import_playlist')}
+            </Button>
+          </div>
         </header>
         {playlists.length === 0 ? (
           <Empty
@@ -330,12 +363,14 @@ function UserCentre({
           />
         ) : (
           <div className="music-card-grid">
-            {playlists.map((playlist) => (
+            {visiblePlaylists.map((playlist) => (
               <MediaCard
                 key={playlist.id}
                 href={musicPathFor({ kind: 'playlist', id: playlist.id })}
                 title={playlist.name}
-                meta={musicText('music.common.track_count', { count: playlist.trackCount })}
+                meta={playlist.tags && playlist.tags.length > 0
+                  ? `${musicText('music.common.track_count', { count: playlist.trackCount })} · ${playlist.tags.join(' / ')}`
+                  : musicText('music.common.track_count', { count: playlist.trackCount })}
                 coverUrl={playlist.coverUrl}
               />
             ))}
@@ -391,14 +426,6 @@ function UserCentre({
                     {musicText('music.user.times', { count: row.count })}
                   </span>
                 </button>
-                <IconButton
-                  label={musicText('music.history.play_track', { title: row.track.title })}
-                  size="sm"
-                  className="me-[var(--sp-1)]"
-                  onClick={() => playTop(row.track, queue)}
-                >
-                  <Play size={14} />
-                </IconButton>
               </li>
             ))}
           </ol>

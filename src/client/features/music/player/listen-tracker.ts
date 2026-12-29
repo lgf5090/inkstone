@@ -9,6 +9,7 @@ import type { MusicScrobbleEventInput } from '@shared/music/scrobble'
 import type { MusicTrack } from '@shared/music/model'
 import type { MusicHistoryInput } from '../store/library'
 import { currentTrack, type MusicQueue } from './queue'
+import { ListenDeltaAccumulator } from './listen-delta'
 import { MusicScrobbleTracker } from './scrobble'
 import type { MusicPlaybackStatus } from './types'
 
@@ -38,24 +39,25 @@ const MIN_LISTEN_MS = 30_000
 
 export function createListenTracker(deps: ListenTrackerDeps): ListenTracker {
   let listenTrackId: string | null = null
-  let listenPositionMs = 0
   let listenRecorded = false
+  const accumulator = new ListenDeltaAccumulator()
   const scrobble = new MusicScrobbleTracker({
     durationMs: () => deps.state().durationMs,
     currentTrack: () => currentTrack(deps.state().queue),
+    playing: () => deps.state().status === 'playing',
     postEvent: deps.postEvent,
   })
 
   const finish = (completed = false): void => {
     const trackId = listenTrackId
-    const durationPlayed = listenPositionMs
+    const durationPlayed = Math.round(accumulator.listenedMs)
     listenTrackId = null
-    listenPositionMs = 0
+    accumulator.reset(null)
     if (listenRecorded) return
     listenRecorded = false
     if (!trackId || (!completed && durationPlayed < MIN_LISTEN_MS)) return
     const track = currentTrack(deps.state().queue)
-    if (!track || track.id !== trackId) return
+    if (!track || track.id !== trackId || track.kind === 'podcast') return
     listenRecorded = true
     void deps.recordHistory({
       track,
@@ -67,21 +69,23 @@ export function createListenTracker(deps: ListenTrackerDeps): ListenTracker {
 
   const resetTrack = (trackId: string): void => {
     listenTrackId = trackId
-    listenPositionMs = 0
+    accumulator.reset(0)
     listenRecorded = false
   }
 
   const startTrack = (track: MusicTrack, positionMs: number): void => {
     if (listenTrackId !== track.id || listenRecorded) {
       listenTrackId = track.id
-      listenPositionMs = positionMs
+      accumulator.reset(positionMs)
       listenRecorded = false
+    } else {
+      accumulator.rebase(positionMs)
     }
   }
 
   const advance = (positionMs: number): void => {
     if (listenTrackId && currentTrack(deps.state().queue)?.id === listenTrackId) {
-      listenPositionMs = Math.max(listenPositionMs, positionMs)
+      accumulator.advance(positionMs, deps.state().status === 'playing')
     }
   }
 

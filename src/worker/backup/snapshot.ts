@@ -12,7 +12,7 @@ import { readBackupTemplates } from './templates'
 import { readBackupQuickAdd } from './quickadd'
 import { readBackupSubscriptions } from '../subscriptions/backup'
 import { readBackupTodos } from '../todos/backup'
-import { readBackupMusic } from '../music/backup'
+import { prepareBackupMusicFile } from '../music/backup-stream'
 import { readBackupReader } from '../reader/backup'
 import { readBackupInknote } from '../inknote/backup'
 import { readBackupCalendar } from '../calendar/backup'
@@ -333,15 +333,9 @@ export async function buildSnapshot(env: Env, userId: string, options: SnapshotO
       'application/json; charset=utf-8',
       'todos',
     )
-  const musicText = includeAuxiliary ? await readBackupMusic(env.DB, userId) : null
-  const musicFile = musicText === null
-    ? null
-    : await staticFile(
-      backupMusicPath(stamp),
-      musicText,
-      'application/json; charset=utf-8',
-      'music',
-    )
+  const musicFile = includeAuxiliary
+    ? await prepareBackupMusicFile(env.DB, userId, backupMusicPath(stamp))
+    : null
   const inknoteText = includeAuxiliary ? await readBackupInknote(env, userId) : null
   const inknoteFile = inknoteText === null
     ? null

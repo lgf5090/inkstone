@@ -15,7 +15,7 @@ import { t, useLocale } from '../../../lib/i18n'
 import { CardBadges, OptionChip } from '../CardBadges'
 import { useProjectPeople } from '../people-context'
 import { QuickAdd, Seg, ViewHead, ViewShell } from './shell'
-import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from '../../list/virtual-list'
+import { useVirtualList, VIRTUAL_LIST_THRESHOLD } from "@/features/list/virtual-list"
 
 const TILE_WIDTH: Record<ProjectGallerySize, number> = { small: 160, medium: 220, large: 300 }
 const COVER_HEIGHT: Record<ProjectGallerySize, string> = { small: '84px', medium: '120px', large: '168px' }

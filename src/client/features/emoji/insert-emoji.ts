@@ -1,4 +1,4 @@
-import { getActiveEditorView, insertText } from '../../editor/commands';
+import { getActiveEditorView, insertText } from "@/editor/commands";
 import { t } from '../../lib/i18n';
 import { useUi } from '../../store/ui';
 

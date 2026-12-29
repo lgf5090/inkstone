@@ -44,8 +44,8 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { cn } from '../../lib/cn'
 import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
-import { templaterHighlight } from '../../editor/templater'
-import { templaterCompletion } from '../../editor/templater-completion'
+import { templaterHighlight } from "@/editor/templater"
+import { templaterCompletion } from "@/editor/templater-completion"
 import { templaterUserScripts } from './script-completion'
 import { useSession } from '../../store/session'
 import { describeTemplateBody, type TemplateBodyReport } from './template-body-check'

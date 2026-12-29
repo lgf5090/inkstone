@@ -15,7 +15,7 @@ import { useBreakpoint, useMediaQuery } from '../../lib/hooks'
 import { useUi } from '../../store/ui'
 import { Button, IconButton } from '../../components/primitives'
 import { Drawer, Menu, hasOpenLayer, type MenuItem } from '../../components/overlay'
-import { AssistantDock } from '../chat/AssistantDock'
+import { AssistantDock } from "@/features/chat/AssistantDock"
 import { SnippetsSidebar } from './sidebar'
 import { SnippetList } from './snippet-list'
 import { SnippetEditor, EditorError, EditorLoading, EditorPlaceholder, clearStoredDraft, confirmScriptsHubDraftDiscard } from './snippet-editor'

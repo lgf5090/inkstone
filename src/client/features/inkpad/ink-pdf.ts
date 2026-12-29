@@ -20,7 +20,7 @@ export async function renderPdfPages({ url, width, allPages, container, isCurren
     const response = await fetch(url, { credentials: 'same-origin' })
     if (!response.ok) throw new Error(`PDF fetch failed: ${response.status}`)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    const { openPdfDocument } = await import('../reading/engine/pdf')
+    const { openPdfDocument } = await import("@/features/reading/engine/pdf")
     const opened = await openPdfDocument(bytes)
     try {
         const pdf = opened.document

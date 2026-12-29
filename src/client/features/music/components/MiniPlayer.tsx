@@ -7,10 +7,11 @@
  * neither gesture swallows the other.
  */
 import type { ReactElement } from 'react'
-import { ChevronUp, Pause, PictureInPicture2, Play, SkipForward } from 'lucide-react'
+import { Car, ChevronUp, Pause, PictureInPicture2, Play, SkipForward } from 'lucide-react'
 import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { IconButton } from '../../../components/primitives'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { useMusicUi } from '../store/ui'
 import { Cover } from './Cover'
 import { musicText } from './labels'
 import { openMusicPip, supportsDocumentPip } from '../player/pip'
@@ -36,6 +37,10 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps): ReactElement 
   const playing = status === 'playing'
   const total = durationMs || current.durationMs
   const position = total > 0 ? Math.min(total, Math.max(0, positionMs)) : 0
+  const previewText = preview ? ` · ${musicText('music.playbar.preview')}` : ''
+  const artistText = musicArtistNames(current)
+  const durationText = formatDuration(current.durationMs)
+  const expandLabel = `${musicText('music.miniplayer.expand')}: ${current.title}${previewText}, ${artistText} · ${durationText}`
 
   return (
     <div role="region" aria-label={musicText('music.miniplayer.label')} className="music-miniplayer">
@@ -48,17 +53,17 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps): ReactElement 
       <button
         type="button"
         className="music-miniplayer__body"
-        aria-label={musicText('music.miniplayer.expand')}
+        aria-label={expandLabel}
         onClick={onOpenNowPlaying}
       >
         <Cover trackId={current.id} src={current.coverUrl || undefined} version={current.updatedAt} size="sm" radius="sm" />
         <span className="music-miniplayer__text">
           <span className="music-miniplayer__title">
             {current.title}
-            {preview && ` · ${musicText('music.playbar.preview')}`}
+            {previewText}
           </span>
           <span className="music-miniplayer__artist">
-            {musicArtistNames(current)} · {formatDuration(current.durationMs)}
+            {artistText} · {durationText}
           </span>
         </span>
         <ChevronUp size={14} aria-hidden="true" className="music-miniplayer__chevron" />
@@ -72,6 +77,13 @@ export function MiniPlayer({ onOpenNowPlaying }: MiniPlayerProps): ReactElement 
         }}
       >
         {playing ? <Pause size={16} /> : <Play size={16} />}
+      </IconButton>
+      <IconButton
+        label={musicText('music.driving.open')}
+        size="lg"
+        onClick={() => useMusicUi.getState().setDrivingModeOpen(true)}
+      >
+        <Car size={16} />
       </IconButton>
       {supportsDocumentPip() && (
         <IconButton

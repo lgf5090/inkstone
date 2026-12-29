@@ -1,6 +1,7 @@
-import { useId, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import { Image as ImageIcon } from 'lucide-react'
 import { Button } from '../../../components/primitives'
-import { Input, Segmented, Select, Textarea } from '../../../components/form'
+import { Checkbox, Input, Segmented, Select, Textarea } from '../../../components/form'
 import { Modal } from '../../../components/overlay'
 import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
@@ -8,7 +9,13 @@ import { useMusicLibrary } from '../store/library'
 import { downloadBlobFile } from '../download-bundle'
 import { logger } from '../logger'
 import {
+  PLAYLIST_OCR_MAX_FILE_BYTES,
+  PlaylistOcrError,
+  recognizePlaylistScreenshot,
+} from '../playlist-ocr'
+import {
   PlaylistImportError,
+  chosenTrackForItem,
   commitMatchedPlaylist,
   fetchQqPlaylistEntries,
   importNeteasePlaylist,
@@ -62,20 +69,58 @@ export function PlaylistImportDialog({
   open,
   onClose,
   onImported,
+  initialValue,
 }: {
   open: boolean
   onClose: () => void
   onImported: (playlistId: string) => void
+  /** A playlist link shared from another app, prefilled for the reader to confirm. */
+  initialValue?: string
 }): ReactElement {
-  const [value, setValue] = useState('')
-  const [mode, setMode] = useState<'link' | 'text'>('link')
+  const [value, setValue] = useState(initialValue?.trim() ?? '')
+  const [mode, setMode] = useState<'link' | 'text' | 'ocr'>('link')
   const [order, setOrder] = useState<PlaylistTextOrder>('title-artist')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [items, setItems] = useState<PlaylistMatchItem[] | null>(null)
   const [name, setName] = useState('')
   const [selections, setSelections] = useState<Record<number, string>>({})
+  const [textTruncated, setTextTruncated] = useState(false)
+  const [ocrFile, setOcrFile] = useState<File | null>(null)
+  const [ocrPreview, setOcrPreview] = useState('')
+  const [ocrProgress, setOcrProgress] = useState(0)
+  const [ocrDone, setOcrDone] = useState(false)
+  const [ocrFallback, setOcrFallback] = useState(false)
+  const [ocrExcluded, setOcrExcluded] = useState<ReadonlySet<number>>(new Set())
   const inputId = useId()
+  const ocrFileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!ocrFile) {
+      setOcrPreview('')
+      return
+    }
+    const url = URL.createObjectURL(ocrFile)
+    setOcrPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [ocrFile])
+
+  useEffect(() => {
+    if (!open) return
+    const shared = initialValue?.trim() ?? ''
+    if (!shared) return
+    setValue(shared)
+    setMode('link')
+    setItems(null)
+    setError(null)
+    setSelections({})
+    setTextTruncated(false)
+    setOcrFile(null)
+    setOcrProgress(0)
+    setOcrDone(false)
+    setOcrFallback(false)
+    setOcrExcluded(new Set())
+  }, [open, initialValue])
 
   const close = (): void => {
     if (busy) return
@@ -83,7 +128,69 @@ export function PlaylistImportDialog({
     setItems(null)
     setError(null)
     setSelections({})
+    setTextTruncated(false)
+    setOcrFile(null)
+    setOcrProgress(0)
+    setOcrDone(false)
+    setOcrFallback(false)
+    setOcrExcluded(new Set())
     onClose()
+  }
+
+  const resetOcr = (): void => {
+    setOcrDone(false)
+    setOcrFallback(false)
+    setOcrProgress(0)
+    setOcrExcluded(new Set())
+    setValue('')
+  }
+
+  const pickOcrFile = (file: File | undefined): void => {
+    if (ocrFileInput.current) ocrFileInput.current.value = ''
+    if (!file) return
+    setError(null)
+    if (!file.type.toLowerCase().startsWith('image/')) {
+      setError(musicText('music.import.ocr_invalid'))
+      return
+    }
+    if (file.size > PLAYLIST_OCR_MAX_FILE_BYTES) {
+      setError(musicText('music.import.ocr_too_large'))
+      return
+    }
+    resetOcr()
+    setOcrFile(file)
+  }
+
+  const ocrErrorText = (reason: unknown): string => {
+    if (reason instanceof PlaylistOcrError) {
+      switch (reason.reason) {
+        case 'invalid_image': return musicText('music.import.ocr_invalid')
+        case 'too_large': return musicText('music.import.ocr_too_large')
+        case 'empty': return musicText('music.import.ocr_empty')
+        case 'decode_failed': return musicText('music.import.ocr_decode_failed')
+        case 'ocr_unavailable': return musicText('music.import.ocr_unavailable')
+      }
+    }
+    return musicText('music.import.failed', { detail: reason instanceof Error ? reason.message : String(reason) })
+  }
+
+  const runOcr = async (file: File): Promise<void> => {
+    setError(null)
+    setBusy(true)
+    setOcrProgress(0)
+    setItems(null)
+    try {
+      const result = await recognizePlaylistScreenshot(file, setOcrProgress)
+      setValue(result.text)
+      setOcrFallback(result.fallback)
+      setOcrDone(true)
+      setOcrExcluded(new Set())
+      setName(musicText('music.import.ocr_default_name'))
+    } catch (reason) {
+      setError(ocrErrorText(reason))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const finishImported = async (playlistId: string, playlistName: string, imported: number, skipped = 0): Promise<void> => {
@@ -91,7 +198,7 @@ export function PlaylistImportDialog({
     useUi.getState().toast({
       title: musicText('music.import.success', { name: playlistName, count: imported }),
       tone: 'success',
-      ...(skipped ? { description: musicText('music.import.text_skipped', { count: skipped }) } : {}),
+      ...(skipped ? { description: musicText('music.import.failed_skipped', { count: skipped }) } : {}),
     })
     setValue('')
     setItems(null)
@@ -151,15 +258,43 @@ export function PlaylistImportDialog({
       return
     }
 
-    const entries = parsePlaylistText(value, 200, order)
-    if (entries.length === 0) {
+    if (mode === 'ocr') {
+      if (!ocrDone) {
+        if (!ocrFile) return
+        await runOcr(ocrFile)
+        return
+      }
+      const parsed = parsePlaylistText(value, 200, order)
+      const selected = parsed.entries.filter((_, index) => !ocrExcluded.has(index))
+      if (selected.length === 0) {
+        setError(musicText('music.import.ocr_empty'))
+        return
+      }
+      setBusy(true)
+      setError(null)
+      setTextTruncated(parsed.truncated)
+      try {
+        await startTextMatch(selected, name.trim() || musicText('music.import.ocr_default_name'))
+      } catch (reason) {
+        setError(reason instanceof PlaylistImportError && reason.reason === 'empty'
+          ? musicText('music.import.ocr_empty')
+          : musicText('music.import.failed', { detail: reason instanceof Error ? reason.message : String(reason) }))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    const parsed = parsePlaylistText(value, 200, order)
+    if (parsed.entries.length === 0) {
       setError(musicText('music.import.text_empty'))
       return
     }
     setBusy(true)
     setError(null)
+    setTextTruncated(parsed.truncated)
     try {
-      await startTextMatch(entries, musicText('music.import.text_default_name'))
+      await startTextMatch(parsed.entries, musicText('music.import.text_default_name'))
     } catch (reason) {
       setError(reason instanceof PlaylistImportError && reason.reason === 'empty'
         ? musicText('music.import.text_empty')
@@ -171,11 +306,12 @@ export function PlaylistImportDialog({
 
   const commit = async (): Promise<void> => {
     if (!items || busy) return
+    const skippedCount = items.filter((item) => !chosenTrackForItem(item, selections)).length
     setBusy(true)
     setError(null)
     try {
       const result = await commitMatchedPlaylist(name, items, selections)
-      await finishImported(result.playlist.id, result.playlist.name, result.imported)
+      await finishImported(result.playlist.id, result.playlist.name, result.imported, skippedCount)
     } catch (reason) {
       setError(reason instanceof PlaylistImportError && reason.reason === 'empty'
         ? musicText('music.import.select_at_least_one')
@@ -186,6 +322,15 @@ export function PlaylistImportDialog({
   }
 
   const stats = items ? playlistMatchStats(items) : null
+  const ocrParsed = mode === 'ocr' && ocrDone ? parsePlaylistText(value, 200, order) : null
+  const ocrEntries = ocrParsed?.entries ?? []
+  const ocrSelectedCount = ocrEntries.filter((_, index) => !ocrExcluded.has(index)).length
+  const skippedItems = items ? items.filter((item) => !chosenTrackForItem(item, selections)) : []
+  const skippedDetailText = skippedItems.slice(0, 5).map((item) => item.query.title).join(' / ')
+    + (skippedItems.length > 5 ? ` +${skippedItems.length - 5}` : '')
+  const submitDisabled = busy || (mode === 'ocr'
+    ? (!ocrDone ? !ocrFile : ocrSelectedCount === 0)
+    : !value.trim())
   const exportBlob = (kind: 'csv' | 'json'): void => {
     if (!items) return
     const content = kind === 'csv' ? '\uFEFF' + playlistMatchCsv(items, selections) : playlistMatchJson(items, selections)
@@ -203,12 +348,13 @@ export function PlaylistImportDialog({
           options={[
             { value: 'link', label: musicText('music.import.mode_link') },
             { value: 'text', label: musicText('music.import.mode_text') },
+            { value: 'ocr', label: musicText('music.import.mode_ocr') },
           ]}
           onChange={(next) => { if (!items) setMode(next) }}
           label={musicText('music.import.mode_label')}
           disabled={busy || Boolean(items)}
         />
-        {mode === 'text' && (
+        {(mode === 'text' || mode === 'ocr') && (
           <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
             <span className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{musicText('music.import.order_label')}</span>
             <Segmented
@@ -224,17 +370,106 @@ export function PlaylistImportDialog({
           </div>
         )}
         <div className="flex flex-col gap-[var(--sp-1)]">
-          <label htmlFor={inputId} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
-            {musicText(mode === 'link' ? 'music.import.input_label' : 'music.import.text_label')}
+          <label htmlFor={mode === 'ocr' ? undefined : inputId} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+            {musicText(mode === 'link' ? 'music.import.input_label' : mode === 'text' ? 'music.import.text_label' : 'music.import.ocr_label')}
           </label>
           {mode === 'link' ? (
             <Input id={inputId} placeholder={musicText('music.import.placeholder')} value={value} maxLength={2048} disabled={busy || Boolean(items)} onChange={(event) => setValue(event.target.value)} />
-          ) : (
+          ) : mode === 'text' ? (
             <Textarea id={inputId} placeholder={musicText('music.import.text_placeholder')} value={value} maxLength={20_000} rows={items ? 4 : 8} disabled={busy || Boolean(items)} onChange={(event) => setValue(event.target.value)} />
+          ) : (
+            <div className="flex flex-col gap-[var(--sp-2)]">
+              <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  icon={<ImageIcon size={14} />}
+                  disabled={busy || Boolean(items)}
+                  onClick={() => ocrFileInput.current?.click()}
+                >
+                  {musicText('music.import.ocr_pick')}
+                </Button>
+                <span className="min-w-0 truncate text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                  {ocrFile?.name ?? musicText('music.import.ocr_hint')}
+                </span>
+                <input
+                  ref={ocrFileInput}
+                  id={inputId}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/bmp"
+                  aria-label={musicText('music.import.ocr_label')}
+                  hidden
+                  onChange={(event) => pickOcrFile(event.target.files?.[0])}
+                />
+              </div>
+              <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+                {musicText('music.import.ocr_hint')}
+              </p>
+              {ocrFile && ocrPreview && (
+                <div className="flex max-h-[180px] justify-center overflow-hidden rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-sunken)]">
+                  <img src={ocrPreview} alt={musicText('music.import.ocr_image_alt')} className="max-h-[180px] w-auto object-contain" />
+                </div>
+              )}
+              {ocrDone && (
+                <div className="flex flex-col gap-[var(--sp-2)] rounded-[var(--r-md)] border border-[var(--border-subtle)] p-[var(--sp-2)]">
+                  <label htmlFor={`${inputId}-text`} className="text-[length:var(--text-12)] font-medium text-[var(--text-secondary)]">
+                    {musicText('music.import.ocr_preview')}
+                  </label>
+                  <Textarea
+                    id={`${inputId}-text`}
+                    value={value}
+                    maxLength={20_000}
+                    rows={items ? 4 : 6}
+                    disabled={busy || Boolean(items)}
+                    onChange={(event) => setValue(event.target.value)}
+                  />
+                  {ocrFallback && (
+                    <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+                      {musicText('music.import.ocr_model_fallback')}
+                    </p>
+                  )}
+                  <p role="status" className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+                    {musicText('music.import.ocr_lines_count', { count: ocrEntries.length, selected: ocrSelectedCount })}
+                  </p>
+                  <ul className="flex max-h-44 flex-col gap-[var(--sp-1)] overflow-y-auto overscroll-contain">
+                    {ocrEntries.map((entry, index) => (
+                      <li key={index} className="flex items-center justify-between gap-[var(--sp-2)] rounded-[var(--r-sm)] px-[var(--sp-1)] hover:bg-[var(--bg-hover)]">
+                        <span className="min-w-0 truncate text-[length:var(--text-12)] text-[var(--text-primary)]">
+                          {(entry.artist ? `${entry.artist} - ` : '') + entry.title}
+                        </span>
+                        <Checkbox
+                          checked={!ocrExcluded.has(index)}
+                          disabled={busy || Boolean(items)}
+                          ariaLabel={`${musicText('music.import.ocr_include_row')} ${entry.title}`}
+                          onChange={(checked) => {
+                            setOcrExcluded((previous) => {
+                              const next = new Set(previous)
+                              if (checked) next.delete(index)
+                              else next.add(index)
+                              return next
+                            })
+                          }}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {busy && <p role="status" className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">{musicText('music.import.busy')}</p>}
+        {busy && (
+          <div role="status" aria-live="polite" className="flex flex-col gap-[var(--sp-1)]">
+            <span className="text-[length:var(--text-12)] text-[var(--text-tertiary)]">
+              {mode === 'ocr' && !ocrDone ? musicText('music.import.ocr_progress', { percent: Math.round(ocrProgress * 100) }) : musicText('music.import.busy')}
+            </span>
+            {mode === 'ocr' && !ocrDone && (
+              <progress max={100} value={Math.round(ocrProgress * 100)} aria-label={musicText('music.import.ocr_progress_label')} className="h-2 w-full" />
+            )}
+          </div>
+        )}
         {error && <p role="alert" className="text-[length:var(--text-12)] text-[var(--danger)]">{error}</p>}
 
         {items && stats && (
@@ -242,6 +477,16 @@ export function PlaylistImportDialog({
             <p role="status" className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
               {musicText('music.import.summary_counts', { ok: stats.auto, pending: stats.pending, missing: stats.missing })}
             </p>
+            {skippedItems.length > 0 && (
+              <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+                {musicText('music.import.failed_details', { count: skippedItems.length, items: skippedDetailText })}
+              </p>
+            )}
+            {textTruncated && (
+              <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+                {musicText('music.import.text_truncated', { count: items.length })}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-[var(--sp-2)]">
               <Input value={name} aria-label={musicText('music.import.playlist_name')} placeholder={musicText('music.import.playlist_name')} onChange={(event) => setName(event.target.value)} />
               <Button type="button" size="sm" variant="ghost" onClick={() => {
@@ -306,8 +551,12 @@ export function PlaylistImportDialog({
             {musicText('common.cancel')}
           </Button>
           {!items && (
-            <Button variant="primary" size="sm" type="submit" loading={busy} disabled={!value.trim()}>
-              {musicText(mode === 'text' ? 'music.import.match_action' : 'music.import.action')}
+            <Button variant="primary" size="sm" type="submit" loading={busy} disabled={submitDisabled}>
+              {musicText(mode === 'text'
+                ? 'music.import.match_action'
+                : mode === 'ocr'
+                  ? (ocrDone ? 'music.import.ocr_match_action' : 'music.import.ocr_action')
+                  : 'music.import.action')}
             </Button>
           )}
         </div>

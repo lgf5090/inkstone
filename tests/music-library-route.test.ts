@@ -11,6 +11,8 @@ import { musicSharePublicRoutes } from '../src/worker/routes/music-share'
 import { testR2Bucket, type TestR2Bucket } from './doubles/bindings'
 import { makeD1 } from './doubles/d1-sqlite'
 
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
+
 // Valid generated ids: cover keys and the credential vault reject arbitrary account labels.
 const ALICE = 'a'.repeat(26)
 const BOB = 'b'.repeat(26)

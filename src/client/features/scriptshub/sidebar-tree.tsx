@@ -10,8 +10,8 @@ import { Swatch } from '../../components/color-swatch'
 import { Menu, MenuSubmenuList, Modal, useContextMenu, type MenuItem } from '../../components/overlay'
 
 import { treeIndent, type MoveMenuFolder } from '../../lib/tree'
-import { FolderColorMenu, FolderIconMenu } from '../folders/FolderAppearanceMenus'
-import { FolderMoveMenu } from '../folders/FolderMoveMenu'
+import { FolderColorMenu, FolderIconMenu } from "@/features/folders/FolderAppearanceMenus"
+import { FolderMoveMenu } from "@/features/folders/FolderMoveMenu"
 import { folderMoveExclusions } from '../../lib/folders'
 import { ORGANIZER_COLORS, organizerColorLabel } from '@shared/organizer-colors'
 import { LIMITS } from '@shared/constants'

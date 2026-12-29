@@ -31,6 +31,7 @@ import { useMusicUi } from '../store/ui'
 import { LyricSettings } from './LyricSettings'
 import { LyricMatchDialog } from './LyricMatchDialog'
 import { LyricLineContent, LyricOffsetControls, LyricTranslation } from './LyricLineParts'
+import { LyricLineActions } from './LyricLineActions'
 import { musicText } from './labels'
 
 export { useActiveLineScroll } from '../lyrics/lyrics-scroll'
@@ -67,6 +68,7 @@ function LyricEmpty({
   canMatch,
   matchStatus,
   matchError,
+  matchLowConfidence,
   onMatch,
 }: {
   status: MusicLyricStatus
@@ -76,6 +78,7 @@ function LyricEmpty({
   canMatch: boolean
   matchStatus: MusicLyricMatchStatus
   matchError: string | null
+  matchLowConfidence?: boolean
   onMatch: () => void
 }): ReactElement {
   const key = noTrack
@@ -106,7 +109,7 @@ function LyricEmpty({
           </Button>
           {matchStatus === 'error' && (
             <p role="alert" title={matchError ?? undefined} className="text-[length:var(--text-11)] text-[var(--text-secondary)]">
-              {musicText('music.lyrics.match_failed')}
+              {matchLowConfidence ? musicText('music.lyrics.match.no_confident_match') : musicText('music.lyrics.match_failed')}
             </p>
           )}
         </div>
@@ -152,7 +155,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const lyricStateRef = useRef({ lyric, offset })
   lyricStateRef.current = { lyric, offset }
   const activeIndex = useActiveLyricLine(lyric.lines, positionMs, offset, playing)
-  useActiveLineScroll(scrollRef, activeIndex, resolved ? musicTrackKey(resolved.provider, resolved.providerId) : '')
+  const { manualBrowsing, backToCurrentLine } = useActiveLineScroll(scrollRef, activeIndex, resolved ? musicTrackKey(resolved.provider, resolved.providerId) : '')
   const [aiStatus, setAiStatus] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle')
   const [aiError, setAiError] = useState<string | null>(null)
   const [aiModel, setAiModel] = useState('')
@@ -206,12 +209,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   }, [mergeTranslation, preferences.showTranslation, resolved, setLyrics])
 
   const hasTimedLines = lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim())
+  const firstTimedIndex = lyric.lines.findIndex((line) => line.startTime >= 0)
   const canMatchLyrics = lyric.status === 'ready'
     && lyric.lines.length === 0
     && Boolean(resolved && resolved.provider !== 'netease' && resolved.kind === 'song')
   const instrumental = isInstrumentalLyrics(lyric.lines)
   const offerAiTranslation = lyric.status === 'ready'
     && hasTimedLines
+    && !instrumental
     && lyric.providerTranslationIncomplete
   const estimatedRhythm = preferences.wordByWord
     && lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim() && line.words.length === 0)
@@ -336,6 +341,8 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
       {resolved && (
         <LyricMatchDialog
           trackId={resolved.id}
+          kind={resolved.kind}
+          provider={resolved.provider}
           open={matchDialogOpen}
           onClose={() => setMatchDialogOpen(false)}
           onChanged={lyric.retry}
@@ -371,6 +378,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
             canMatch={canMatchLyrics}
             matchStatus={lyric.matchStatus}
             matchError={lyric.matchError}
+            matchLowConfidence={lyric.matchLowConfidence}
             onMatch={() => { void lyric.matchLyrics() }}
           />
         )}
@@ -395,32 +403,75 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
           )
           if (line.startTime < 0) {
             return (
-              <p key={`label-${index}`} className={cn('music-lyrics__line px-1 py-1.5', opacity)} style={lineStyle}>
-                {content}
-              </p>
+              <div key={`label-${index}`} className="group flex items-start gap-1">
+                <p className={cn('music-lyrics__line min-w-0 flex-1 px-1 py-1.5', opacity)} style={lineStyle}>
+                  {content}
+                </p>
+                {resolved && (
+                  <LyricLineActions
+                    track={resolved}
+                    line={line}
+                    className="mt-1.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                  />
+                )}
+              </div>
             )
           }
           return (
-            <button
-              key={`${line.startTime}-${index}`}
-              type="button"
-              aria-current={active ? 'true' : undefined}
-              data-lyric-active={active || undefined}
-              onClick={() => seekToLine(line)}
-              className={cn(
-                'music-lyrics__line block w-full cursor-pointer rounded-[var(--r-sm)] px-1 py-1.5',
-                'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-                'hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2',
-                'focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-                active ? 'music-lyrics__line--current' : opacity,
+            <div key={`${line.startTime}-${index}`} className="group flex items-start gap-1">
+              <button
+                type="button"
+                data-lyric-line
+                tabIndex={active || (activeIndex < 0 && index === firstTimedIndex) ? 0 : -1}
+                aria-current={active ? 'true' : undefined}
+                data-lyric-active={active || undefined}
+                onClick={() => seekToLine(line)}
+                onKeyDown={(event) => {
+                  const key = event.key
+                  if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
+                  const buttons = Array.from(
+                    event.currentTarget.closest('[role="group"]')?.querySelectorAll<HTMLButtonElement>('button[data-lyric-line]') ?? [],
+                  )
+                  const position = buttons.indexOf(event.currentTarget)
+                  if (position < 0) return
+                  const target = key === 'Home'
+                    ? 0
+                    : key === 'End'
+                      ? buttons.length - 1
+                      : Math.max(0, Math.min(buttons.length - 1, position + (key === 'ArrowDown' ? 1 : -1)))
+                  event.preventDefault()
+                  buttons[target]?.focus()
+                }}
+                className={cn(
+                  'music-lyrics__line block min-w-0 flex-1 cursor-pointer rounded-[var(--r-sm)] px-1 py-1.5',
+                  'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
+                  'hover:bg-[var(--bg-hover)] focus-visible:outline focus-visible:outline-2',
+                  'focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
+                  active ? 'music-lyrics__line--current' : opacity,
+                )}
+                style={lineStyle}
+              >
+                {content}
+              </button>
+              {resolved && (
+                <LyricLineActions
+                  track={resolved}
+                  line={line}
+                  className="mt-1.5 opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                />
               )}
-              style={lineStyle}
-            >
-              {content}
-            </button>
+            </div>
           )
         })}
       </div>
+
+      {manualBrowsing && activeIndex >= 0 && (
+        <div className="flex shrink-0 justify-center border-t border-[var(--border-subtle)] py-1">
+          <Button size="sm" variant="secondary" onClick={backToCurrentLine}>
+            {musicText('music.lyrics.back_to_current')}
+          </Button>
+        </div>
+      )}
 
       <QuietCommentLayer lines={lyric.lines} loaded={lyric.status !== 'loading'} />
 

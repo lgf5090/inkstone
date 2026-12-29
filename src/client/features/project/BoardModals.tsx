@@ -5,7 +5,7 @@ import { t } from '../../lib/i18n'
 import { Button } from '../../components/primitives'
 import { Modal } from '../../components/overlay'
 import { LoadingBlock } from '../../components/feedback'
-import { EmojiPicker } from '../emoji/EmojiPicker'
+import { EmojiPicker } from "@/features/emoji/EmojiPicker"
 import { randomProjectIcon } from './project-icon'
 import { ACTIVITY_VERB, formatActivityValue } from './board-page-helpers'
 

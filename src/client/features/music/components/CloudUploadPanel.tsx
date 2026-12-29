@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { ChevronDown, ChevronUp, Pause, Play, Trash2, Upload, X } from 'lucide-react'
 import { formatBytes } from '@shared/music/format'
-import { Button } from '../../../components/primitives'
+import { Button, IconButton } from '../../../components/primitives'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
 import { cloudUploadSummary, computeUploadEtaSeconds, useMusicCloudUploads } from '../store/cloud-uploads'
@@ -24,16 +24,31 @@ export function CloudUploadPanel(): ReactElement | null {
   const localItems = useMusicUploads((state) => state.items)
   const localActive = localItems.filter((item) => isQueueItemBusy(item) || item.status === 'ready').length
   const [collapsed, setCollapsed] = useState(false)
+  const [minimized, setMinimized] = useState(false)
   if (tasks.length === 0 && localActive === 0) return null
 
   const summary = cloudUploadSummary(tasks)
   const percent = summary.size > 0 ? Math.min(100, Math.round((summary.loaded / summary.size) * 100)) : 0
   const finished = summary.total - tasks.filter((task) => task.status === 'queued' || task.status === 'uploading').length
 
+  if (minimized) {
+    return (
+      <Button
+        size="sm"
+        variant="secondary"
+        className="fixed bottom-24 right-4 z-[var(--z-floating)] shadow-[var(--shadow-pop)]"
+        icon={<Upload size={14} aria-hidden="true" />}
+        onClick={() => setMinimized(false)}
+      >
+        {musicText('music.cloud.upload_panel_summary', { done: finished, total: summary.total })}
+      </Button>
+    )
+  }
+
   return (
     <section
       aria-label={musicText('music.cloud.upload_panel_title')}
-      className="fixed bottom-24 right-4 z-[var(--z-toast)] flex max-h-[420px] w-[min(360px,calc(100vw-2rem))] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-modal)]"
+      className="fixed bottom-24 right-4 z-[var(--z-floating)] flex max-h-[420px] w-[min(360px,calc(100vw-2rem))] flex-col rounded-[var(--r-lg)] border border-[var(--border-default)] bg-[var(--bg-overlay)] shadow-[var(--shadow-modal)]"
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
         <Upload size={14} aria-hidden="true" className="shrink-0 text-[var(--accent)]" />
@@ -42,32 +57,38 @@ export function CloudUploadPanel(): ReactElement | null {
           {localActive > 0 ? ` · ${musicText('music.upload.local_queue_active', { count: localActive })}` : ''}
         </p>
         {(summary.total - finished > 0) && (
-          <button
-            type="button"
-            aria-label={musicText(paused ? 'music.cloud.upload_panel_resume' : 'music.cloud.upload_panel_pause')}
-            className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          <IconButton
+            size="sm"
+            label={musicText(paused ? 'music.cloud.upload_panel_resume' : 'music.cloud.upload_panel_pause')}
             onClick={() => (paused ? resumeAll() : pauseAll())}
           >
             {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
-          </button>
+          </IconButton>
         )}
-        <button
-          type="button"
-          aria-label={musicText(collapsed ? 'music.cloud.upload_panel_expand' : 'music.cloud.upload_panel_collapse')}
+        {finished > 0 && (
+          <IconButton
+            size="sm"
+            label={musicText('music.cloud.upload_panel_clear')}
+            onClick={clearFinished}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+          </IconButton>
+        )}
+        <IconButton
+          size="sm"
+          label={musicText(collapsed ? 'music.cloud.upload_panel_expand' : 'music.cloud.upload_panel_collapse')}
           aria-expanded={!collapsed}
-          className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
           onClick={() => setCollapsed((value) => !value)}
         >
           {collapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          aria-label={musicText('music.cloud.upload_panel_close')}
-          className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-          onClick={clearFinished}
+        </IconButton>
+        <IconButton
+          size="sm"
+          label={musicText('music.cloud.upload_panel_close')}
+          onClick={() => setMinimized(true)}
         >
           <X size={14} aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
 
       <div className="shrink-0 px-3 py-2">
@@ -114,34 +135,31 @@ export function CloudUploadPanel(): ReactElement | null {
                 </div>
                 <div className="flex shrink-0 items-center">
                   {active ? (
-                    <button
-                      type="button"
-                      aria-label={musicText('music.cloud.upload_panel_cancel_item', { name: task.name })}
-                      className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                    <IconButton
+                      size="sm"
+                      label={musicText('music.cloud.upload_panel_cancel_item', { name: task.name })}
                       onClick={() => cancel(task.id)}
                     >
                       <X size={13} aria-hidden="true" />
-                    </button>
+                    </IconButton>
                   ) : (
                     <>
                       {(task.status === 'failed' || task.status === 'cancelled') && (
-                        <button
-                          type="button"
-                          aria-label={musicText('music.cloud.upload_panel_retry_item', { name: task.name })}
-                          className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        <IconButton
+                          size="sm"
+                          label={musicText('music.cloud.upload_panel_retry_item', { name: task.name })}
                           onClick={() => retry(task.id)}
                         >
                           <Upload size={13} aria-hidden="true" />
-                        </button>
+                        </IconButton>
                       )}
-                      <button
-                        type="button"
-                        aria-label={musicText('music.cloud.upload_panel_remove_item', { name: task.name })}
-                        className="grid h-8 w-8 place-items-center rounded-[var(--r-sm)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                      <IconButton
+                        size="sm"
+                        label={musicText('music.cloud.upload_panel_remove_item', { name: task.name })}
                         onClick={() => remove(task.id)}
                       >
                         <Trash2 size={13} aria-hidden="true" />
-                      </button>
+                      </IconButton>
                     </>
                   )}
                 </div>

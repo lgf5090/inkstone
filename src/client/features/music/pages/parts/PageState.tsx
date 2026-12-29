@@ -6,7 +6,7 @@
  * and the page-width column that keeps every screen on the same measure. The skeleton is the real
  * song list in its loading mode, so a page does not grow a second row rhythm beside the one it lists.
  */
-import type { ReactElement, ReactNode } from 'react'
+import type { HTMLAttributes, ReactElement, ReactNode } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
 import { cn } from '../../../../lib/cn'
 import { Button } from '../../../../components/primitives'
@@ -14,17 +14,31 @@ import { musicText } from '../../components/labels'
 import { SongList } from '../../components/SongList'
 
 /** The page column: the same measure and rhythm for a home feed, a detail header and a result list. */
+export type MusicPageWidth = 'narrow' | 'default' | 'wide'
+
+const PAGE_WIDTH_CLASS: Record<MusicPageWidth, string> = {
+  narrow: 'max-w-[960px]',
+  default: 'max-w-[1280px]',
+  wide: 'max-w-[1600px]',
+}
+
 export function MusicPageBody({
   children,
   className,
-}: {
+  width = 'default',
+  as = 'div',
+  ...rest
+}: HTMLAttributes<HTMLElement> & {
   children: ReactNode
   className?: string
+  width?: MusicPageWidth
+  as?: 'div' | 'section'
 }): ReactElement {
+  const Tag = as
   return (
-    <div className={cn('mx-auto flex w-full max-w-[1280px] flex-col gap-5 md:gap-6', className)}>
+    <Tag {...rest} className={cn('mx-auto flex w-full flex-col gap-5 md:gap-6', PAGE_WIDTH_CLASS[width], className)}>
       {children}
-    </div>
+    </Tag>
   )
 }
 

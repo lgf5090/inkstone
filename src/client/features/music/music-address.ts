@@ -20,6 +20,7 @@ export type MusicPage =
   | { kind: 'mvDetail'; id: string }
   | { kind: 'podcast' }
   | { kind: 'podcastDetail'; id: string }
+  | { kind: 'podcastStats' }
   | { kind: 'favorites' }
   | { kind: 'history' }
   | { kind: 'uploads' }
@@ -111,6 +112,7 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
       return rest.length === 2 && id ? { kind: 'mvDetail', id } : { kind: 'notFound', path: pathname }
     case 'podcast':
       if (rest.length === 1) return { kind: 'podcast' }
+      if (rest.length === 2 && id === 'stats') return { kind: 'podcastStats' }
       return rest.length === 2 && id ? { kind: 'podcastDetail', id } : { kind: 'notFound', path: pathname }
     case 'favorites':
       return rest.length === 1 ? { kind: 'favorites' } : { kind: 'notFound', path: pathname }
@@ -127,6 +129,8 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
     case 'cloud':
       return rest.length === 1 ? { kind: 'cloud' } : { kind: 'notFound', path: pathname }
     case 'local':
+      return rest.length === 1 ? { kind: 'local' } : { kind: 'notFound', path: pathname }
+    case 'local-open':
       return rest.length === 1 ? { kind: 'local' } : { kind: 'notFound', path: pathname }
     case 'login':
       return rest.length === 1 ? { kind: 'login' } : { kind: 'notFound', path: pathname }
@@ -174,6 +178,8 @@ export function musicPathFor(page: MusicPage): string {
       return `${BASE}/podcast`
     case 'podcastDetail':
       return `${BASE}/podcast/${encodeURIComponent(page.id)}`
+    case 'podcastStats':
+      return `${BASE}/podcast/stats`
     case 'toplists':
     case 'playlists':
     case 'albums':

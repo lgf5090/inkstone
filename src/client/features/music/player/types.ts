@@ -4,6 +4,7 @@
  * Keeping the public shapes here lets the persistence, listen-tracking and radio helpers depend on
  * the same state contract without importing the store implementation.
  */
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
 import type { MusicPlayMode, MusicTrack } from '@shared/music/model'
 import type { MusicQueue } from './queue'
 import type { MusicRadioMode, MusicRadioState } from '../radio/radio-feed'
@@ -14,10 +15,10 @@ export const MUSIC_PLAYER_ERROR_KEYS = {
   playback: 'music.player.error.playback',
   autoplay: 'music.player.error.autoplay',
   unsupported: 'music.player.error.unsupported',
-} as const
+} as const satisfies Record<string, MusicMessageKey>
 
 export interface MusicPlaybackErrorState {
-  key: string
+  key: MusicMessageKey
   detail: string | null
 }
 
@@ -30,7 +31,7 @@ export const MUSIC_RADIO_ERROR_KEYS = {
   feed: 'music.radio.feed_failed',
   stopped: 'music.radio.stopped',
   dislike: 'music.song.action_failed',
-} as const
+} as const satisfies Record<string, MusicMessageKey>
 
 export interface SetQueueOptions {
   startIndex?: number
@@ -62,13 +63,15 @@ export interface MusicPlayerState {
   muted: boolean
   rate: number
   /** An i18n key, or null. The detail below is for logs and is never rendered as copy. */
-  error: string | null
+  error: MusicMessageKey | null
   errorDetail: string | null
   consecutiveFailures: number
   /** A restored queue waits for a press: autoplay policy is not a failure to hide. */
   awaitingGesture: boolean
   /** The provider only offered a trial clip for the current track. */
   preview: boolean
+  /** Session-only original track when the current queue slot plays a cross-source fallback. */
+  fallbackOriginal: MusicTrack | null
   /** The level the stream actually served, for the quality badge. */
   streamQuality: string
   /** ReplayGain in dB and the track's peak; 0 when the provider did not measure them. */
@@ -95,7 +98,9 @@ export interface MusicPlayerState {
   next: (reason?: MusicNextReason) => Promise<boolean>
   prev: () => Promise<boolean>
   toggle: () => Promise<boolean>
-  pause: () => void
+  pause: (options?: { immediate?: boolean; skipFade?: boolean }) => void
+  restoreOriginalTrack: () => Promise<boolean>
+  clearFallbackOverride: () => void
   seek: (positionMs: number) => void
   seekBy: (deltaMs: number) => void
   setMode: (mode: MusicPlayMode) => void
@@ -114,6 +119,8 @@ export interface MusicPlayerState {
   ) => Promise<number>
   /** Replace a queue row after its snapshot changed, such as when an imported file's tags were read. */
   updateTrackSnapshot: (track: MusicTrack) => void
+  /** Swap the active queue row for a rendition (e.g. accompaniment) while keeping playback position. */
+  switchCurrentTrack: (nextTrack: MusicTrack) => Promise<boolean>
   addNext: (track: MusicTrack) => void
   appendToQueue: (track: MusicTrack) => void
   restore: () => boolean

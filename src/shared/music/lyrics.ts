@@ -238,9 +238,10 @@ function isInstrumentalText(text: string): boolean {
  * show its "pure music" state instead of treating the marker as the first sung line.
  */
 export function isInstrumentalLyrics(lines: readonly LyricLine[]): boolean {
-  const timed = lines.filter((line) => line.startTime >= 0 && !isCreditLine(line.fullText) && line.fullText.trim())
-  if (timed.length === 0) return false
-  return timed.every((line) => isInstrumentalText(line.fullText))
+  const meaningful = lines.filter((line) => !isCreditLine(line.fullText) && line.fullText.trim())
+  const timed = meaningful.filter((line) => line.startTime >= 0)
+  if (timed.length > 0) return timed.every((line) => isInstrumentalText(line.fullText))
+  return meaningful.length > 0 && meaningful.length <= 2 && meaningful.every((line) => isInstrumentalText(line.fullText))
 }
 
 export interface LyricQuiet {
@@ -413,11 +414,17 @@ export function parseLyrics(input: string): LyricParseResult {
   if (sung.length === 0 && invalid > 0) return { ok: false, error: 'No lyric lines could be parsed' }
   if (invalid > 0 && invalid > rawLines.length * 0.5) return { ok: false, error: 'Too many malformed lyric lines' }
 
-  const adjusted = lrcOffset === 0 ? sung : sung.map((line) => (
-    line.startTime >= 0 && line.words.length === 0
-      ? { ...line, startTime: Math.max(0, line.startTime + lrcOffset) }
-      : line
-  ))
+  const adjusted = lrcOffset === 0 ? sung : sung.map((line) => {
+    if (line.startTime < 0) return line
+    const shifted = (value: number): number => Math.max(0, Math.round(value + lrcOffset))
+    return {
+      ...line,
+      startTime: shifted(line.startTime),
+      ...(line.words.length > 0
+        ? { words: line.words.map((word) => ({ ...word, startTime: shifted(word.startTime) })) }
+        : {}),
+    }
+  })
   adjusted.sort((left, right) => {
     if (left.startTime === right.startTime) return 0
     if (left.startTime === -1) return -1
@@ -450,32 +457,37 @@ export function findActiveLineIndex(lines: readonly LyricLine[], timeMs: number)
   return found
 }
 
+/** Largest absolute timestamp gap a translation line may bridge to pair with an original line. */
+export const TRANSLATION_MATCH_WINDOW_MS = 500
+
 /**
- * Attach a translation lyric to the original by timestamp, then by line index.
+ * Attach translation lines by timestamp using monotonic, one-to-one nearest matching.
  *
- * Netease's `tlyric` usually has the same timestamps, but some older songs only align by line order;
- * a 2 s window covers the former without pairing a translation with the wrong chorus.
+ * Candidates are searched only after the last matched translation row, so indices never reuse or
+ * cross backwards. Equal distance ties pick the earlier unused row; lines with no candidate within
+ * `TRANSLATION_MATCH_WINDOW_MS` (and untimed lines) keep their existing translation state untouched.
  */
 export function mergeLyricTranslation(original: readonly LyricLine[], translationText: string): LyricLine[] {
   const parsed = parseLyrics(translationText)
   if (!parsed.ok || parsed.data.lines.length === 0) return [...original]
-  const translated = parsed.data.lines.filter((line) => line.startTime >= 0 && line.fullText)
-  const byTime = new Map<number, string>()
-  for (const line of translated) byTime.set(Math.round(line.startTime / 100) * 100, line.fullText)
+  const translated = parsed.data.lines.filter((line) => line.startTime >= 0 && line.fullText.trim())
+  let searchFrom = 0
 
-  return original.map((line, index) => {
-    if (line.startTime < 0) return line
-    const rounded = Math.round(line.startTime / 100) * 100
-    let match = byTime.get(rounded)
-    if (!match) {
-      for (const [time, text] of byTime) {
-        if (Math.abs(time - line.startTime) <= 2000) {
-          match = text
-          break
-        }
+  return original.map((line) => {
+    if (line.startTime < 0 || searchFrom >= translated.length) return line
+    let bestIndex = -1
+    let bestDiff = Number.POSITIVE_INFINITY
+    for (let index = searchFrom; index < translated.length; index += 1) {
+      const candidate = translated[index]!
+      if (candidate.startTime - line.startTime > TRANSLATION_MATCH_WINDOW_MS) break
+      const diff = Math.abs(candidate.startTime - line.startTime)
+      if (diff <= TRANSLATION_MATCH_WINDOW_MS && diff < bestDiff) {
+        bestDiff = diff
+        bestIndex = index
       }
     }
-    if (!match && translated.length === original.length) match = translated[index]?.fullText
-    return match ? { ...line, translation: match } : line
+    if (bestIndex < 0) return line
+    searchFrom = bestIndex + 1
+    return { ...line, translation: translated[bestIndex]!.fullText }
   })
 }

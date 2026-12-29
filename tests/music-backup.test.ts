@@ -13,6 +13,7 @@ import { SCHEMA_STATEMENTS } from '../src/worker/db/schema'
 import {
   applyBackupMusic,
   MUSIC_BACKUP_VERSION,
+  previewMusicBackup,
   readBackupMusic,
   type MusicBackupDocument,
   type MusicBackupObject,
@@ -856,6 +857,25 @@ describe('restore', () => {
       await badRequest(applyBackupMusic(db, USER, serialized(value)))
     }
     expect(counts()).toEqual(Object.fromEntries(BACKED_UP_TABLES.map((table) => [table, 0])))
+  })
+
+  it('previews track conflicts and settings changes without writing rows', async () => {
+    await store.upsertTrack({ provider: 'netease', providerId: '1', title: 'Existing' })
+    const before = counts()
+    const text = serialized({
+      tracks: [
+        track('backup-1', { providerId: '1' }),
+        track('backup-2', { providerId: '2' }),
+      ],
+      settings: { ...DEFAULT_MUSIC_SETTINGS, autoPlay: !DEFAULT_MUSIC_SETTINGS.autoPlay },
+    })
+    const preview = await previewMusicBackup(db, USER, text)
+    expect(preview.tracksNew).toBe(1)
+    expect(preview.tracksExisting).toBe(1)
+    expect(preview.settingsWillChange).toBe(true)
+    expect(counts()).toEqual(before)
+    const withoutSettings = await previewMusicBackup(db, USER, text, { restoreSettings: false })
+    expect(withoutSettings.settingsWillChange).toBe(false)
   })
 
   it('refuses settings over the 64 KB ceiling', async () => {

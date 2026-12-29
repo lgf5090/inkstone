@@ -39,7 +39,14 @@ describe('music maintenance', () => {
 
   it('does not construct a provider or queue when there is no work', async () => {
     const result = await runMusicMaintenance(env)
-    expect(result).toEqual({ objectsRemoved: 0, objectsFailed: 0, uploadsAborted: 0, queuesNudged: 0, listeningRoomsRemoved: 0 })
+    expect(result).toEqual({
+      objectsRemoved: 0,
+      objectsFailed: 0,
+      uploadsAborted: 0,
+      queuesNudged: 0,
+      listeningRoomsRemoved: 0,
+      searchIndexBackfilled: 0,
+    })
   })
 
   it('removes expired listening rooms while keeping live hosts', async () => {

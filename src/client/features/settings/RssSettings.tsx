@@ -29,13 +29,13 @@ import { formatBytes } from '../../lib/time'
 import { t } from '../../lib/i18n'
 import { useSession } from '../../store/session'
 import { useUi } from '../../store/ui'
-import { clearLegacyAiKey, loadLegacyAiKey, type LegacyRssAi } from '../rss/ai'
-import { useAssistant } from '../chat/assistant-store'
-import { useRss } from '../rss/store'
-import { SourceHealth } from '../rss/SourceHealth'
-import { RssRules } from '../rss/RssRules'
-import { RssStats } from '../rss/RssStats'
-import { RssSavedViews } from '../rss/RssSavedViews'
+import { clearLegacyAiKey, loadLegacyAiKey, type LegacyRssAi } from "@/features/rss/ai"
+import { useAssistant } from "@/features/chat/assistant-store"
+import { useRss } from "@/features/rss/store"
+import { SourceHealth } from "@/features/rss/SourceHealth"
+import { RssRules } from "@/features/rss/RssRules"
+import { RssStats } from "@/features/rss/RssStats"
+import { RssSavedViews } from "@/features/rss/RssSavedViews"
 
 export function RssSettings({ onClose }: { onClose?: () => void }): ReactElement {
   const rss = useSession(state => state.settings.rss)

@@ -9,8 +9,8 @@ import { navigateToPath } from '../../lib/app-history'
 import { useUi } from '../../store/ui'
 import { useNotes } from '../../store/notes'
 import { useActiveNote } from '../../store/notes-selectors'
-import { Workspace } from '../workspace/Workspace'
-import { VersionsPanel } from '../workspace/VersionsPanel'
+import { Workspace } from "@/features/workspace/Workspace"
+import { VersionsPanel } from "@/features/workspace/VersionsPanel"
 import { PostPublishPanel } from './PostPublishPanel'
 import { AdminError, PostStatusBadge, type BlogArticleContext } from './shared'
 
@@ -46,7 +46,7 @@ export function PostEditor({ noteId, onArticleContext }: { noteId: string, onArt
       if (cause instanceof ApiError && cause.status === 404) {
         try {
           if (initialize) {
-            const { updateNoteBlogMeta } = await import('../blog/publish')
+            const { updateNoteBlogMeta } = await import("@/features/blog/publish")
             await updateNoteBlogMeta(noteId, { blogType: 'post' })
           }
           await api.blog.syncNote(noteId)
@@ -144,7 +144,7 @@ export function PostEditor({ noteId, onArticleContext }: { noteId: string, onArt
     if (!post || publishing) return
     setPublishing(true)
     try {
-      const blog = await import('../blog/publish')
+      const blog = await import("@/features/blog/publish")
       const ok = post.status === 'published' || post.status === 'scheduled'
         ? await blog.refreshBlogSnapshot(noteId)
         : await blog.publishNoteToBlog(noteId, true)

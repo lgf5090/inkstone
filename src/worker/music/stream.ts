@@ -25,6 +25,8 @@ import { contentDisposition, parseByteRange } from '../lib/http-range'
 import { MusicProviderError, type MusicProvider, type MusicStreamSource } from './providers/types'
 import { resolveMusicSource, type MusicSourceResolver } from './providers/source'
 import { followMusicRedirects, withoutCredentialHeaders } from './redirects'
+import { assertMusicOutboundTarget } from './outbound-guard'
+import { withBodyIdleTimeout } from './body-idle'
 import {
   MUSIC_AUDIO_CACHE_CONTROL,
   headMusicObject,
@@ -82,6 +84,29 @@ export async function fetchAllowedMusicUrl(rawUrl: string, init: RequestInit = {
   return await fetchWithPolicy(rawUrl, init, allowedMusicUrl)
 }
 
+/** A Subsonic mount stream: same exact mount origin on every redirect hop, public HTTPS only. */
+export async function fetchSubsonicStreamUrl(rawUrl: string, init: RequestInit = {}): Promise<Response> {
+  let origin: string
+  try {
+    const initial = new URL(rawUrl)
+    if (initial.protocol !== 'https:' || initial.username || initial.password) throw new Error('blocked')
+    origin = initial.origin
+  } catch {
+    throw sourceUnavailable('The Subsonic stream address is not allowed')
+  }
+  const policy: UrlPolicy = (raw) => {
+    try {
+      const url = new URL(raw)
+      if (url.protocol !== 'https:' || url.origin !== origin) return null
+      if (url.username || url.password) return null
+      return url
+    } catch {
+      return null
+    }
+  }
+  return await fetchWithPolicy(rawUrl, init, policy)
+}
+
 /** A URL returned by the account's resolver: public HTTPS only, and no open-proxy redirects. */
 export async function fetchRelayableMusicSource(rawUrl: string, init: RequestInit = {}): Promise<Response> {
   return await fetchWithPolicy(rawUrl, init, allowedRelayableUrl)
@@ -103,6 +128,7 @@ async function fetchWithPolicy(rawUrl: string, init: RequestInit, policy: UrlPol
         const requestInit: RequestInit = { ...init, redirect: 'manual', signal }
         if (headers) requestInit.headers = headers
         else delete requestInit.headers
+        await assertMusicOutboundTarget(url)
         return await fetch(url, requestInit)
       } catch (error) {
         controller.abort()
@@ -249,13 +275,15 @@ async function serveOnlineTrack(
         'Cache-Control': ONLINE_STREAM_CACHE_CONTROL,
         'ETag': entityTag,
         'Accept-Ranges': 'bytes',
+        'Vary': 'Cookie',
         'X-Content-Type-Options': 'nosniff',
       })
       applyStreamSourceHeaders(headers, source, track)
       return new Response(null, { status: 304, headers })
     }
   }
-  const fetchSource = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
+  const isSubsonic = track.provider === 'subsonic'
+  const fetchSource = isSubsonic ? fetchSubsonicStreamUrl : custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
   const requestHeaders = { ...upstreamHeaders, ...source.headers }
 
   let upstream: Response
@@ -268,9 +296,10 @@ async function serveOnlineTrack(
   } catch (error) {
     // Workerd egress can be slower than the browser's own path to a CDN; a checked redirect keeps
     // the track playable without turning the Worker into the only network hop that must work. A
-    // resolver URL is not on the media CSP allowlist, so it can only be proxied.
+    // resolver URL is not on the media CSP allowlist, so it can only be proxied, and a Subsonic URL
+    // carries private u/t/s credentials that must never be exposed to the browser.
     logger.warn('music/stream', '[inkstone] Music stream proxy could not reach the CDN; redirecting:', error instanceof Error ? error.message : error)
-    if (custom) throw sourceUnavailable('The custom music source could not be reached')
+    if (custom || isSubsonic) throw sourceUnavailable('The music source could not be reached')
     return directSourceRedirect(source)
   }
 
@@ -281,21 +310,22 @@ async function serveOnlineTrack(
     if (cacheKey) forgetSources(cacheKey)
     source = await nextSource()
     try {
-      const retry = custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
+      const retry = isSubsonic ? fetchSubsonicStreamUrl : custom ? fetchRelayableMusicSource : fetchAllowedMusicUrl
       upstream = await retry(source.url, {
         method,
         headers: { ...upstreamHeaders, ...source.headers },
         signal: request.signal,
       })
-    } catch {
-      if (custom) throw sourceUnavailable('The custom music source could not be reached')
+    } catch (retryError) {
+      logger.warn('music/stream', '[inkstone] Music stream retry after 403 failed:', retryError instanceof Error ? retryError.message : retryError)
+      if (custom || isSubsonic) throw sourceUnavailable('The music source could not be reached')
       return directSourceRedirect(source)
     }
   }
 
   if (upstream.status === 403) {
     await cancelBody(upstream)
-    if (custom) throw sourceUnavailable('The custom music source refused this track')
+    if (custom || isSubsonic) throw sourceUnavailable('The music source refused this track')
     return directSourceRedirect(source)
   }
 
@@ -305,6 +335,7 @@ async function serveOnlineTrack(
       'Accept-Ranges': 'bytes',
       'Content-Range': upstream.headers.get('content-range') ?? 'bytes */*',
       'Cache-Control': ONLINE_STREAM_NO_STORE,
+      'Vary': 'Cookie',
       'X-Content-Type-Options': 'nosniff',
     })
     return new Response(null, { status: 416, headers })
@@ -318,6 +349,7 @@ async function serveOnlineTrack(
   const contentType = upstreamMediaType(upstream, track)
   const headers = baseStreamHeaders(contentType, track)
   headers.set('Cache-Control', cacheable ? ONLINE_STREAM_CACHE_CONTROL : ONLINE_STREAM_NO_STORE)
+  headers.set('Vary', 'Cookie')
   applyStreamSourceHeaders(headers, source, track)
   copyHeader(upstream, headers, 'content-length')
   copyHeader(upstream, headers, 'content-range')
@@ -326,10 +358,11 @@ async function serveOnlineTrack(
   else copyHeader(upstream, headers, 'etag')
   headers.set('Accept-Ranges', 'bytes')
 
-  return new Response(await bodyForMethod(method, upstream), {
-    status: upstream.status,
-    headers,
-  })
+  const body = await bodyForMethod(method, upstream)
+  return new Response(
+    body instanceof ReadableStream ? withBodyIdleTimeout(body as ReadableStream<Uint8Array>) : body,
+    { status: upstream.status, headers },
+  )
 }
 
 /** The source metadata every online answer carries, body or 304 alike. */
@@ -475,8 +508,7 @@ function allowedRelayableUrl(raw: string): URL | null {
   }
   if (url.protocol !== 'https:' || isBlockedTarget(url.hostname.replace(/\.+$/, ''))) return null
   if (url.port && url.port !== '443') return null
-  url.username = ''
-  url.password = ''
+  if (url.username || url.password) return null
   return url
 }
 

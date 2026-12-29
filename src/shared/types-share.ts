@@ -88,4 +88,17 @@ export interface ImportResult {
   subscriptionPayments?: number
   subscriptionRules?: number
   subscriptionLabels?: number
+  dryRun?: boolean
+  musicPreview?: {
+    tracksNew: number
+    tracksExisting: number
+    playlists: number
+    playlistItems: number
+    favorites: number
+    history: number
+    objects: number
+    missingObjects: number
+    settingsWillChange: boolean
+    warnings: string[]
+  }
 }

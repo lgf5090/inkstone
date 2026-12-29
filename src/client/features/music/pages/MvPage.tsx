@@ -13,10 +13,11 @@ import { useMusicQuery } from '../query'
 import { useMusicPlayer } from '../store/player'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
-import { MusicTabs, type MusicTabItem } from '../components/Tabs'
+import { MusicFilterChips, type MusicTabItem } from '../components/Tabs'
 import { musicText } from '../components/labels'
 import { MediaCard, MediaGridSkeleton } from './parts/P2MediaCard'
-import { PAGE_STACK, QueryError, formatDate, onMusicLink } from './parts/P2QueryState'
+import { QueryError, formatDate, onMusicLink } from './parts/P2QueryState'
+import { MusicPageBody } from './parts/PageState'
 
 const PAGE_SIZE = 30
 
@@ -53,7 +54,7 @@ function MvListPage(): ReactElement {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <section aria-labelledby={headingId} className={PAGE_STACK}>
+    <MusicPageBody as="section" aria-labelledby={headingId}>
       <SectionHeader
         level={1}
         id={headingId}
@@ -61,7 +62,7 @@ function MvListPage(): ReactElement {
         description={musicText('music.mv.list_description')}
       />
 
-      <MusicTabs
+      <MusicFilterChips
         value={area}
         items={areaTabs}
         label={musicText('music.mv.area_label')}
@@ -90,7 +91,7 @@ function MvListPage(): ReactElement {
           {query.status === 'error' && (
             <QueryError title={musicText('music.mv.error')} detail={query.error} onRetry={query.reload} />
           )}
-          <div className="music-card-grid">
+          <div className="music-card-grid music-card-grid--video">
             {items.map((item) => (
               <MvCard key={item.id} item={item} />
             ))}
@@ -98,7 +99,7 @@ function MvListPage(): ReactElement {
           <Pager page={pageIndex} pageCount={pageCount} onChange={setPageIndex} />
         </>
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 
@@ -150,11 +151,12 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
     if (playerStatus === 'playing' || playerStatus === 'loading') videoRef.current?.pause()
   }, [playerStatus, trackId, videoKey])
 
+  const titleId = useId()
   const backHref = musicPathFor({ kind: 'mv' })
   const detail: MusicMvDetail | null = query.data?.detail ?? null
 
   return (
-    <section aria-label={musicText('music.page.mv_detail')} className={PAGE_STACK}>
+    <MusicPageBody as="section" width="narrow" aria-labelledby={titleId}>
       <div>
         <a
           href={backHref}
@@ -214,11 +216,28 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
           )}
 
           <header className="flex flex-col gap-[var(--sp-2)]">
-            <h1 className="font-[family-name:var(--font-display)] text-[length:var(--text-26)] font-semibold leading-tight tracking-[var(--tracking-title)] text-[var(--text-primary)]">
+            <h1 id={titleId} className="font-[family-name:var(--font-display)] text-[length:var(--text-26)] font-semibold leading-tight tracking-[var(--tracking-title)] text-[var(--text-primary)]">
               {detail.mv.name}
             </h1>
             <p className="text-[length:var(--text-13)] text-[var(--text-secondary)]">
-              {detail.mv.artist || musicText('music.mv.unknown_artist')}
+              {query.data.track.artists.length > 0
+                ? query.data.track.artists.map((artistEntry, index) => (
+                  <span key={`${artistEntry.id}-${index}`}>
+                    {artistEntry.id
+                      ? (
+                        <a
+                          href={musicPathFor({ kind: 'artist', id: artistEntry.id, source: query.data!.track.provider })}
+                          onClick={(event) => onMusicLink(event, musicPathFor({ kind: 'artist', id: artistEntry.id, source: query.data!.track.provider }))}
+                          className="hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                        >
+                          {artistEntry.name}
+                        </a>
+                      )
+                      : artistEntry.name}
+                    {index < (query.data?.track.artists.length ?? 0) - 1 ? ' / ' : ''}
+                  </span>
+                ))
+                : detail.mv.artist || musicText('music.mv.unknown_artist')}
             </p>
             <p className="flex flex-wrap items-center gap-[var(--sp-2)] text-[length:var(--text-11-5)] tabular text-[var(--text-tertiary)]">
               <span>{formatDuration(detail.mv.durationMs)}</span>
@@ -286,11 +305,6 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
             </div>
           )}
 
-          <div>
-            <Button variant="secondary" onClick={() => setVideoKey((value) => value + 1)}>
-              {musicText('music.mv.reload_video')}
-            </Button>
-          </div>
         </>
       ) : (
         <Empty
@@ -299,7 +313,7 @@ function MvDetailPage({ id }: { id: string }): ReactElement {
           description={musicText('music.mv.detail_empty_hint')}
         />
       )}
-    </section>
+    </MusicPageBody>
   )
 }
 

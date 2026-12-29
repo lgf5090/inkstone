@@ -3,53 +3,19 @@
  * assistant that can act on them. The page under it owns the h1; this rail is landmark navigation and
  * never repeats the title.
  */
-import { type ComponentType, type ReactElement } from 'react'
-import { Cloud, Compass, Download, HardDrive, History, Library, ListMusic, ListOrdered, Radio, Search, Settings, Sparkles, Upload, UserRound, Video } from 'lucide-react'
+import { type ReactElement } from 'react'
+import { Settings, Sparkles } from 'lucide-react'
+import { Button } from '../../../components/primitives'
 import { cn } from '../../../lib/cn'
 import { navigateToAddress } from '../../../lib/app-history'
 import { musicText } from './labels'
 import { PlaylistFolderSection } from './PlaylistFolderSection'
 import { PlaylistInvitesSection } from './PlaylistInvitesSection'
+import { MUSIC_NAV_SECTIONS, isMusicNavActive, type MusicNavItem } from '../music-nav'
 
-interface NavItem {
-  path: string
-  labelKey: string
-  icon: ComponentType<{ size?: number; className?: string }>
-}
-
-const PRIMARY: readonly NavItem[] = [
-  { path: '/music', labelKey: 'music.nav.discover', icon: Compass },
-  { path: '/music/search', labelKey: 'music.nav.search', icon: Search },
-  { path: '/music/playlists', labelKey: 'music.page.playlists', icon: ListMusic },
-  { path: '/music/albums', labelKey: 'music.page.albums', icon: Library },
-  { path: '/music/toplists', labelKey: 'music.page.toplists', icon: ListOrdered },
-  { path: '/music/mv', labelKey: 'music.page.mv', icon: Video },
-  { path: '/music/podcast', labelKey: 'music.page.podcast', icon: Radio },
-]
-
-/** One shelf per question: saved songs, what was played, what was fetched, what is stored. */
-const SHELF: readonly NavItem[] = [
-  { path: '/music/favorites', labelKey: 'music.page.favorites', icon: ListMusic },
-  { path: '/music/history', labelKey: 'music.page.history', icon: History },
-  { path: '/music/downloads', labelKey: 'music.page.downloads', icon: Download },
-  { path: '/music/uploads', labelKey: 'music.page.uploads', icon: Upload },
-  { path: '/music/cloud', labelKey: 'music.nav.drive', icon: Cloud },
-  { path: '/music/local', labelKey: 'music.page.local', icon: HardDrive },
-]
-
-function normalize(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
-}
-
-function active(pathname: string, path: string): boolean {
-  const current = normalize(pathname)
-  if (path === '/music') return current === '/music'
-  return current === path || current.startsWith(`${path}/`)
-}
-
-function NavLink({ item, current }: { item: NavItem; current: string }): ReactElement {
+function NavLink({ item, current }: { item: MusicNavItem; current: string }): ReactElement {
   const Icon = item.icon
-  const isActive = active(current, item.path)
+  const isActive = isMusicNavActive(current, item.path)
   return (
     <a
       href={item.path}
@@ -90,35 +56,39 @@ export function MusicSidebar({
           {musicText('music.page.home')}
         </p>
       </div>
-      <nav aria-label={musicText('music.nav.label')} className="flex flex-col gap-0.5">
-        {PRIMARY.map((item) => <NavLink key={item.path} item={item} current={pathname} />)}
-      </nav>
-      <div className="mt-4 flex flex-col gap-0.5">
-        <p className="px-2.5 pb-1 text-[length:var(--text-10-5)] font-semibold uppercase tracking-[var(--tracking-section)] text-[var(--text-quaternary)]">
-          {musicText('music.nav.library')}
-        </p>
-        {SHELF.map((item) => <NavLink key={item.path} item={item} current={pathname} />)}
-      </div>
+      {MUSIC_NAV_SECTIONS.map((section) => (
+        <div
+          key={section.id}
+          className={cn(section.id !== 'primary' && 'mt-4 flex flex-col gap-0.5 border-t border-[var(--border-subtle)] pt-2')}
+        >
+          {section.labelKey && (
+            <p className="px-2.5 pb-1 text-[length:var(--text-10-5)] font-semibold uppercase tracking-[var(--tracking-section)] text-[var(--text-quaternary)]">
+              {musicText(section.labelKey)}
+            </p>
+          )}
+          <nav
+            aria-label={section.labelKey ? undefined : musicText('music.nav.label')}
+            className="flex flex-col gap-0.5"
+          >
+            {section.items
+              .filter((item) => section.id !== 'account' || item.path !== '/music/user')
+              .map((item) => <NavLink key={item.path} item={item} current={pathname} />)}
+          </nav>
+        </div>
+      ))}
       <PlaylistInvitesSection />
       <PlaylistFolderSection pathname={pathname} />
       <div className="mt-2 flex flex-col gap-0.5 border-t border-[var(--border-subtle)] pt-2">
-        <NavLink item={{ path: '/music/user', labelKey: 'music.user.me', icon: UserRound }} current={pathname} />
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={assistantOpen ? 'secondary' : 'ghost'}
           aria-pressed={assistantOpen}
           onClick={onToggleAssistant}
-          className={cn(
-            'flex min-h-9 items-center gap-2 rounded-[var(--r-md)] px-2.5 text-[length:var(--text-13)]',
-            'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',
-            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]',
-            assistantOpen
-              ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-on-soft)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
-          )}
+          icon={<Sparkles size={15} />}
+          className="w-full justify-start"
         >
-          <Sparkles size={15} className="shrink-0" />
           <span className="truncate">{musicText('music.nav.assistant')}</span>
-        </button>
+        </Button>
         <NavLink item={{ path: '/music/settings', labelKey: 'music.nav.settings', icon: Settings }} current={pathname} />
       </div>
     </aside>

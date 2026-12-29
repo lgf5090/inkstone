@@ -17,6 +17,7 @@ export interface MusicLibraryPlaylistInput {
   name: string
   description?: string
   folderId?: string | null
+  tags?: string[]
 }
 
 export interface MusicHistoryInput {
@@ -43,7 +44,7 @@ export const MUSIC_LIBRARY_ERROR_KEYS = {
   playlist: 'music.library.error.playlist',
   collaboration: 'music.library.error.collaboration',
   download: 'music.library.error.download',
-} as const
+} as const satisfies Record<string, import('@shared/music/i18n-keys').MusicMessageKey>
 
 /** A history write for the same track inside this window is dropped: playing on repeat is not 30 rows. */
 export const HISTORY_WRITE_WINDOW_MS = 30_000

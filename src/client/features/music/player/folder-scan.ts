@@ -5,6 +5,7 @@
  * relative path's size and modified time. Only new or changed audio files enter the upload queue.
  */
 import { MUSIC_ALL_FORMATS } from '@shared/music/constants'
+import { isSidecarFile } from '../upload-sidecars'
 
 export interface FolderScanEntry {
   size: number
@@ -16,6 +17,7 @@ export type FolderScanIndex = Record<string, FolderScanEntry>
 export interface FolderScanResult {
   changed: File[]
   skipped: number
+  sidecars: File[]
   index: FolderScanIndex
 }
 
@@ -39,8 +41,13 @@ function isAudioFile(file: File): boolean {
 export function scanFolderFiles(files: readonly File[], previous: FolderScanIndex): FolderScanResult {
   const next: FolderScanIndex = { ...previous }
   const changed: File[] = []
+  const sidecars: File[] = []
   let skipped = 0
   for (const file of files) {
+    if (isSidecarFile(file)) {
+      sidecars.push(file)
+      continue
+    }
     if (!isAudioFile(file)) continue
     const key = fileKey(file)
     const before = previous[key]
@@ -52,7 +59,7 @@ export function scanFolderFiles(files: readonly File[], previous: FolderScanInde
     }
     changed.push(file)
   }
-  return { changed, skipped, index: next }
+  return { changed, skipped, sidecars, index: next }
 }
 
 export function sanitizeFolderScanIndex(input: unknown): FolderScanIndex {

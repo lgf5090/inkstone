@@ -3,7 +3,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorSettings } from '@shared/types'
 import { decodeDataValue } from '../../lib/markdown/data-attr'
 import { splitLines } from '../../lib/markdown/fence-edit'
-import { isSafeExternalUrl } from '../workspace/context-menu/line-edits'
+import { isSafeExternalUrl } from "@/features/workspace/context-menu/line-edits"
 import { useNotes } from '../../store/notes'
 import { useUi } from '../../store/ui'
 import { t } from '../../lib/i18n'

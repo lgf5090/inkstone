@@ -12,7 +12,7 @@ import { cn } from '../../lib/cn'
 import { Button, IconButton } from '../../components/primitives'
 import { useDialogFocus, useEscape } from '../../components/overlay'
 import { useUi } from '../../store/ui'
-import { getActiveEditorView } from '../../editor/commands'
+import { getActiveEditorView } from "@/editor/commands"
 import { copyText } from '../../lib/clipboard'
 import { streamAssistantTurn } from './stream'
 import { editorAiAnchor, locateAnchor } from './editor-ai'

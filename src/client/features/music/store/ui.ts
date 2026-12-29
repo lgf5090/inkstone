@@ -14,6 +14,7 @@ import { MUSIC_LIMITS } from '@shared/music/constants'
 import { DEFAULT_MUSIC_SETTINGS, type MusicQuality } from '@shared/music/model'
 import { IS_DEMO_MODE } from '../../../lib/runtime'
 import type { MusicPage } from '../music-address'
+import { logger } from '../logger'
 
 const STORAGE_KEY = IS_DEMO_MODE ? 'inkstone.demo.music.searchHistory' : 'inkstone.music.searchHistory'
 const MAX_TERM_LENGTH = 200
@@ -26,6 +27,7 @@ export const MUSIC_UI_DEFAULTS = {
   lyricsOpen: false,
   nowPlayingOpen: false,
   nowPlayingTab: 'lyrics' as MusicNowPlayingTab,
+  drivingModeOpen: false,
   quality: DEFAULT_MUSIC_SETTINGS.quality as MusicQuality,
 } as const
 
@@ -38,6 +40,8 @@ export interface MusicUiState {
   /** The full-screen Now Playing layer. */
   nowPlayingOpen: boolean
   nowPlayingTab: MusicNowPlayingTab
+  /** Optional simplified high-contrast driving controls (web UI, not native CarPlay). */
+  drivingModeOpen: boolean
   searchHistory: string[]
   /** The quality the next play request asks for; the account setting remains the fallback. */
   quality: MusicQuality
@@ -48,6 +52,7 @@ export interface MusicUiState {
   toggleLyrics: () => void
   setNowPlayingOpen: (open: boolean, tab?: MusicNowPlayingTab) => void
   setNowPlayingTab: (tab: MusicNowPlayingTab) => void
+  setDrivingModeOpen: (open: boolean) => void
   pushSearchHistory: (term: string) => void
   removeSearchHistory: (term: string) => void
   clearSearchHistory: () => void
@@ -73,8 +78,9 @@ function readHistory(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     return raw ? normaliseHistory(JSON.parse(raw)) : []
-  } catch {
+  } catch (error) {
     // A corrupt record or a storage-denied browser: an empty list is still a working search box.
+    logger.debug('music/store/ui', '[inkstone] Search history could not be read:', error)
     return []
   }
 }
@@ -82,8 +88,9 @@ function readHistory(): string[] {
 function writeHistory(history: string[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
-  } catch {
+  } catch (error) {
     // Private mode and a full quota both land here; the in-memory list still works this session.
+    logger.debug('music/store/ui', '[inkstone] Search history could not be written:', error)
   }
 }
 
@@ -93,6 +100,7 @@ export const useMusicUi = create<MusicUiState>((set, get) => ({
   lyricsOpen: MUSIC_UI_DEFAULTS.lyricsOpen,
   nowPlayingOpen: MUSIC_UI_DEFAULTS.nowPlayingOpen,
   nowPlayingTab: MUSIC_UI_DEFAULTS.nowPlayingTab,
+  drivingModeOpen: MUSIC_UI_DEFAULTS.drivingModeOpen,
   searchHistory: readHistory(),
   quality: MUSIC_UI_DEFAULTS.quality,
 
@@ -130,6 +138,13 @@ export const useMusicUi = create<MusicUiState>((set, get) => ({
 
   setNowPlayingTab(tab) {
     set({ nowPlayingTab: tab })
+  },
+
+  setDrivingModeOpen(open) {
+    set({
+      drivingModeOpen: open,
+      ...(open ? { queueOpen: false, lyricsOpen: false, nowPlayingOpen: false } : {}),
+    })
   },
 
   pushSearchHistory(term) {

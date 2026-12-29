@@ -8,6 +8,7 @@ import { unzlibSync } from 'fflate'
 import type { MusicLyricPayload } from '../../../../shared/music/api'
 import { providerFetch, readBoundedBytes } from '../http'
 import { MusicProviderError } from '../types'
+import { logger } from '../../../lib/logger'
 
 const LYRIC_KEY = new TextEncoder().encode('yeelion')
 const MAX_LYRIC_BYTES = 4 * 1024 * 1024
@@ -36,7 +37,8 @@ function xorBase64Decode(text: string): Uint8Array | null {
     const out = new Uint8Array(binary.length)
     for (let index = 0; index < binary.length; index++) out[index] = binary.charCodeAt(index) ^ LYRIC_KEY[index % LYRIC_KEY.length]!
     return out
-  } catch {
+  } catch (error) {
+    logger.debug('music/providers/kuwo', '[inkstone] Kuwo lyric decode failed:', error)
     return null
   }
 }
@@ -106,7 +108,8 @@ export function decodeKuwoLyricEnvelope(bytes: Uint8Array): { text: string; word
   let inflated: Uint8Array
   try {
     inflated = unzlibSync(bytes.subarray(start), { out: new Uint8Array(MAX_LYRIC_BYTES) })
-  } catch {
+  } catch (error) {
+    logger.debug('music/providers/kuwo', '[inkstone] Kuwo lyric decode failed:', error)
     return null
   }
   if (header.includes('lrcx=1')) {
@@ -131,7 +134,9 @@ async function fetchKuwoLyricEnvelope(providerId: string, wordTimed: boolean): P
     const bytes = await readBoundedBytes(response, MAX_LYRIC_BYTES)
     return decodeKuwoLyricEnvelope(bytes) ? bytes : null
   } catch (error) {
-    if (error instanceof MusicProviderError) return null
+    if (!(error instanceof MusicProviderError)) {
+      logger.warn('music/providers/kuwo', '[inkstone] Kuwo lyric fetch failed unexpectedly:', error)
+    }
     return null
   }
 }

@@ -1,4 +1,5 @@
-import type { MusicSmartPlaylist, MusicSmartPlaylistRules } from '@shared/music/model'
+import type { MusicSmartPlaylist, SmartPlaylistRulesV2 } from '@shared/music/model'
+import { normalizeSmartPlaylistRulesInput, SmartPlaylistRulesValidationError } from '@shared/music/smart-playlist-rules'
 import { ApiError } from '../lib/errors'
 import { newId } from '../lib/id'
 
@@ -10,16 +11,14 @@ interface SmartPlaylistRow {
   updated_at: number
 }
 
-const SOURCES = ['all', 'upload', 'download', 'webdav', 'alist'] as const
-const SORTS = ['recent', 'title', 'duration'] as const
+export const MAX_SMART_PLAYLIST_DEFS = 200
 
-export function normalizeSmartPlaylistRules(input: unknown): MusicSmartPlaylistRules {
-  const value = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
-  return {
-    query: typeof value.query === 'string' ? value.query.trim().slice(0, 200) : '',
-    source: SOURCES.includes(value.source as typeof SOURCES[number]) ? value.source as MusicSmartPlaylistRules['source'] : 'all',
-    favoritesOnly: value.favoritesOnly === true,
-    sort: SORTS.includes(value.sort as typeof SORTS[number]) ? value.sort as MusicSmartPlaylistRules['sort'] : 'recent',
+export function normalizeSmartPlaylistRules(input: unknown): SmartPlaylistRulesV2 {
+  try {
+    return normalizeSmartPlaylistRulesInput(input)
+  } catch (error) {
+    if (error instanceof SmartPlaylistRulesValidationError) throw ApiError.badRequest('Invalid smart playlist rules')
+    throw error
   }
 }
 
@@ -42,11 +41,12 @@ function rowToPlaylist(row: SmartPlaylistRow): MusicSmartPlaylist {
 export class MusicSmartPlaylistStore {
   constructor(private readonly db: D1Database, private readonly userId: string) {}
 
-  async list(): Promise<MusicSmartPlaylist[]> {
+  async list(limit = MAX_SMART_PLAYLIST_DEFS): Promise<MusicSmartPlaylist[]> {
+    const safeLimit = Math.min(MAX_SMART_PLAYLIST_DEFS, Math.max(1, Math.trunc(limit)))
     const { results } = await this.db.prepare(
       `SELECT id, name, rules_json, created_at, updated_at FROM music_smart_playlist
-        WHERE user_id = ?1 ORDER BY updated_at DESC, id DESC`,
-    ).bind(this.userId).all<SmartPlaylistRow>()
+        WHERE user_id = ?1 ORDER BY updated_at DESC, id DESC LIMIT ?2`,
+    ).bind(this.userId, safeLimit).all<SmartPlaylistRow>()
     return results.map(rowToPlaylist)
   }
 

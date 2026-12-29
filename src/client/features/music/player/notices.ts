@@ -1,7 +1,9 @@
+import type { MusicMessageKey } from '@shared/music/i18n-keys'
+
 export type MusicPlayerNoticeTone = 'default' | 'success' | 'warning' | 'danger'
 
 export interface MusicPlayerNotice {
-  key: string
+  key: MusicMessageKey
   tone: MusicPlayerNoticeTone
   description?: string
 }
@@ -14,7 +16,7 @@ export function subscribeMusicPlayerNotices(listener: MusicPlayerNoticeListener)
   return () => listeners.delete(listener)
 }
 
-export function notifyMusicPlayer(key: string, tone: MusicPlayerNoticeTone, description?: string): void {
+export function notifyMusicPlayer(key: MusicMessageKey, tone: MusicPlayerNoticeTone, description?: string): void {
   const notice: MusicPlayerNotice = { key, tone, ...(description ? { description } : {}) }
   for (const listener of [...listeners]) {
     try {

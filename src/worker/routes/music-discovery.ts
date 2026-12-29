@@ -16,7 +16,7 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { readOptionalJson } from '../lib/request'
 import { MusicStore, musicPageOffset, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
-import { filterBlockedTracks, listBlocklistRows } from '../music/repos/blocklist-repo'
+import { filterBlockedTracks, listBlocklistKeysForTracks } from '../music/repos/blocklist-repo'
 import { PodcastWatchStore } from '../music/podcast-watch-store'
 import { cancelPodcastAutoCache } from '../music/podcast-updates'
 import type {
@@ -29,6 +29,8 @@ import type {
   MusicRadioListQuery,
 } from '../music/providers/types'
 import { isMusicSourceId, musicSourceCapabilities, type MusicSourceId } from '../music/providers/capabilities'
+import { PROVIDER_READ_BUDGET, PROVIDER_READ_MESSAGE, spendProviderRead } from '../music/providers/budget'
+import { spendCrossIsolateBudget } from '../lib/cross-isolate-limiter'
 import type { MusicRouteDeps } from './music'
 import { logger } from '../lib/logger'
 
@@ -136,11 +138,34 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     c: Context<AppBindings>,
     run: (provider: MusicProvider) => Promise<Response>,
   ): Promise<Response> {
+    // Route-level brake per (user, source): local sliding window first, then the shared DO budget
+    // when the deployment binds MUSIC_SHARE_LIMITER. Budget errors throw directly as 429.
+    if (c.req.query('provider') !== 'local') {
+      const rawSource = c.req.query('source')
+      const scope = rawSource && isMusicSourceId(rawSource) ? rawSource : 'netease'
+      spendProviderRead(`${c.get('userId')}:discovery:${scope}`)
+      if (c.env) {
+        await spendCrossIsolateBudget(
+          c.env,
+          `music:discovery:${c.get('userId')}:${scope}`,
+          PROVIDER_READ_BUDGET,
+          PROVIDER_READ_MESSAGE,
+        )
+      }
+    }
     try {
       return await run(await deps.provider(c))
     } catch (error) {
       throw deps.translate(error)
     }
+  }
+
+  function privateCacheResponse(response: Response, ttlSeconds: number): Response {
+    const headers = new Headers(response.headers)
+    headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
+    headers.set('Vary', 'Cookie')
+    headers.set('X-Content-Type-Options', 'nosniff')
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
 
   async function cachedGuarded(
@@ -151,27 +176,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const url = new URL(c.req.url)
-    const store = new MusicStore(c.env.DB, c.get('userId'))
-    const accounts = await Promise.all((['netease', 'qq', 'kugou', 'bilibili'] as const).map((provider) => store.getAccount(provider)))
-    const session = accounts
-      .filter((item): item is NonNullable<typeof item> => item !== null)
-      .map((item) => [item.provider, item.accountId, item.status, item.updatedAt].join(':'))
-      .sort()
-      .join('|') || 'anonymous'
+    const revision = await new MusicStore(c.env.DB, c.get('userId')).discoveryRevision()
     const key = new Request(
-      `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(session)}${url.pathname}${url.search}`,
+      `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(revision)}${url.pathname}${url.search}`,
     )
     try {
       const hit = await cache.match(key)
-      if (hit) return hit
+      if (hit) return privateCacheResponse(hit, ttlSeconds)
     } catch (error) {
       logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
       try {
-        const cached = response.clone()
-        cached.headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
+        const cached = privateCacheResponse(response.clone(), ttlSeconds)
         await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music discovery cache could not be written:', error)
@@ -194,22 +212,20 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const userId = c.get('userId')
-    const account = await new MusicStore(c.env.DB, userId).getAccount('netease')
-    const session = account ? `${account.accountId}:${account.status}:${account.updatedAt}` : 'anonymous'
+    const revision = await new MusicStore(c.env.DB, userId).discoveryRevision()
     const key = new Request(
-      `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}?session=${encodeURIComponent(session)}`,
+      `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}/${encodeURIComponent(revision)}`,
     )
     try {
       const hit = await cache.match(key)
-      if (hit) return hit
+      if (hit) return privateCacheResponse(hit, HOME_CACHE_TTL_SECONDS)
     } catch (error) {
       logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be read:', error)
     }
     const response = await guarded(c, run)
     if (response.ok) {
       try {
-        const cached = response.clone()
-        cached.headers.set('Cache-Control', `private, max-age=${HOME_CACHE_TTL_SECONDS}`)
+        const cached = privateCacheResponse(response.clone(), HOME_CACHE_TTL_SECONDS)
         await cache.put(key, cached)
       } catch (error) {
         logger.warn('routes/music-discovery', '[inkstone] Music home cache could not be written:', error)
@@ -222,7 +238,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
 
   routes.get('/daily', (c) => guarded(c, async (provider) => {
     const tracks = await provider.dailyTracks()
-    const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+    const blocked = await listBlocklistKeysForTracks(new MusicStore(c.env.DB, c.get('userId')), tracks)
     return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
   }))
 
@@ -234,7 +250,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const mode = raw as MusicFmMode
     return guarded(c, async (provider) => {
       const tracks = await provider.personalFm(mode)
-      const blocked = await listBlocklistRows(new MusicStore(c.env.DB, c.get('userId')))
+      const blocked = await listBlocklistKeysForTracks(new MusicStore(c.env.DB, c.get('userId')), tracks)
       return c.json({ tracks: filterBlockedTracks(tracks, blocked) })
     })
   })
@@ -305,6 +321,14 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
       }
       const page = pageOf(c)
       const settled = await Promise.allSettled(capable.map(async (source) => {
+        if (c.env) {
+          await spendCrossIsolateBudget(
+            c.env,
+            `music:discovery:${c.get('userId')}:${source}`,
+            PROVIDER_READ_BUDGET,
+            PROVIDER_READ_MESSAGE,
+          )
+        }
         const provider = await deps.provider(c, { source })
         const result = await provider.search({ type, keywords, ...page })
         return { source, result }
@@ -386,7 +410,8 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
         const store = access.ownerId === c.get('userId') ? caller : new MusicStore(c.env.DB, access.ownerId)
         const playlist = await store.getPlaylist(id)
         if (!playlist) throw ApiError.notFound('That playlist does not exist')
-        const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit })
+        const q = c.req.query('q')
+        const items = await store.listPlaylistItems(id, { page: page.page, limit: page.limit, ...(q ? { q } : {}) })
         if (!items) throw ApiError.notFound('That playlist does not exist')
         const summary: MusicPlaylistSummary = {
           id: playlist.id,

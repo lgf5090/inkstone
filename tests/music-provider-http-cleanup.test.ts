@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { providerFetch, readBoundedBytes } from '../src/worker/music/providers/http'
 
+vi.mock('../src/worker/lib/host-guard', () => ({ resolvePublicHost: vi.fn(async () => 'ok') }))
+
 describe('providerFetch stream lifecycle and credential safety (ENG-01 / ENG-04)', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

@@ -15,7 +15,7 @@
  * longer names a task, rather than a panel over nothing.
  */
 import { navigateToPath, currentPathname } from '../../lib/app-history'
-import { tabIdForPath } from '../shell/app-tabs'
+import { tabIdForPath } from "@/features/shell/app-tabs"
 import { TODO_PATH } from './todo-address'
 import { useTodos } from './store'
 

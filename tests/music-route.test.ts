@@ -125,27 +125,33 @@ describe('music route authentication and health', () => {
   it('reports provider and storage without any credential', async () => {
     const response = await call('GET', '/api/music/health')
     expect(response.status).toBe(200)
-    const text = await response.clone().text()
+    const text = await response.text()
     expect(text).not.toContain('cookie')
-    await expect(json(response)).resolves.toMatchObject({
+    const bodyJson = JSON.parse(text) as Record<string, unknown>
+    expect(bodyJson).toMatchObject({
       provider: 'native',
       storage: 'none',
-      netease: false,
-      upstream: false,
-      account: { netease: false },
-      deprecations: {
-        fields: ['netease', 'upstream', 'account'],
-        replacement: { netease: 'provider', upstream: 'provider', account: null },
-        sunset: '2027-03-31T00:00:00Z',
-      },
     })
+    expect(bodyJson).not.toHaveProperty('deprecations')
+    expect(response.headers.get('Deprecation')).toBeNull()
   })
-  it('marks the legacy source-override delete with a migration window', async () => {
+
+  it('keeps private source-override and Alist management endpoints free of fake deprecation headers', async () => {
     const response = await call('DELETE', '/api/music/settings/source-overrides/netease%3A42')
     expect(response.status).toBe(200)
-    expect(response.headers.get('Deprecation')).toBe('true')
-    expect(response.headers.get('Sunset')).toBe('Wed, 31 Mar 2027 00:00:00 GMT')
-    expect(response.headers.get('Link')).toContain('rel="successor-version"')
+    expect(response.headers.get('Deprecation')).toBeNull()
+    expect(response.headers.get('Sunset')).toBeNull()
+    expect(response.headers.get('Link')).toBeNull()
+
+    const patchBad = await call('PATCH', '/api/music/drive/alist/missing-id', { body: 'not-an-object' })
+    expect(patchBad.status).toBe(400)
+    expect(patchBad.headers.get('Deprecation')).toBeNull()
+    expect(patchBad.headers.get('Sunset')).toBeNull()
+
+    const testMissing = await call('POST', '/api/music/drive/alist/missing-id/test', { body: {} })
+    expect(testMissing.status).toBe(404)
+    expect(testMissing.headers.get('Deprecation')).toBeNull()
+    expect(testMissing.headers.get('Link')).toBeNull()
   })
 })
 

@@ -5,6 +5,7 @@
  * from `DEFAULT_MUSIC_SETTINGS` so no consumer ever sees a missing or wrongly typed property.
  */
 import { DEFAULT_MUSIC_SETTINGS, MUSIC_PROVIDERS, type CustomResolverProfile, type MusicProviderId, type MusicQuality, type MusicSettings } from '@shared/music/model'
+import { MAX_LYRIC_OFFSETS } from '@shared/music/constants'
 import { ApiError } from '../lib/errors'
 
 const URL_MAX = 2_048
@@ -150,6 +151,9 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   const raw = value === undefined || value === null ? {} : recordOf(value, 'Settings')
   return {
     quality: qualityOf(raw.quality, DEFAULT_MUSIC_SETTINGS.quality),
+    transcodeQuality: raw.transcodeQuality === 'compact' || raw.transcodeQuality === 'standard' || raw.transcodeQuality === 'high'
+      ? raw.transcodeQuality
+      : 'off',
     downloadQuality: qualityOf(raw.downloadQuality, DEFAULT_MUSIC_SETTINGS.downloadQuality),
     sourceQuality: sourceQualityOf(raw.sourceQuality, 'Source quality'),
     downloadQualityBySource: sourceQualityOf(raw.downloadQualityBySource, 'Download quality by source'),
@@ -203,14 +207,41 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   }
 }
 
-function lyricOffsetsOf(value: unknown): Record<string, number> {
-  const result: Record<string, number> = {}
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return result
-  for (const [key, rawValue] of Object.entries(value).slice(0, 500)) {
-    if (!key || key.length > 256 || typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue
-    result[key] = Math.min(10_000, Math.max(-10_000, Math.round(rawValue)))
+/**
+ * Merge a settings document for a caller's role.
+ *
+ * Non-owners never write custom resolver coordinates through this merge; the protected set matches
+ * the `PUT /settings` resolver guard. `sourcePriority` is left to the caller only because custom
+ * resolution also requires `customResolverEnabled` with a URL or non-empty profiles, all of which
+ * are preserved here from the stored settings.
+ */
+export function mergeSettingsForRole(
+  current: MusicSettings,
+  incoming: MusicSettings,
+  role: string | undefined,
+): MusicSettings {
+  if (role === 'owner') return incoming
+  return {
+    ...incoming,
+    customResolverEnabled: current.customResolverEnabled,
+    customResolverUrl: current.customResolverUrl,
+    customResolverMethod: current.customResolverMethod,
+    customResolverParams: current.customResolverParams,
+    customResolverResponsePath: current.customResolverResponsePath,
+    customResolverQualityMap: current.customResolverQualityMap,
+    customResolverProfiles: current.customResolverProfiles ?? [],
   }
-  return result
+}
+
+/** Cap at MAX_LYRIC_OFFSETS by keeping the tail (most recently written keys, LRU insertion order). */
+export function lyricOffsetsOf(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const valid: Array<[string, number]> = []
+  for (const [key, rawValue] of Object.entries(value)) {
+    if (!key || key.length > 256 || typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue
+    valid.push([key, Math.min(10_000, Math.max(-10_000, Math.round(rawValue)))])
+  }
+  return Object.fromEntries(valid.slice(-MAX_LYRIC_OFFSETS))
 }
 
 function customResolverProfilesOf(value: unknown): CustomResolverProfile[] {
@@ -229,6 +260,17 @@ function customResolverProfilesOf(value: unknown): CustomResolverProfile[] {
     const paramsTemplate = typeof record.paramsTemplate === 'string' && record.paramsTemplate.trim()
       ? singleLineOf(record.paramsTemplate, '', 4096, 'Resolver profile params template')
       : undefined
+    if (paramsTemplate) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(paramsTemplate)
+      } catch {
+        throw ApiError.badRequest('Resolver profile params template must be valid JSON')
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw ApiError.badRequest('Resolver profile params template must be a JSON object')
+      }
+    }
     const formatPath = singleLineOf(record.formatPath, '', 200, 'Resolver format path') || undefined
     const bitratePath = singleLineOf(record.bitratePath, '', 200, 'Resolver bitrate path') || undefined
     const sizePath = singleLineOf(record.sizePath, '', 200, 'Resolver size path') || undefined
