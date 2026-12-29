@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react'
+import { Mic } from 'lucide-react'
 import { Modal } from '../../../components/overlay'
 import { Button } from '../../../components/primitives'
 import { Segmented, Slider, Switch } from '../../../components/form'
@@ -43,7 +44,14 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
             label={musicText('music.toolbox.title')}
           />
           <div className="flex justify-end">
-            <Button size="sm" variant="secondary" onClick={() => setRecognizeOpen(true)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Mic size={14} />}
+              title={musicText('music.recognize.ambient_only')}
+              aria-description={musicText('music.recognize.humming_unavailable')}
+              onClick={() => setRecognizeOpen(true)}
+            >
               {musicText('music.recognize.open')}
             </Button>
           </div>

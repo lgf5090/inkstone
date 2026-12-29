@@ -463,7 +463,14 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
         <Button type="submit" variant="primary" icon={<Search size={14} />}>
           {musicText('music.search.submit')}
         </Button>
-        <Button type="button" variant="secondary" icon={<Mic size={14} />} onClick={() => setRecognizeOpen(true)}>
+        <Button
+          type="button"
+          variant="secondary"
+          icon={<Mic size={14} />}
+          title={musicText('music.recognize.ambient_only')}
+          aria-description={musicText('music.recognize.humming_unavailable')}
+          onClick={() => setRecognizeOpen(true)}
+        >
           {musicText('music.recognize.open')}
         </Button>
       </form>

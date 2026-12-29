@@ -26,6 +26,16 @@ import {
 import { streamUrlFor } from '../player/runtime'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
+import { logger } from '../logger'
+import {
+  RECOGNIZE_HISTORY_LIMIT,
+  clearRecognizeHistory,
+  listRecognizeHistory,
+  saveRecognizeHistory,
+  type RecognizeHistoryEntry,
+  type RecognizeHistorySource,
+} from '../recognize-history'
+import { formatDateTime } from '../pages/parts/P2QueryState'
 import { musicText, type MusicMessageKey } from './labels'
 
 type Status = 'idle' | 'capturing' | 'processing' | 'ready' | 'error'
@@ -64,6 +74,7 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
   const [actionError, setActionError] = useState<string | null>(null)
   const [result, setResult] = useState<MusicRecognizeResponse | null>(null)
   const [favoritedIds, setFavoritedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [history, setHistory] = useState<RecognizeHistoryEntry[]>([])
 
   const runRef = useRef(0)
   const captureRef = useRef<MicrophoneCaptureHandle | null>(null)
@@ -99,6 +110,20 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
     }
   }, [open, releaseCapture])
 
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    listRecognizeHistory()
+      .then((entries) => {
+        if (!cancelled) setHistory(entries)
+      })
+      .catch((error: unknown) => {
+        // Local history is a convenience cache; without IndexedDB recognition itself still works.
+        logger.debug('music/recognize', '[inkstone] Recognition history unavailable:', error)
+      })
+    return () => { cancelled = true }
+  }, [open])
+
   const busy = status === 'capturing' || status === 'processing'
 
   const handleClose = (): void => {
@@ -117,6 +142,7 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
 
   const finishRequest = async (
     token: number,
+    source: RecognizeHistorySource,
     compute: () => Promise<{ fingerprint: string; durationMs: number }>,
   ): Promise<void> => {
     setStatus('processing')
@@ -132,6 +158,14 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
       setResult(response)
       setStatus('ready')
       setProgress(1)
+      void saveRecognizeHistory(response, source)
+        .then((entry) => {
+          setHistory((previous) => [entry, ...previous].slice(0, RECOGNIZE_HISTORY_LIMIT))
+        })
+        .catch((error: unknown) => {
+          // Failing to cache the local history entry must not hide a completed recognition result.
+          logger.debug('music/recognize', '[inkstone] Recognition history save failed:', error)
+        })
     } catch (error) {
       if (token !== runRef.current) return
       setErrorKey(error instanceof RecognizePipelineError ? error.code : 'request_failed')
@@ -191,7 +225,7 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
     streamRef.current = null
     if (token !== runRef.current || !samples) return
 
-    await finishRequest(token, () => Promise.resolve(fingerprintFromMonoSamples(samples)))
+    await finishRequest(token, 'microphone', () => Promise.resolve(fingerprintFromMonoSamples(samples)))
   }
 
   const startCurrentTrack = async (): Promise<void> => {
@@ -202,7 +236,7 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
     setResult(null)
     setActionError(null)
     setProgress(1)
-    await finishRequest(token, () => fingerprintFromStreamUrl(streamUrlFor(track)))
+    await finishRequest(token, 'current', () => fingerprintFromStreamUrl(streamUrlFor(track)))
   }
 
   const pickFile = async (file: File | undefined): Promise<void> => {
@@ -213,10 +247,29 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
     setResult(null)
     setActionError(null)
     setProgress(1)
-    await finishRequest(token, async () => {
+    await finishRequest(token, 'file', async () => {
       const bytes = await file.arrayBuffer()
       return fingerprintFromAudioBytes(bytes)
     })
+  }
+
+  const restoreHistory = (entry: RecognizeHistoryEntry): void => {
+    setErrorKey(null)
+    setActionError(null)
+    setResult(entry.result)
+    setStatus('ready')
+    setProgress(1)
+  }
+
+  const handleClearHistory = async (): Promise<void> => {
+    setActionError(null)
+    try {
+      await clearRecognizeHistory()
+      setHistory([])
+    } catch (error) {
+      logger.debug('music/recognize', '[inkstone] Recognition history clear failed:', error)
+      setActionError(musicText('music.recognize.history_clear_failed'))
+    }
   }
 
   const handleFavorite = async (track: MusicTrack): Promise<void> => {
@@ -261,9 +314,17 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
       )}
     >
       <div className="flex flex-col gap-[var(--sp-3)]">
-        <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
-          {musicText('music.recognize.hint')}
-        </p>
+        <div className="flex flex-col gap-[var(--sp-1)]">
+          <p className="text-[length:var(--text-12)] text-[var(--text-secondary)]">
+            {musicText('music.recognize.hint')}
+          </p>
+          <p className="text-[length:var(--text-11)] text-[var(--text-tertiary)]">
+            <span className="me-[var(--sp-1)] rounded-[var(--r-sm)] border border-[var(--border-subtle)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+              {musicText('music.recognize.ambient_only')}
+            </span>
+            {musicText('music.recognize.humming_unavailable')}
+          </p>
+        </div>
 
         <div className="flex flex-wrap gap-[var(--sp-2)]" role="group" aria-label={musicText('music.recognize.title')}>
           <Button
@@ -410,6 +471,65 @@ export function RecognizeMusicDialog({ open, onClose }: RecognizeMusicDialogProp
               })}
             </ul>
           </div>
+        )}
+
+        {history.length > 0 && (
+          <section
+            aria-label={musicText('music.recognize.history')}
+            className="flex flex-col gap-[var(--sp-2)] border-t border-[var(--border-subtle)] pt-[var(--sp-3)]"
+          >
+            <div className="flex items-center justify-between gap-[var(--sp-2)]">
+              <h3 className="text-[length:var(--text-13)] font-medium text-[var(--text-primary)]">
+                {musicText('music.recognize.history')}
+              </h3>
+              <Button size="sm" variant="ghost" onClick={() => { void handleClearHistory() }}>
+                {musicText('music.recognize.history_clear')}
+              </Button>
+            </div>
+            <ul className="flex max-h-[240px] flex-col gap-[var(--sp-1)] overflow-y-auto overscroll-contain">
+              {history.map((entry) => {
+                const best = entry.result.best
+                const firstCandidate = entry.result.candidates[0]
+                return (
+                  <li
+                    key={entry.id}
+                    className="flex flex-wrap items-center justify-between gap-[var(--sp-2)] rounded-[var(--r-sm)] px-[var(--sp-1)] py-[var(--sp-1)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-[length:var(--text-12)] text-[var(--text-primary)]">
+                        {entry.result.matched && best
+                          ? musicText('music.recognize.history_match', { title: best.title, artist: best.artist })
+                          : musicText('music.recognize.history_no_match')}
+                      </span>
+                      <span className="text-[length:var(--text-11)] tabular text-[var(--text-tertiary)]">
+                        {formatDateTime(entry.recognizedAt)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-[var(--sp-1)]">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`${musicText('music.recognize.history_view')} ${best?.title ?? ''}`.trim()}
+                        onClick={() => restoreHistory(entry)}
+                      >
+                        {musicText('music.recognize.history_view')}
+                      </Button>
+                      {firstCandidate && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`${musicText('music.recognize.play')} ${firstCandidate.track.title}`}
+                          onClick={() => { void useMusicPlayer.getState().playTrack(firstCandidate.track) }}
+                        >
+                          {musicText('music.recognize.play')}
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
         )}
       </div>
     </Modal>
