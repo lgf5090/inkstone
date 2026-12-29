@@ -208,6 +208,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   }, [mergeTranslation, preferences.showTranslation, resolved, setLyrics])
 
   const hasTimedLines = lyric.lines.some((line) => line.startTime >= 0 && line.fullText.trim())
+  const firstTimedIndex = lyric.lines.findIndex((line) => line.startTime >= 0)
   const canMatchLyrics = lyric.status === 'ready'
     && lyric.lines.length === 0
     && Boolean(resolved && resolved.provider !== 'netease' && resolved.kind === 'song')
@@ -410,9 +411,27 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
             <button
               key={`${line.startTime}-${index}`}
               type="button"
+              data-lyric-line
+              tabIndex={active || (activeIndex < 0 && index === firstTimedIndex) ? 0 : -1}
               aria-current={active ? 'true' : undefined}
               data-lyric-active={active || undefined}
               onClick={() => seekToLine(line)}
+              onKeyDown={(event) => {
+                const key = event.key
+                if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return
+                const buttons = Array.from(
+                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button[data-lyric-line]') ?? [],
+                )
+                const position = buttons.indexOf(event.currentTarget)
+                if (position < 0) return
+                const target = key === 'Home'
+                  ? 0
+                  : key === 'End'
+                    ? buttons.length - 1
+                    : Math.max(0, Math.min(buttons.length - 1, position + (key === 'ArrowDown' ? 1 : -1)))
+                event.preventDefault()
+                buttons[target]?.focus()
+              }}
               className={cn(
                 'music-lyrics__line block w-full cursor-pointer rounded-[var(--r-sm)] px-1 py-1.5',
                 'transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)]',

@@ -491,23 +491,12 @@
   position: relative;
   display: flex;
   align-items: center;
-}
-
-.music-playbar__volume-panel {
-  position: absolute;
-  inset-block-end: calc(100% + var(--sp-2));
-  inset-inline-end: 0;
-  z-index: var(--z-popover);
-  inline-size: 168px;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--border-default);
-  border-radius: var(--r-lg);
-  background: var(--bg-overlay);
-  box-shadow: var(--shadow-pop);
+  gap: var(--sp-1);
+  min-inline-size: 0;
 }
 
 .music-playbar__volume {
-  inline-size: 100%;
+  inline-size: 84px;
   gap: 0;
 }
 
@@ -515,15 +504,48 @@
   display: none;
 }
 
-/* The right cluster keeps its full width only where there is room for it: the favourite returns at
-   1280px and the volume popover at 1024px; below that the mute toggle lives in the overflow menu. */
+.music-playbar__cover-button,
+.music-playbar__title-button,
+.music-playbar__artist-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.music-playbar__cover-button {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+}
+
+.music-playbar__title-button:hover,
+.music-playbar__artist-link:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.music-playbar__cover-button:focus-visible,
+.music-playbar__title-button:focus-visible,
+.music-playbar__artist-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The favourite returns at 1280px; tablet widths keep both mute and the volume slider reachable. */
 @media (max-width: 1279px) {
   .music-playbar__favorite {
     display: none;
   }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 767px) {
   .music-playbar__volume-wrap {
     display: none;
   }

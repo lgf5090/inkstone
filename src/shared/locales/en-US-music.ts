@@ -385,6 +385,8 @@ export const EN_US_MUSIC = {
   'music.pager.page': 'Page {page}',
   'music.pager.load_more': 'Load more',
   'music.playbar.label': 'Player',
+  'music.playbar.open_nowplaying': 'Open Now Playing',
+  'music.playbar.more': 'More player controls',
   'music.playbar.play': 'Play',
   'music.playbar.preview': 'Preview',
   'music.playbar.pause': 'Pause',

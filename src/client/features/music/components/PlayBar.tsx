@@ -13,12 +13,13 @@
  * changes the mode and the icon follows the store. On a phone the MiniPlayer and the full-screen
  * layer are the surfaces instead of this bar.
  */
-import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Heart,
   ListMusic,
   Mic2,
   Moon,
+  MoreHorizontal,
   Music,
   Radio,
   SlidersHorizontal,
@@ -41,7 +42,8 @@ import { formatDuration, musicArtistNames } from '@shared/music/format'
 import { MUSIC_PLAY_MODES } from '@shared/music/model'
 import { Badge, Button, IconButton, Spinner } from '../../../components/primitives'
 import { Slider } from '../../../components/form'
-import { Drawer, Menu, Tooltip, useClickOutside, useEscape } from '../../../components/overlay'
+import { Drawer, Menu, Tooltip } from '../../../components/overlay'
+import { navigateToAddress } from '../../../lib/app-history'
 import { Z_INDEX } from '../../../lib/z-index'
 import { useMusicLibrary } from '../store/library'
 import { selectCurrentTrack, useMusicPlayer } from '../store/player'
@@ -91,25 +93,11 @@ export function PlayBar(): ReactElement {
   const setNowPlayingOpen = useMusicUi((state) => state.setNowPlayingOpen)
 
   const [rateOpen, setRateOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [toolboxOpen, setToolboxOpen] = useState(false)
   const [panel, setPanel] = useState<'eq' | 'sleep' | 'source' | null>(null)
-  const [volumeOpen, setVolumeOpen] = useState(false)
   const rateRef = useRef<HTMLButtonElement>(null)
-  const volumeRef = useRef<HTMLButtonElement>(null)
-  const volumePanelRef = useRef<HTMLDivElement>(null)
-  const volumePanelId = useId()
-
-  useClickOutside([volumeRef, volumePanelRef], volumeOpen, () => setVolumeOpen(false))
-  useEscape(volumeOpen, () => {
-    setVolumeOpen(false)
-    volumeRef.current?.focus({ preventScroll: true })
-  })
-  useEffect(() => {
-    if (!volumeOpen) return
-    volumePanelRef.current
-      ?.querySelector<HTMLInputElement>('input[type="range"]')
-      ?.focus({ preventScroll: true })
-  }, [volumeOpen])
+  const moreRef = useRef<HTMLButtonElement>(null)
 
   const favorite = current ? favorites.some((entry) => entry.id === current.id) : false
   const playing = status === 'playing'
@@ -118,8 +106,12 @@ export function PlayBar(): ReactElement {
   const totalMs = durationMs || current?.durationMs || 0
   const totalSeconds = Math.max(1, Math.round(totalMs / 1000))
   const positionSeconds = Math.min(totalSeconds, Math.max(0, Math.round(positionMs / 1000)))
-  // The popover shows the level a drag would restore, not 0: the press that opens it also mutes.
+  // The slider shows the level a drag would restore, not 0: muting is a separate toggle.
   const volumePercent = Math.round(volume * 100)
+  const openArtist = (artistId: string): void => {
+    setNowPlayingOpen(false)
+    navigateToAddress(`/music/artist/${encodeURIComponent(artistId)}?source=${encodeURIComponent(current?.provider ?? '')}`)
+  }
 
   const playLabel = failed
     ? 'music.playbar.retry'
@@ -188,10 +180,23 @@ export function PlayBar(): ReactElement {
       className="music-playbar"
     >
       <div className="music-playbar__left">
-        <Cover trackId={current.id} src={current.coverUrl || undefined} version={current.updatedAt} size="sm" radius="sm" className="music-playbar__cover" />
+        <button
+          type="button"
+          className="music-playbar__cover-button"
+          aria-label={musicText('music.playbar.open_nowplaying')}
+          onClick={() => setNowPlayingOpen(true, 'stage')}
+        >
+          <Cover trackId={current.id} src={current.coverUrl || undefined} version={current.updatedAt} size="sm" radius="sm" className="music-playbar__cover" />
+        </button>
         <span className="music-playbar__meta">
           <span className="music-playbar__title">
-            {current.title}
+            <button
+              type="button"
+              className="music-playbar__title-button"
+              onClick={() => setNowPlayingOpen(true, 'stage')}
+            >
+              {current.title}
+            </button>
             {preview && <Badge tone="warning">{musicText('music.playbar.preview')}</Badge>}
             {fallbackOriginal && (
               <>
@@ -211,7 +216,26 @@ export function PlayBar(): ReactElement {
             </button>
           </span>
           <span className="music-playbar__artist">
-            {awaitingGesture ? musicText('music.playbar.resume') : musicArtistNames(current)}
+            {awaitingGesture
+              ? musicText('music.playbar.resume')
+              : current.artists.length > 0
+                ? current.artists.map((artist, index) => (
+                  <span key={`${artist.id}-${index}`}>
+                    {artist.id
+                      ? (
+                        <button
+                          type="button"
+                          className="music-playbar__artist-link"
+                          onClick={() => openArtist(artist.id)}
+                        >
+                          {artist.name}
+                        </button>
+                      )
+                      : artist.name}
+                    {index < current.artists.length - 1 ? ' / ' : ''}
+                  </span>
+                ))
+                : musicArtistNames(current)}
           </span>
         </span>
         <IconButton
@@ -290,38 +314,22 @@ export function PlayBar(): ReactElement {
       <div className="music-playbar__right">
         <div className="music-playbar__volume-wrap">
           <IconButton
-            ref={volumeRef}
             label={musicText(muted ? 'music.playbar.unmute' : 'music.playbar.mute')}
             size="sm"
-            aria-haspopup="dialog"
-            aria-expanded={volumeOpen}
-            aria-controls={volumeOpen ? volumePanelId : undefined}
-            onClick={() => {
-              toggleMute()
-              setVolumeOpen(true)
-            }}
+            active={muted}
+            onClick={() => toggleMute()}
           >
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
           </IconButton>
-          {volumeOpen && (
-            <div
-              ref={volumePanelRef}
-              id={volumePanelId}
-              role="dialog"
-              aria-label={musicText('music.playbar.volume')}
-              className="music-playbar__volume-panel"
-            >
-              <Slider
-                className="music-playbar__volume"
-                label={musicText('music.playbar.volume')}
-                value={volumePercent}
-                min={0}
-                max={100}
-                step={1}
-                onChange={(value) => setVolume(value / 100)}
-              />
-            </div>
-          )}
+          <Slider
+            className="music-playbar__volume"
+            label={musicText('music.playbar.volume')}
+            value={volumePercent}
+            min={0}
+            max={100}
+            step={1}
+            onChange={(value) => setVolume(value / 100)}
+          />
         </div>
         <Tooltip label={musicText('music.playbar.lyrics')}>
           <IconButton
@@ -373,46 +381,51 @@ export function PlayBar(): ReactElement {
           label={musicText('music.playbar.rate', { rate })}
         />
         <RemotePlaybackButton />
-        <Tooltip label={musicText('music.panel.eq')}>
-          <IconButton
-            label={musicText('music.panel.eq')}
-            size="sm"
-            active={panel === 'eq'}
-            onClick={() => setPanel('eq')}
-          >
-            <SlidersHorizontal size={15} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={musicText('music.panel.sleep')}>
-          <IconButton
-            label={musicText('music.panel.sleep')}
-            size="sm"
-            active={panel === 'sleep'}
-            onClick={() => setPanel('sleep')}
-          >
-            <Moon size={15} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={musicText('music.panel.source')}>
-          <IconButton
-            label={musicText('music.panel.source')}
-            size="sm"
-            active={panel === 'source'}
-            onClick={() => setPanel('source')}
-          >
-            <Radio size={15} />
-          </IconButton>
-        </Tooltip>
-        <Tooltip label={musicText('music.toolbox.title')}>
-          <IconButton
-            label={musicText('music.toolbox.title')}
-            size="sm"
-            active={toolboxOpen}
-            onClick={() => setToolboxOpen(true)}
-          >
-            <Wrench size={15} />
-          </IconButton>
-        </Tooltip>
+        <Button
+          ref={moreRef}
+          variant="ghost"
+          size="sm"
+          aria-label={musicText('music.playbar.more')}
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen(true)}
+        >
+          <MoreHorizontal size={15} />
+        </Button>
+        <Menu
+          anchor={moreRef}
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          items={[
+            {
+              id: 'more-eq',
+              label: musicText('music.panel.eq'),
+              icon: <SlidersHorizontal size={14} />,
+              onSelect: () => { setMoreOpen(false); setPanel('eq') },
+            },
+            {
+              id: 'more-sleep',
+              label: musicText('music.panel.sleep'),
+              icon: <Moon size={14} />,
+              onSelect: () => { setMoreOpen(false); setPanel('sleep') },
+            },
+            {
+              id: 'more-source',
+              label: musicText('music.panel.source'),
+              icon: <Radio size={14} />,
+              onSelect: () => { setMoreOpen(false); setPanel('source') },
+            },
+            {
+              id: 'more-toolbox',
+              label: musicText('music.toolbox.title'),
+              icon: <Wrench size={14} />,
+              onSelect: () => { setMoreOpen(false); setToolboxOpen(true) },
+            },
+          ]}
+          align="end"
+          width={200}
+          label={musicText('music.playbar.more')}
+        />
         <MusicToolboxDialog open={toolboxOpen} onClose={() => setToolboxOpen(false)} />
         <Drawer
           open={panel !== null}

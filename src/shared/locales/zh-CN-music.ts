@@ -385,6 +385,8 @@ export const ZH_CN_MUSIC = {
   'music.pager.page': '第 {page} 页',
   'music.pager.load_more': '加载更多',
   'music.playbar.label': '播放器',
+  'music.playbar.open_nowplaying': '打开正在播放',
+  'music.playbar.more': '更多播放器功能',
   'music.playbar.play': '播放',
   'music.playbar.preview': '试听',
   'music.playbar.pause': '暂停',
