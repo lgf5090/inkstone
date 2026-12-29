@@ -96,9 +96,13 @@ export function musicObjectKeyFor(input: {
   userId: string
   trackId: string
   quality: MusicQuality | string
+  taskId?: string
 }): string {
   if (!isValidId(input.userId) || !isValidId(input.trackId)) {
     throw new Error('invalid music object identity')
+  }
+  if (input.taskId !== undefined && !isValidId(input.taskId)) {
+    throw new Error('invalid music object task identity')
   }
   if (!(MUSIC_QUALITIES as readonly string[]).includes(input.quality)) {
     throw new Error('invalid music object quality')
@@ -108,6 +112,7 @@ export function musicObjectKeyFor(input: {
     userId: input.userId,
     trackId: input.trackId,
     quality: input.quality,
+    ...(input.taskId ? { taskId: input.taskId } : {}),
   })
 }
 

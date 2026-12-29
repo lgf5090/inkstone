@@ -41,6 +41,10 @@ export const UPSTREAM_USER_AGENT = 'Mozilla/5.0 (compatible; Inkstone/1.0; +http
 export const UPSTREAM_REFERER = 'https://music.163.com'
 /** A URL this close to its expiry is replaced before the slice is requested. */
 export const URL_REFRESH_MARGIN_MS = 60 * 1000
+/** Whole-body fallback may only write this much in one alarm before declaring the source unfit. */
+export const WHOLE_BODY_ALARM_BUDGET_BYTES = MUSIC_DOWNLOAD_SLICE_BYTES * 8
+/** A body that sends no bytes for this long is considered stalled. */
+export const BODY_IDLE_TIMEOUT_MS = 30_000
 /** A running row this old belongs to an isolate that died; the queue takes it back. */
 export const STALE_RUNNING_MS = 10 * 60 * 1000
 /** Slice-to-slice pause: alarms are cheap and the next one should start as soon as the platform allows. */
@@ -226,7 +230,7 @@ export async function beginCursor(
   const resolved = await downloadSourceWithResolver(provider, track, download.quality, resolver)
   const source = resolved.source
   const format = resolveDownloadFormat(source.format, download.format)
-  const key = musicObjectKeyFor({ format, userId, trackId: track.id, quality: download.quality })
+  const key = musicObjectKeyFor({ format, userId, trackId: track.id, quality: download.quality, taskId: download.id })
   const bucket = requireMusicBucket(env)
   // A best-effort early refusal: completion re-checks under the lease, and each slice re-checks the
   // remaining room so an unknown-length source cannot spend far past the quota before it is stopped.
@@ -322,7 +326,7 @@ export async function advanceSlice(
   }
 
   const range = parseContentRange(response.headers.get('content-range'))
-  if (range.start !== null && range.start !== cursor.offset) {
+  if (range.start === null || range.start !== cursor.offset) {
     await cancelBody(response)
     throw new DownloadFailure('The music source answered a different byte range')
   }
@@ -339,6 +343,15 @@ export async function advanceSlice(
     return await finishCursor(env, downloads, musicStore, cursor)
   }
 
+  const declaredLength = Number(response.headers.get('content-length') ?? '')
+  const rangeEnd = /^bytes\s+\d+-(\d+)\//i.exec((response.headers.get('content-range') ?? '').trim())
+  const expectedLength = rangeEnd ? Number(rangeEnd[1]) - cursor.offset + 1 : null
+  if (Number.isFinite(declaredLength) && declaredLength > 0 && bytes.byteLength < Math.min(declaredLength, requested)) {
+    throw new DownloadFailure('The music source ended before the size it declared', true)
+  }
+  if (expectedLength !== null && expectedLength > 0 && bytes.byteLength < Math.min(expectedLength, requested)) {
+    throw new DownloadFailure('The music source returned fewer bytes than its range promised', true)
+  }
   await uploadPart(bucket, cursor, bytes)
   const reachedEnd = cursor.totalSize !== null
     ? cursor.offset >= cursor.totalSize
@@ -372,17 +385,27 @@ export async function consumeWholeBody(
   }
   if (!response.body) throw new DownloadFailure('The music source returned an empty response')
   const bucket = requireMusicBucket(env)
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > WHOLE_BODY_ALARM_BUDGET_BYTES) {
+    await cancelBody(response)
+    throw new DownloadFailure('The music source does not support resumable large background downloads', false)
+  }
   let alive = true
-  let left = remaining
+  let left = Math.min(remaining, WHOLE_BODY_ALARM_BUDGET_BYTES)
+  let written = 0
   await forEachBodySlice(response.body, MUSIC_DOWNLOAD_SLICE_BYTES, async (bytes) => {
     if (cursor.offset + bytes.byteLength > left) {
-      throw new DownloadFailure('The music library storage quota is full', false)
+      if (cursor.offset + bytes.byteLength > remaining) {
+        throw new DownloadFailure('The music library storage quota is full', false)
+      }
+      throw new DownloadFailure('The music source does not support resumable large background downloads', false)
     }
     left -= bytes.byteLength
+    written += bytes.byteLength
     await uploadPart(bucket, cursor, bytes)
     alive = await saveProgress(downloads, cursor)
     return alive
-  })
+  }, BODY_IDLE_TIMEOUT_MS)
   if (!alive) return await stopAfterLoss(downloads, bucket, cursor)
   if (cursor.parts.length === 0) throw new DownloadFailure('The music source returned no audio bytes')
 
@@ -421,7 +444,6 @@ export function fetchSlice(url: string, range: string, custom: boolean): Promise
       'User-Agent': UPSTREAM_USER_AGENT,
       'Referer': UPSTREAM_REFERER,
     },
-    signal: AbortSignal.timeout(SLICE_TIMEOUT_MS),
   })
 }
 
@@ -633,9 +655,18 @@ export async function readSliceBytes(body: ReadableStream<Uint8Array>, limit: nu
   const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
+  const readIdle = (): Promise<ReadableStreamReadResult<Uint8Array>> => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new DownloadFailure('The music source stalled mid-download', true))
+    }, BODY_IDLE_TIMEOUT_MS)
+    reader.read().then(
+      (result) => { clearTimeout(timer); resolve(result) },
+      (error: unknown) => { clearTimeout(timer); reject(error) },
+    )
+  })
   try {
     while (total < limit) {
-      const { done, value } = await reader.read()
+      const { done, value } = await readIdle()
       if (done) break
       if (value && value.byteLength > 0) {
         chunks.push(value)
@@ -671,13 +702,23 @@ export async function forEachBodySlice(
   body: ReadableStream<Uint8Array>,
   sliceBytes: number,
   sink: (bytes: Uint8Array) => Promise<boolean>,
+  idleTimeoutMs = BODY_IDLE_TIMEOUT_MS,
 ): Promise<void> {
   const reader = body.getReader()
   let buffer = new Uint8Array(sliceBytes)
   let filled = 0
+  const readIdle = (): Promise<ReadableStreamReadResult<Uint8Array>> => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new DownloadFailure('The music source stalled mid-download', true))
+    }, idleTimeoutMs)
+    reader.read().then(
+      (result) => { clearTimeout(timer); resolve(result) },
+      (error: unknown) => { clearTimeout(timer); reject(error) },
+    )
+  })
   try {
     for (;;) {
-      const { done, value } = await reader.read()
+      const { done, value } = await readIdle()
       if (done) break
       let chunk = value ?? new Uint8Array()
       while (chunk.byteLength > 0) {

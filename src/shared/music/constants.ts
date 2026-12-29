@@ -112,9 +112,12 @@ export function musicObjectKey(input: {
   trackId: string
   quality: string
   extension?: string
+  /** Distinguishes concurrent download tasks writing the same track/quality. */
+  taskId?: string
 }): string {
   const extension = input.extension ?? (input.format === 'm4a' ? 'm4a' : input.format)
-  return `music/${input.format}/${input.userId}/${input.trackId}-${input.quality}.${extension}`
+  const suffix = input.taskId ? `-${input.taskId}` : ''
+  return `music/${input.format}/${input.userId}/${input.trackId}-${input.quality}${suffix}.${extension}`
 }
 
 export function musicCoverKey(input: { userId: string; trackId: string; extension: string }): string {
