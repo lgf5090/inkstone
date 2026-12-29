@@ -7,6 +7,8 @@ import { musicApi } from '../api'
 import { useMusicLibrary } from '../store/library'
 import { useMusicPlayer } from '../store/player'
 import { UPLOAD_COVER_ACCEPT, acceptableUploadCover } from '../store/uploads'
+import { prepareUploadCover } from '../upload-cover'
+import { logger } from '../logger'
 import { Cover } from './Cover'
 import { musicText } from './labels'
 
@@ -63,8 +65,16 @@ export function EditTrackDialog({
     setCoverBusy(true)
     setError(null)
     try {
-      const answer = await musicApi.uploadTrackCover(track.id, check.blob)
+      const prepared = await prepareUploadCover(check.blob)
+      const answer = await musicApi.uploadTrackCover(track.id, prepared.blob ?? check.blob)
       applyCoverTrack(answer.track)
+      if (prepared.thumb) {
+        try {
+          await musicApi.uploadTrackCoverThumb(track.id, prepared.thumb)
+        } catch (thumbError) {
+          logger.warn('music/EditTrackDialog', '[inkstone] Track cover thumbnail failed:', thumbError)
+        }
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {

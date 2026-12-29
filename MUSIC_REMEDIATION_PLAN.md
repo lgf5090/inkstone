@@ -60,7 +60,7 @@
 | P1-01 | [x] | 三条上传入口伴生 `.lrc`/同干图/`cover.jpg` 收集配对（不进 unsupported）；新增 owner `PUT/DELETE /library/tracks/:trackId/cover` 与 `EditTrackDialog` 封面控件 | tests/music-audit-sidecar-cover.test.ts, tests/music-audit-track-cover-api.test.ts, tests/music-audit-track-cover.test.tsx |
 | P1-02 | [x] | `embeddedLyrics` 优先 native 原串/带时间戳 `syncText`；SYLT 聚合成行；多语言/翻译 `tlyric`；整行边界截断 | tests/music-audit-embedded-lyrics.test.ts |
 | P1-03 | [x] | `ServerUploadRow` 用 `upload.coverKey` 或 `trackId + version(updatedAt)`；队列 `item.track` 时改用 `Cover`；`Cover` 失败后版本变化/冷却可恢复 | tests/music-audit-upload-cover-version.test.tsx |
-| P1-04 | [ ] | 封面 EXIF 方向纠正、1200px 主图+缩略图规范化；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐。复核：EXIF/1200px 规范化、AVIF 校验、封面失败解耦已实现；**192px 缩略图生成/存储/读取链路仍未实现** | tests/music-audit-upload-normalization.test.ts |
+| P1-04 | [x] | 封面 EXIF 方向纠正、1200px 主图+192px 缩略图生成/上传/存储/读取；云上传统一封面预检；封面 PUT 失败不毁音频、可单独重试封面；服务端 AVIF 像素尺寸校验补齐 | tests/music-audit-upload-normalization.test.ts |
 | P1-05 | [x] | 上传分片流式计算 `sha256` 写入 `music_track.sha256`；续传校验内容指纹并补跑元数据解析（不覆盖已有资产） | tests/music-audit-upload-normalization.test.ts |
 | P1-06 | [x] | 上传状态区分 `audioCompleted` 与移目录附加动作；complete 结果未知先查服务端状态不误 abort/重传；init `clientToken` 幂等；409 区分文件名冲突与槽位忙不改名 | tests/music-audit-upload-normalization.test.ts |
 | P1-07 | [x] | 新增 `'completing'` 状态原子抢占，`addPart/abort/complete` 状态条件与 `changes` 检查；complete 写库单批原子；catch 不删已 completed 资产 | tests/music-audit-upload-completing.test.ts |
@@ -180,9 +180,9 @@
   - P1-30 底栏六页仍遗留假修复（MV 底部常驻重载、历史统计/热力图仍在默认记录上方、下载配额仍用 h3/88px 骨架、播客已订阅仍用 BellOff）；已逐项修复，并删除违规的源码字符串测试 `tests/music-audit-pages-polish.test.ts`，换成真实组件行为测试 `tests/music-audit-pages-behavior.test.tsx`。
   - P2-11 的 `JOIN music_track` 改动直接弄坏 `tests/music-audit-query-performance.test.ts`（共享歌单夹具未建属主曲目），已修复夹具并补全 `INSERT...SELECT WHERE EXISTS`、软删过滤与 CAS。
   - P2-14 只做了错误脱敏与模板校验，缺 runtime 日志、localStorage 低级别日志、Subsonic 上游原文透传、联想失败内联提示、批量加歌失败明细；已补齐并新增失败报告。
-  - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收；均已补齐；P2-20 剩余 CustomResolverPanel legacy 草稿 UI 兜底未删，P1-04 剩余 192px 缩略图链路未实现，故这两项保持 `[ ]` 并注明缺口。
+  - P2-13 缺聚合缓存 revision 与 body 空闲超时；P2-16 缺转存魔数嗅探与流空闲超时；P2-20 缺内部 export 回收；均已补齐；P1-04 已补齐 192px 缩略图生成/上传/存储/读取链路；P2-20 剩余 CustomResolverPanel legacy 草稿 UI 兜底未删，故仍保持 `[ ]` 并注明缺口。
 - 现有测试遗留失败 7 项（music-search 锚点卡片、music-playlists-page-source 参数、music-drive 转存魔数/R2 键校验、music-edit-track 文件输入选择器、music-player-store 倍速上限 4、music-smart-playlist-ui 改为服务端求值）均已按新契约修正并真实通过；全量 `tests/music-*` 196 个文件全部通过。
-- 仍未完成的原始清单：P1-04 缩略图、P2-17/18/19/20（legacy 草稿）/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 仍未完成的原始清单：P2-17/18/19/20（legacy 草稿）/22/23/24/25/26、全部 F-01～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

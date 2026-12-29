@@ -44,6 +44,7 @@ import {
   discardMusicObjects,
   headMusicObject,
   musicCoverContentKeyFor,
+  musicCoverThumbKey,
   musicObjectKeyFor,
   putMusicObject,
   readMusicObjectRange,
@@ -523,6 +524,37 @@ export async function releaseUnreferencedCover(env: Env, musicStore: MusicStore,
 }
 
 /** Store the extracted cover under its own immutable key and remember it on the task row. */
+const MUSIC_COVER_THUMB_MAX_BYTES = 512 * 1024
+
+export async function storeMusicCoverThumb(
+  env: Env,
+  userId: string,
+  id: string,
+  bytes: Uint8Array,
+  reportedMime: string,
+): Promise<{ key: string }> {
+  const uploads = new MusicUploadStore(env.DB, userId)
+  const snapshot = await uploads.get(id)
+  if (!snapshot) throw uploadNotFound()
+  if (snapshot.upload.status !== 'uploading') throw uploadClosed()
+  const coverKey = snapshot.upload.coverKey
+  if (!coverKey) throw ApiError.conflict('Upload the main cover before its thumbnail')
+  if (bytes.byteLength === 0) throw invalidUpload('The cover thumbnail is empty')
+  if (bytes.byteLength > MUSIC_COVER_THUMB_MAX_BYTES) {
+    throw ApiError.tooLarge(`The cover thumbnail exceeds ${MUSIC_COVER_THUMB_MAX_BYTES / 1024} KB`)
+  }
+  const image = inspectMusicCover(bytes, reportedMime)
+  const key = musicCoverThumbKey(coverKey)
+  await putMusicObject(env, key, bytes, {
+    contentType: image.mime,
+    cacheControl: MUSIC_COVER_CACHE_CONTROL,
+    userId,
+    trackId: id,
+    kind: 'cover',
+  })
+  return { key }
+}
+
 export async function storeMusicCover(
   env: Env,
   userId: string,

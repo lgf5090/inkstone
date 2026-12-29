@@ -131,6 +131,22 @@ export function musicCoverContentKeyFor(input: { userId: string; sha256: string;
   return musicCoverContentKey(input)
 }
 
+/** Derived list thumbnail stored beside its content-addressed cover. */
+export function musicCoverThumbKey(coverKey: string): string {
+  if (!coverKey.startsWith('music/covers/')) throw new Error('invalid music cover key')
+  return `${coverKey}.thumb`
+}
+
+export function withCoverThumbKeys(keys: readonly string[]): string[] {
+  const out: string[] = []
+  for (const key of keys) {
+    if (!key) continue
+    out.push(key)
+    if (key.startsWith('music/covers/') && !key.endsWith('.thumb')) out.push(musicCoverThumbKey(key))
+  }
+  return [...new Set(out)]
+}
+
 /** Write one small object (a cover, or a test fixture) with the metadata the stream route reads back. */
 export async function putMusicObject(
   env: Env,
@@ -204,7 +220,7 @@ export async function deleteMusicObjects(
   if (!unique.length) return
   const bucket = requireMusicBucket(env)
   try {
-    await bucket.delete(unique)
+    await bucket.delete(withCoverThumbKeys(unique))
   } catch (error) {
     try {
       await store.queueCleanup(unique)

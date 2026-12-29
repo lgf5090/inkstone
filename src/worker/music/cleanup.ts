@@ -11,6 +11,7 @@ import type { Env } from '../env'
 import { abortMusicUpload } from './upload-store'
 import { kickMusicQueue } from './queue'
 import { logger } from '../lib/logger'
+import { withCoverThumbKeys } from './storage'
 
 const CLEANUP_BATCH = 200
 const DELETE_CHUNK = 50
@@ -87,7 +88,7 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
       const removedKeys: string[] = []
       if (candidates.length > 0) {
         try {
-          await bucket.delete(candidates)
+          await bucket.delete(withCoverThumbKeys(candidates))
           removedKeys.push(...candidates)
         } catch (error) {
           // One bad key must not keep the rest queued forever: retry each key so the successful ones
@@ -95,7 +96,7 @@ async function runMusicObjectCleanup(env: Env): Promise<{ objectsRemoved: number
           logger.warn('music/cleanup', '[inkstone] Music cleanup batch failed; retrying keys one by one:', error)
           for (const key of candidates) {
             try {
-              await bucket.delete(key)
+              await bucket.delete(withCoverThumbKeys([key]))
               removedKeys.push(key)
             } catch (failure) {
               logger.warn('music/cleanup', '[inkstone] Music object cleanup failed:', key, failure)

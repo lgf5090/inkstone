@@ -26,6 +26,7 @@ import {
   readMusicUpload,
   startMusicUpload,
   storeMusicCover,
+  storeMusicCoverThumb,
   uploadMusicPart,
   MusicUploadStore,
 } from '../music/upload-store'
@@ -97,6 +98,25 @@ musicUploadRoutes.put('/:id/cover', async (c) => {
   assertDeclaredBodySize(c.req, MUSIC_LIMITS.coverMaxBytes)
   const bytes = await readBytesWithinLimit(c.req.raw.body, MUSIC_LIMITS.coverMaxBytes)
   const result = await storeMusicCover(
+    c.env,
+    c.get('userId'),
+    id,
+    bytes,
+    c.req.header('content-type') ?? '',
+  )
+  return c.json(result)
+})
+
+musicUploadRoutes.put('/:id/cover/thumb', async (c) => {
+  const id = uploadId(c.req.param('id'))
+  const snapshot = await readMusicUpload(c.env, c.get('userId'), id)
+  if (!snapshot) throw ApiError.notFound('Upload not found')
+  if (snapshot.upload.status !== 'uploading') throw uploadClosed()
+
+  const maxBytes = 512 * 1024
+  assertDeclaredBodySize(c.req, maxBytes)
+  const bytes = await readBytesWithinLimit(c.req.raw.body, maxBytes)
+  const result = await storeMusicCoverThumb(
     c.env,
     c.get('userId'),
     id,

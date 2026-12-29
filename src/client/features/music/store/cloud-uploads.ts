@@ -217,6 +217,14 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         try {
           const prepared = await prepareUploadCover(metadata.cover)
           if (prepared.blob) await musicApi.uploadCover(uploadId, prepared.blob, undefined, signal)
+          if (prepared.blob && prepared.thumb) {
+            try {
+              await musicApi.uploadCoverThumb(uploadId, prepared.thumb, signal)
+            } catch (thumbError) {
+              if (signal.aborted || (thumbError instanceof Error && thumbError.name === 'AbortError')) throw thumbError
+              logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cover thumbnail failed:', thumbError)
+            }
+          }
         } catch (coverError) {
           if (signal.aborted || (coverError instanceof Error && coverError.name === 'AbortError')) throw coverError
           logger.warn('music/store/cloud-uploads', '[inkstone] Cloud upload cover was rejected; continuing with audio only:', coverError)

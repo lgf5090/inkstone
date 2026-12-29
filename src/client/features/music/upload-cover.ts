@@ -6,6 +6,7 @@ import { normalizeMusicCoverMime } from '@shared/music/constants'
 
 export const MUSIC_COVER_MAX_EDGE = 1200
 export const MUSIC_COVER_TARGET_BYTES = 600 * 1024
+export const MUSIC_COVER_THUMB_EDGE = 192
 
 export function scaledCoverDimensions(
   width: number,
@@ -57,33 +58,39 @@ async function renderCover(
  * Normalize one cover candidate. Returns the original bytes when the browser cannot decode images
  * (tests or very old engines); otherwise produces a JPEG oriented by EXIF and capped at 1200 px.
  */
-export async function prepareUploadCover(blob: Blob | null): Promise<{ blob: Blob | null; note: string | null }> {
-  if (!blob || blob.size === 0) return { blob: null, note: null }
-  if (!normalizeMusicCoverMime(blob.type)) return { blob: null, note: 'music.upload.cover_invalid' }
+export async function prepareUploadCover(
+  blob: Blob | null,
+): Promise<{ blob: Blob | null; note: string | null; thumb: Blob | null }> {
+  if (!blob || blob.size === 0) return { blob: null, note: null, thumb: null }
+  if (!normalizeMusicCoverMime(blob.type)) return { blob: null, note: 'music.upload.cover_invalid', thumb: null }
   const decode = typeof createImageBitmap === 'function'
     ? () => createImageBitmap(blob, { imageOrientation: 'from-image' })
     : null
-  if (!decode) return { blob, note: null }
+  if (!decode) return { blob, note: null, thumb: null }
   let bitmap: ImageBitmap
   try {
     bitmap = await decode()
   } catch {
-    return { blob: null, note: 'music.upload.cover_invalid' }
+    return { blob: null, note: 'music.upload.cover_invalid', thumb: null }
   }
   try {
     const width = bitmap.width
     const height = bitmap.height
-    if (!width || !height) return { blob: null, note: 'music.upload.cover_invalid' }
+    if (!width || !height) return { blob: null, note: 'music.upload.cover_invalid', thumb: null }
     const target = scaledCoverDimensions(width, height)
+    const thumbTarget = scaledCoverDimensions(width, height, MUSIC_COVER_THUMB_EDGE)
+    const thumb = thumbTarget.width > 0 && thumbTarget.height > 0
+      ? await renderCover(bitmap, thumbTarget.width, thumbTarget.height, 'image/jpeg', 0.8)
+      : null
     const needsResize = target.width < width || target.height < height
     const needsReencode = needsResize || blob.size > MUSIC_COVER_TARGET_BYTES || blob.type !== 'image/jpeg'
-    if (!needsReencode) return { blob, note: null }
+    if (!needsReencode) return { blob, note: null, thumb }
     const encoded = await renderCover(bitmap, target.width, target.height, 'image/jpeg', 0.85)
-    if (!encoded || encoded.size === 0) return { blob: null, note: 'music.upload.cover_invalid' }
+    if (!encoded || encoded.size === 0) return { blob: null, note: 'music.upload.cover_invalid', thumb: null }
     if (encoded.size > blob.size && !needsResize && blob.size <= MUSIC_COVER_TARGET_BYTES) {
-      return { blob, note: null }
+      return { blob, note: null, thumb }
     }
-    return { blob: encoded, note: null }
+    return { blob: encoded, note: null, thumb }
   } finally {
     bitmap.close()
   }

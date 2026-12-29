@@ -30,6 +30,7 @@ import {
   MUSIC_COVER_CACHE_CONTROL,
   hasMusicStorage,
   headMusicObject,
+  musicCoverThumbKey,
   readMusicObjectStream,
   requireMusicStorage,
   type MusicObjectStream,
@@ -296,13 +297,17 @@ musicFileRoutes.get('/cover/:trackId', async (c) => {
   const track = await ownedTrack(c, 'trackId')
 
   if (track.coverKey && hasMusicStorage(c.env)) {
-    const stored = await storedMusicObjectResponse(
-      c.env,
-      track.coverKey,
-      c.req.header('if-none-match'),
-      (object) => storedCoverResponse(object, track, c.req.header('if-none-match')),
-    )
-    if (stored) return stored
+    const thumbRequested = c.req.query('w') === 'thumb'
+    const keys = thumbRequested ? [musicCoverThumbKey(track.coverKey), track.coverKey] : [track.coverKey]
+    for (const key of keys) {
+      const stored = await storedMusicObjectResponse(
+        c.env,
+        key,
+        c.req.header('if-none-match'),
+        (object) => storedCoverResponse(object, track, c.req.header('if-none-match')),
+      )
+      if (stored) return stored
+    }
   }
   if (track.coverUrl.startsWith('/api/music/media/mount-cover')) return c.redirect(track.coverUrl, 302)
   if (track.coverUrl) return proxiedProviderCoverResponse(track.coverUrl, c.req.raw, c.env.MUSIC_COVER_HOSTS)

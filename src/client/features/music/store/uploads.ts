@@ -298,14 +298,14 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
-        const preparedCover = cover.blob ? await prepareUploadCover(cover.blob) : { blob: null, note: null }
+        const preparedCover = cover.blob ? await prepareUploadCover(cover.blob) : { blob: null, note: null, thumb: null }
         const sidecarPair = pairSidecars(entry.file, sidecarIndex)
         const sidecarCover = sidecarPair.coverFile
           ? acceptableUploadCover(sidecarImageBlob(sidecarPair.coverFile))
           : { blob: null, note: null }
         const preparedSidecar = sidecarCover.blob && !preparedCover.blob
           ? await prepareUploadCover(sidecarCover.blob)
-          : { blob: null, note: null }
+          : { blob: null, note: null, thumb: null }
         const coverNote = cover.note ?? (preparedCover.note ? musicText(preparedCover.note) : null)
         const sidecarLyrics = sidecarPair.lyricFile ? await loadSidecarLyricText(sidecarPair.lyricFile) : ''
         const nextFormat = (['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'mp4'] as const)
@@ -495,10 +495,18 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         if (fresh?.cover && !coverStored) {
           get().patchItem(id, { status: 'cover' })
           try {
-            const prepared = fresh.cover.type === 'image/jpeg' && fresh.cover.size <= 600 * 1024
-              ? fresh.cover
-              : (await prepareUploadCover(fresh.cover)).blob ?? fresh.cover
+            const preparedCover = await prepareUploadCover(fresh.cover)
+            const prepared = preparedCover.blob ?? fresh.cover
             await musicApi.uploadCover(uploadId, prepared, undefined, controller.signal)
+            if (preparedCover.thumb) {
+              try {
+                await musicApi.uploadCoverThumb(uploadId, preparedCover.thumb, controller.signal)
+              } catch (thumbError) {
+                if (controller.signal.aborted || isAbort(thumbError)) throw thumbError
+                // The main cover is already saved; a failed thumbnail only costs image weight.
+                logger.warn('music/store/uploads', '[inkstone] Music upload cover thumbnail failed:', thumbError)
+              }
+            }
           } catch (coverError) {
             if (controller.signal.aborted || isAbort(coverError)) throw coverError
             // A rejected cover must not discard an already-uploaded audio object: drop the rejected
@@ -747,7 +755,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
         const { parseUploadMetadata } = await import('../upload-metadata')
         const parsed = await parseUploadMetadata(file)
         if (parsed.ok) {
-          const prepared = current.cover ? { blob: null, note: null } : await prepareUploadCover(parsed.data.cover)
+          const prepared = current.cover ? { blob: null, note: null, thumb: null } : await prepareUploadCover(parsed.data.cover)
           get().patchItem(current.id, {
             title: current.title || parsed.data.title,
             artists: current.artists.length ? current.artists : parsed.data.artists,

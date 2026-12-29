@@ -592,6 +592,20 @@ export const musicApi = {
       onProgress,
       signal,
     ),
+  uploadCoverThumb: (uploadId: string, thumb: Blob, signal?: AbortSignal) =>
+    uploadWithProgress<{ key: string }>(
+      `/api/music/uploads/${encodeURIComponent(uploadId)}/cover/thumb`,
+      thumb,
+      thumb.size,
+      undefined,
+      signal,
+    ),
+  uploadTrackCoverThumb: (trackId: string, thumb: Blob) =>
+    uploadWithProgress<{ ok: true; key: string }>(
+      `/api/music/library/tracks/${encodeURIComponent(trackId)}/cover/thumb`,
+      thumb,
+      thumb.size,
+    ),
   completeUpload: (uploadId: string, signal?: AbortSignal) =>
     request<{ track: MusicTrack; upload: MusicUpload }>(`/api/music/uploads/${encodeURIComponent(uploadId)}/complete`, { method: 'POST', signal }),
   abortUpload: (uploadId: string) =>

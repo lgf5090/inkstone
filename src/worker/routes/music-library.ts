@@ -23,6 +23,7 @@ import {
   deleteMusicObjects,
   headMusicObject,
   musicCoverContentKeyFor,
+  musicCoverThumbKey,
   putMusicObject,
   withMusicQuotaLease,
 } from '../music/storage'
@@ -185,6 +186,28 @@ musicLibraryRoutes.put('/tracks/:trackId/cover', async (c) => {
     await releaseUnreferencedCover(c.env, store, current.coverKey)
   }
   return c.json({ track: updated })
+})
+
+musicLibraryRoutes.put('/tracks/:trackId/cover/thumb', async (c) => {
+  const userId = c.get('userId')
+  const trackId = c.req.param('trackId') ?? ''
+  const store = new MusicStore(c.env.DB, userId)
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+  if (!current.coverKey) throw ApiError.conflict('Upload the main cover before its thumbnail')
+  const maxBytes = 512 * 1024
+  const bytes = await readBytesWithinLimit(c.req.raw.body, maxBytes)
+  if (bytes.byteLength === 0) throw ApiError.badRequest('That image is empty.')
+  const image = inspectMusicCover(bytes, c.req.header('content-type') ?? '')
+  const key = musicCoverThumbKey(current.coverKey)
+  await putMusicObject(c.env, key, bytes, {
+    contentType: image.mime,
+    cacheControl: MUSIC_COVER_CACHE_CONTROL,
+    userId,
+    trackId,
+    kind: 'cover',
+  })
+  return c.json({ ok: true, key })
 })
 
 musicLibraryRoutes.delete('/tracks/:trackId/cover', async (c) => {

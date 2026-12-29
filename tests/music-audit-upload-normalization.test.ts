@@ -145,7 +145,8 @@ describe('music cover normalization (P1-04)', () => {
       const result = await prepareUploadCover(new Blob([new Uint8Array(6 * 1024 * 1024)], { type: 'image/jpeg' }))
       expect(result.blob?.type).toBe('image/jpeg')
       expect(result.blob!.size).toBeLessThan(600 * 1024)
-      expect(drawn).toEqual([[900, 1200]])
+      expect(result.thumb?.type).toBe('image/jpeg')
+      expect(drawn).toEqual([[144, 192], [900, 1200]])
     } finally {
       globalThis.createImageBitmap = originalBitmap
       globalThis.OffscreenCanvas = originalCanvas
