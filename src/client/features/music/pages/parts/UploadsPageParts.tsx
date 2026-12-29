@@ -58,7 +58,7 @@ export function buildFolderRescanPreview(files: readonly File[]): FolderRescanPr
     if (previous[key]) modifiedCount += 1
     else addedCount += 1
   }
-  return { changed: result.changed, addedCount, modifiedCount, unchangedCount: result.skipped }
+  return { changed: [...result.changed, ...result.sidecars], addedCount, modifiedCount, unchangedCount: result.skipped }
 }
 
 export function UploadQueueRow({

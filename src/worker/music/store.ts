@@ -48,6 +48,10 @@ export class MusicStore implements MusicStoreContract {
     return tracksRepo.updateTrackMetadata(this, id, patch)
   }
 
+    async setTrackCover(id: string, coverKey: string, coverUrl: string): Promise<MusicTrack | null> {
+    return tracksRepo.setTrackCover(this, id, coverKey, coverUrl)
+  }
+
   /**
    * Write tags read from the imported file itself: title, artists, album, duration, bitrate and the
    * cover object. Provider identity stays what the import recorded; only the display/storage columns

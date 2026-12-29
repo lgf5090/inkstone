@@ -30,6 +30,7 @@ import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { useMusicQuery } from '../query'
 import { commitFolderScanFiles } from '../player/folder-scan'
+import { SIDE_CAR_ACCEPT } from '../upload-sidecars'
 import { collectDroppedFiles, DropFolderLimitError } from '../player/drop-folder'
 import {
   isQueueItemBusy,
@@ -54,9 +55,10 @@ import {
   type FolderRescanPreview,
 } from './parts/UploadsPageParts'
 
-const ACCEPT = MUSIC_ALL_FORMATS
+const AUDIO_ACCEPT = MUSIC_ALL_FORMATS
   .flatMap((format) => MUSIC_FORMAT_EXTENSIONS[format].map((extension) => `.${extension}`))
   .join(',')
+const ACCEPT = `${AUDIO_ACCEPT},${SIDE_CAR_ACCEPT}`
 
 const PART_LABEL = `${Math.round(MUSIC_LIMITS.uploadPartBytes / (1024 * 1024))} MiB`
 

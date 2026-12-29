@@ -64,6 +64,20 @@ function importedFilenameTitle(providerId: string): string {
  * so a scanned row is never auto-scanned again; `metadata_scan_error` holds '' on success or a short
  * error code on failure, and only a manual `force` rescan re-runs it.
  */
+export async function setTrackCover(
+  store: MusicStore,
+  id: string,
+  coverKey: string,
+  coverUrl: string,
+): Promise<MusicTrack | null> {
+  const result = await store.db.prepare(
+    `UPDATE music_track SET cover_key = ?3, cover_url = ?4, updated_at = MAX(?5, updated_at + 1)
+     WHERE user_id = ?1 AND id = ?2 AND deleted_at IS NULL`,
+  ).bind(store.userId, id, coverKey, coverUrl, Date.now()).run()
+  if (!result.meta.changes) return null
+  return store.getTrack(id)
+}
+
 export async function attachEmbeddedMetadata(store: MusicStore,
   id: string,
   patch: {

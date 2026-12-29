@@ -414,6 +414,16 @@ export const musicApi = {
     ),
   updateTrackMetadata: (trackId: string, patch: { title?: string; artists?: Array<{ id: string; name: string }>; album?: string; coverUrl?: string }) =>
     request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}`, { method: 'PATCH', body: patch }),
+  uploadTrackCover: (trackId: string, cover: Blob, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal) =>
+    uploadWithProgress<{ track: MusicTrack }>(
+      `/api/music/library/tracks/${encodeURIComponent(trackId)}/cover`,
+      cover,
+      cover.size,
+      onProgress,
+      signal,
+    ),
+  deleteTrackCover: (trackId: string) =>
+    request<{ track: MusicTrack }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/cover`, { method: 'DELETE' }),
   upsertTracks: (tracks: MusicTrack[]) =>
     request<{ tracks: MusicTrack[] }>('/api/music/library/tracks', { method: 'POST', body: { tracks } }),
   deleteTracks: (ids: string[]) =>

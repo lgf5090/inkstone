@@ -1632,4 +1632,7 @@ export const ZH_CN_MUSIC = {
   'music.privacy.offset_confirm_desc': '将从本机与账号同步设置中移除全部已保存的歌词时间偏移。',
   'music.settings.shortcuts.reserved': 'Escape、Tab、Enter、Backspace、Delete 为系统保留键，不能绑定为音乐快捷键。',
   'music.settings.shortcuts.global_conflict': '该组合已被全局快捷键占用，请换一个组合。',
+  'music.edit.cover_label': '曲目封面',
+  'music.edit.cover_upload': '上传封面',
+  'music.edit.cover_remove': '移除封面',
 }

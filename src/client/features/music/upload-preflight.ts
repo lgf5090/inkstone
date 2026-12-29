@@ -3,6 +3,7 @@
  * against a target folder, deterministic renaming and a capacity budget estimate.
  */
 import { formatFromFilename } from '@shared/music/constants'
+import { collectSidecars, type SidecarCollection } from './upload-sidecars'
 
 export type UploadConflictStrategy = 'rename' | 'skip'
 
@@ -16,6 +17,7 @@ export interface UploadPreflightSkip {
 export interface UploadPreflightPlan {
   accepted: File[]
   skipped: UploadPreflightSkip[]
+  sidecars: SidecarCollection
   conflictsRenamed: number
   totalBytes: number
   remainingBytes: number | null
@@ -65,10 +67,13 @@ export function planBatchUpload(input: {
   const capacityRemainingBytes = input.capacityRemainingBytes ?? null
   const accepted: File[] = []
   const skipped: UploadPreflightSkip[] = []
+  const sidecars = collectSidecars(input.files)
+  const sidecarSet = new Set<File>([...sidecars.files, ...sidecars.ignoredLrcx])
   let conflictsRenamed = 0
   let remainingBytes = capacityRemainingBytes
 
   for (const file of input.files) {
+    if (sidecarSet.has(file)) continue
     if (!formatFromFilename(file.name)) {
       skipped.push({ name: file.name, reason: 'unsupported' })
       continue
@@ -118,6 +123,7 @@ export function planBatchUpload(input: {
   return {
     accepted,
     skipped,
+    sidecars,
     conflictsRenamed,
     totalBytes: accepted.reduce((sum, file) => sum + file.size, 0),
     remainingBytes,

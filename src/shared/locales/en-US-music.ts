@@ -1632,4 +1632,7 @@ export const EN_US_MUSIC = {
   'music.privacy.offset_confirm_desc': 'Removes all saved lyric timing offsets from this device and from account settings.',
   'music.settings.shortcuts.reserved': 'Escape, Tab, Enter, Backspace and Delete are reserved keys and cannot be bound to music shortcuts.',
   'music.settings.shortcuts.global_conflict': 'This combination is already used by a global shortcut. Choose another one.',
+  'music.edit.cover_label': 'Track cover',
+  'music.edit.cover_upload': 'Upload cover',
+  'music.edit.cover_remove': 'Remove cover',
 }

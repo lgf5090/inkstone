@@ -17,8 +17,18 @@ import { parseMusicAiTranslateBody } from '@shared/music/lyrics-ai'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
-import { readJson } from '../lib/request'
-import { deleteMusicObjects } from '../music/storage'
+import { readBytesWithinLimit, readFormDataWithinLimit, readJson } from '../lib/request'
+import {
+  MUSIC_COVER_CACHE_CONTROL,
+  deleteMusicObjects,
+  headMusicObject,
+  musicCoverContentKeyFor,
+  putMusicObject,
+  withMusicQuotaLease,
+} from '../music/storage'
+import { inspectMusicCover } from '../music/metadata'
+import { releaseUnreferencedCover } from '../music/upload-store'
+import { sha256Hex } from '../lib/encoding'
 import { MusicStore, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 import { translateMusicLyrics } from '../music/lyrics-ai'
 import { MusicSmartPlaylistStore } from '../music/smart-playlist-store'
@@ -112,6 +122,80 @@ musicLibraryRoutes.patch('/tracks/:trackId', async (c) => {
   const track = await store.updateTrackMetadata(c.req.param('trackId') ?? '', patch)
   if (!track) throw ApiError.notFound('That track does not exist')
   return c.json({ track })
+})
+
+musicLibraryRoutes.put('/tracks/:trackId/cover', async (c) => {
+  const userId = c.get('userId')
+  const trackId = c.req.param('trackId') ?? ''
+  const store = new MusicStore(c.env.DB, userId)
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+
+  let bytes: Uint8Array
+  let reportedMime: string
+  const contentType = c.req.header('content-type') ?? ''
+  if (/^multipart\/form-data(?:\s*;|$)/i.test(contentType)) {
+    const form = await readFormDataWithinLimit(c.req, MUSIC_LIMITS.coverMaxBytes + 1024 * 1024)
+    const file = form.get('cover')
+    if (!(file instanceof File)) throw ApiError.badRequest('Attach one image in the "cover" field.')
+    bytes = new Uint8Array(await file.arrayBuffer())
+    reportedMime = file.type
+  } else {
+    bytes = await readBytesWithinLimit(c.req.raw.body, MUSIC_LIMITS.coverMaxBytes)
+    reportedMime = contentType
+  }
+  if (bytes.byteLength === 0) throw ApiError.badRequest('That image is empty.')
+  if (bytes.byteLength > MUSIC_LIMITS.coverMaxBytes) {
+    throw ApiError.tooLarge(`The cover exceeds the ${MUSIC_LIMITS.coverMaxBytes / (1024 * 1024)} MB limit`)
+  }
+
+  const image = inspectMusicCover(bytes, reportedMime)
+  const sha256 = await sha256Hex(bytes)
+  const key = musicCoverContentKeyFor({ userId, sha256, extension: image.extension })
+  const existing = await store.getObject(key)
+  const reusable = existing !== null && (await headMusicObject(c.env, key)) !== null
+  if (!reusable) {
+    await withMusicQuotaLease(c.env, store, bytes.byteLength, async () => {
+      await putMusicObject(c.env, key, bytes, {
+        contentType: image.mime,
+        cacheControl: MUSIC_COVER_CACHE_CONTROL,
+        userId,
+        trackId,
+        kind: 'cover',
+      })
+      // Covers occupy R2 bytes like audio, so they must be visible to quota accounting.
+      await store.registerObject({
+        r2Key: key,
+        trackId,
+        format: 'cover',
+        quality: 'original',
+        size: bytes.byteLength,
+      })
+    })
+  }
+  await store.dropCleanup(key)
+
+  const coverUrl = `/api/music/media/cover/${encodeURIComponent(trackId)}?v=${Date.now()}`
+  const updated = await store.setTrackCover(trackId, key, coverUrl)
+  if (!updated) {
+    await releaseUnreferencedCover(c.env, store, key)
+    throw ApiError.notFound('That track does not exist')
+  }
+  if (current.coverKey && current.coverKey !== key) {
+    await releaseUnreferencedCover(c.env, store, current.coverKey)
+  }
+  return c.json({ track: updated })
+})
+
+musicLibraryRoutes.delete('/tracks/:trackId/cover', async (c) => {
+  const store = new MusicStore(c.env.DB, c.get('userId'))
+  const trackId = c.req.param('trackId') ?? ''
+  const current = await store.getTrack(trackId)
+  if (!current) throw ApiError.notFound('That track does not exist')
+  const updated = await store.setTrackCover(trackId, '', '')
+  if (!updated) throw ApiError.notFound('That track does not exist')
+  if (current.coverKey) await releaseUnreferencedCover(c.env, store, current.coverKey)
+  return c.json({ track: updated })
 })
 
 /**

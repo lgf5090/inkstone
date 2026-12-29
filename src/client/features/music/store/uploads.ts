@@ -16,6 +16,7 @@ import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { planBatchUpload, suffixedUploadName, type UploadConflictStrategy, type UploadPreflightSkip } from '../upload-preflight'
 import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
+import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
 import { computeUploadEtaSeconds } from './cloud-uploads'
 import { useMusicLibrary } from './library'
 import { logger } from '../logger'
@@ -229,6 +230,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
     const files = Array.from(fileList)
     if (files.length === 0) return
     const plan = planBatchUpload({ files, maxFileBytes: MUSIC_LIMITS.uploadMaxBytes })
+    const sidecarIndex = buildSidecarIndex(plan.sidecars.files)
     const skipped: UploadPreflightSkip[] = [...plan.skipped]
     const seen = new Set(get().items.map((item) => fileKey(item.file)))
     const parseQueue: Array<{ id: string; file: File; format: MusicFormat }> = []
@@ -289,6 +291,11 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           return
         }
         const cover = acceptableUploadCover(parsed.data.cover)
+        const sidecarPair = pairSidecars(entry.file, sidecarIndex)
+        const sidecarCover = sidecarPair.coverFile
+          ? acceptableUploadCover(sidecarImageBlob(sidecarPair.coverFile))
+          : { blob: null, note: null }
+        const sidecarLyrics = sidecarPair.lyricFile ? await loadSidecarLyricText(sidecarPair.lyricFile) : ''
         const nextFormat = (['mp3', 'flac', 'm4a', 'aac', 'ogg', 'opus', 'wav', 'mp4'] as const)
           .find((format) => format === parsed.data.format) ?? entry.format
         const formatNote = parsed.data.formatMismatch
@@ -305,13 +312,13 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           album: parsed.data.album,
           durationMs: parsed.data.durationMs,
           bitrate: parsed.data.bitrate,
-          cover: cover.blob,
-          lyrics: parsed.data.lyrics,
+          cover: cover.blob ?? sidecarCover.blob,
+          lyrics: mergeSidecarLyrics(parsed.data.lyrics, sidecarLyrics),
           gainDb: parsed.data.gainDb,
           peak: parsed.data.peak,
           loudnessSource: parsed.data.loudnessSource,
           albumArtist: parsed.data.albumArtist ?? '',
-          note: cover.note ?? formatNote,
+          note: cover.note ?? sidecarCover.note ?? formatNote,
         })
       } catch (error) {
         get().patchItem(entry.id, {
