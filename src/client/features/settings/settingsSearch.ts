@@ -354,6 +354,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { section: 'data', titleKey: 'settings.export_to_zip', detailKey: 'settings.includes_every_note_folder_tag_and_attachment_for_a_complete_restore_plu' },
   { section: 'data', titleKey: 'settings.export_to_json', detailKey: 'settings.structured_note_data_without_attachment_binaries_download_zip_for_a_comp' },
   { section: 'data', titleKey: 'settings.restore_backup_folder', detailKey: 'settings.restore_backup_folder_description' },
+  { section: 'data', titleKey: 'settings.music_backup_restore_settings', detailKey: 'settings.restore_backup_folder_description' },
   { section: 'data', titleKey: 'settings.import_file', detailKey: 'settings.supports_md_txt_zip_and_inkstone_json_exports_for_matching_ids_the_newer' },
   { section: 'data', titleKey: 'settings.url_clip', detailKey: 'settings.url_clip_description' },
   { section: 'data', titleKey: 'settings.download_sharded_backup', detailKey: 'settings.sharded_backup_description' },
