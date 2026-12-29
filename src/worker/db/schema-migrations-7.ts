@@ -81,8 +81,6 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     version: 654,
     statements: [
       "ALTER TABLE music_upload ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE music_upload ADD COLUMN client_token TEXT NOT NULL DEFAULT ''",
-      "CREATE UNIQUE INDEX IF NOT EXISTS idx_music_upload_client_token ON music_upload(user_id, client_token) WHERE client_token <> ''",
     ],
     skipIfColumnExists: { table: "music_upload", column: "sha256" },
   },
@@ -125,7 +123,6 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     version: 660,
     statements: [
       "ALTER TABLE music_playback_session ADD COLUMN takeover_by_instance_id TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE music_playback_session ADD COLUMN takeover_at INTEGER NOT NULL DEFAULT 0",
     ],
     skipIfColumnExists: { table: "music_playback_session", column: "takeover_by_instance_id" },
   },
@@ -140,7 +137,6 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     version: 662,
     statements: [
       "ALTER TABLE music_playlist ADD COLUMN share_mode TEXT NOT NULL DEFAULT 'catalog'",
-      "ALTER TABLE music_playlist ADD COLUMN share_password_hash TEXT NOT NULL DEFAULT ''",
     ],
     skipIfColumnExists: { table: "music_playlist", column: "share_mode" },
   },
@@ -148,9 +144,7 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
     version: 663,
     statements: [
       "ALTER TABLE music_track ADD COLUMN search_pinyin TEXT NOT NULL DEFAULT ''",
-      "ALTER TABLE music_track ADD COLUMN search_initials TEXT NOT NULL DEFAULT ''",
       "CREATE INDEX IF NOT EXISTS idx_music_track_search_pinyin ON music_track(user_id, search_pinyin)",
-      "CREATE INDEX IF NOT EXISTS idx_music_track_search_initials ON music_track(user_id, search_initials)",
     ],
     skipIfColumnExists: { table: "music_track", column: "search_pinyin" },
   },
@@ -174,5 +168,35 @@ export const SCHEMA_MIGRATIONS_7: readonly SchemaMigration[] = [
       "CREATE TABLE IF NOT EXISTS music_subsonic_token (user_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, id))",
       "CREATE TABLE IF NOT EXISTS music_subsonic_play_queue (user_id TEXT NOT NULL, current_track_id TEXT, position_ms INTEGER NOT NULL DEFAULT 0, entry_ids_json TEXT NOT NULL DEFAULT '[]', changed_at INTEGER NOT NULL, PRIMARY KEY (user_id))",
     ],
+  },
+  {
+    version: 667,
+    statements: [
+      "ALTER TABLE music_upload ADD COLUMN client_token TEXT NOT NULL DEFAULT ''",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_music_upload_client_token ON music_upload(user_id, client_token) WHERE client_token <> ''",
+    ],
+    skipIfColumnExists: { table: "music_upload", column: "client_token" },
+  },
+  {
+    version: 668,
+    statements: [
+      "ALTER TABLE music_playback_session ADD COLUMN takeover_at INTEGER NOT NULL DEFAULT 0",
+    ],
+    skipIfColumnExists: { table: "music_playback_session", column: "takeover_at" },
+  },
+  {
+    version: 669,
+    statements: [
+      "ALTER TABLE music_playlist ADD COLUMN share_password_hash TEXT NOT NULL DEFAULT ''",
+    ],
+    skipIfColumnExists: { table: "music_playlist", column: "share_password_hash" },
+  },
+  {
+    version: 670,
+    statements: [
+      "ALTER TABLE music_track ADD COLUMN search_initials TEXT NOT NULL DEFAULT ''",
+      "CREATE INDEX IF NOT EXISTS idx_music_track_search_initials ON music_track(user_id, search_initials)",
+    ],
+    skipIfColumnExists: { table: "music_track", column: "search_initials" },
   },
 ]

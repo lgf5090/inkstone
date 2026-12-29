@@ -334,9 +334,11 @@ describe('music schema search columns', () => {
       deleted_at INTEGER,
       PRIMARY KEY (user_id, id)
     )`)
-    const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === 663)
-    expect(migration).toBeDefined()
-    for (const statement of migration!.statements) legacy.exec(statement)
+    for (const version of [663, 670]) {
+      const migration = SCHEMA_MIGRATIONS.find((entry) => entry.version === version)
+      expect(migration).toBeDefined()
+      for (const statement of migration!.statements) legacy.exec(statement)
+    }
     expect(tableColumns(legacy, 'music_track')).toEqual(expect.arrayContaining(['search_pinyin', 'search_initials']))
     expect(tableIndexes(legacy, 'music_track')).toEqual(expect.arrayContaining([
       'idx_music_track_search_pinyin',
