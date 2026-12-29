@@ -10,6 +10,7 @@ import type { MusicStoreContract as MusicStore } from '../store-contract'
 import type { MusicAiLyric, MusicAiLyricKind, MusicLyric } from '@shared/music/model'
 import { MUSIC_LIMITS } from '@shared/music/constants'
 import { utf8ByteLength } from '@shared/text-utils'
+import { sanitizeLyricText } from '@shared/music/lyric-text'
 import { ApiError } from '../../lib/errors'
 import { MUSIC_LYRIC_TTL_MS, toAiLyric, toLyric } from '../store-shared'
 import type { MusicLyricInput, MusicAiLyricInput, LyricRow, AiLyricRow } from '../store-shared'
@@ -101,10 +102,10 @@ async function writePersistentLyric(
   source: string,
 ): Promise<MusicLyric> {
   const existing = await findTrackLyricRow(store.db, store.userId, input.trackKey)
-  const lrcInput = input.lrc ?? ''
-  const tlyricInput = input.tlyric ?? ''
-  const yrcInput = input.yrc ?? ''
-  const romaInput = input.roma === undefined ? (existing?.roma ?? '') : input.roma
+  const lrcInput = sanitizeLyricText(input.lrc ?? '')
+  const tlyricInput = sanitizeLyricText(input.tlyric ?? '')
+  const yrcInput = sanitizeLyricText(input.yrc ?? '')
+  const romaInput = sanitizeLyricText(input.roma === undefined ? (existing?.roma ?? '') : input.roma)
 
   let lrc = lrcInput
   let tlyric = tlyricInput
@@ -182,15 +183,15 @@ export async function saveLyric(store: MusicStore, input: MusicLyricInput): Prom
     return writePersistentLyric(store, input, source)
   }
 
-  const lrc = input.lrc ?? ''
-  const tlyric = input.tlyric ?? ''
-  const yrc = input.yrc ?? ''
+  const lrc = sanitizeLyricText(input.lrc ?? '')
+  const tlyric = sanitizeLyricText(input.tlyric ?? '')
+  const yrc = sanitizeLyricText(input.yrc ?? '')
   const cached = input.roma === undefined
     ? await store.db.prepare(
       `SELECT roma FROM music_lyric WHERE user_id = ?1 AND track_key = ?2`,
     ).bind(store.userId, input.trackKey).first<{ roma: string | null }>()
     : null
-  const roma = input.roma === undefined ? (cached?.roma ?? '') : input.roma
+  const roma = sanitizeLyricText(input.roma === undefined ? (cached?.roma ?? '') : input.roma)
   assertLyricSize(lrc, tlyric, yrc, roma)
   const fetchedAt = input.fetchedAt ?? Date.now()
   await store.db.prepare(
