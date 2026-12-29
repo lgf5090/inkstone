@@ -15,6 +15,7 @@ import { useUi } from '../../../store/ui'
 import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { planBatchUpload, suffixedUploadName, type UploadConflictStrategy, type UploadPreflightSkip } from '../upload-preflight'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import { computeUploadEtaSeconds } from './cloud-uploads'
 import { useMusicLibrary } from './library'
 import { logger } from '../logger'
@@ -32,6 +33,10 @@ export interface QueueItem {
   bitrate: number | null
   cover: Blob | null
   lyrics: string
+  gainDb?: number
+  peak?: number
+  loudnessSource?: 'replaygain' | 'r128' | null
+  albumArtist?: string
   status: QueueStatus
   progress: number
   loadedBytes: number
@@ -302,6 +307,10 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           bitrate: parsed.data.bitrate,
           cover: cover.blob,
           lyrics: parsed.data.lyrics,
+          gainDb: parsed.data.gainDb,
+          peak: parsed.data.peak,
+          loudnessSource: parsed.data.loudnessSource,
+          albumArtist: parsed.data.albumArtist ?? '',
           note: cover.note ?? formatNote,
         })
       } catch (error) {
@@ -382,14 +391,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
               mime: MUSIC_MIME_BY_FORMAT[item.format],
               size: item.file.size,
               format: item.format,
-              metadata: {
-                title: item.title,
-                artists: item.artists,
-                album: item.album,
-                durationMs: item.durationMs,
-                bitrate: item.bitrate,
-                lyrics: item.lyrics,
-              },
+              metadata: buildUploadInitMetadata(item),
             }, controller.signal)
             uploadId = init.uploadId
             partSize = init.partSize > 0 ? init.partSize : partSize

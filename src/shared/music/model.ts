@@ -121,6 +121,8 @@ export interface MusicTrack {
   artists: MusicArtist[]
   album: string
   albumId: string
+  /** Optional album-level artist tag (classical / compilation albums); distinct from track artists. */
+  albumArtist?: string
   coverUrl: string
   coverKey: string
   durationMs: number

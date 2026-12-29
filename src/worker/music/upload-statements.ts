@@ -24,6 +24,7 @@ export interface UploadTrackRowInput {
   title: string
   artists: MusicArtist[]
   album: string
+  albumArtist?: string | null
   durationMs: number
   format: MusicFormat
   bitrate: number | null
@@ -130,6 +131,7 @@ export function uploadCompletionBatch(
     title: metadata.title,
     artists: metadata.artists.map((name) => ({ id: '', name })),
     album: metadata.album,
+    albumArtist: metadata.albumArtist,
     durationMs: metadata.durationMs,
     format: input.format,
     bitrate: metadata.bitrate,
@@ -194,17 +196,19 @@ export function uploadTrackStatement(
     description: '',
     created_at: now,
     updated_at: now,
+    album_artist: input.albumArtist ?? '',
   }
   const statement = db.prepare(
     `INSERT INTO music_track (${TRACK_COLUMNS})
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
      ON CONFLICT(user_id, id) DO UPDATE SET
        kind = excluded.kind, title = excluded.title, artists = excluded.artists, album = excluded.album,
        album_id = excluded.album_id, cover_url = excluded.cover_url, cover_key = excluded.cover_key,
        duration_ms = excluded.duration_ms, format = excluded.format, bitrate = excluded.bitrate,
        size = excluded.size, r2_key = excluded.r2_key, source = excluded.source,
        source_quality = excluded.source_quality, gain_db = excluded.gain_db, peak = excluded.peak,
-       loudness_source = excluded.loudness_source, updated_at = excluded.updated_at, deleted_at = NULL`,
+       loudness_source = excluded.loudness_source, album_artist = excluded.album_artist,
+       updated_at = excluded.updated_at, deleted_at = NULL`,
   ).bind(
     row.user_id,
     row.id,
@@ -234,6 +238,7 @@ export function uploadTrackStatement(
     row.description,
     row.created_at,
     row.updated_at,
+    row.album_artist ?? '',
   )
   return { row, statement }
 }

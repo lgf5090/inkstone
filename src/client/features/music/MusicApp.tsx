@@ -49,7 +49,8 @@ import { NowPlaying } from './components/NowPlaying'
 import { PlayBar } from './components/PlayBar'
 import { QueueDrawer } from './components/QueueDrawer'
 import { useMusicLibrary } from './store/library'
-import { normalizationGainFrom, useMusicPlayer } from './store/player'
+import { normalizationGainFor, useMusicPlayer } from './store/player'
+import { currentTrack } from './player/queue'
 import { subscribeMusicPlayerNotices } from './player/notices'
 import { musicAudioEngine } from './player/engine'
 import { useMusicSettings } from './store/settings'
@@ -246,7 +247,10 @@ export function MusicApp(): ReactElement {
     }
     const player = useMusicPlayer.getState()
     musicAudioEngine.enableEqualizer()
-    musicAudioEngine.setNormalizationGain(normalizationGainFrom(player.streamGain, player.streamPeak))
+    musicAudioEngine.setNormalizationGain(normalizationGainFor(
+      { gainDb: player.streamGain, peak: player.streamPeak, loudnessSource: currentTrack(player.queue)?.loudnessSource },
+      normalize,
+    ))
   }, [normalize])
 
   // The old heatmap address still reads as history; move the bar so the active nav matches again.

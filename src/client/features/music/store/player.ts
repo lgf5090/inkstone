@@ -43,9 +43,8 @@ import { createRadioFeed } from '../player/radio-feed'
 import { bindPlayerEngine } from '../player/engine-bindings'
 import { createQueueActions } from '../player/queue-actions'
 import {
-  NORMALIZATION_PREAMP_DB,
   clamp,
-  normalizationGainFrom,
+  normalizationGainFor,
   streamUrlFor,
   syncMediaSession,
   type ResolvedTrackLoad,
@@ -61,6 +60,7 @@ export * from '../player/types'
 export {
   NORMALIZATION_PREAMP_DB,
   normalizationGainFrom,
+  normalizationGainFor,
   selectCurrentTrack,
 } from '../player/runtime'
 
@@ -169,9 +169,7 @@ export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
         rate: get().rate,
         equalizer: graphWanted,
         graphAllowed,
-        normalizationGain: prefs.normalize
-          ? normalizationGainFrom(gainDb, peak, track.loudnessSource ? 0 : NORMALIZATION_PREAMP_DB)
-          : 1,
+        normalizationGain: normalizationGainFor({ gainDb, peak, loudnessSource: track.loudnessSource }, prefs.normalize),
       },
       quality,
       gainDb,

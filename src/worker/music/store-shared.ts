@@ -20,12 +20,12 @@ export const MUSIC_PAGE_LIMIT_MAX = 100
 
 export const TRACK_COLUMNS = `user_id, id, provider, provider_id, kind, title, artists, album, album_id,
   cover_url, cover_key, duration_ms, format, bitrate, size, sha256, r2_key, source, source_quality,
-  fee, provider_meta, gain_db, peak, loudness_source, program_id, description, created_at, updated_at`
+  fee, provider_meta, gain_db, peak, loudness_source, program_id, description, created_at, updated_at, album_artist`
 
 export const TRACK_COLUMNS_T = `t.user_id, t.id, t.provider, t.provider_id, t.kind, t.title, t.artists,
   t.album, t.album_id, t.cover_url, t.cover_key, t.duration_ms, t.format, t.bitrate, t.size,
   t.sha256, t.r2_key, t.source, t.source_quality, t.fee, t.provider_meta, t.gain_db, t.peak,
-  t.loudness_source, t.program_id, t.description, t.created_at, t.updated_at`
+  t.loudness_source, t.program_id, t.description, t.created_at, t.updated_at, t.album_artist`
 
 export function toInteger(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
@@ -75,6 +75,7 @@ export interface MusicTrackInput {
   artists?: MusicArtist[]
   album?: string
   albumId?: string
+  albumArtist?: string
   coverUrl?: string
   coverKey?: string
   durationMs?: number
@@ -276,6 +277,7 @@ export interface TrackRow {
   description: string
   created_at: number
   updated_at: number
+  album_artist?: string
 }
 
 export interface ObjectRow {
@@ -490,6 +492,7 @@ export function toTrack(row: TrackRow): MusicTrack {
       : undefined,
     ...(row.program_id ? { programId: row.program_id } : {}),
     ...(row.description ? { description: row.description } : {}),
+    ...(row.album_artist ? { albumArtist: row.album_artist } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

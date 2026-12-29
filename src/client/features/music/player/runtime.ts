@@ -44,16 +44,12 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/** NetEase brings normalised tracks to the quiet ReplayGain level; lift them before the peak guard. */
-export const NORMALIZATION_PREAMP_DB = 4
-
-/** The linear gain that brings a measured track as loud as others without clipping its peak. */
-export function normalizationGainFrom(gainDb: number, peak: number, preampDb = NORMALIZATION_PREAMP_DB): number {
-  if (!Number.isFinite(gainDb) || (!gainDb && (!Number.isFinite(peak) || peak <= 0))) return 1
-  let gain = Math.pow(10, (gainDb + preampDb) / 20)
-  if (Number.isFinite(peak) && peak > 0) gain = Math.min(gain, 1 / peak)
-  return Math.max(0.1, Math.min(4, gain))
-}
+/** Re-exported from the shared module so existing callers keep one canonical formula source. */
+export {
+  NORMALIZATION_PREAMP_DB,
+  normalizationGainFrom,
+  normalizationGainFor,
+} from '@shared/music/upload-metadata'
 
 export function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)

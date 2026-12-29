@@ -41,6 +41,7 @@ export interface MusicUploadMetadata {
   title: string
   artists: string[]
   album: string
+  albumArtist: string
   durationMs: number
   bitrate: number | null
   gainDb: number
@@ -120,6 +121,9 @@ export function sanitizeUploadMetadata(raw: unknown, fallbackTitle: string): Mus
     title: truncateText(rawTitle || fallbackTitle, MAX_TITLE_CHARS) || 'Untitled',
     artists,
     album: truncateText(rawAlbum, MAX_ALBUM_CHARS),
+    albumArtist: typeof record.albumArtist === 'string'
+      ? truncateText(record.albumArtist.trim(), MAX_ALBUM_CHARS)
+      : '',
     durationMs: Math.min(MAX_DURATION_MS, Math.max(0, duration)),
     bitrate: bitrate !== null && bitrate >= 0 && bitrate <= MAX_BITRATE ? bitrate : null,
     gainDb: Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, gainDb)),

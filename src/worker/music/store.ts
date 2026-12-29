@@ -63,6 +63,7 @@ export class MusicStore implements MusicStoreContract {
       gainDb?: number
       peak?: number
       loudnessSource?: 'replaygain' | 'r128'
+      albumArtist?: string
     }): Promise<MusicTrack | null> {
     return tracksRepo.attachEmbeddedMetadata(this, id, patch)
   }

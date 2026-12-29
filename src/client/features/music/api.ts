@@ -1,6 +1,7 @@
 /** The music app's only door to `/api/music`; pages and stores never call fetch directly. */
 import { ApiError, request, type RequestOptions } from '../../lib/api'
 import { uploadWithProgress } from '../../lib/transfer'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import type {
   MusicAccountStatus,
   MusicAlbumDetail,
@@ -229,17 +230,14 @@ export const musicApi = {
       bitrate: number | null
       lyrics: string
       cover: Blob | null
+      gainDb?: number
+      peak?: number
+      loudnessSource?: 'replaygain' | 'r128' | null
+      albumArtist?: string
     },
   ) => {
     const form = new FormData()
-    form.append('metadata', JSON.stringify({
-      title: metadata.title,
-      artists: metadata.artists,
-      album: metadata.album,
-      durationMs: metadata.durationMs,
-      bitrate: metadata.bitrate,
-      lyrics: metadata.lyrics,
-    }))
+    form.append('metadata', JSON.stringify(buildUploadInitMetadata(metadata)))
     if (metadata.cover) form.append('cover', metadata.cover, 'cover')
     return request<{ track: MusicTrack }>(
       `/api/music/drive/imported/${encodeURIComponent(trackId)}/metadata`,

@@ -22,6 +22,7 @@ export const MUSIC_SCHEMA_STATEMENTS: readonly string[] = [
     artists TEXT NOT NULL DEFAULT '[]',
     album TEXT NOT NULL DEFAULT '',
     album_id TEXT NOT NULL DEFAULT '',
+    album_artist TEXT NOT NULL DEFAULT '',
     cover_url TEXT NOT NULL DEFAULT '',
     cover_key TEXT NOT NULL DEFAULT '',
     duration_ms INTEGER NOT NULL DEFAULT 0,
@@ -565,7 +566,7 @@ export const MUSIC_REQUIRED_INDEXES: readonly string[] = [
 
 export const MUSIC_REQUIRED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   music_track: [
-    'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id',
+    'user_id', 'id', 'provider', 'provider_id', 'kind', 'title', 'artists', 'album', 'album_id', 'album_artist',
     'cover_url', 'cover_key', 'duration_ms', 'format', 'bitrate', 'size', 'sha256', 'r2_key',
     'source', 'source_quality', 'fee', 'provider_meta', 'gain_db', 'peak', 'loudness_source', 'program_id', 'description', 'created_at', 'updated_at', 'deleted_at',
   ],

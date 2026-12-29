@@ -9,6 +9,7 @@
 import { create } from 'zustand'
 import { MUSIC_DRIVE_UPLOAD_MAX_BYTES } from '@shared/music/api'
 import { MUSIC_MIME_BY_FORMAT, formatFromFilename } from '@shared/music/constants'
+import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import { useUi } from '../../../store/ui'
 import { ApiError } from '../../../lib/api'
 import { musicApi } from '../api'
@@ -164,14 +165,7 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
         mime: MUSIC_MIME_BY_FORMAT[format],
         size: file.size,
         format,
-        metadata: {
-          title: metadata.title,
-          artists: metadata.artists,
-          album: metadata.album,
-          durationMs: metadata.durationMs,
-          bitrate: metadata.bitrate,
-          lyrics: metadata.lyrics,
-        },
+        metadata: buildUploadInitMetadata(metadata),
       }, signal)
       uploadId = init.uploadId
       patchTask(id, { uploadId })

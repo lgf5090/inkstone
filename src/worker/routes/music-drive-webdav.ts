@@ -187,6 +187,7 @@ musicDriveWebdavRoutes.post('/imported/:trackId/metadata', async (c) => {
       title: metadata.title,
       artists,
       album: metadata.album || track.album,
+      albumArtist: metadata.albumArtist,
       durationMs,
       bitrate,
       coverKey,
