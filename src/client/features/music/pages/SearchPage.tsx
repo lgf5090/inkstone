@@ -10,7 +10,7 @@
  * card grid. Both keep the same Play and card semantics as the pages they open.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from 'react'
-import { Search, X } from 'lucide-react'
+import { Mic, Search, X } from 'lucide-react'
 import { formatDuration } from '@shared/music/format'
 import type { MusicSearchSuggestion } from '@shared/music/api'
 import { MUSIC_SEARCH_TYPES, type MusicSearchType, type MusicTrack } from '@shared/music/model'
@@ -22,6 +22,7 @@ import { confirm } from '../../../components/overlay'
 import { navigateToAddress, replaceAddress } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { MusicSearchBox } from '../components/MusicSearchBox'
+import { RecognizeMusicDialog } from '../components/RecognizeMusicDialog'
 import { MusicTabs } from '../components/Tabs'
 import { Pager } from '../components/Pager'
 import { SectionHeader } from '../components/SectionHeader'
@@ -126,6 +127,7 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
   )
   const activeSources = sources.length > 0 ? sources : ['netease']
   const [onlyPlayable, setOnlyPlayable] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
   const openEntity = (kind: 'album' | 'artist', item: { id: string; name: string; provider?: string }): void => {
     const provider = item.provider ?? (activeSources.length === 1 ? activeSources[0] : 'netease')
     const info = providersQuery.data?.items.find((entry) => entry.id === provider)
@@ -461,7 +463,12 @@ export function SearchPage({ query, type: initialType, page: initialPage, source
         <Button type="submit" variant="primary" icon={<Search size={14} />}>
           {musicText('music.search.submit')}
         </Button>
+        <Button type="button" variant="secondary" icon={<Mic size={14} />} onClick={() => setRecognizeOpen(true)}>
+          {musicText('music.recognize.open')}
+        </Button>
       </form>
+
+      <RecognizeMusicDialog open={recognizeOpen} onClose={() => setRecognizeOpen(false)} />
 
       {providerOptions.length > 1 && (
         <div role="group" aria-label={musicText('music.search.sources.label')} className="flex flex-wrap items-center gap-2">

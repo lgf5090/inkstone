@@ -9,6 +9,7 @@ import { EqPanel } from './EqPanel'
 import { SleepTimer } from './SleepTimer'
 import { SourcePicker } from './SourcePicker'
 import { LyricMatchDialog } from './LyricMatchDialog'
+import { RecognizeMusicDialog } from './RecognizeMusicDialog'
 import { LyricOffsetControls } from './LyricLineParts'
 import { musicText } from './labels'
 
@@ -18,6 +19,7 @@ const TOOLBOX_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2]
 export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: () => void }): ReactElement {
   const [tab, setTab] = useState<ToolboxTab>('eq')
   const [matchOpen, setMatchOpen] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
   const track = useMusicPlayer(selectCurrentTrack)
   const rate = useMusicSettings((state) => state.local.rate)
   const setRate = useMusicSettings((state) => state.setRate)
@@ -40,6 +42,11 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
             onChange={(next: ToolboxTab) => setTab(next)}
             label={musicText('music.toolbox.title')}
           />
+          <div className="flex justify-end">
+            <Button size="sm" variant="secondary" onClick={() => setRecognizeOpen(true)}>
+              {musicText('music.recognize.open')}
+            </Button>
+          </div>
           {tab === 'eq' && <EqPanel />}
           {tab === 'rate' && (
             <div className="flex flex-col gap-[var(--sp-4)]">
@@ -108,6 +115,7 @@ export function MusicToolboxDialog({ open, onClose }: { open: boolean; onClose: 
           onChanged={() => {}}
         />
       )}
+      <RecognizeMusicDialog open={recognizeOpen} onClose={() => setRecognizeOpen(false)} />
     </>
   )
 }

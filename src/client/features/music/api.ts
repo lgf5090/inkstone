@@ -48,6 +48,7 @@ import type {
   MusicTrackDeleteResult,
 } from '@shared/music/api'
 import type { MusicCommentPage } from '@shared/music/comments'
+import type { MusicRecognizeResponse } from '@shared/music/recognize'
 import type {
   MusicLastfmAuthorization,
   MusicScrobbleAccount,
@@ -132,6 +133,8 @@ export const musicApi = {
   mediaProbe: (url: string, init: RequestInit = {}): Promise<Response> => fetch(url, init),
 
   health: () => request<MusicHealth>('/api/music/health'),
+  recognizeAudio: (input: { fingerprint: string; durationMs: number }) =>
+    request<MusicRecognizeResponse>('/api/music/recognize', { method: 'POST', body: input }),
 
   drive: () => request<MusicDriveSummary>('/api/music/drive'),
   driveR2: (page = 1, dir = '', options: { q?: string; sort?: 'created' | 'name' | 'size'; order?: 'asc' | 'desc'; limit?: number } = {}) =>
@@ -190,6 +193,7 @@ export const musicApi = {
     }),
   testAlistMount: (id: string) =>
     request<{ ok: true }>(`/api/music/drive/alist/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+
   driveWebdav: (path = '') => request<MusicWebdavListing>(`/api/music/drive/webdav${query({ path })}`),
   driveWebdavImport: (paths: string[], targetPlaylistId?: string) =>
     request<MusicDriveImportResult>('/api/music/drive/webdav/import', {
@@ -639,3 +643,4 @@ export const musicApi = {
   coverUrl: (trackId: string) => `/api/music/media/cover/${encodeURIComponent(trackId)}`,
   providerCoverUrl: (url: string) => `/api/music/media/provider-cover?url=${encodeURIComponent(url)}`,
 }
+

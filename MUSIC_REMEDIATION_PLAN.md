@@ -96,7 +96,7 @@
 | P1-37 | [x] | `/r2/move` 限 keys 数量且 `moveObjects` 走 `idChunks/json_each`；批量删除/回收站集合化减少串行子请求；blocklist 先全量校验再单批写、去掉每次全表回读、区分 400 与存储 500、行数上限与限流 | tests/music-audit-d1-batch-limits.test.ts |
 | P1-38 | [x] | 服务端参数化智能歌单规则 schema 与 SQL 求值接口（字段/操作符白名单、limit、sort 含 random、覆盖在线已存曲目），替代客户端拉 1000 过滤 | tests/music-audit-smart-playlist-sql.test.ts, tests/music-smart-playlist.test.ts |
 | P1-39 | [ ] | Subsonic 按决策 B 完整交付：独立凭据加密格式兼容 `{username,password}`（新加密函数，不破坏 Alist `{token}`）、CRUD/测试路由+UI、备份不泄 secret 恢复提示重输、专用受控流代理（按已验证 mount origin+DNS 每跳守卫，token 只在上游请求）、封面光栅 MIME+nosniff+跨 isolate 预算+错误 body cancel、不 mock 解密的端到端测试 | 待填 |
-| P1-40 | [ ] | 听歌识曲前端闭环：`api.recognizeAudio`、16kHz 重采样+`buildAfpFingerprint`（Worker 中计算）、麦克风/当前曲/文件片段三来源、结果多源候选播放收藏、权限释放与错误三态 | 待填 |
+| P1-40 | [x] | 听歌识曲前端闭环：`api.recognizeAudio`、16kHz 重采样+`buildAfpFingerprint`（Worker 中计算）、麦克风/当前曲/文件片段三来源、结果多源候选播放收藏、权限释放与错误三态 | tests/music-audit-recognize-pipeline.test.ts, tests/music-audit-recognize-dialog.test.tsx |
 | P1-41 | [x] | 博客公开曲库所有 SQL 加 `deleted_at IS NULL`；HMAC token 绑定公开配置版本/范围哈希使移出歌单立即失效；补外部 `/_blog` 代理契约文档与可验证测试 | tests/music-audit-blog-public-music.test.ts |
 | P1-42 | [x] | 分享支持 `share_expires_at`、`share_version` 与一键轮换 slug（密码保护可选，首期过期+轮换+现有 share_slug 到期检查）；限流改滑动窗/令牌桶+注入时钟消除抖动，DO 预算生产检查 | tests/music-audit-share-lifecycle.test.ts, tests/music-audit-share-controls.test.tsx, tests/rate-limit-minute-budget.test.ts |
 | P1-43 | [x] | R2 对象查询去逐行相关子查询/维护 `sort_name`/游标分页；歌单列表预聚合 COUNT 去 JS seen；备份分片流式导出；共享歌单加曲目合并批量语句减少串行往返 | tests/music-audit-query-performance.test.ts |
