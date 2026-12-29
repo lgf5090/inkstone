@@ -41,6 +41,7 @@ import { CloudUploadPanel } from './components/CloudUploadPanel'
 import { SessionSyncBanner } from './components/SessionSyncBanner'
 import { DrivingMode } from './components/DrivingMode'
 import { MusicGlobalOverlays } from './components/MusicCommandPalette'
+import { FileOpenHandler } from '@/features/shell/FileOpenHandler'
 import { startPlaybackSessionSync } from './player/session-sync'
 import { MiniPlayer } from './components/MiniPlayer'
 import { MusicSidebar } from './components/MusicSidebar'
@@ -283,6 +284,7 @@ export function MusicApp(): ReactElement {
       <NowPlaying />
       <DrivingMode />
       <FullLyrics />
+      <FileOpenHandler />
     </section>
   )
 }

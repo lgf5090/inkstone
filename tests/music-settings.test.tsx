@@ -231,6 +231,22 @@ describe('MusicSettingsPage loading and account states', () => {
     expect(rendered.container.querySelector('[role="alert"]')).toBeNull()
   })
 
+  it('shows the dedicated music share-target address', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async (input) => (
+      String(input).includes('/transcode/status')
+        ? Response.json({ configured: false })
+        : answer(DEFAULT_MUSIC_SETTINGS)
+    )))
+    vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null })
+    rendered = renderElement(createElement(MusicSettingsPage))
+    await settle()
+    const input = rendered.container.querySelector<HTMLInputElement>(
+      `input[aria-label="${t('music.settings.share_target')}"]`,
+    )
+    expect(input?.readOnly).toBe(true)
+    expect(input?.value).toBe(`${window.location.origin}/share-target?target=music`)
+  })
+
   it('shows an account query error with retry instead of claiming disconnection', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(answer(DEFAULT_MUSIC_SETTINGS)))
     const account = vi.spyOn(musicApi, 'account')

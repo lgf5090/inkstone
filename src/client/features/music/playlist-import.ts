@@ -1,5 +1,6 @@
 /** Import a Netease playlist into the local library through the public playlist endpoints. */
 import type { MusicPlaylist, MusicTrack } from '@shared/music/model'
+import { parseNeteasePlaylistId, parseQqPlaylistId } from '@shared/music/playlist-link'
 import { PLAYLIST_IMPORT_AUTO_THRESHOLD, PLAYLIST_IMPORT_CONFIRM_THRESHOLD, evaluateTrackCandidate, scoreTrackCandidate } from '@shared/music/track-match'
 import { musicApi } from './api'
 import { ApiError } from '../../lib/api'
@@ -177,13 +178,7 @@ export async function importPlaylistText(
 }
 
 /** A share link, a playlist URL or a bare id; only the digits become the provider id. */
-export function parseNeteasePlaylistId(input: string): string | null {
-  const value = input.trim()
-  if (/^\d{3,20}$/.test(value)) return value
-  const match = value.match(/[?&#](?:id|playlistId)=(\d{3,20})/i)
-    ?? value.match(/\/playlist\/(\d{3,20})/i)
-  return match?.[1] ?? null
-}
+export { parseNeteasePlaylistId, parsePlaylistLinkSource } from '@shared/music/playlist-link'
 
 export async function importNeteasePlaylist(
   input: string,
@@ -253,20 +248,7 @@ export interface PlaylistMatchStats {
   missing: number
 }
 
-/** Extract a QQ playlist numeric id from a y.qq.com or music.qq.com URL. */
-export function parseQqPlaylistId(input: string): string | null {
-  const value = input.trim()
-  if (!/qq\.com/i.test(value)) return null
-  const match = value.match(/[?&#]id=(\d{4,20})/i) ?? value.match(/\/playlist\/(\d{4,20})/i)
-  return match?.[1] ?? null
-}
-
-export function parsePlaylistLinkSource(input: string): { provider: 'netease' | 'qq'; id: string } | null {
-  const qqId = parseQqPlaylistId(input)
-  if (qqId) return { provider: 'qq', id: qqId }
-  const neteaseId = parseNeteasePlaylistId(input)
-  return neteaseId ? { provider: 'netease', id: neteaseId } : null
-}
+export { parseQqPlaylistId } from '@shared/music/playlist-link'
 
 /**
  * Read a QQ playlist from the upstream provider. QQ private playlists commonly reject with 4000 or

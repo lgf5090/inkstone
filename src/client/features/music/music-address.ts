@@ -130,6 +130,8 @@ export function parseMusicAddress(pathname: string, search = ''): MusicPage {
       return rest.length === 1 ? { kind: 'cloud' } : { kind: 'notFound', path: pathname }
     case 'local':
       return rest.length === 1 ? { kind: 'local' } : { kind: 'notFound', path: pathname }
+    case 'local-open':
+      return rest.length === 1 ? { kind: 'local' } : { kind: 'notFound', path: pathname }
     case 'login':
       return rest.length === 1 ? { kind: 'login' } : { kind: 'notFound', path: pathname }
     case 'settings':

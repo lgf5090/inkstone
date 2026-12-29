@@ -5,6 +5,7 @@ import { isHttpUrl } from '@shared/nav/model'
 import { countText, deriveExcerpt } from '@shared/markdown-utils'
 import { truncateText } from '@shared/text-utils'
 import { MAX_TASK_DESCRIPTION_CHARS } from '@shared/todos/model'
+import { extractMusicPlaylistLink } from '@shared/music/playlist-link'
 import { AssistantStore } from '../assistant/store'
 import { assertNoteQuota } from '../db/quota'
 import { ApiError } from '../lib/errors'
@@ -42,7 +43,13 @@ shareTargetRoutes.post('/', requireAuth, async (c) => {
 
   const userId = c.get('userId')
   const target = c.req.query('target') ?? 'note'
-  if (target !== 'note' && target !== 'todo' && target !== 'nav' && target !== 'memo') throw ApiError.badRequest('Unknown share target')
+  if (target !== 'note' && target !== 'todo' && target !== 'nav' && target !== 'memo' && target !== 'music') throw ApiError.badRequest('Unknown share target')
+  if (target === 'music') {
+    const link = extractMusicPlaylistLink({ text: sharedText, url: sharedUrl })
+    if (!link) throw ApiError.badRequest('A Netease or QQ playlist link is required')
+    const params = new URLSearchParams({ import: link })
+    return c.redirect(`/music/user?${params.toString()}`, 303)
+  }
   if (target === 'memo') {
     const memo = await new MemosStore(c.env.DB, userId).create({ content, source: 'share' })
     return c.redirect(`${MEMOS_APP_PATH}/m/${memo.id}`, 303)

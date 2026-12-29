@@ -155,7 +155,7 @@
 | F-14 | [x] | 分级分享：过期时间/访问口令（哈希+限流）/slug 轮换；显式 opt-in `share_mode='stream'`（默认仍 `'catalog'`，UI 版权提示与「仅限本人 R2 曲目」选项）；公开播放 HMAC token 绑定 slug+trackId+shareVersion 并每次实时校验归属/未软删/未过期（撤销立即失效）+ Range 流与并发限速；公开页最小播放器；复用 `uqr` 生成歌单分享海报 | A 级 | tests/music-share-access.test.tsx |
 | F-15 | [x] | 服务端跨分页拼音/首字母检索：`music_track.search_pinyin/search_initials` 迁移、与 `lib/pinyin` 同源共享生成逻辑、写入同步+存量分批回填、服务端搜索前缀/包含排序；歌单内搜索同步支持 | B 级 | tests/music-pinyin-search.test.ts |
 | F-16 | [x] | 独立白噪音助眠混音层与播客中心：独立 WebAudio GainNode 与程序化循环底噪，和歌曲音量/睡眠淡出完全解耦，支持「音乐停后白噪音继续 N 分钟再淡出」；播客未听完/稍后听列表与播客独立统计页 | B 级（依赖 P0-02、P1-15/16） | tests/music-ambient-noise.test.tsx, tests/music-podcast-center.test.ts, tests/music-podcast-center-ui.test.tsx |
-| F-17 | [ ] | PWA 音频文件关联与音乐分享目标：manifest `file_handlers` 支持音频格式与 `/music/local-open`（走 F-01 本地直接播放，现有 `launchQueue` 分发接入）；`/share-target?target=music` 识别歌单链接并预填 `PlaylistImportDialog`；设置页给分享地址 | B 级（依赖 F-01） | 待填 |
+| F-17 | [x] | PWA 音频文件关联与音乐分享目标：manifest `file_handlers` 支持音频格式与 `/music/local-open`（走 F-01 本地直接播放，现有 `launchQueue` 分发接入）；`/share-target?target=music` 识别歌单链接并预填 `PlaylistImportDialog`；设置页给分享地址 | B 级（依赖 F-01） | tests/music-pwa-f17.test.tsx, src/client/features/shell/FileOpenHandler.test.tsx, tests/share-target-route.test.ts, tests/pwa-manifest.test.ts |
 | F-18 | [ ] | OpenSubsonic 兼容服务端 API：独立音乐 scope 令牌/专用密码（可吊销、不碰主站 Cookie/密码）+ 按 IP/用户双维限流；`/api/subsonic/rest/*.view` 支持 **JSON 与正确转义 XML 双响应**；覆盖 ping、getMusicFolders、getIndexes/getMusicDirectory、getArtists/getArtist/getAlbum/getAlbumList2、search3、getStarred2、star/unstar、getPlaylists/getPlaylist、stream（R2 Range+变体映射与 maxBitRate 处理）、getCoverArt、getLyricsBySongId，以及 savePlayQueue/getPlayQueue/scrobble；写操作权限与隔离测试 | C 级战略项（单独立项式原子提交组，放后期基础稳定后） | 待填 |
 
 ## 6. 最终闭环清单（W9）
@@ -198,7 +198,8 @@
 - 已完成 F-14 分级分享（2026-12-29）：新增分享模式/访问口令 PBKDF2 哈希与尝试限流、显式 stream 模式 HMAC 限时 token 绑定 slug/trackId/shareVersion 并实时校验、仅本人 R2 曲目 Range 流与并发限速；公开页提供口令解锁与最小播放器，分享面板支持模式/口令设置并用 uqr 生成 SVG 分享海报。
 - 已完成 F-15 服务端拼音检索（2026-12-29）：迁移 663 增加 `music_track.search_pinyin/search_initials` 与索引；新增 `shared/pinyin-keys` 共享生成逻辑供客户端与 Worker 复用；曲目新增/批量写入/元数据编辑/上传完成同步索引；维护任务按批回填存量；歌单与历史服务端搜索支持全拼/首字母前缀优先排序并保持跨分页 total 一致。
 - 已完成 F-16 白噪音助眠与播客中心（2026-12-29）：新增独立 AudioContext/GainNode 的程序化循环底噪（粉红/布朗/白噪声，无缝交叉淡化），与歌曲音量/静音/EQ/睡眠淡出解耦，睡眠定时结束后支持继续 N 分钟再淡出并停止源节点；播客进度保存曲目快照，新增未听完/稍后听持久化列表、切换动作与独立收听统计页（迁移 664/665），不写入音乐历史或 scrobble。
-- 仍未完成的原始清单：F-17～F-18 以及 W9 最终门禁/浏览器验收/合并推送。
+- 已完成 F-17 PWA 音频文件关联与音乐分享目标（2026-12-29）：manifest 新增 `/music/local-open` 音频 file_handler，路由映射到本机曲库；launchQueue 将音频文件直接交给本机只读扫描并播放且不上传 R2；`/share-target?target=music` 识别网易/QQ 歌单链接并重定向预填导入对话框；音乐设置页展示专用分享地址。
+- 仍未完成的原始清单：F-18 以及 W9 最终门禁/浏览器验收/合并推送。
 
 
 

@@ -69,12 +69,15 @@ export function PlaylistImportDialog({
   open,
   onClose,
   onImported,
+  initialValue,
 }: {
   open: boolean
   onClose: () => void
   onImported: (playlistId: string) => void
+  /** A playlist link shared from another app, prefilled for the reader to confirm. */
+  initialValue?: string
 }): ReactElement {
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(initialValue?.trim() ?? '')
   const [mode, setMode] = useState<'link' | 'text' | 'ocr'>('link')
   const [order, setOrder] = useState<PlaylistTextOrder>('title-artist')
   const [busy, setBusy] = useState(false)
@@ -101,6 +104,23 @@ export function PlaylistImportDialog({
     setOcrPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [ocrFile])
+
+  useEffect(() => {
+    if (!open) return
+    const shared = initialValue?.trim() ?? ''
+    if (!shared) return
+    setValue(shared)
+    setMode('link')
+    setItems(null)
+    setError(null)
+    setSelections({})
+    setTextTruncated(false)
+    setOcrFile(null)
+    setOcrProgress(0)
+    setOcrDone(false)
+    setOcrFallback(false)
+    setOcrExcluded(new Set())
+  }, [open, initialValue])
 
   const close = (): void => {
     if (busy) return

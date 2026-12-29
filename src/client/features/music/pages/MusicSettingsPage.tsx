@@ -100,6 +100,8 @@ function Section({
   )
 }
 
+const MUSIC_SHARE_TARGET_PATH = '/share-target?target=music'
+
 export function MusicSettingsPage(): ReactElement {
   const server = useMusicSettings((state) => state.server)
   const serverLoaded = useMusicSettings((state) => state.serverLoaded)
@@ -183,6 +185,9 @@ export function MusicSettingsPage(): ReactElement {
     value: String(limit),
     label: t('music.offline.limit_option', { size: limit }),
   }))
+  const shareTargetAddress = typeof window === 'undefined'
+    ? MUSIC_SHARE_TARGET_PATH
+    : `${window.location.origin}${MUSIC_SHARE_TARGET_PATH}`
 
   return (
     <div className="music-settings">
@@ -561,6 +566,17 @@ export function MusicSettingsPage(): ReactElement {
 
       <Section title={musicText('music.privacy.title')}>
         <PrivacyPanel />
+      </Section>
+
+      <Section title={t('music.settings.share_target')}>
+        <SettingRow title={t('music.settings.share_target')} description={t('music.settings.share_target_hint')}>
+          <Input
+            readOnly
+            value={shareTargetAddress}
+            aria-label={t('music.settings.share_target')}
+            className="max-w-[360px]"
+          />
+        </SettingRow>
       </Section>
 
       <Section title={t('music.settings.storage.title')}>

@@ -2,7 +2,7 @@
  * A Netease profile, and for `/music/user` the account's own centre: local plays and playlists stay
  * visible even before a Netease account is connected, because the Inkstone library is still theirs.
  */
-import { useId, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Clock3, Heart, ListMusic, ListPlus, Play, UserRound } from 'lucide-react'
 import { formatPlayCount, musicArtistNames } from '@shared/music/format'
 import type { MusicHistorySummary, MusicUserProfile } from '@shared/music/api'
@@ -10,7 +10,7 @@ import type { MusicAccount, MusicPlaylist, MusicTrack } from '@shared/music/mode
 import { Empty } from '../../../components/feedback'
 import { Button } from '../../../components/primitives'
 import { Select } from '../../../components/form'
-import { navigateToAddress } from '../../../lib/app-history'
+import { navigateToAddress, useSearch } from '../../../lib/app-history'
 import { musicApi } from '../api'
 import { musicPathFor, type MusicPage } from '../music-address'
 import { useMusicQuery } from '../query'
@@ -38,7 +38,12 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
   const isMe = page.kind === 'me'
   const id = page.kind === 'user' ? page.id : ''
   const headingId = useId()
-  const [importOpen, setImportOpen] = useState(false)
+  const search = useSearch()
+  const importLink = useMemo(() => new URLSearchParams(search).get('import')?.trim() ?? '', [search])
+  const [importOpen, setImportOpen] = useState(() => importLink !== '')
+  useEffect(() => {
+    if (importLink) setImportOpen(true)
+  }, [importLink])
   const favorites = useMusicLibrary((state) => state.favorites)
   const playlists = useMusicLibrary((state) => state.playlists)
   const summaryQuery = useMusicQuery(() => musicApi.historySummary(), [], { enabled: isMe })
@@ -226,7 +231,11 @@ export function UserPage({ page }: { page: MusicPage }): ReactElement {
           {isMe && (
             <PlaylistImportDialog
               open={importOpen}
-              onClose={() => setImportOpen(false)}
+              initialValue={importLink}
+              onClose={() => {
+                setImportOpen(false)
+                if (importLink) navigateToAddress(musicPathFor({ kind: 'me' }))
+              }}
               onImported={(playlistId) => navigateToAddress(musicPathFor({ kind: 'playlist', id: playlistId }))}
             />
           )}
