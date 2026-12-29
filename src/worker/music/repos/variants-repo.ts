@@ -83,6 +83,46 @@ export async function setInstrumentalVariant(
   return saved
 }
 
+export async function upsertTranscodeVariant(
+  store: MusicStore,
+  input: {
+    trackId: string
+    quality: string
+    status: 'pending' | 'processing' | 'ready' | 'failed'
+    r2Key?: string
+    format?: string
+    size?: number | null
+    error?: string
+  },
+): Promise<MusicTrackVariant> {
+  const now = Date.now()
+  await store.db.prepare(
+    `INSERT INTO music_track_variant
+       (user_id, track_id, kind, quality, target_track_id, status, format, r2_key, size, error, created_at, updated_at)
+     VALUES (?1, ?2, 'transcode', ?3, '', ?4, ?5, ?6, ?7, ?8, ?9, ?9)
+     ON CONFLICT(user_id, track_id, kind, quality) DO UPDATE SET
+       status = excluded.status,
+       format = excluded.format,
+       r2_key = excluded.r2_key,
+       size = excluded.size,
+       error = excluded.error,
+       updated_at = excluded.updated_at`,
+  ).bind(
+    store.userId,
+    input.trackId,
+    input.quality,
+    input.status,
+    input.format ?? '',
+    input.r2Key ?? '',
+    input.size ?? null,
+    input.error ?? '',
+    now,
+  ).run()
+  const saved = await getTrackVariant(store, input.trackId, 'transcode', input.quality)
+  if (!saved) throw new Error('Transcode variant could not be read back')
+  return saved
+}
+
 export async function deleteTrackVariant(
   store: MusicStore,
   trackId: string,

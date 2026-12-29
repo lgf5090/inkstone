@@ -41,6 +41,7 @@ import {
   serveMusicStream,
 } from '../music/stream'
 import { logger } from '../lib/logger'
+import { getTrackVariant } from '../music/repos/variants-repo'
 
 const COVER_MIME_BY_EXTENSION: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -87,6 +88,19 @@ musicFileRoutes.get('/stream/:trackId', async (c) => {
   if (!playback) throw ApiError.notFound('Track not found')
   const { track, settings, cookieCiphertext, sourceOverride } = playback
   let response: Response
+  if (settings?.transcodeQuality && settings.transcodeQuality !== 'off' && c.req.query('download') !== '1' && c.req.query('transcode') !== 'skip') {
+    const ownerStore = new MusicStore(c.env.DB, playbackUserId)
+    const variant = await getTrackVariant(ownerStore, track.id, 'transcode', settings.transcodeQuality)
+    if (variant?.status === 'ready' && variant.r2Key) {
+      response = await serveMusicStream(c.env, {
+        ...track,
+        r2Key: variant.r2Key,
+        format: variant.format || track.format,
+        sourceQuality: variant.quality,
+      }, c.req.raw)
+      return response
+    }
+  }
   if (track.provider === 'webdav') response = await serveWebdavTrack(c, track, playbackUserId)
   else if (track.provider === 'alist') response = await serveAlistTrack(c, track, playbackUserId)
   else {

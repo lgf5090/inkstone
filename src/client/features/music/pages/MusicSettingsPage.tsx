@@ -26,6 +26,7 @@ import {
   useMusicSettings,
 } from '../store/settings'
 import { useMusicUi } from '../store/ui'
+import { selectCurrentTrack, useMusicPlayer } from '../store/player'
 import { useMusicQuery } from '../query'
 import { musicApi } from '../api'
 import { clearAllLyricOffsets } from '../components/LyricPanel'
@@ -46,6 +47,13 @@ const QUALITY_OPTIONS: ReadonlyArray<{ value: MusicQuality; key: MessageKey }> =
   { value: 'jyeffect', key: 'music.quality.jyeffect' },
   { value: 'sky', key: 'music.quality.sky' },
   { value: 'jymaster', key: 'music.quality.jymaster' },
+]
+
+const TRANSCODE_OPTIONS: ReadonlyArray<{ value: MusicSettings['transcodeQuality']; key: MessageKey }> = [
+  { value: 'off', key: 'music.settings.transcode.off' },
+  { value: 'compact', key: 'music.settings.transcode.compact' },
+  { value: 'standard', key: 'music.settings.transcode.standard' },
+  { value: 'high', key: 'music.settings.transcode.high' },
 ]
 
 const DOWNLOAD_FORMATS: ReadonlyArray<{ value: MusicSettings['downloadFormat']; key: MessageKey | null; label?: string }> = [
@@ -104,6 +112,10 @@ export function MusicSettingsPage(): ReactElement {
   const setEq = useMusicSettings((state) => state.setEq)
   const clearSearchHistory = useMusicUi((state) => state.clearSearchHistory)
   const [storageMessage, setStorageMessage] = useState('')
+  const [transcodeConfigured, setTranscodeConfigured] = useState<boolean | null>(null)
+  const [transcodeBusy, setTranscodeBusy] = useState(false)
+  const [transcodeMessage, setTranscodeMessage] = useState<string | null>(null)
+  const currentTrack = useMusicPlayer(selectCurrentTrack)
   const transitionId = useId()
   const crossfadeId = useId()
   const [nameFormat, setNameFormat] = useState(server.downloadNameFormat)
@@ -157,6 +169,16 @@ export function MusicSettingsPage(): ReactElement {
   const singleModes = SINGLE_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const alignModes = ALIGN_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
   const transitionModes = TRANSITION_MODES.map((option) => ({ value: option.value, label: t(option.key) }))
+  const transcodeOptions = TRANSCODE_OPTIONS.map((option) => ({ value: option.value, label: t(option.key) }))
+
+  useEffect(() => {
+    if (!serverLoaded) return
+    let active = true
+    musicApi.transcodeStatus()
+      .then((answer) => { if (active) setTranscodeConfigured(answer.configured) })
+      .catch(() => { if (active) setTranscodeConfigured(null) })
+    return () => { active = false }
+  }, [serverLoaded])
   const offlineLimits = MUSIC_OFFLINE_LIMITS.map((limit) => ({
     value: String(limit),
     label: t('music.offline.limit_option', { size: limit }),
@@ -225,6 +247,56 @@ export function MusicSettingsPage(): ReactElement {
             onChange={(quality) => save({ quality: quality as MusicSettings['quality'] })}
           />
         </SettingRow>
+        <SettingRow title={t('music.settings.transcode.title')} description={t('music.settings.transcode.description')}>
+          <SelectMenu
+            label={t('music.settings.transcode.title')}
+            value={server.transcodeQuality}
+            options={transcodeOptions}
+            disabled={!serverLoaded}
+            onChange={(transcodeQuality) => save({ transcodeQuality: transcodeQuality as MusicSettings['transcodeQuality'] })}
+          />
+        </SettingRow>
+        {server.transcodeQuality !== 'off' && transcodeConfigured === false && (
+          <p role="status" className="text-[length:var(--text-12)] text-[var(--warning)]">
+            {t('music.settings.transcode.unconfigured')}
+          </p>
+        )}
+        <SettingRow title={t('music.settings.transcode.cellular')} description={t('music.settings.transcode.cellular_hint')}>
+          <Switch
+            checked={local.transcodeOnCellular}
+            label={t('music.settings.transcode.cellular')}
+            onChange={(transcodeOnCellular) => setLocal({ transcodeOnCellular })}
+          />
+        </SettingRow>
+        <SettingRow title={t('music.settings.transcode.generate')} description={t('music.settings.transcode.generate_hint')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={transcodeBusy}
+            disabled={!currentTrack || transcodeBusy || transcodeConfigured === false}
+            onClick={() => {
+              if (!currentTrack) return
+              setTranscodeBusy(true)
+              setTranscodeMessage(null)
+              const quality = server.transcodeQuality === 'off' ? 'compact' : server.transcodeQuality
+              void musicApi.requestTranscode(currentTrack.id, quality)
+                .then((answer) => {
+                  setTranscodeMessage(t('music.settings.transcode.generated', { status: answer.variant.status }))
+                })
+                .catch((reason: unknown) => {
+                  setTranscodeMessage(t('music.settings.transcode.generate_failed', {
+                    detail: reason instanceof Error ? reason.message : String(reason),
+                  }))
+                })
+                .finally(() => setTranscodeBusy(false))
+            }}
+          >
+            {t('music.settings.transcode.generate_action')}
+          </Button>
+        </SettingRow>
+        {transcodeMessage && (
+          <p role="status" className="text-[length:var(--text-12)] text-[var(--text-secondary)]">{transcodeMessage}</p>
+        )}
         {MUSIC_ACCOUNT_PROVIDERS.map((provider) => (
           <SettingRow key={provider} title={providerLabel(provider)}>
             <SelectMenu

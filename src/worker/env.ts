@@ -194,6 +194,9 @@ export interface Env {
   MUSIC_ENABLE_BILIBILI?: string
   MUSIC_ENABLE_SUBSONIC?: string
   MUSIC_ENABLE_RECOGNITION?: string
+  /** Optional external transcoder HTTP executor; absent means transcoding is explicitly unsupported. */
+  MUSIC_TRANSCODE_WORKER_URL?: string
+  MUSIC_TRANSCODE_WORKER_SECRET?: string
   /** Extra comma-separated bare CDN suffixes trusted by the stream/cover proxy. */
   MUSIC_CDN_SUFFIXES?: string
 

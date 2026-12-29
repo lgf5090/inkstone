@@ -448,8 +448,12 @@ export interface CustomResolverProfile {
   timeoutMs?: number
 }
 
+export type MusicTranscodeQuality = 'off' | 'compact' | 'standard' | 'high'
+
 export interface MusicSettings {
   quality: Exclude<MusicQuality, 'original'>
+  /** Network playback preference: serve a ready transcoded rendition when available. */
+  transcodeQuality: MusicTranscodeQuality
   downloadQuality: Exclude<MusicQuality, 'original'>
   /** Per-source playback quality override; missing entries fall back to `quality`. */
   sourceQuality: Partial<Record<MusicProviderId, Exclude<MusicQuality, 'original'>>>
@@ -484,6 +488,7 @@ export interface MusicSettings {
 
 export const DEFAULT_MUSIC_SETTINGS: MusicSettings = {
   quality: 'exhigh',
+  transcodeQuality: 'off',
   downloadQuality: 'exhigh',
   sourceQuality: {},
   downloadQualityBySource: {},

@@ -88,6 +88,8 @@ export interface MusicLocalPreferences {
   crossfadeSeconds: number
   /** Experimental beat/bar-aligned transitions when both tracks have a reliable analysis. */
   experimentalBeatTransition: boolean
+  /** Whether network transcode variants may be used while the browser reports a cellular connection. */
+  transcodeOnCellular: boolean
   offlineLimitMb: number
   eq: EqSettings
   effects: EffectsSettings
@@ -110,6 +112,7 @@ export function defaultLocalPreferences(): MusicLocalPreferences {
     transitionMode: 'gapless',
     crossfadeSeconds: 6,
     experimentalBeatTransition: false,
+    transcodeOnCellular: false,
     offlineLimitMb: DEFAULT_MUSIC_OFFLINE_LIMIT_MB,
     eq: { ...DEFAULT_EQ_SETTINGS, gains: [...DEFAULT_EQ_GAINS] },
     effects: defaultEffectsSettings(),
@@ -221,6 +224,7 @@ function readLocal(value: unknown): MusicLocalPreferences {
       MUSIC_CROSSFADE_RANGE.max,
     )),
     experimentalBeatTransition: booleanOr(value.experimentalBeatTransition, defaults.experimentalBeatTransition),
+    transcodeOnCellular: booleanOr(value.transcodeOnCellular, defaults.transcodeOnCellular),
     offlineLimitMb: MUSIC_OFFLINE_LIMITS.find((limit) => limit === value.offlineLimitMb) ?? defaults.offlineLimitMb,
     eq: sanitizeEqSettings(value.eq),
     effects: sanitizeEffectsSettings(value.effects),
@@ -372,6 +376,7 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   }
   return {
     quality,
+    transcodeQuality: oneOf(input.transcodeQuality, ['off', 'compact', 'standard', 'high'] as const, defaults.transcodeQuality),
     downloadQuality: isDownloadableQuality(input.downloadQuality as string)
       ? input.downloadQuality as MusicSettings['downloadQuality']
       : defaults.downloadQuality,

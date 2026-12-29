@@ -151,6 +151,9 @@ export function normalizeMusicSettings(value: unknown): MusicSettings {
   const raw = value === undefined || value === null ? {} : recordOf(value, 'Settings')
   return {
     quality: qualityOf(raw.quality, DEFAULT_MUSIC_SETTINGS.quality),
+    transcodeQuality: raw.transcodeQuality === 'compact' || raw.transcodeQuality === 'standard' || raw.transcodeQuality === 'high'
+      ? raw.transcodeQuality
+      : 'off',
     downloadQuality: qualityOf(raw.downloadQuality, DEFAULT_MUSIC_SETTINGS.downloadQuality),
     sourceQuality: sourceQualityOf(raw.sourceQuality, 'Source quality'),
     downloadQualityBySource: sourceQualityOf(raw.downloadQualityBySource, 'Download quality by source'),

@@ -578,6 +578,14 @@ export const musicApi = {
     request<{ removed: boolean }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/instrumental`, {
       method: 'DELETE',
     }),
+  transcodeStatus: () => request<{ configured: boolean }>('/api/music/library/transcode/status'),
+  transcodeVariants: (trackId: string) =>
+    request<{ configured: boolean; variants: import('@shared/music/model').MusicTrackVariant[] }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/transcode`),
+  requestTranscode: (trackId: string, quality: import('@shared/music/model').MusicTranscodeQuality) =>
+    request<{ variant: import('@shared/music/model').MusicTrackVariant }>(`/api/music/library/tracks/${encodeURIComponent(trackId)}/variants/transcode`, {
+      method: 'POST',
+      body: { quality },
+    }),
   addPlaylistItems: (id: string, tracks: MusicTrack[]) =>
     request<{ items: MusicTrack[] }>(`/api/music/library/playlists/${encodeURIComponent(id)}/items`, {
       method: 'POST',

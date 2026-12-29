@@ -20,6 +20,7 @@ import {
 import { currentTrack, type MusicQueue } from './queue'
 import { musicSourceOverride } from './source-overrides'
 import { musicApi } from '../api'
+import { useMusicSettings } from '../store/settings'
 import { MUSIC_PLAYER_ERROR_KEYS, type MusicPlaybackStatus, type MusicPlayerState } from './types'
 
 /** A probe that hangs longer than this is treated as an unavailable stream characteristic. */
@@ -32,7 +33,15 @@ export function selectCurrentTrack(state: Pick<MusicPlayerState, 'queue'>): Musi
 }
 
 export function streamUrlFor(track: MusicTrack): string {
-  return musicSourceOverride(track.id) ?? `/api/music/media/stream/${encodeURIComponent(track.id)}`
+  const base = musicSourceOverride(track.id) ?? `/api/music/media/stream/${encodeURIComponent(track.id)}`
+  const connection = typeof navigator !== 'undefined'
+    ? (navigator as unknown as { connection?: { type?: string } }).connection
+    : undefined
+  const cellular = connection?.type === 'cellular'
+  if (cellular && !useMusicSettings.getState().local.transcodeOnCellular) {
+    return `${base}${base.includes('?') ? '&' : '?'}transcode=skip`
+  }
+  return base
 }
 
 export function coverUrlFor(track: MusicTrack): string {

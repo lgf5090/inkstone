@@ -174,6 +174,8 @@ export type ApiErrorCode =
   | 'music_object_missing'
   | 'music_preview_only'
   | 'music_storage_unavailable'
+  | 'music_transcode_unconfigured'
+  | 'music_transcode_failed'
   | 'music_relocation_failed'
   | 'music_quota_exceeded'
   | 'music_upload_invalid'
