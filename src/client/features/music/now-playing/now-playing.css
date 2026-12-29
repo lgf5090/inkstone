@@ -381,12 +381,6 @@
   color: var(--text-tertiary);
 }
 
-.music-np__slim-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  inline-size: 100%;
-}
 
 .music-np__empty {
   display: flex;
@@ -469,14 +463,6 @@
 }
 
 
-.music-np__pane-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4) var(--sp-2);
-}
 
 .music-np__pane-title {
   margin: 0;
