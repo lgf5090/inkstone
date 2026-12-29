@@ -19,7 +19,11 @@ export interface MusicCardProps {
   badge?: ReactNode
   /** Artist portraits are round; every other collection is square. */
   round?: boolean
-  onOpen: () => void
+  /** Real destination so modified clicks and middle clicks open a new tab natively. */
+  href?: string
+  onOpen?: () => void
+  /** A sibling control (e.g. hover play) rendered beside, never nested inside, the link. */
+  action?: ReactNode
   className?: string
 }
 
@@ -29,18 +33,25 @@ export function MusicCard({
   meta,
   badge,
   round = false,
+  href,
   onOpen,
+  action,
   className,
 }: MusicCardProps): ReactElement {
-  return (
-    <button
-      type="button"
+  const card = (
+    <a
+      href={href ?? '#'}
       className={cn(
         'music-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
         round && 'items-center text-center',
+        action && 'music-card--with-action',
         className,
       )}
-      onClick={onOpen}
+      onClick={(event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        if (href || onOpen) event.preventDefault()
+        onOpen?.()
+      }}
     >
       <span className="relative flex w-full">
         <Cover
@@ -53,7 +64,14 @@ export function MusicCard({
       </span>
       <span className="music-card__title">{title}</span>
       {meta && <span className="music-card__meta">{meta}</span>}
-    </button>
+    </a>
+  )
+  if (!action) return card
+  return (
+    <div className="music-card-shell">
+      {card}
+      <div className="music-card-shell__action">{action}</div>
+    </div>
   )
 }
 

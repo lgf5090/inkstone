@@ -4,7 +4,7 @@
  * search result set, an artist page and a library view all switch panels rather than a setting, and
  * the page can name the panel with `aria-labelledby` from the tab it selected.
  */
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode } from 'react'
 
 export interface MusicTabItem<T extends string> {
   value: T
@@ -19,14 +19,16 @@ export interface MusicTabsProps<T extends string> {
   onChange: (value: T) => void
   /** The strip's accessible name; every page provides one. */
   label: string
+  /** The id of the single panel these tabs control; defaults to `${idPrefix}-panel`. */
+  panelId?: string
+  idPrefix?: string
   className?: string
 }
 
+// Only horizontal arrows move a tab strip; Up/Down stay with the page scroll and inner controls.
 const MOVES: Record<string, 'next' | 'previous' | 'first' | 'last'> = {
   ArrowRight: 'next',
-  ArrowDown: 'next',
   ArrowLeft: 'previous',
-  ArrowUp: 'previous',
   Home: 'first',
   End: 'last',
 }
@@ -36,8 +38,13 @@ export function MusicTabs<T extends string>({
   items,
   onChange,
   label,
+  panelId,
+  idPrefix,
   className,
 }: MusicTabsProps<T>): ReactElement {
+  const autoId = useId()
+  const baseId = idPrefix ?? `music-tabs-${autoId.replace(/:/g, '')}`
+  const resolvedPanelId = panelId ?? `${baseId}-panel`
   const refs = useRef<Array<HTMLButtonElement | null>>([])
   const selected = items.findIndex((item) => item.value === value)
 
@@ -72,7 +79,9 @@ export function MusicTabs<T extends string>({
             refs.current[index] = element
           }}
           type="button"
+          id={`${baseId}-tab-${item.value}`}
           role="tab"
+          aria-controls={resolvedPanelId}
           aria-selected={item.value === value}
           tabIndex={item.value === value || (selected < 0 && index === 0) ? 0 : -1}
           className="music-tabs__tab"

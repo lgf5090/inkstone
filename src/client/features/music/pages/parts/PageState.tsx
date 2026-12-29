@@ -14,15 +14,25 @@ import { musicText } from '../../components/labels'
 import { SongList } from '../../components/SongList'
 
 /** The page column: the same measure and rhythm for a home feed, a detail header and a result list. */
+export type MusicPageWidth = 'narrow' | 'default' | 'wide'
+
+const PAGE_WIDTH_CLASS: Record<MusicPageWidth, string> = {
+  narrow: 'max-w-[960px]',
+  default: 'max-w-[1280px]',
+  wide: 'max-w-[1600px]',
+}
+
 export function MusicPageBody({
   children,
   className,
+  width = 'default',
 }: {
   children: ReactNode
   className?: string
+  width?: MusicPageWidth
 }): ReactElement {
   return (
-    <div className={cn('mx-auto flex w-full max-w-[1280px] flex-col gap-5 md:gap-6', className)}>
+    <div className={cn('mx-auto flex w-full flex-col gap-5 md:gap-6', PAGE_WIDTH_CLASS[width], className)}>
       {children}
     </div>
   )

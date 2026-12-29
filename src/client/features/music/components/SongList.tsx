@@ -86,14 +86,12 @@ function HeaderCell({
   onSort?: (key: MusicTrackSortKey) => void
   className?: string
 }): ReactElement {
-  if (!sortKey || !onSort) return <span className={className} role="columnheader">{label}</span>
+  if (!sortKey || !onSort) return <span className={className}>{label}</span>
   const active = sort?.key === sortKey
   const direction = active ? sort?.direction : null
   return (
     <span
       className={className}
-      role="columnheader"
-      aria-sort={direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none'}
     >
       <button
         type="button"
@@ -185,7 +183,6 @@ export function SongList({
   return (
     <div
       className={cn('music-songlist__frame', className)}
-      role={library ? 'table' : undefined}
       aria-label={library ? musicText('music.nav.library') : undefined}
     >
       {buckets.map((bucket, bucketIndex) => {
@@ -204,11 +201,10 @@ export function SongList({
             {variant === 'list' && (
               <div
                 className={cn('music-songlist__head', library && 'music-songlist__head--library')}
-                role={library ? 'row' : undefined}
-                aria-hidden={library ? undefined : true}
+                aria-hidden="true"
               >
                 {library && <span className="music-songlist__head-grip" aria-hidden="true" />}
-                <span className="music-songlist__head-state" role="columnheader">{musicText('music.songlist.number')}</span>
+                <span className="music-songlist__head-state">{musicText('music.songlist.number')}</span>
                 <span className="music-songlist__head-cover" aria-hidden="true" />
                 <HeaderCell label={musicText('music.songlist.title')} sortKey="title" sort={sort} onSort={onSort} />
                 <HeaderCell
@@ -252,7 +248,7 @@ export function SongList({
             )}
             <ul
               className={cn('music-songlist', variant === 'card' && 'music-songlist--card')}
-              role={library ? 'rowgroup' : 'list'}
+              role="list"
               aria-label={library ? undefined : bucket.title || musicText('music.common.track_count', { count: bucket.tracks.length })}
             >
               {bucket.tracks.map((track, index) => (
