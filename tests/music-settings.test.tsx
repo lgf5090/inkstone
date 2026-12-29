@@ -54,6 +54,13 @@ beforeEach(async () => {
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  useMusicSettings.setState({
+    server: structuredClone(DEFAULT_MUSIC_SETTINGS),
+    serverLoaded: false,
+    serverStatus: 'idle',
+    serverError: null,
+    serverErrorDetail: null,
+  })
   await initI18n()
 })
 
@@ -202,6 +209,7 @@ describe('MusicSettingsPage loading and account states', () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('settings unavailable', { status: 500 }))
       .mockResolvedValueOnce(answer(DEFAULT_MUSIC_SETTINGS))
+      .mockResolvedValueOnce(Response.json({ configured: false }))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(musicApi, 'account').mockResolvedValue({ account: null })
 
@@ -218,7 +226,7 @@ describe('MusicSettingsPage loading and account states', () => {
     await act(async () => { retry!.click() })
     await settle()
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(quality?.disabled).toBe(false)
     expect(rendered.container.querySelector('[role="alert"]')).toBeNull()
   })
