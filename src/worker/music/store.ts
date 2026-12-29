@@ -627,6 +627,28 @@ export class MusicStore implements MusicStoreContract {
     return objectsRepo.removeObject(this, r2Key)
   }
 
+  /**
+   * One aggregate revision for every personalisation input: connected accounts, settings, blocklist
+   * and Subsonic mounts. Discovery cache keys include it so a single round trip replaces four reads.
+   */
+  async discoveryRevision(): Promise<string> {
+    const row = await this.db.prepare(
+      `SELECT
+         (SELECT COALESCE(GROUP_CONCAT(provider || ':' || account_id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT provider, account_id, status, updated_at FROM music_account WHERE user_id = ?1 ORDER BY provider)) AS accounts,
+         (SELECT COALESCE(updated_at, 0) FROM music_setting WHERE user_id = ?2) AS settings_at,
+         (SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) FROM music_blocklist WHERE user_id = ?3) AS blocklist,
+         (SELECT COALESCE(GROUP_CONCAT(id || ':' || status || ':' || updated_at, '|'), '')
+            FROM (SELECT id, status, updated_at FROM music_mount WHERE user_id = ?4 ORDER BY id)) AS mounts`,
+    ).bind(this.userId, this.userId, this.userId, this.userId).first<{
+      accounts: string
+      settings_at: number
+      blocklist: string
+      mounts: string
+    }>()
+    return [row?.accounts ?? '', row?.settings_at ?? 0, row?.blocklist ?? '0:0', row?.mounts ?? ''].join(';')
+  }
+
   // Internals ----------------------------------------------------------------------------------
 
   async trackRow(id: string, includeDeleted = false): Promise<TrackRow | null> {

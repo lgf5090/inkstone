@@ -160,30 +160,6 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     }
   }
 
-  /**
-   * One aggregate revision for every personalisation input: connected accounts, settings (source
-   * priority, custom resolver, blocklist), and Subsonic mounts. A single SQL round trip replaces
-   * four account reads on every cache hit.
-   */
-  async function discoveryRevision(c: Context<AppBindings>): Promise<string> {
-    const userId = c.get('userId')
-    const row = await c.env.DB.prepare(
-      `SELECT
-         (SELECT COALESCE(GROUP_CONCAT(provider || ':' || account_id || ':' || status || ':' || updated_at, '|'), '')
-            FROM (SELECT provider, account_id, status, updated_at FROM music_account WHERE user_id = ?1 ORDER BY provider)) AS accounts,
-         (SELECT COALESCE(updated_at, 0) FROM music_setting WHERE user_id = ?2) AS settings_at,
-         (SELECT COUNT(*) || ':' || COALESCE(MAX(created_at), 0) FROM music_blocklist WHERE user_id = ?3) AS blocklist,
-         (SELECT COALESCE(GROUP_CONCAT(id || ':' || status || ':' || updated_at, '|'), '')
-            FROM (SELECT id, status, updated_at FROM music_mount WHERE user_id = ?4 ORDER BY id)) AS mounts`,
-    ).bind(userId, userId, userId, userId).first<{
-      accounts: string
-      settings_at: number
-      blocklist: string
-      mounts: string
-    }>()
-    return [row?.accounts ?? '', row?.settings_at ?? 0, row?.blocklist ?? '0:0', row?.mounts ?? ''].join(';')
-  }
-
   function privateCacheResponse(response: Response, ttlSeconds: number): Response {
     const headers = new Headers(response.headers)
     headers.set('Cache-Control', `private, max-age=${ttlSeconds}`)
@@ -200,7 +176,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const url = new URL(c.req.url)
-    const revision = await discoveryRevision(c)
+    const revision = await new MusicStore(c.env.DB, c.get('userId')).discoveryRevision()
     const key = new Request(
       `https://inkstone-music-cache.invalid/api/music/discovery/${encodeURIComponent(c.get('userId'))}/${encodeURIComponent(revision)}${url.pathname}${url.search}`,
     )
@@ -236,7 +212,7 @@ export function createMusicDiscoveryRoutes(deps: MusicRouteDeps): Hono<AppBindin
     const cache = typeof caches === 'undefined' ? null : caches.default
     if (!cache) return await guarded(c, run)
     const userId = c.get('userId')
-    const revision = await discoveryRevision(c)
+    const revision = await new MusicStore(c.env.DB, userId).discoveryRevision()
     const key = new Request(
       `https://inkstone-music-cache.invalid/api/music/discovery/home/${encodeURIComponent(userId)}/${encodeURIComponent(revision)}`,
     )
