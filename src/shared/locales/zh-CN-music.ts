@@ -1623,4 +1623,5 @@ export const ZH_CN_MUSIC = {
   'music.lyrics.match.no_confident_match': '未找到高置信匹配，请手动选择。',
   'music.lyrics.match.online_unsupported': '当前曲目不支持在线候选搜索，可手动粘贴或导入歌词。',
   'music.eq.unavailable.direct_source': '当前直连源不支持音效处理',
+  'music.lyrics.back_to_current': '回到当前行',
 }

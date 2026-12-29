@@ -343,6 +343,7 @@ describe('karaoke line rendering', () => {
     vi.stubGlobal('requestAnimationFrame', raf)
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     vi.spyOn(musicAudioEngine, 'currentTimeMs').mockReturnValue(1_700)
+    vi.spyOn(musicAudioEngine, 'hasSource').mockReturnValue(true)
 
     const rendered = renderElement(createElement(KaraokeLine, {
       line,
@@ -427,14 +428,13 @@ describe('active line scrolling', () => {
       createElement('div', { 'data-lyric-active': active === 1 ? 'true' : undefined }, 'b'))
   }
 
-  // Both tracks start on line 0, so the index did not change and the old effect left the reader at
-  // the previous track's scroll offset.
-  it('returns to the top when the track changes even if the active index is unchanged', () => {
-    const rendered = renderElement(createElement(ScrollHarness, { active: 0, trackKey: 'a' }))
+  // Before the first timed line there is no active row to restore, so a track change starts at the top.
+  it('resets to the top when the track changes before its first active line', () => {
+    const rendered = renderElement(createElement(ScrollHarness, { active: -1, trackKey: 'a' }))
     try {
       const scroll = rendered.container.querySelector<HTMLElement>('[data-testid="scroll"]')!
       scroll.scrollTop = 500
-      rendered.rerender(createElement(ScrollHarness, { active: 0, trackKey: 'b' }))
+      rendered.rerender(createElement(ScrollHarness, { active: -1, trackKey: 'b' }))
       expect(scroll.scrollTop).toBe(0)
     } finally {
       rendered.unmount()

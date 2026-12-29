@@ -78,7 +78,7 @@ export function useActiveLyricLine(
     let last = findActiveLineIndex(lines, fallbackRef.current)
     const tick = (): void => {
       const engineMs = musicAudioEngine.currentTimeMs()
-      if (Number.isFinite(engineMs) && engineMs > 0) {
+      if (musicAudioEngine.hasSource() && Number.isFinite(engineMs) && engineMs >= 0) {
         const next = findActiveLineIndex(lines, engineMs + offsetMs)
         if (next !== last) {
           last = next

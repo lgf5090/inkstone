@@ -154,7 +154,7 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
   const lyricStateRef = useRef({ lyric, offset })
   lyricStateRef.current = { lyric, offset }
   const activeIndex = useActiveLyricLine(lyric.lines, positionMs, offset, playing)
-  useActiveLineScroll(scrollRef, activeIndex, resolved ? musicTrackKey(resolved.provider, resolved.providerId) : '')
+  const { manualBrowsing, backToCurrentLine } = useActiveLineScroll(scrollRef, activeIndex, resolved ? musicTrackKey(resolved.provider, resolved.providerId) : '')
   const [aiStatus, setAiStatus] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle')
   const [aiError, setAiError] = useState<string | null>(null)
   const [aiModel, setAiModel] = useState('')
@@ -427,6 +427,14 @@ export function LyricPanel({ track, variant = 'embedded', className }: LyricPane
           )
         })}
       </div>
+
+      {manualBrowsing && activeIndex >= 0 && (
+        <div className="flex shrink-0 justify-center border-t border-[var(--border-subtle)] py-1">
+          <Button size="sm" variant="secondary" onClick={backToCurrentLine}>
+            {musicText('music.lyrics.back_to_current')}
+          </Button>
+        </div>
+      )}
 
       <QuietCommentLayer lines={lyric.lines} loaded={lyric.status !== 'loading'} />
 

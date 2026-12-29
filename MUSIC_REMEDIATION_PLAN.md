@@ -70,7 +70,7 @@
 | P1-11 | [x] | AI 歌词翻译先读持久/已缓存歌词，本地上传与 WebDAV/Alist 曲目可翻译（无本地词时才报无词） | tests/music-audit-ai-lyric-translate.test.tsx |
 | P1-12 | [x] | 三条 init 共享 `buildUploadInitMetadata` 带 `gainDb/peak/loudnessSource` 与 `albumArtist`（补列落库）；normalize 开关与加载共用同一 preamp 纯函数 | tests/music-audit-upload-metadata-init.test.ts |
 | P1-13 | [x] | WebAudio 图跨源防护：在线源 HEAD 预检覆盖非网易源，运行时 `playing/currentSrc` 跨源检查并换未捕获 Audio 元素，避免 302 后静音 | tests/music-audit-webaudio-cross-origin.test.ts |
-| P1-14 | [ ] | 歌词滚动用相对滚动容器 rect 计算；切歌恢复定位活动行；手动滚动暂停跟随+回当前行；引擎时钟允许 `>=0` | 待填 |
+| P1-14 | [x] | 歌词滚动用相对滚动容器 rect 计算；切歌恢复定位活动行；手动滚动暂停跟随+回当前行；引擎时钟允许 `>=0` | tests/music-audit-lyric-scroll.test.tsx |
 | P1-15 | [x] | `listen-tracker` 与 `scrobble` 按相邻时间差累计真实收听时长（忽略 seek 跳变）；播客不进音乐历史/scrobble | tests/music-audit-listen-duration.test.ts |
 | P1-16 | [x] | 播客续播统一走 `playTrack`/`startAtMs` 首次出声前 seek；切歌前按 programId 保存最新进度不丢最后 tick | tests/music-audit-podcast-resume.test.tsx, tests/music-podcast-progress-ui.test.tsx |
 | P1-17 | [x] | 离线缓存同事务 LRU 淘汰且尊重 `pinned`；覆盖重存撤销旧 Blob URL；流式 `@noble/hashes` sha256 避免二次 arrayBuffer 与预留配额 | tests/music-audit-offline-lru.test.ts |
