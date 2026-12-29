@@ -236,11 +236,11 @@
   --z-panel: 210;
   /* The graph panel, which the settings panel must not cover. */
   --z-workspace: 230;
+  /* Floating task panels (music upload queue) sit above the workspace but below dialogs. */
+  --z-floating: 235;
   /* A prompt or sheet a reader types into or picks from: the command palette, the omnisearch
      prompt, a mobile filter sheet, an article or template preview, a graph overlay. */
   --z-prompt: 240;
-  /* Floating task panels (music upload queue) sit above the workspace but below dialogs. */
-  --z-floating: 220;
   /* `Dialog`. The projector owns the viewport at this tier, and the rows it opens ride above it. */
   --z-modal: 250;
   /* A picker that has to beat the dialog it was opened from (the emoji picker). */

@@ -116,7 +116,7 @@
   position: absolute;
   inset-block-end: var(--sp-2);
   inset-inline-end: var(--sp-2);
-  z-index: var(--z-raised, 1);
+  z-index: var(--z-float);
 }
 
 .music-card--with-action {
