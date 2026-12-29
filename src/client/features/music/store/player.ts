@@ -64,16 +64,18 @@ export {
 } from '../player/runtime'
 
 const { persistPlayer: persistPlayerSnapshot, readPlayerSnapshot } = createPlayerPersistence(() => useMusicPlayer.getState().radio)
+const fallbackOriginalsByTrack = new Map<string, MusicTrack>()
+
+function persistPlayer(queue: MusicQueue, positionMs: number): void {
+  persistPlayerSnapshot(stripFallbackFromQueue(queue, fallbackOriginalsByTrack), positionMs)
+}
 
 export const useMusicPlayer = create<MusicPlayerState>((set, get) => {
   /** Increments whenever the track the element should hold changes; stale loads compare against it. */
   let generation = 0
-let queueContinuationBusy = false
+  let queueContinuationBusy = false
   let refreshedStreamTrackId: string | null = null
-  const fallbackOriginals = new Map<string, MusicTrack>()
-  const persistPlayer = (queue: MusicQueue, positionMs: number): void => {
-    persistPlayerSnapshot(stripFallbackFromQueue(queue, fallbackOriginals), positionMs)
-  }
+  const fallbackOriginals = fallbackOriginalsByTrack
   const listen = createListenTracker({
     state: () => ({
       queue: get().queue,
