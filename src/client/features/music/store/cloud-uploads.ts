@@ -16,6 +16,7 @@ import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { resolveCloudTargetDir, suffixedUploadName } from '../upload-preflight'
 import { prepareUploadCover } from '../upload-cover'
+import { canUseUploadWorker, hashInWorker } from '../upload-worker-client'
 import { sha256HexOfBlob } from '../upload-hash'
 import { logger } from '../logger'
 
@@ -172,7 +173,7 @@ export const useMusicCloudUploads = create<CloudUploadsState>((set, get) => {
             lyrics: '',
             cover: null,
           }
-      const sha256 = await sha256HexOfBlob(file)
+      const sha256 = canUseUploadWorker() ? await hashInWorker(file) : await sha256HexOfBlob(file)
       let partSize = file.size
       let uploadedParts = new Set<number>()
       if (uploadId) {

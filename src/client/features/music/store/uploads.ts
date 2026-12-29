@@ -16,6 +16,7 @@ import { musicApi } from '../api'
 import { musicText } from '../components/labels'
 import { planBatchUpload, suffixedUploadName, type UploadConflictStrategy, type UploadPreflightSkip } from '../upload-preflight'
 import { prepareUploadCover } from '../upload-cover'
+import { canUseUploadWorker, hashInWorker } from '../upload-worker-client'
 import { sha256HexOfBlob } from '../upload-hash'
 import { buildUploadInitMetadata } from '@shared/music/upload-metadata'
 import { buildSidecarIndex, loadSidecarLyricText, mergeSidecarLyrics, pairSidecars, sidecarImageBlob } from '../upload-sidecars'
@@ -407,7 +408,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
         get().patchItem(id, { clientToken })
-        const sha256 = item.sha256 || await sha256HexOfBlob(item.file)
+        const sha256 = item.sha256 || (canUseUploadWorker() ? await hashInWorker(item.file) : await sha256HexOfBlob(item.file))
         get().patchItem(id, { sha256 })
         for (let attempt = 0; ; attempt += 1) {
           try {
@@ -731,7 +732,7 @@ export const useMusicUploads = create<MusicUploadsState>((set, get) => ({
       return false
     }
     if (upload.sha256) {
-      const localHash = await sha256HexOfBlob(file)
+      const localHash = canUseUploadWorker() ? await hashInWorker(file) : await sha256HexOfBlob(file)
       if (localHash !== upload.sha256) {
         useUi.getState().toast({ title: musicText('music.upload.resume_mismatch'), tone: 'warning' })
         return false
