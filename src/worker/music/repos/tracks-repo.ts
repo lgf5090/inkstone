@@ -456,6 +456,8 @@ export async function deleteTrack(store: MusicStore, id: string): Promise<MusicT
            WHERE user_id = ?1 AND cover_key = j.value AND id <> ?3) AS cover_refs,
          (SELECT COUNT(*) FROM music_playlist
            WHERE user_id = ?1 AND cover_key = j.value) AS playlist_cover_refs,
+         (SELECT COUNT(*) FROM music_upload
+           WHERE user_id = ?1 AND cover_key = j.value) AS upload_cover_refs,
          (SELECT COUNT(*) FROM music_download
            WHERE user_id = ?1 AND r2_key = j.value
              AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
@@ -465,11 +467,12 @@ export async function deleteTrack(store: MusicStore, id: string): Promise<MusicT
       audio_refs: number
       cover_refs: number
       playlist_cover_refs: number
+      upload_cover_refs: number
       download_refs: number
     }>()
     for (const ref of refs) {
       const total = (ref.audio_refs ?? 0) + (ref.cover_refs ?? 0)
-        + (ref.playlist_cover_refs ?? 0) + (ref.download_refs ?? 0)
+        + (ref.playlist_cover_refs ?? 0) + (ref.upload_cover_refs ?? 0) + (ref.download_refs ?? 0)
       if (total > 0) continue
       queued.push(ref.key)
       statements.push(
@@ -555,6 +558,8 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
              AND id NOT IN (SELECT value FROM json_each(?3))) AS cover_refs,
          (SELECT COUNT(*) FROM music_playlist
            WHERE user_id = ?1 AND cover_key = j.value) AS playlist_cover_refs,
+         (SELECT COUNT(*) FROM music_upload
+           WHERE user_id = ?1 AND cover_key = j.value) AS upload_cover_refs,
          (SELECT COUNT(*) FROM music_download
            WHERE user_id = ?1 AND r2_key = j.value
              AND status NOT IN ('queued', 'running', 'paused')) AS download_refs
@@ -564,11 +569,12 @@ export async function deleteTracks(store: MusicStore, ids: readonly string[]): P
       r2_refs: number
       cover_refs: number
       playlist_cover_refs: number
+      upload_cover_refs: number
       download_refs: number
     }>()
     for (const row of refs) {
       const total = (row.r2_refs ?? 0) + (row.cover_refs ?? 0)
-        + (row.playlist_cover_refs ?? 0) + (row.download_refs ?? 0)
+        + (row.playlist_cover_refs ?? 0) + (row.upload_cover_refs ?? 0) + (row.download_refs ?? 0)
       if (total === 0) queued.push(row.key)
     }
   }

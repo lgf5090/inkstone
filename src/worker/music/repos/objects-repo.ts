@@ -82,6 +82,7 @@ export async function objectReferenceCount(store: MusicStore, r2Key: string): Pr
        (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND r2_key = ?2) +
        (SELECT COUNT(*) FROM music_track WHERE user_id = ?1 AND cover_key = ?2) +
        (SELECT COUNT(*) FROM music_playlist WHERE user_id = ?1 AND cover_key = ?2) +
+       (SELECT COUNT(*) FROM music_upload WHERE user_id = ?1 AND cover_key = ?2) +
        (SELECT COUNT(*) FROM music_download WHERE user_id = ?1 AND r2_key = ?2) AS count`,
   ).bind(store.userId, r2Key).first<{ count: number }>()
   return row?.count ?? 0

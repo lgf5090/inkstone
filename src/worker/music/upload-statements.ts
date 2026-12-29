@@ -57,7 +57,7 @@ export function claimCompletionUploadStatement(
   ).bind(userId, id, now)
 }
 
-/** Move a claimed completion to `completed`; callers must verify `meta.changes === 1`. */
+/** Move a claimed completion to `completed`, handing cover_key ownership to the new track row. */
 export function markCompletedUploadStatement(
   db: D1Database,
   userId: string,
@@ -67,7 +67,7 @@ export function markCompletedUploadStatement(
 ): D1PreparedStatement {
   return db.prepare(
     `UPDATE music_upload SET status = 'completed', track_id = ?3, format = ?4, size = ?5,
-       error = '', updated_at = ?6
+       cover_key = NULL, error = '', updated_at = ?6
       WHERE user_id = ?1 AND id = ?2 AND status = 'completing'`,
   ).bind(userId, id, input.trackId, input.format, input.size, now)
 }

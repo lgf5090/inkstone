@@ -270,13 +270,6 @@ export class MusicUploadStore {
     return (result.meta.changes ?? 0) > 0
   }
 
-  async clearCover(id: string): Promise<void> {
-    await this.db.prepare(
-      `UPDATE music_upload SET cover_key = NULL, updated_at = ?3
-        WHERE user_id = ?1 AND id = ?2`,
-    ).bind(this.userId, id, Date.now()).run()
-  }
-
   async markCompleted(
     id: string,
     input: { trackId: string; format: MusicFormat; size: number },
@@ -447,10 +440,21 @@ export async function uploadMusicPart(
   return { partNumber: uploaded.partNumber, etag: uploaded.etag }
 }
 
-async function releaseUnreferencedCover(env: Env, musicStore: MusicStore, key: string): Promise<void> {
-  if (await musicStore.objectReferenceCount(key) > 0) return
+/**
+ * Release a cover's bytes only when no track, playlist, download or upload task references it.
+ *
+ * Referenced covers also drop any stale cleanup-queue entry left from an earlier owner, so a queued
+ * sweep cannot race a shared object. Callers run this after removing their own reference from the
+ * row that held it (abort NULLs `cover_key`, setCoverKey replaces it, playlist updates clear it).
+ */
+export async function releaseUnreferencedCover(env: Env, musicStore: MusicStore, key: string): Promise<void> {
+  if (await musicStore.objectReferenceCount(key) > 0) {
+    await musicStore.dropCleanup(key)
+    return
+  }
   if (await discardMusicObjects(env, musicStore, [key])) {
     await musicStore.unregisterObject(key)
+    await musicStore.dropCleanup(key)
   }
 }
 
@@ -476,7 +480,10 @@ export async function storeMusicCover(
   const sha256 = await sha256Hex(bytes)
   const key = musicCoverContentKeyFor({ userId, sha256, extension: cover.extension })
   const existing = await musicStore.getObject(key)
-  if (!existing) {
+  // A ledger hit can still lack its R2 bytes if a race already removed them; head-check only on a hit
+  // and re-upload when missing, while skipping the write for the common deduplicated case.
+  const reusable = existing !== null && (await headMusicObject(env, key)) !== null
+  if (!reusable) {
     await putMusicObject(env, key, bytes, {
       contentType: cover.mime,
       cacheControl: MUSIC_COVER_CACHE_CONTROL,
@@ -493,6 +500,8 @@ export async function storeMusicCover(
       size: bytes.byteLength,
     })
   }
+  // Reusing or restoring a cover cancels any deletion queued before its new reference existed.
+  await musicStore.dropCleanup(key)
 
   if (!(await uploads.setCoverKey(id, key))) {
     await releaseUnreferencedCover(env, musicStore, key)
@@ -646,6 +655,7 @@ export async function completeMusicUpload(
         ...snapshot.upload,
         status: 'completed',
         trackId: published.id,
+        coverKey: null,
         format: published.format,
         size: published.size ?? snapshot.upload.size,
         error: '',

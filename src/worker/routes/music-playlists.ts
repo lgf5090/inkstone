@@ -8,7 +8,8 @@ import type { AppBindings } from '../env'
 import { ApiError } from '../lib/errors'
 import { newSlug } from '../lib/id'
 import { readFormDataWithinLimit, readJson } from '../lib/request'
-import { discardMusicObjects, headMusicObject, musicCoverKeyFor, putMusicObject, withMusicQuotaLease } from '../music/storage'
+import { headMusicObject, musicCoverKeyFor, putMusicObject, withMusicQuotaLease } from '../music/storage'
+import { releaseUnreferencedCover } from '../music/upload-store'
 import { MUSIC_PAGE_LIMIT_MAX, MusicStore, normalizeMusicLimit, normalizeMusicPage } from '../music/store'
 import { inspectMusicCover } from '../music/metadata'
 import { listInvites } from '../music/playlist-members'
@@ -113,9 +114,7 @@ musicLibraryRoutes.patch('/playlists/:id', async (c) => {
     if (!updated) throw ApiError.notFound('That playlist does not exist')
     playlist = updated
     if (previousCoverKey) {
-      if (await discardMusicObjects(c.env, store, [previousCoverKey])) {
-        await store.unregisterObject(previousCoverKey)
-      }
+      await releaseUnreferencedCover(c.env, store, previousCoverKey)
     }
   }
   if (folderId !== undefined) {
@@ -220,9 +219,7 @@ musicLibraryRoutes.post('/playlists/:id/cover', async (c) => {
       })
       if (!updated) throw ApiError.notFound('That playlist does not exist')
       if (previous && previous !== key) {
-        if (await discardMusicObjects(c.env, store, [previous])) {
-          await store.unregisterObject(previous)
-        }
+        await releaseUnreferencedCover(c.env, store, previous)
       }
       return updated
     },
@@ -239,7 +236,7 @@ musicLibraryRoutes.delete('/playlists/:id/cover', async (c) => {
   const playlist = await store.updatePlaylist(id, { coverUrl: '', coverKey: '' })
   if (!playlist) throw ApiError.notFound('That playlist does not exist')
   if (previous) {
-    if (await discardMusicObjects(c.env, store, [previous])) await store.unregisterObject(previous)
+    await releaseUnreferencedCover(c.env, store, previous)
   }
   return c.json({ playlist })
 })
@@ -255,10 +252,9 @@ musicLibraryRoutes.delete('/playlists/:id', async (c) => {
   }
   const coverKey = await store.getPlaylistCoverKey(id)
   if (!(await store.deletePlaylist(id))) throw ApiError.notFound('That playlist does not exist')
-  // The cover is a ledger object like audio; its row is the last reference, so drop the bytes and
-  // the ledger row together.
+  // Shared covers stay while any track, playlist or active upload still references them.
   if (coverKey) {
-    if (await discardMusicObjects(c.env, store, [coverKey])) await store.unregisterObject(coverKey)
+    await releaseUnreferencedCover(c.env, store, coverKey)
   }
   return c.json({ ok: true })
 })
